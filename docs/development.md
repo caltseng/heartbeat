@@ -1,6 +1,6 @@
 # Developing Heartbeat
 
-See [delivery rules](../AGENTS.md) and the [command map](../README.md#command-reference).
+See [delivery rules](../AGENTS.md) and the [command map](architecture.md#commands).
 
 ## Checks and CI
 
@@ -65,18 +65,23 @@ See the [Windows quarantine registry](../.github/quarantine.json).
 
 ## README screenshots
 
-UI changes follow the [UI language](design/ui-language.md) and
-[polish checklist](design/polish-checklist.md). Regenerate and review `docs/assets/screenshots/` after preview changes:
+Follow the [UI language](design/ui-language.md) and [polish checklist](design/polish-checklist.md).
+After preview changes, regenerate and review `docs/assets/screenshots/`:
 
 ```powershell
 npm run docs:screenshots
 ```
 
-Captures use fictional `contacts:csv` data and a throwaway headless profile.
-Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
-to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
-Windows stops owned browser processes; unconfirmed shutdown retains the synthetic profile.
-Never use private inputs.
+Capture the page and Connections at 1440x900 and 390x844, plus mobile selection:
+
+```powershell
+npm run docs:screenshots -- --connections-polish --output "<review-directory>"
+```
+
+Use only fictional `contacts:csv` data and a disposable headless profile.
+Override the browser with `HEARTBEAT_BROWSER` or the destination with
+`-- --output <directory>`. Disconnects and 10-second timeouts name the failing step.
+Windows stops owned browser processes and retains the profile if shutdown is unconfirmed.
 
 ### README GIFs
 
@@ -97,7 +102,7 @@ For the user-invoked retrieval path, follow
 [manual V0](spec/contacts-manual-retrieval.md) instead of building another
 connector. No real account access is authorized during implementation.
 
-1. Read the [CONTACTS index](spec/contacts-work-items.md) and
+1. Read the [spec index](spec/README.md) and
    [technical contract](spec/contacts-technical-spec.md). Preserve stable IDs.
 2. Complete the source-specific route/format gate and distinguish a proposed
    adapter from a callable authorized tool. Keep private-run approval separate

@@ -9,6 +9,7 @@ import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, errorCode } from '../core/lib.ts';
@@ -18,8 +19,18 @@ import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts'
 import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
 import { reachOutActivity, visibleReachOutMembers } from './reach-out.ts';
 import { localDate } from '../core/period.ts';
+import { GMAIL_COVERAGE_FILE, gmailCoverageFile } from '../sources/gmail-snapshots.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
+// Each saved Gmail copy keeps its exact bytes; the comparison names them in merge order.
+const gmailFiles = (preview: { gmailComparison: { snapshots: { file: string }[] } | null }) =>
+  preview.gmailComparison?.snapshots.map(snapshot => snapshot.file) ?? [];
+const gmailOriginals = (preview: ContactPreview): [string, Buffer][] => {
+  const { gmail } = preview;
+  if (!gmail) return [];
+  const sources = 'snapshots' in gmail ? (gmail.snapshots as typeof gmail[]) : [gmail];
+  return gmailFiles(preview).map((file, index) => [file, sources[index].originalBytes]);
+};
 
 function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
   const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
@@ -80,6 +91,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
+    friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
   const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],
@@ -208,12 +220,13 @@ function contactImportManifest(preview: ContactPreview) {
       businessContacts: { label: snapshot.contacts.filter(c => c.business === 'label').length,
         companyOnly: snapshot.contacts.filter(c => c.business === 'company').length,
         rule: 'a contact under a "Business" label, or saved with a company and no person\'s name, is a business; label and company text are not kept, except a company-only contact is named by its company' },
-      gmail: gmail ? { file: 'gmail.original.json', inputDigest: gmail.inputDigest, records: gmail.observations.length,
+      gmail: gmail ? { file: gmailFiles(preview)[0] ?? null, files: gmailFiles(preview), inputDigest: gmail.inputDigest,
+        records: gmail.observations.length,
         retrievedAt: gmail.retrievedAt, asOf: gmail.asOf,
         ...(gmail.nativeProvenance ? { nativeEvidence: { ...gmail.nativeProvenance,
           selectedProviderMessageIds: gmail.observations.map(row => row.providerMessageId).filter((id): id is string => id !== undefined) } } : {}),
-        coverage: gmail.coverage.completeness,
-        rule: 'only addresses in owner-confirmed sent messages are shown; received-only addresses are counted, not shown; an address saved under exactly one contact name takes that name, and an address saved under the owner\'s name is the owner' } : null,
+        coverage: gmail.coverage.completeness, coverageComparison: preview.gmailComparison,
+        rule: 'only addresses in owner-confirmed sent messages are shown; received-only addresses are counted, not shown; an address saved under exactly one contact name takes that name, and an address saved under the owner\'s name is the owner; several saved copies merge by message, newer copies updating older ones and keeping messages a partial newer copy lacks' } : null,
       gmailNames: gmailNames ? { file: 'gmail-names.original.json', inputDigest: gmailNames.inputDigest,
         ...graph.gmailNames,
         rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; the optional Sheet full-name rule checks exact evidence before joining' } : null,
@@ -233,7 +246,7 @@ function contactImportManifest(preview: ContactPreview) {
 }
 
 function publishContactPreview(preview: ContactPreview) {
-  const { folder, bytes, snapshot, observations, muse, people, photoRounds, selfLinks, gmail, gmailNames, peopleLinks,
+  const { folder, bytes, snapshot, observations, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
   const staging = path.join(folder, '.staging');
   fs.mkdirSync(staging);
@@ -247,7 +260,7 @@ function publishContactPreview(preview: ContactPreview) {
       if (round.links) fs.writeFileSync(path.join(staging, round.linksFile), round.links.originalBytes, { flag: 'wx', mode: 0o600 });
     }
     if (selfLinks) fs.writeFileSync(path.join(staging, 'self-links.original.json'), selfLinks.originalBytes, { flag: 'wx', mode: 0o600 });
-    if (gmail) fs.writeFileSync(path.join(staging, 'gmail.original.json'), gmail.originalBytes, { flag: 'wx', mode: 0o600 });
+    for (const [file, bytes] of gmailOriginals(preview)) fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
     if (peopleLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), peopleLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     if (sheetAliases) fs.writeFileSync(path.join(staging, 'sheet-aliases.original.json'), sheetAliases.originalBytes, { flag: 'wx', mode: 0o600 });
@@ -279,6 +292,7 @@ function publishContactPreview(preview: ContactPreview) {
     for (const [file, page] of preview.pageFiles) publishText(path.join(staging, file), page);
     publish(path.join(staging, 'candidate-links.json'), candidateLinks);
     if (preview.memberCandidates) publish(path.join(staging, 'messages-member-candidates.json'), preview.memberCandidates);
+    if (preview.gmailComparison) publish(path.join(staging, GMAIL_COVERAGE_FILE), gmailCoverageFile(preview.gmailComparison.merged));
     publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
@@ -296,11 +310,12 @@ function publishContactPreview(preview: ContactPreview) {
       }
       for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file), 'muse-messenger.original.json', 'muse-instagram.original.json',
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
-              'self-links.original.json', 'gmail.original.json', 'gmail-names.original.json', 'people-links.original.json',
+              'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
               'reviewed-sheet.original.json', 'messages-member-links.original.json', 'messages-member-links.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
-              'candidate-links.json', 'contacts.json', 'people.json', ...preview.pageFiles.map(([file]) => file), 'contact-import.json']) {
+              'candidate-links.json', 'contacts.json', 'people.json', ...preview.pageFiles.map(([file]) => file), GMAIL_COVERAGE_FILE,
+              'contact-import.json']) {
         const file = path.join(staging, name);
         if (fs.existsSync(file)) fs.unlinkSync(file);
       }
@@ -318,7 +333,7 @@ export function main() {
     const { flags, options } = contactImportArgs(process.argv.slice(2),
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json>] [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
@@ -326,8 +341,8 @@ export function main() {
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     return result.exitCode;
   }, error => {
-    // The coverage gate's message holds only source, field and counts.
-    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people'].includes(errorCode(error)))
+    // These diagnostics name gates and package versions without printing private inputs.
+    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people', 'gmail_coverage_dropped', RENDERER_MISMATCH].includes(errorCode(error)))
       process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
     process.stderr.write(`Contact preview not saved (${errorCode(error) ?? 'contact_preview_failed'}); inspect local inputs/output. No contact details printed.\n`);
     return 1;

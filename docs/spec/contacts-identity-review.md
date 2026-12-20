@@ -232,7 +232,8 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 - **Done** (D or Quick tag Enter/Space) finalizes until reopened. **Skip** defers.
   Undo restores the card, not Sheet cells.
 - Quick tag pauses for extra tags. **Repeat last (R)** adds the previous person's tags and advances.
-  Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
+  Christian defaults require review before Done. Rounds group by household, chat or likely tags.
+  Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
   Highlights never select. **A** accepts confidence ≥75/100 as one undoable review. Area codes alone
   cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,

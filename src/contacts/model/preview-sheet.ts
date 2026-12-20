@@ -85,7 +85,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     return { id, idKind: 'provider', sourceKey, personId, displayName: displayName ?? company ?? null, addresses,
       ...(business ? { business } : {}),
       sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags, christianStatus,
-        christianStatusNative,
+        christianStatusNative, christianStatusBlank: statusCell === '' || statusCell === undefined || statusCell === null,
         householdStatus: review === '' || review === null ? 'blank' as const :
           householdId === null ? 'unrecognized' as const : 'explicit' as const } };
   });

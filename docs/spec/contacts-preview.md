@@ -146,7 +146,7 @@ methods). Reserve text for primary actions or when no clear icon exists.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | [Label occupied bands][adapter]. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | Use the same plain date labels on the map, in the fallback legend and in **People by last activity** ([adapter][adapter]); do not number the rings. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally across files, hides without rebanding. Search/selection temporarily reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
@@ -274,43 +274,40 @@ business status. Restoration verifies outstanding writes before retrying.
 Up to five: cadence (four direct days over three weeks per snapshot, median
 ≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
 tags), directory (saved method, no direct date within 30 days; ID/week rotation).
-Exclude self, hidden, business, excluded and paused people. Shared activity
-doesn't affect eligibility or direct counts. Directory-only follows the graph
-on refresh; decisions preserve position.
+Skip self, hidden, business, excluded and paused people. Group activity changes
+neither eligibility nor direct counts. Directory-only follows graph refreshes;
+decisions preserve position.
 
-Show per-member direct contact or labeled shared activity; **Contact dates**
-lists source/date and known unavailable imports. Missing data doesn't imply no
-contact. Show owned/shared methods (omit shared when narrowed). **Mark reached
-out** pauses one month; Snooze week/month/quarter. SQLite requires member selection.
-Aligned cards emphasize **Mark reached out**. Method icons match in Details and
-People. Exclude sits beside Snooze; extra household Exclude buttons stack below.
-Business, **Contact dates** and **Details** stay visible. Hover for full status.
-Exclusions are reversible. Decisions announce and focus replacements; Undo
-focuses restored cards. Reduced motion skips animation.
+Summarize latest direct contact, otherwise latest group activity. Missing history
+is unknown. One method row per member; shared methods require everyone.
+**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
+Both default to everyone shown. **More** holds member selection (refresh preserves
+scope), reversible exclusions, business marking, **Contact dates** (per-member
+dates, sources, missing imports) and **Details**. Announce and focus replacements;
+Undo restores focus. Respect reduced motion.
 
-Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
-`contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer
-import and rebuilt acknowledgement.
+Pending decisions reveal **Save reach-outs** in the header. Save outside the
+checkout; pass `--reach-out-decisions <file>` to `contacts:csv`. Resave after Undo/Return.
+SQLite requires synthetic transfer import and rebuild.
 
 ### Reach-out Details and business triage
 
-**Details** keeps actions visible; lists members, methods, labels and tags.
-**Mark as business** follows [chart precedence](#businesses) with exact Sheet
-identity when available. Undo reverses only that choice. Failed saves leave
-cards unchanged. No Sheet writes.
+**Details** lists members, labels, tags and methods with People icons.
+**Mark as business** uses [chart precedence](#businesses) and exact Sheet identity
+when available. Undo reverses only that choice. Failed saves leave cards intact.
+No Sheet writes.
 
 ## SQLite dashboard and decisions
 
-Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,
-period and zone. Activity avoids overlap; `--person` adds up to 20 dates.
-Household pauses show changed targets and preserve member scope.
+Synthetic `contacts:store-dashboard -- publish` uses selected v2 cache, period and
+zone. Activity avoids overlap; `--person` adds up to 20 dates. Household pauses
+show changed targets without widening scope.
 
-Stage **Browser decision transfer** under the store root. Run `import-decisions
---input <file>` and republish to acknowledge; download alone isn't durable.
-Legacy transfer needs `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
-for old titles, and `--reviewed-graph-tag` for reviewed chart choices. Exclude and
-Restore transfer separately from pauses, using exact reviewed IDs. Export
-pending preview exclusions from their preview.
+Stage **Browser decision transfer** under store root, run `import-decisions --input
+<file>` and republish to acknowledge. Download alone isn't durable.
+Legacy transfer requires `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
+for old titles and `--reviewed-graph-tag` for chart choices. Exclude/Restore transfer
+apart from pauses by exact reviewed ID. Export pending exclusions from their preview.
 `export-decisions --digest <digest> --id <id>` registers recovery.
 
 ## Gmail people and header names

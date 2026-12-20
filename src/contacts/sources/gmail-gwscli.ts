@@ -17,6 +17,10 @@ export const GWSCLI_GMAIL_MANIFEST = 'gmail-gwscli-metadata.json';
 const ROUTE = 'gwscli gmail search_threads --view THREAD_VIEW_IDS_ONLY; gmail get_thread --messageFormat METADATA_ONLY';
 const PAGE_SIZE = 50, MAX_BYTES = 10 * 1024 * 1024, MAX_CALLS = 5000, MAX_MINUTES = 240, CALL_TIMEOUT_MS = 120000;
 const MAX_CONSECUTIVE_FAILURES = 3;
+const SEARCH_BACKOFF_MS = [1000, 2000];
+// Months whose searches fail through every retry in a row; gwscli itself is likely broken (path, auth), so stop early
+// rather than spending the approved budget, which reruns never replenish, on every remaining month.
+const MAX_FAILED_SEARCH_MONTHS = 2;
 const MESSAGE_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sizeEstimate', 'viewUrl', 'sender',
   'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'originalMessageId'];
 const SELECTED_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sender', 'toRecipients',
@@ -26,7 +30,7 @@ const CONTENT_FIELDS = ['subject', 'snippet', 'plaintextBody', 'htmlBody', 'raw'
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 interface Partition { start: string; end: string; query: string; pages: number; nextPageToken: string | null; done: boolean;
-  capped: boolean }
+  capped: boolean; threadIds?: string[]; omittedCount?: number; searchFailed?: boolean }
 interface SavedResponse { file: string; command: 'search_threads' | 'get_thread'; partition: number | null; threadId: string | null;
   sha256: string; bytes: number; at: string }
 interface Manifest {
@@ -45,7 +49,7 @@ interface Manifest {
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
 interface RetrieveOptions { account: string; start: string; end: string; maxCalls: number; maxMinutes: number; output: string;
   dataClass?: string; executable?: string }
-interface RetrieveDependencies { execute?: Execute; now?: () => number }
+interface RetrieveDependencies { execute?: Execute; now?: () => number; sleep?: (ms: number) => void }
 
 const iso = (day: string) => `${day}T00:00:00.000Z`;
 const gmailDay = (day: string) => day.replace(/-/g, '/');
@@ -61,7 +65,7 @@ function partitions(start: string, end: string): Partition[] {
     const next = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
     const to = next < end ? next : end;
     result.push({ start: from, end: to, query: `after:${gmailDay(from)} before:${gmailDay(to)}`, pages: 0, nextPageToken: null,
-      done: false, capped: false });
+      done: false, capped: false, threadIds: [], omittedCount: 0 });
     from = to;
   }
   return result;
@@ -92,6 +96,45 @@ function executeGwscli(executable: string): Execute {
   };
 }
 
+function searchPage(page: Record<string, unknown>) {
+  object(page, ['threads', 'nextPageToken', 'resultCountEstimate', 'omittedContent'], 'gwscli search page');
+  const ids = (page.threads === undefined ? [] : array(page.threads, 'gwscli threads')).map(thread => {
+    object(thread, ['id', 'messageCount', 'viewUrl', 'messages'], 'gwscli thread summary');
+    const id = text(thread.id, 'Gmail thread ID');
+    requireValue(id.length <= 200, 'Gmail thread ID exceeds its bound.', 'gwscli_shape');
+    return id;
+  });
+  const omitted: Manifest['omitted'] = [];
+  if (page.omittedContent !== undefined) {
+    object(page.omittedContent, ['omittedReasonCounts'], 'gwscli omitted content');
+    for (const item of array(page.omittedContent.omittedReasonCounts ?? [], 'gwscli omitted counts')) {
+      object(item, ['reason', 'omittedCount'], 'gwscli omitted count');
+      const count = Number(item.omittedCount ?? 0);
+      requireValue(Number.isSafeInteger(count) && count >= 0, 'Invalid Gmail omission count.', 'gwscli_shape');
+      omitted.push({ reason: text(item.reason, 'omission reason'), count });
+    }
+  }
+  const token = page.nextPageToken === undefined || page.nextPageToken === '' ? null : text(page.nextPageToken, 'page token');
+  return { ids, omitted, token };
+}
+
+function addPartitionPage(partition: Partition, page: ReturnType<typeof searchPage>) {
+  partition.threadIds = [...new Set([...(partition.threadIds ?? []), ...page.ids])];
+  partition.omittedCount = (partition.omittedCount ?? 0) + page.omitted.reduce((sum, item) => sum + item.count, 0);
+}
+
+function monthReport(manifest: Manifest) {
+  const expanded = new Set(manifest.threads.filter(thread => thread.response !== null).map(thread => thread.id));
+  return manifest.partitions.slice().reverse().map(partition => {
+    const ids = partition.threadIds ?? [];
+    const read = ids.filter(id => expanded.has(id)).length;
+    const status = partition.done && !partition.capped && !partition.omittedCount && read === ids.length ? 'complete' :
+      partition.pages > 0 ? 'partial' : 'missing';
+    return { start: partition.start, end: partition.end, status, found: ids.length, read, pages: partition.pages,
+      searchFailed: partition.searchFailed === true };
+  });
+}
+
 function recordGaps(manifest: Manifest) {
   const gaps: string[] = [];
   // The budget is a total across reruns: once it is spent, only a newly approved larger budget resumes the run.
@@ -100,6 +143,8 @@ function recordGaps(manifest: Manifest) {
     'rerun the same command to resume.';
   const open = manifest.partitions.filter(partition => !partition.done).length;
   if (open) gaps.push(`${open} of ${manifest.partitions.length} search partitions are unfinished; ${resume}`);
+  const searchFailed = manifest.partitions.filter(partition => partition.searchFailed).length;
+  if (searchFailed) gaps.push(`${searchFailed} search partitions encountered gwscli failures; ${resume}`);
   const capped = manifest.partitions.filter(partition => partition.capped).length;
   if (capped) gaps.push(`${capped} search partitions ended on a full page without a cursor and may be capped.`);
   const pending = manifest.threads.filter(thread => thread.response === null && !thread.failed).length;
@@ -109,7 +154,7 @@ function recordGaps(manifest: Manifest) {
   const omitted = manifest.omitted.reduce((sum, item) => sum + item.count, 0);
   if (omitted) gaps.push(`gwscli omitted at least ${omitted} matching threads for security or policy reasons; they cannot be retried.`);
   manifest.gaps = gaps;
-  manifest.status = open || pending || failed ? 'partial' : 'finished';
+  manifest.status = open || pending || failed || capped || omitted ? 'partial' : 'finished';
 }
 
 // Saves original gwscli responses unchanged within the approved call and time budget; rerunning resumes the same run.
@@ -125,7 +170,9 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
   const folder = manualOutputLocation(path.resolve(options.output), dataClass);
   const file = path.join(folder, GWSCLI_GMAIL_MANIFEST), responses = path.join(folder, 'responses');
   const execute = dependencies.execute ?? executeGwscli(options.executable ?? 'gwscli');
+  const sleep = dependencies.sleep ?? ((ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); });
   const clock = dependencies.now ?? Date.now, began = clock();
+  const timer = dependencies.now ?? (() => performance.now()), activeStart = dependencies.now ? began : timer();
   const lock = path.join(folder, 'gmail-gwscli.lock');
   const fd = openLock(lock, () => new CollectionError('run_locked', 'Another Gmail retrieval is using this folder.'), {});
   try {
@@ -144,93 +191,149 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
         partitions: partitions(start, end), threads: [], omitted: [], responses: [], gaps: [] };
     }
     manifest.budget = { maxCalls: options.maxCalls, maxMinutes: options.maxMinutes };
+    // Older v2 ledgers have partition indexes on saved searches, but no per-partition membership.
+    const legacy = new Set(manifest.partitions.flatMap((partition, index) => partition.threadIds === undefined ? [index] : []));
+    for (const entry of manifest.responses) {
+      if (entry.command === 'search_threads' && entry.partition !== null && legacy.has(entry.partition)) {
+        const page = searchPage(readSavedResponse(entry, folder, dataClass).value);
+        addPartitionPage(manifest.partitions[entry.partition], page);
+      }
+    }
+    for (const index of legacy) manifest.partitions[index].threadIds ??= [];
     fs.mkdirSync(responses, { recursive: true });
     const priorMs = manifest.activeMs;
-    const elapsed = () => priorMs + clock() - began;
-    const save = () => {
-      manifest.activeMs = elapsed();
+    const elapsed = () => priorMs + timer() - activeStart;
+    const save = (activeMs = elapsed()) => {
+      manifest.activeMs = activeMs;
       manifest.updatedAt = new Date(clock()).toISOString();
       recordGaps(manifest);
       persist(file, manifest);
     };
     const run = { stopped: null as string | null };
-    const call = (args: string[], kind: SavedResponse['command'], partition: number | null, threadId: string | null) => {
+    const remainingBudget = () => {
       const remainingMs = manifest.budget.maxMinutes * 60000 - elapsed();
-      if (manifest.calls >= manifest.budget.maxCalls) { run.stopped = 'call budget reached'; return null; }
-      if (remainingMs <= 0) { run.stopped = 'time budget reached'; return null; }
+      if (manifest.calls >= manifest.budget.maxCalls) { run.stopped = 'call budget reached'; return 0; }
+      if (remainingMs < 1) { run.stopped = 'time budget reached'; return 0; }
+      return Math.floor(remainingMs);
+    };
+    const call = (args: string[]) => {
+      const remainingMs = remainingBudget();
+      if (!remainingMs) return null;
+      const timeoutMs = Math.min(CALL_TIMEOUT_MS, remainingMs);
       manifest.calls++;
-      const bytes = execute(args, { timeoutMs: Math.min(CALL_TIMEOUT_MS, Math.max(1, Math.floor(remainingMs))), maxBytes: MAX_BYTES });
+      // A killed process still consumes the call and reserves its full timeout. Normal closeout records actual elapsed time.
+      save(manifest.budget.maxMinutes * 60000 - remainingMs + timeoutMs);
+      const callTimeoutMs = Math.min(timeoutMs, Math.floor(manifest.budget.maxMinutes * 60000 - elapsed()));
+      if (callTimeoutMs < 1) {
+        manifest.calls--;
+        run.stopped = 'time budget reached';
+        return null;
+      }
+      const bytes = execute(args, { timeoutMs: callTimeoutMs, maxBytes: MAX_BYTES });
       requireValue(Buffer.isBuffer(bytes) && bytes.length <= MAX_BYTES, 'gwscli response exceeds its bound.', 'gwscli_shape');
       const value = unwrap(decodeJSON(bytes, 'gwscli response'), 'gwscli response');
       // Checked before anything is written: a content-bearing response is never saved.
       requireValue(!contentFieldsIn(value), 'gwscli returned subject, snippet or body fields; nothing was saved.', 'gmail_content_returned');
+      return { bytes, value };
+    };
+    const saveResponse = (bytes: Buffer, kind: SavedResponse['command'], partition: number | null, threadId: string | null) => {
       const name = `${String(manifest.responses.length + 1).padStart(5, '0')}-${kind}-${randomUUID().slice(0, 8)}.json`;
       fs.writeFileSync(path.join(responses, name), bytes, { flag: 'wx', mode: 0o600 });
       manifest.responses.push({ file: `responses/${name}`, command: kind, partition, threadId, sha256: hash(bytes),
         bytes: bytes.length, at: new Date(clock()).toISOString() });
-      return { value, index: manifest.responses.length - 1 };
+      return manifest.responses.length - 1;
     };
     try {
-      const known = new Set(manifest.threads.map(thread => thread.id));
-      for (const [index, partition] of manifest.partitions.entries()) {
+      const known = new Map(manifest.threads.map(thread => [thread.id, thread]));
+      const attemptedThreads = new Set<string>();
+      let failures = 0, failedMonths = 0;
+      // Keep physical partition indexes stable for existing response records.
+      for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--) {
+        const partition = manifest.partitions[index];
+        let attempts = 0;
         while (!partition.done && run.stopped === null) {
-          const result = call(['gmail', 'search_threads', '--query', partition.query, '--pageSize', String(PAGE_SIZE),
-            '--view', 'THREAD_VIEW_IDS_ONLY', ...(partition.nextPageToken ? ['--pageToken', partition.nextPageToken] : [])],
-          'search_threads', index, null);
-          if (!result) break;
-          const page = result.value;
-          object(page, ['threads', 'nextPageToken', 'resultCountEstimate', 'omittedContent'], 'gwscli search page');
-          const threads = page.threads === undefined ? [] : array(page.threads, 'gwscli threads');
-          for (const thread of threads) {
-            object(thread, ['id', 'messageCount', 'viewUrl', 'messages'], 'gwscli thread summary');
-            const id = text(thread.id, 'Gmail thread ID');
-            requireValue(id.length <= 200, 'Gmail thread ID exceeds its bound.', 'gwscli_shape');
-            if (!known.has(id)) { known.add(id); manifest.threads.push({ id, response: null }); }
+          let result: ReturnType<typeof call>;
+          try {
+            result = call(['gmail', 'search_threads', '--query', partition.query, '--pageSize', String(PAGE_SIZE),
+              '--view', 'THREAD_VIEW_IDS_ONLY', ...(partition.nextPageToken ? ['--pageToken', partition.nextPageToken] : [])]);
+          } catch (error) {
+            if (errorCode(error) !== 'gwscli_failed') throw error;
+            partition.searchFailed = true;
+            save();
+            const delay = SEARCH_BACKOFF_MS[attempts++];
+            if (delay === undefined && ++failedMonths >= MAX_FAILED_SEARCH_MONTHS)
+              run.stopped = 'gwscli searches keep failing; inspect gwscli and its authentication locally';
+            if (delay === undefined || remainingBudget() <= delay) break;
+            sleep(delay);
+            continue;
           }
-          if (page.omittedContent !== undefined) {
-            object(page.omittedContent, ['omittedReasonCounts'], 'gwscli omitted content');
-            for (const item of array(page.omittedContent.omittedReasonCounts ?? [], 'gwscli omitted counts')) {
-              object(item, ['reason', 'omittedCount'], 'gwscli omitted count');
-              const reason = text(item.reason, 'omission reason'), count = Number(item.omittedCount ?? 0);
-              const found = manifest.omitted.find(entry => entry.reason === reason);
-              if (found) found.count += count; else manifest.omitted.push({ reason, count });
+          if (!result) break;
+          const page = searchPage(result.value);
+          saveResponse(result.bytes, 'search_threads', index, null);
+          addPartitionPage(partition, page);
+          for (const id of page.ids) {
+            if (!known.has(id)) {
+              const thread: Manifest['threads'][number] = { id, response: null };
+              known.set(id, thread);
+              manifest.threads.push(thread);
             }
           }
+          for (const item of page.omitted) {
+            const found = manifest.omitted.find(entry => entry.reason === item.reason);
+            if (found) found.count += item.count; else manifest.omitted.push(item);
+          }
           partition.pages++;
-          const token = page.nextPageToken === undefined || page.nextPageToken === '' ? null : text(page.nextPageToken, 'page token');
-          partition.nextPageToken = token;
-          if (token === null) { partition.done = true; partition.capped = threads.length >= PAGE_SIZE; }
+          partition.nextPageToken = page.token;
+          if (page.token === null) { partition.done = true; partition.capped = page.ids.length >= PAGE_SIZE; }
+          delete partition.searchFailed;
+          attempts = 0;
+          failedMonths = 0;
           save();
         }
-      }
-      // A thread gwscli cannot read (for example one deleted after search) is recorded and skipped, so it never blocks
-      // the rest of the run; consecutive failures mean gwscli itself is failing, and the run stops.
-      let failures = 0;
-      const order = [...manifest.threads.filter(thread => !thread.failed), ...manifest.threads.filter(thread => thread.failed)];
-      for (const thread of order) {
-        if (thread.response !== null || run.stopped !== null) continue;
-        const retry = thread.failed === true;
-        let result: ReturnType<typeof call>;
-        try {
-          result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY'],
-            'get_thread', null, thread.id);
-        } catch (error) {
-          if (errorCode(error) !== 'gwscli_failed' || !retry && ++failures >= MAX_CONSECUTIVE_FAILURES) throw error;
-          thread.failed = true;
+        const threads = (partition.threadIds ?? []).map(id => {
+          const thread = known.get(id);
+          requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
+          return thread;
+        });
+        const order = [...threads.filter(thread => !thread.failed), ...threads.filter(thread => thread.failed)];
+        for (const thread of order) {
+          if (run.stopped !== null) break;
+          if (thread.response !== null || attemptedThreads.has(thread.id)) continue;
+          attemptedThreads.add(thread.id);
+          const retry = thread.failed === true;
+          let result: ReturnType<typeof call>;
+          try {
+            result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY']);
+          } catch (error) {
+            if (errorCode(error) !== 'gwscli_failed') throw error;
+            thread.failed = true;
+            save();
+            if (!retry && ++failures >= MAX_CONSECUTIVE_FAILURES) throw error;
+            continue;
+          }
+          if (!result) break;
+          failures = 0;
+          requireValue(result.value.id === thread.id, 'gwscli returned a different thread than requested.', 'gwscli_shape');
+          thread.response = saveResponse(result.bytes, 'get_thread', null, thread.id);
+          delete thread.failed;
           save();
-          continue;
         }
-        if (!result) break;
-        failures = 0;
-        requireValue(result.value.id === thread.id, 'gwscli returned a different thread than requested.', 'gwscli_shape');
-        thread.response = result.index;
-        delete thread.failed;
-        save();
       }
     } finally { save(); }
     return { file, status: manifest.status, calls: manifest.calls, threads: manifest.threads.length, stopped: run.stopped, gaps: manifest.gaps,
-      exitCode: manifest.status === 'finished' ? 0 : 2 };
+      months: monthReport(manifest), exitCode: manifest.status === 'finished' ? 0 : 2 };
   } finally { releaseLock(lock, fd); }
+}
+
+function readSavedResponse(entry: unknown, folder: string, dataClass: string) {
+  object(entry, ['file', 'command', 'partition', 'threadId', 'sha256', 'bytes', 'at'], 'saved gwscli response');
+  requireValue(typeof entry.file === 'string' && /^responses\/[\w.-]+\.json$/.test(entry.file) && isDigest(entry.sha256),
+    'Saved gwscli responses must name files in the run folder with their digests.');
+  const bytes = readPrivateFile(path.join(folder, ...entry.file.split('/')), MAX_BYTES,
+    'Saved gwscli responses must be bounded files in the run folder.', dataClass);
+  requireValue(hash(bytes) === entry.sha256 && bytes.length === entry.bytes,
+    'A saved gwscli response changed since retrieval.', 'snapshot_conflict');
+  return { entry, value: unwrap(decodeJSON(bytes, 'saved gwscli response'), 'saved gwscli response') };
 }
 
 // Decodes a saved gwscli run as first-class native v2 Gmail metadata. Original response bytes are verified by digest.
@@ -259,17 +362,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const saved = array(value.responses, 'gwscli responses');
   requireValue(saved.length <= MAX_CALLS * 4, 'gwscli responses exceed the bounded run.');
   const folder = path.dirname(path.resolve(file));
-  const read = (index: number) => {
-    const entry = saved[index];
-    object(entry, ['file', 'command', 'partition', 'threadId', 'sha256', 'bytes', 'at'], 'saved gwscli response');
-    requireValue(typeof entry.file === 'string' && /^responses\/[\w.-]+\.json$/.test(entry.file) && isDigest(entry.sha256),
-      'Saved gwscli responses must name files in the run folder with their digests.');
-    const bytes = readPrivateFile(path.join(folder, ...entry.file.split('/')), MAX_BYTES,
-      'Saved gwscli responses must be bounded files in the run folder.', dataClass);
-    requireValue(hash(bytes) === entry.sha256 && bytes.length === entry.bytes,
-      'A saved gwscli response changed since retrieval.', 'snapshot_conflict');
-    return { entry, value: unwrap(decodeJSON(bytes, 'saved gwscli response'), 'saved gwscli response') };
-  };
+  const read = (index: number) => readSavedResponse(saved[index], folder, dataClass);
   for (let index = 0; index < saved.length; index++) if ((saved[index] as SavedResponse)?.command === 'search_threads') read(index);
   const threads = array(value.threads, 'Gmail threads');
   const observations = new Map<string, GmailRow>(), exclusions: GmailNativeExclusion[] = [];
@@ -353,7 +446,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const nativeProvenance: GmailNativeProvenance = { schemaVersion: 2, account, accountEvidence: 'owner-confirmed',
     selectedFields: SELECTED_FIELDS, retrieval: { retrievedAt, asOf: null, route: ROUTE,
       query: `after:${gmailDay(start)} before:${gmailDay(end)}`, pages: searchPages,
-      cursorComplete: parts.every(part => part.done && !part.capped), cursors: [] },
+      cursorComplete: parts.every(part => part.done && !part.capped && !part.omittedCount), cursors: [] },
     exclusions, duplicateProviderIdsCollapsed: duplicates, gaps, connector: GWSCLI_GMAIL_CONNECTOR,
     nameProvenance: GWSCLI_NAME_PROVENANCE };
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf: null,
@@ -377,6 +470,12 @@ export function main() {
       executable });
     process.stdout.write(`${result.status}: ${result.threads} threads, ${result.calls} calls` +
       `${result.stopped ? ` (${result.stopped})` : ''}. Saved ${result.file}\n${result.gaps.map(gap => `- ${gap}\n`).join('')}`);
+    for (const status of ['complete', 'partial', 'missing']) {
+      const months = result.months.filter(month => month.status === status);
+      process.stdout.write(`${status} months: ${months.length}\n`);
+      for (const month of months) process.stdout.write(`- ${month.start.slice(0, 7)}: ${month.read}/${month.found} threads read, ` +
+        `${month.pages} search pages${month.searchFailed ? ' (search failed)' : ''}\n`);
+    }
     return result.exitCode;
   }, error => {
     process.stderr.write(`Gmail retrieval failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);

@@ -383,6 +383,8 @@ const chip=[...$('quick-chips').children].find(b=>b.dataset.quickTag===tagKey(ta
 if(adding&&!reduceQuickMotion())chip?.animate([{transform:'scale(.91)'},{transform:'scale(1.05)',offset:.55},{transform:'scale(1)'}],
 {duration:130,easing:'ease-out'});
 const original=pending?.before??before,actions=[...(pending?.actions??[]),...(u?[u]:[])];
+if(state.drafts[id]?.faith?.onlyIfBlank){
+message('Review Christian status, then choose Done.');return;}
 if(!same(original,explicit(id))&&reviewOf(id)!=='business'){
 const needsConfirmation=householdOffer?.where==='quick'&&householdPlan()?.todo.length;
 const next={before:original,actions,timer:needsConfirmation?null:setTimeout(()=>{
@@ -404,6 +406,9 @@ if(kind==='accept'&&!add.length){drawQuick();message(evidenceError||'No suggesti
 const action=saveDone(id,add,automatic?pending?.actions:undefined);
 if(!action){message(statusMessage);return;}
 edited.add(id);
+if(action.kind==='draft'){
+historyQuick.push({u:action,restore:()=>undoEdit(action)});
+drawQuick();message(statusMessage);showUndo('Tags drafted.',action,undoQuick);return;}
 complete(id,action.restoreBusiness?'business':'next',action);
 showUndo('Marked done.',action,undoQuick);}
 function quickHousehold(){

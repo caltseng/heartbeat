@@ -15,6 +15,7 @@
 - Run `npm run ci` before publication. Report the exact commit, PR, check results,
   and limitations. CI's stable required check name is `Windows full CI`;
   green CI alone is not independent review or merge authorization.
+- If your host lacks registry access, dispatch the [Phalanx registry fallback](.github/workflows/phalanx-registry-fallback.yml) from `main` for `npm run ci` and needed synthetic asset generation on the exact pushed candidate SHA; cite the run URLs before publication.
 - Serialize delivery mutations, reuse the branch's open PR and reconcile uncertain
   outcomes before retrying. Integrate actual target-branch changes when PRs
   conflict, then rerun checks and obtain independent review of the new final HEAD.
@@ -49,7 +50,7 @@
   nonzero failure exits. Missing data is unknown, not zero. Do not infer direct
   interactions from group membership or rewrite canonical identities by display name.
 - Read [development guidance](docs/development.md), the
-  [privacy boundary](docs/privacy.md), and the [CONTACTS index](docs/spec/contacts-work-items.md)
+  [privacy boundary](docs/privacy.md), and the [spec index](docs/spec/README.md)
   before changing collectors or their contracts. Update directly related docs.
 
 ## Owner rules

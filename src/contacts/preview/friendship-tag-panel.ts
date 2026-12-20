@@ -91,6 +91,10 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
   photoFor?: (sourceKey: string) => string | undefined;
 }): string {
   if (!snapshot.sheet) return '';
+  const christianDefaultTags = storeBacked ? undefined : catalogue?.christianDefaultTags;
+  const retiredTags = storeBacked ? undefined : catalogue?.retiredTags;
+  const retired = new Set(catalogue?.retiredTags?.map(entry => entry.tag));
+  const activeTags = catalogue?.tags.filter(tag => !retired.has(tag));
   const households = snapshot.sheet.households;
   const contacts = snapshot.contacts.map(contact => {
     const resolved = contactName(contact, addressNames);
@@ -122,7 +126,8 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     ...(household && households[household] ? { household } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(!storeBacked ? { christianStatus: contact.sheet.christianStatus === true,
-      christianStatusNative: contact.sheet.christianStatusNative === true } : {}) }; })
+      christianStatusNative: contact.sheet.christianStatusNative === true,
+      ...(christianDefaultTags ? { christianStatusBlank: contact.sheet.christianStatusBlank === true } : {}) } : {}) }; })
     .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
       (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
       (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||
@@ -130,7 +135,9 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
   const data = { spreadsheetId: snapshot.sheet.spreadsheetId, selectedTab: snapshot.sheet.selectedTab, dataClass: snapshot.dataClass,
     inputDigest: snapshot.inputDigest, retrievedAt: snapshot.sheet.retrievedAt, column: snapshot.sheet.friendshipTagsColumn, contacts, storeBacked,
     ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
-    ...(catalogue === null ? {} : { catalogue: catalogue.tags }),
+    ...(activeTags ? { catalogue: activeTags } : {}),
+    ...(christianDefaultTags ? { christianDefaultTags } : {}),
+    ...(retiredTags ? { retiredTags } : {}),
     ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats } : {}),
     ...(groups?.suggestionGroups.length ? { suggestionGroups: groups.suggestionGroups } : {}),
     ...(contacts.some(contact => contact.household) ? { households: Object.fromEntries(
@@ -151,6 +158,10 @@ ${groupReview}
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <button type="button" id="tag-batch-toggle" class="tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
+${christianDefaultTags || retiredTags ? `<div class="tag-actions">
+${christianDefaultTags ? '<button type="button" id="tag-faith-backfill" class="tag-button">Draft Christian status for existing tags</button>' : ''}
+${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-button">Draft retired tag changes</button>' : ''}
+</div>` : ''}
 <p class="muted">Shortcuts: 1–9 tags · A accept suggestions &amp; Done · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done · H tag household too.</p>
 <div class="tag-sticky">
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
@@ -174,7 +185,7 @@ ${storeBacked ? '' :
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
-<details id="tag-keywords"${catalogue?.tags.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
+<details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
 <p class="muted">Edit group names, email domains and area codes for each tag. These settings stay in this browser.</p>
 <label for="tag-keywords-input">Tag keyword map (JSON)</label>
 <textarea id="tag-keywords-input" autocomplete="off" spellcheck="false"></textarea>

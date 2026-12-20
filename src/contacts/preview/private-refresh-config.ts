@@ -1,11 +1,12 @@
 import path from 'node:path';
 import { decodeJSON, hash, manualOutputLocation, object, publish, readPrivateFile, requireValue, text } from '../core/lib.ts';
 import { contactImportArgs } from '../model/contact-import.ts';
+import { gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
 const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'];
 const literalFlags = new Set(['--time-zone', '--contacts-exported-at', '--messages-batch-budget', '--messages-thread-budget',
-  '--messages-observation-budget', '--exclude-critical-field']);
+  '--messages-observation-budget', '--exclude-critical-field', '--gmail-remove']);
 type Schema = { const?: string | number; type?: 'object' | 'array' | 'string'; required?: string[];
   properties?: Record<string, Schema>; additionalProperties?: false; items?: Schema; uniqueItems?: boolean;
   minItems?: number; maxItems?: number; minLength?: number; maxLength?: number };
@@ -54,6 +55,14 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   });
   const { options, flags } = contactImportArgs(args, extras, 'Unsupported or repeated refresh recipe argument.');
   const { output, nativeMetaFiles, ...buildOptions } = options;
+  // A Gmail directory passes every saved copy in it, so earlier copies stay in the build; each is pinned like any original.
+  const gmailInputs = typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? [];
+  const gmailFiles = gmailSnapshotFiles(gmailInputs);
+  if (gmailFiles.length) {
+    buildOptions.gmailFile = gmailFiles;
+    const listed = new Set(gmailInputs), kept = inputs.filter(file => !listed.has(file));
+    inputs.splice(0, inputs.length, ...new Set([...kept, ...gmailFiles]));
+  }
   const sheetRequest = optionalPath(value.sources.sheetRequest, 'Sheet request');
   const nativeMetaRequest = optionalPath(value.sources.nativeMetaRequest, 'Protected native request');
   requireValue(output === undefined && !nativeMetaFiles?.length,
