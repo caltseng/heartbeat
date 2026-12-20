@@ -17,6 +17,7 @@ import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts'
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { ACCEPT_TAG_CONFIDENCE, rankTagSuggestions } from '../preview/tag-suggestions.ts';
+import type { TagSuggestionGroup } from '../preview/tag-suggestions.ts';
 import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { TRIAGE_SYNC_SCRIPT } from '../preview/triage-sync-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
@@ -296,11 +297,15 @@ test('a tag shared by three distinct peers reaches the accept threshold, but rep
   const people = ['target', 'one', 'two', 'three', 'business'].map(id => ({ id, tags: id === 'target' ? [] : ['Fixture tag'] }));
   const choices = new Map([['fixture tag', 'Fixture tag']]), businesses = new Set(['business']);
   const confidence = (members: string[][]) =>
-    rankTagSuggestions({ people, groups: members.map(ids => ({ name: null, members: ids })), choices,
+    rankTagSuggestions({ people, groups: members.map<TagSuggestionGroup>(ids => ({ name: null, members: ids })), choices,
       rules: new Map(), businesses, tagKey: friendshipTagKey }).get('target')?.[0]?.confidence;
   assert.equal(confidence([['target', 'one', 'two'], ['target', 'three']]) >= ACCEPT_TAG_CONFIDENCE, true);
   assert.equal(confidence([['target', 'one', 'two', 'three']]), ACCEPT_TAG_CONFIDENCE);
   assert.ok(confidence([['target', 'one', 'two', 'two', 'business'], ['target', 'one']]) < ACCEPT_TAG_CONFIDENCE);
+  const combined = rankTagSuggestions({ people: people.map(p => p.id === 'target' || p.id === 'one' ?
+    { ...p, household: 'fixture' } : p), groups: [{ name: null, members: ['target', 'one', 'two', 'business'] }],
+  choices, rules: new Map(), businesses, tagKey: friendshipTagKey }).get('target')?.[0];
+  assert.equal(combined?.relatedCount, 2, 'a peer who is also a housemate only counts once in chip ordering');
 });
 
 test('tag suggestions use saved evidence, remember dismissals and accept above the threshold with one Undo', t => {
@@ -387,12 +392,17 @@ frame.onload=async()=>{
  checks.alias=suggested().includes('Group chat name matches Workshop')&&suggested().includes('choose separately');
  $('quick-suggestions').querySelector('[aria-label="Dismiss Workshop suggestion"]').click();
  checks.dismissRemoved=!suggested().includes('Workshop')&&name()==='Ada Fixture';
- quick('7');quick('a');
+ const chip=tag=>$('quick-chips').querySelector('[data-quick-tag="'+tag+'"]');
+ const peer=()=>chip('peer tag');
+ checks.relatedFirst=peer().getAttribute('aria-keyshortcuts')==='1'&&peer().getAttribute('aria-pressed')==='false';
+ quick('1');checks.oneKeyChoosesRelated=peer().getAttribute('aria-keyshortcuts')==='1'&&
+   peer().getAttribute('aria-pressed')==='true'&&!done(a);
+ quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));quick('a');
  checks.acceptHighOnly=done(a)&&draft(a)?.length===5&&
    ['Manual','Fixture Club','Campus','Peer Tag','Household Tag'].every(tag=>draft(a)?.includes(tag))&&name()==='Ben Fixture';
  checks.deduplicatedPeerEvidence=suggested().includes('2 people tagged');
  quick('z');
- const manual=$('quick-chips').querySelector('[data-quick-tag="manual"]');
+ const manual=chip('manual');
  checks.singleUndo=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&manual.getAttribute('aria-pressed')==='true';
  quick('z');quick('s');checks.tieUsesRecency=name()==='Ben Fixture';
  quick('a');checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';

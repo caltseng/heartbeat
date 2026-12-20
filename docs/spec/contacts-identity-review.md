@@ -207,8 +207,8 @@ Exit 2 covers partial/unavailable coverage (the mapping can still commit),
 
 ## Friendship tags
 
-Owner-entered tags use `Contact ID` in the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
-and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
+Tags use `Contact ID` in the [preview Sheet](contacts-preview.md#selected-sheet-identity-source)
+and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 [`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
 [examples](../../src/contacts/sheet/friendship-tags.test.ts) and [privacy rules](../privacy.md).
 
@@ -216,29 +216,26 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
 - **Christian** (C) drafts `christian_status`. Legacy `christian` is checked;
   other values are unmarked, not negative. Use **Not marked Christian**.
   Separate storage protects status from older editors; suggestions cannot set it.
-- **Business** (B) drafts a local choice by exact contact. Done shares it with
-  Connections and reach-out. [Businesses](contacts-preview.md#businesses) cannot
-  write either Sheet column; **Not a business** restores eligibility.
-- Chips and 1–9 follow catalogue order, then alphabetize other Sheet tags ignoring case.
-  New labels append and retain position across same-tab reloads.
+- **Business** (B) drafts a local exact-contact choice; Done shares it with Connections
+  and reach-out. [Businesses](contacts-preview.md#businesses) cannot write either
+  Sheet column. **Not a business** restores eligibility.
+- Chips use catalogue order, then alphabetized Sheet tags and new labels.
+  Quick tag moves tags supported by related people first; **1** chooses the first.
 - **Tag several at once** selects cards by checkbox or page-local Shift-click.
   **Apply to N** adds tags and optional Christian or Business changes with one Undo.
   **Clear** or leaving deselects all.
 - **Done** (D on a triage card or Enter/Space in Quick tag) finalizes only chosen
   tags. **Skip** defers; **Done** lets you reopen. Undo restores the card, not a Sheet write.
-- Suggestions rank exact-linked chat names and tagged peers, explicit household
-  members' saved tags, exact email domains and North American area codes.
-  Colored chips are suggestions, not selections. Reasons appear in ranked order.
-  Use number keys for individual choices or **A** for all suggestions scoring
-  at least 75/100 and Done, with one Undo. Inherited parents stay implicit.
-  Area code alone never qualifies.
-  Dismissals are local to the Sheet, tab and contact. Quick tag defaults to
-  **Easiest first** (best suggestion, then recency); every round excludes
-  businesses and contacts without a name or usable address.
-- **Suggestion keywords** in triage starts with catalogue names and empty
-  domain/code lists. Add group aliases, domains and codes using the
+- Suggestions explain ranked evidence: linked chat names and tagged peers,
+  household members' saved tags, exact email domains and North American area codes.
+  Highlighting never selects. Use number keys to toggle tags; **A** accepts tags
+  scoring 75/100 or more and marks Done, with one Undo. Area codes alone cannot
+  qualify; inherited parents stay implicit. Dismissals persist by Sheet tab and
+  contact. **Easiest first** (best suggestion, then recency) is the default round.
+  Rounds exclude businesses and contacts without a name or usable address.
+- **Suggestion keywords** starts with catalogue names. Add aliases, domains and area codes using the
   [schema](tag-suggestion-keywords.schema.json) and [synthetic example](tag-suggestion-keywords.synthetic.example.json).
-  Save stays in this browser and Sheet tab. Never commit the real map.
+  Save stays in this browser and Sheet tab, never in Git.
 - Triage sorts exact/reviewed activity by latest direct day, distinct direct
   days in 12 months, name, then ID. Shared follows direct; unknowns follow shared.
 - Only `triage.html` embeds data. Done queues drafts for owner-approved helper

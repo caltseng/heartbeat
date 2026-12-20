@@ -60,13 +60,17 @@ const value=JSON.parse(localStorage.getItem(keyOf(DISMISSED,id))??'[]');
 if(!Array.isArray(value)||!value.every(key=>typeof key==='string'))throw new Error('Invalid dismissed tags');
 return new Set(value);
 }
-function suggestionsFor(id){
+function undismissedSuggestions(id){
 const rows=suggestionRows.get(id);
 if(!rows||done(id)||reviewOf(id)==='business')return [];
 let dismissed;
 try{dismissed=dismissedTags(id);}catch{return null;}
+return rows.filter(row=>!dismissed.has(tagKey(row.tag)));
+}
+function suggestionsFor(id,rows=undismissedSuggestions(id)){
+if(!rows?.length)return rows;
 const mine=new Set(effective(id).map(tagKey));
-return rows.filter(row=>!mine.has(tagKey(row.tag))&&!dismissed.has(tagKey(row.tag)));
+return rows.filter(row=>!mine.has(tagKey(row.tag)));
 }
 function suggestionChoices(id){
 const choices=(suggestionsFor(id)??[]).filter(row=>row.confidence>=ACCEPT_CONFIDENCE).map(row=>row.tag);

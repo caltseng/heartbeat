@@ -162,13 +162,16 @@ $('quick-avatar').textContent=p.named?name.trim().split(/\\s+/).slice(0,2).map(w
 $('quick-activity').textContent=activityText(p);
 $('quick-hints').textContent=p.shared?.length?'Shared chats: '+p.shared.map(i=>data.sharedChats[i].join(' · ')).join('; '):
 'No known shared chats.';
-const suggestions=suggestionsFor(id),suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
+const related=undismissedSuggestions(id),suggestions=suggestionsFor(id,related);
+const suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
+const counts=new Map((related??[]).map(row=>[tagKey(row.tag),row.relatedCount]));
 showSuggestions($('quick-suggestions'),id,suggestions,message,()=>$('quick-name').focus({preventScroll:true}));
 $('quick-accept').hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
 const chips=$('quick-chips'),previous=document.activeElement?.dataset.quickTag;
 chips.replaceChildren();
 if(!tagChoices.size)chips.textContent='No tag choices yet. Add a tag in triage to use it here.';
-for(const [i,[key,tag]] of [...tagChoices].entries()){
+const ordered=[...tagChoices].sort(([a],[b])=>(counts.get(b)??0)-(counts.get(a)??0));
+for(const [i,[key,tag]] of ordered.entries()){
 const b=document.createElement('button');b.type='button';b.className='tag-choice';b.dataset.quickTag=key;
 b.setAttribute('aria-pressed',String(tags.has(key)));b.setAttribute('aria-label',tag+' for '+name);
 markInheritedChoice(b,inherited.get(key));
@@ -312,7 +315,8 @@ if(syncBanner)new MutationObserver(()=>{if(!quick.hidden){quickSheetMode();if(!$
 quick.addEventListener('keydown',e=>{
 if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('select,input,textarea,[contenteditable]'))return;
 const key=e.key.toLowerCase(),digit=e.shiftKey?(/^Digit([1-9])$/.exec(e.code)?.[1]):(/^[1-9]$/.test(key)?key:null);
-const tag=digit?[...tagChoices.values()][Number(digit)-1+(e.shiftKey?9:0)]:undefined;
+const chip=digit?$('quick-chips').children[Number(digit)-1+(e.shiftKey?9:0)]:null;
+const tag=tagChoices.get(chip?.dataset.quickTag);
 if(tag!==undefined&&!$('quick-card').hidden)choose('tag',tag);
 else if(e.shiftKey)return;
 else if(key==='z'&&historyQuick.length)undoQuick();
