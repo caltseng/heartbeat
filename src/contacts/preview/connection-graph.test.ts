@@ -2869,7 +2869,8 @@ test('Connections joins all copies of a confirmed Sheet nickname and separates t
     { ...node, addressKeys: [`phone:${node.id === aliases[0].id ? 'a' : 'b'}`.padEnd(22, '0')] }) }, snapshot, observations: null, suggestions: [] }));
   // A second synthetic Sheet contact with the same full name must not block the owner's own pick.
   const twin = path.join(folder, 'twin.html');
-  fs.writeFileSync(twin, renderDashboard({ graph: { ...graph, nodes: [...graph.nodes, { ...anchor, id: 'twin-synthetic', sheetContactKey: 'sheet:twin-synthetic', editKey: 'twin-synthetic' }] }, snapshot, observations: null, suggestions: [] }));
+  fs.writeFileSync(twin, renderDashboard({ graph: { ...graph, nodes: [...graph.nodes, { ...anchor, id: 'twin-synthetic', sheetContactKey: 'sheet:twin-synthetic', editKey: 'twin-synthetic' },
+    { ...graph.nodes.find(node => node.id === apart[1]), id: 'loose-synthetic', addressKeys: undefined }] }, snapshot, observations: null, suggestions: [] }));
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
 const anchor=${JSON.stringify(anchor.id)},aliasIds=${JSON.stringify(aliases.map(node => node.id))},apart=${JSON.stringify(apart)};
@@ -2901,7 +2902,7 @@ const node=pick(frame.contentDocument);
 checks.conflictingNamesakesApart=[anchor,...aliasIds].every(id=>node(id));
 frame.onload=()=>{
 const node=pick(frame.contentDocument);
-checks.twinSheetApart=[anchor,...aliasIds].filter(id=>node(id)).length===1&&!!node('twin-synthetic');
+checks.twinSheetApart=[anchor,...aliasIds].filter(id=>node(id)).length===1&&!!node('twin-synthetic')&&!!node('loose-synthetic');
 document.getElementById('result').textContent=JSON.stringify(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(twin).href)};

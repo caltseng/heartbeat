@@ -120,8 +120,8 @@ const ns=named(a),ts=named(t);
 if(!ns.length||!ts.length)return {};
 const picked=[...ns,...ts],keys=new Set(picked.filter(n=>!n.nameMissing).map(n=>tag(n.label)));
 const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(k=>keys.has(k))));
-let sheet=matches.filter(n=>n.sheetContactKey);
-if(new Set(sheet.map(n=>n.sheetContactKey)).size>1)sheet=sheet.filter(n=>picked.includes(n));
+let sheet=matches.filter(n=>n.sheetContactKey),one=new Set(sheet.map(n=>n.sheetContactKey)).size<2;
+if(!one)sheet=sheet.filter(n=>picked.includes(n));
 // As in the model: conflicts block joins.
 const ks=sheet.map(n=>n.sheetContactKey),anchor=sheet.flatMap(n=>[...n.sheetAddressKeys??[],...n.addressKeys??[]]),
 clash=(x=[],y=[])=>['email:','phone:'].some(p=>{const l=x.filter(k=>k.startsWith(p)),r=y.filter(k=>k.startsWith(p));return l.length&&r.length&&!l.some(k=>r.includes(k));}),
@@ -130,7 +130,7 @@ bad=(n,w=anchor)=>clash(n.addressKeys,w)||n.rejectedSheetLinks?.some(k=>ks.inclu
 // An unpicked Sheet namesake stays out.
 if(!picked.some(n=>n.sheetContactKey)&&unbound.some(n=>bad(n)))sheet=[];
 if(!sheet.length&&(ns.length!==1||ts.length!==1))return {why:'more than one person has that name'};
-const w=[...anchor,...unbound.flatMap(n=>n.addressKeys??[])],loose=sheet.length?matches.filter(n=>!picked.includes(n)&&!n.sheetContactKey&&!bad(n,w)):[];
+const w=[...anchor,...unbound.flatMap(n=>n.addressKeys??[])],loose=sheet.length&&one?matches.filter(n=>!picked.includes(n)&&!n.sheetContactKey&&!bad(n,w)):[];
 const people=[...new Set([...picked,...sheet,...loose.filter(n=>!loose.some(o=>o!==n&&clash(n.addressKeys,o.addressKeys)))])],target=sheet.find(n=>ts.includes(n))??sheet[0]??ts[0];
 if(people.length===1)return {};
 if(people.some(n=>n.isOwner))return {why:'one entry is your own'};
