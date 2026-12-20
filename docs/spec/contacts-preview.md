@@ -314,13 +314,9 @@ pending preview exclusions from their preview.
 
 `--gmail` shows recipients of messages the owner sent, minus owner addresses;
 received-only addresses are counted, not shown. One non-owner address is
-one-to-one. Addresses take a unique contact name that is not just the address or
-its local part, else their [Google name](contacts-sources.md#gmail-names):
-Contacts, the latest header name, the legacy capture, then Other contacts.
-Google-named people join others only by the same-name rule. With no name, pages
-show the whole address marked **No name yet**. Unnamed role or bulk senders
-(orders@, no-reply@, mailer-daemon, bulk domains) are `automated` businesses,
-hidden until marked **Not a business**.
+one-to-one. Unnamed addresses take their [Google name](contacts-sources.md#gmail-names),
+joining others only by the same-name rule; otherwise pages mark the address
+**No name yet**. Unnamed role or bulk senders are `automated` businesses.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

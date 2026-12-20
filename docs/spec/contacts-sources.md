@@ -141,18 +141,11 @@ an auth failure nor evidence that a read completed.
 
 ### Gmail names
 
-Keep full `From`/`To`/`Cc` values across the retrieval window; the native v2
-reader records each `"Name" <address>` as `headerNames`. Per address the latest human name wins;
-empty, address, phone, encoded-word and single-word local-part names are ignored.
-
-Google names come only through official `gwscli` or a Google connector, saved as
-a private `--gmail-names` file: `schemaVersion` 2, kind `gmail-address-names`,
-connector `gwscli-people-search-contacts-v1` or `google-people-connector-v1`,
-`gaps`, and at most 20,000 `{address, source, name}` entries (`contacts` or
-`other-contacts`; name may be null). Use `gwscli people search_contacts --query
-<address>` and keep exact email matches; `gwscli` has no Other contacts route,
-so that is a gap. A signed-out Contacts scope is a gap, never a blocker for
-header names; the owner runs `gwscli auth login people search_contacts` once.
+Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; the
+latest human name wins. Google Contacts names (`gwscli people search_contacts`)
+go in a private `--gmail-names` file of kind `gmail-address-names` and win. A
+signed-out Contacts scope is a gap; the owner runs
+`gwscli auth login people search_contacts` once.
 
 ## Text messages (015/016)
 
