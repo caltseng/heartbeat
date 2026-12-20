@@ -398,11 +398,23 @@ export async function main() {
   await withFictionalPreview(async preview => {
     const dashboard = preview('dashboard.html');
     if (polish) {
-      await capture([[1440, 900], [390, 844]].map(([width, height]) => ({
-        page: dashboard, width, height,
-        script: `document.querySelector('.graph-panel').scrollIntoView()`,
-        clips: [{ file: `connections-${width}x${height}.png` }]
-      })), output);
+      const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => [
+        { page: dashboard, width, height, clips: [{ file: `page-${width}x${height}.png` }] },
+        { page: dashboard, width, height, clips: [{ file: `connections-${width}x${height}.png` }],
+          script: `document.querySelector('.graph-panel').scrollIntoView()` }
+      ]);
+      shots.push({
+        page: dashboard, width: 390, height: 844, clips: [{ file: 'selected-person-390x844.png' }],
+        script: `(() => {
+          const mark = document.querySelector('.gn-peer[data-network-node]:not([data-network-node="you"])');
+          if (!mark) throw new Error('Missing fictional chart person');
+          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          const detail = document.getElementById('connection-detail');
+          if (!detail || detail.hidden) throw new Error('Fictional person details did not open');
+          detail.scrollIntoView();
+        })()`
+      });
+      await capture(shots, output);
       return;
     }
     const triage = preview('triage.html');

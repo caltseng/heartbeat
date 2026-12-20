@@ -72,7 +72,7 @@ After preview changes, regenerate and review `docs/assets/screenshots/`:
 npm run docs:screenshots
 ```
 
-Capture Connections at 1440x900 and 390x844 separately:
+Capture the page and Connections at 1440x900 and 390x844, plus mobile selection:
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
