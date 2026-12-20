@@ -43,7 +43,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
       ...activities.map(row => PLATFORMS[row.platform])])];
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
     return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, activityDetail, sources, household,
-      connection: connectionsByContact?.get(contact.sourceKey) ?? (nodes.length === 1 ? nodes[0].id : null),
+      connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
       photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [] };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||

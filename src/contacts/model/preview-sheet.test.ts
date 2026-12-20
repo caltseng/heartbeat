@@ -176,6 +176,34 @@ test('reviewed Sheet anchors without current address evidence retain stable iden
   assert.equal(anchored.editKey, contacts[0].sourceKey);
 });
 
+test('exact phone contacts can join a matching source name, but different household contacts stay separate', () => {
+  const contacts = project().contacts;
+  contacts[0].displayName = 'Synthetic Person';
+  contacts[0].addresses.push({ type: 'phone', value: '+12025550100' });
+  const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: [] });
+  const observations = {
+    period: { end: now, timeZone: 'UTC' },
+    threads: [{ threadUiId: 'direct', kind: 'direct', participants: [{ phones: ['+12025550100'] }] }],
+    messages: [{ threadUiId: 'direct', inferredLocalDate: '2026-11-25', requestedWindowMembership: 'inferred-inside' }]
+  };
+  const muse = [{ source: 'messenger' as const, retrievedAt: now, records: [
+    { chatType: 'direct', reportedChatId: 'named', participants: [{ id: '10', name: 'Synthetic Person' }], reportedLatestSentAt: asOf }
+  ] }];
+  const build = () => connectionModel({ observations, contacts, muse, selfLinks });
+  const joined = build().nodes;
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].sheetContactKey, contacts[0].sourceKey);
+  assert.deepEqual(joined[0].platforms.sort(), ['messages', 'messenger']);
+  contacts[1].displayName = contacts[0].displayName;
+  contacts[1].addresses.push({ type: 'phone', value: '+12025550101' });
+  muse[0].records.push({ chatType: 'direct', reportedChatId: 'other', participants: [{ id: '11', name: '+12025550101' }],
+    reportedLatestSentAt: asOf });
+  const separate = build().nodes;
+  assert.equal(separate.length, 3);
+  assert.deepEqual(separate.map(node => node.sheetContactKey).filter(Boolean).sort(),
+    [contacts[0].sourceKey, contacts[1].sourceKey].sort());
+});
+
 test('GroupMe people links bind only an exact reviewed user ID to a Sheet contact, across its DM and groups', () => {
   const contacts = project().contacts;
   contacts[0].addresses = [];

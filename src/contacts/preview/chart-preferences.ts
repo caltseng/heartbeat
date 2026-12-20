@@ -1,4 +1,4 @@
-import { comparableName, displayNaming, emailKey } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, mailboxKey } from '../core/identity.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { automatedAddress, exactAddressOwners } from '../model/connection-identity.ts';
@@ -24,7 +24,8 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
   const contactKeys = new Set(snapshot.contacts.map(contact => contact.sourceKey));
   const graphBases = new Map<string, BusinessBasis | 'person'>();
   const aliases = new Map<string, Set<string>>();
-  const owners = exactAddressOwners(snapshot.contacts);
+  const contactEmailKey = snapshot.sheet ? mailboxKey : emailKey;
+  const owners = exactAddressOwners(snapshot.contacts, contactEmailKey);
   const addressesByContact = new Map<string, string[]>();
   if (snapshot.source === 'google-contacts') for (const [address, keys] of owners) {
     if (keys.size !== 1) continue;
@@ -43,7 +44,7 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     !chat.memberDatesUnknown && chat.membersKnown !== false && chat.members.length === 1).map(chat => chat.id));
   const contactByChat = new Map(graph.exactContactKeysByChat);
   for (const [address, chat] of graph.gmailDirect?.chats ?? []) {
-    const keys = owners.get(`email:${emailKey(address)}`);
+    const keys = owners.get(`email:${contactEmailKey(address)}`);
     if (keys?.size === 1 && !contactByChat.has(chat)) contactByChat.set(chat, [...keys][0]);
   }
   const direct = new Set<string>();

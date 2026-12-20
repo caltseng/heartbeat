@@ -37,7 +37,7 @@ type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string
 interface LinkRejection { person: string; contact: string }
 interface PeopleLinks { people: { displayName: string; members: PersonMember[]; carriedLegacy?: true }[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string | null; sheetIdentityFingerprint?: string;
-  reviewEvidenceDigest?: string; rejections?: LinkRejection[] }
+  reviewEvidenceDigest?: string; rejections?: LinkRejection[]; mailboxReviewRefs?: string[] }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
@@ -55,6 +55,7 @@ interface GraphNode {
   editKey?: string;
   businessTag?: string;
   sheetContactKey?: string;
+  inferredSheetLink?: true;
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   business?: 'contacts' | 'rule' | 'automated' | 'name-guess';
@@ -77,6 +78,7 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface MessagesProjection { dated: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
+  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string> };
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
   addressNames?: Map<string, string>;
@@ -108,6 +110,8 @@ interface ConnectionOptions {
   memberLinks?: MessagesMemberLinks | null;
   participantIdentities?: ParticipantIdentities | null;
   collectLinkEvidence?: boolean;
+  mailboxReviewRefs?: ReadonlySet<string>;
+  exactIdentitiesOnly?: boolean;
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,

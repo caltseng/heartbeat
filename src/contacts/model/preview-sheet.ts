@@ -2,6 +2,7 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, observedAddress } from './connection-identity.ts';
+import { mailboxKey } from '../core/identity.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -135,7 +136,8 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     'The reviewed Sheet must be from the same spreadsheet and tab.', 'stale_sheet_review');
   const prior = new Map(before.contacts.map(contact => [contact.sourceKey, contact]));
   const current = new Map(after.contacts.map(contact => [contact.sourceKey, contact]));
-  const oldOwners = exactAddressOwners(before.contacts), newOwners = exactAddressOwners(after.contacts);
+  const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
+  const oldLiteralOwners = exactAddressOwners(before.contacts), newLiteralOwners = exactAddressOwners(after.contacts);
   const row = (entry: PreviewContact) => ({ ...entry.sheet.fields, [FRIENDSHIP_TAGS_COLUMN]: entry.sheet.friendshipTags });
   const edited = after.contacts.filter(contact => {
     const previous = prior.get(contact.sourceKey);
@@ -150,20 +152,42 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     const owners = newOwners.get(address);
     return owners?.size === 1 && owners.has(sourceKey);
   };
+  const retainsMemberAddress = (sourceKey: string, value: string | null) => {
+    const address = observedAddress(value, mailboxKey);
+    const before = oldOwners.get(address), after = newOwners.get(address);
+    if (before?.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);
+    if (before?.has(sourceKey)) {
+      const literal = observedAddress(value), prior = oldLiteralOwners.get(literal);
+      if (prior?.size === 1 && prior.has(sourceKey) && !supportsAddress(sourceKey, address)) {
+        const current = newLiteralOwners.get(literal);
+        if (current?.size !== 1 || !current.has(sourceKey)) return false;
+      }
+      if (after && before.size === after.size && [...before].every(key => after.has(key))) return true;
+    }
+    return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey);
+  };
   function supportsContact(sourceKey: string, alias = false) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
-    const keys = previous.addresses.map(({ type, value }) => ({ type, key: observedAddress(value) }))
-      .filter(({ type, key }) => key?.startsWith(`${type}:`) && oldOwners.get(key)?.size === 1);
-    for (const { type, key } of keys) {
-      const owners = newOwners.get(key);
+    let supported = previous.displayName === next.displayName;
+    for (const { type, value } of previous.addresses) {
+      const key = observedAddress(value, mailboxKey);
+      if (!key?.startsWith(`${type}:`)) continue;
+      let owners = newOwners.get(key);
+      if (oldOwners.get(key)?.size !== 1) {
+        // An already shared mailbox may still have supported a legacy review at its literal spelling.
+        const literal = observedAddress(value);
+        if (type !== 'email' || oldLiteralOwners.get(literal)?.size !== 1) continue;
+        if (!supportsAddress(sourceKey, key)) owners = newLiteralOwners.get(literal);
+      }
       requireValue(!alias || !owners?.has(sourceKey) || owners.size === 1,
         `A reviewed Sheet alias conflicts with a newly duplicated ${type === 'email' ? 'email address' : 'phone number'}.`,
         'sheet_alias_conflict');
+      if (owners?.size !== 1 || !owners.has(sourceKey)) supported = false;
     }
-    return previous.displayName === next.displayName && keys.every(({ key }) => supportsAddress(sourceKey, key));
+    return supported;
   }
-  return { receipt, prior, current, oldOwners, newOwners, supportsAddress, supportsContact };
+  return { receipt, prior, current, retainsMemberAddress, supportsContact };
 }
 
 export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {
