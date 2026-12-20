@@ -601,7 +601,9 @@ test('native GroupMe check reports all name repairs and the protected import ret
   assert.deepEqual(fs.readdirSync(output), []);
   const original = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: raw, self: { nativeIds: ['11'] } }]);
   const originalCheck = await rehearseNativeMetaCheck(original.requestFile, probes(), NOW);
-  assert.deepEqual(originalCheck.sources, [rawCheck.report]);
+  const { skippedEntries, ...rawShape } = rawCheck.report;
+  assert.deepEqual(skippedEntries, {});
+  assert.deepEqual(originalCheck.sources, [rawShape]);
   assert.deepEqual(fs.readdirSync(original.outputRoot), []);
 
   const { report, exitCode } = slimGroupMeExport([input], output);
