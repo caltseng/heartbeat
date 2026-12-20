@@ -3,6 +3,7 @@ import path from 'node:path';
 import { array, object, text, requireValue, hash, decodeJSON, isDigest, readPrivateFile, manualOutputLocation,
   publish, runCLI, flagPairs, errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { isGroupTagDrafts } from '../model/group-tag-drafts.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, isLegacyChristianStatus, parseChristianStatus,
   parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
@@ -112,11 +113,15 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
   requireValue(changesBytes.length <= MAX_BYTES, 'Tag changes exceed the 10 MB limit.');
   const value = decodeJSON(changesBytes, 'Friendship tag changes');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'sheetInputDigest', 'lastEditedAt',
-    'changes', 'completedContactIds'], 'Friendship tag changes');
+    'changes', 'completedContactIds', 'groupTagging'], 'Friendship tag changes');
   requireValue([1, 2, 3].includes(value.schemaVersion) && value.kind === CHANGES_KIND && isDigest(value.sheetInputDigest),
     'Invalid friendship tag changes.');
   requireSameTarget(value, table, 'Tag changes');
   const changes = array(value.changes, 'Friendship tag changes');
+  if (value.groupTagging !== undefined) {
+    requireValue(table.idColumn === 'Contact ID' && isGroupTagDrafts(value.groupTagging), 'Invalid local group tag drafts.');
+    requireValue(changes.length, 'Chart tags and remembered groups are local; this file has no Sheet changes to apply.');
+  }
   if (value.completedContactIds !== undefined) {
     const completed = array(value.completedContactIds, 'Completed reviews').map(id => text(id, 'Reviewed Contact ID'));
     requireValue(table.idColumn === 'Contact ID' && completed.length <= MAX_CHANGES &&

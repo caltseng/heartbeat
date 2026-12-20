@@ -6,6 +6,7 @@ import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from 
 import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
+import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -24,6 +25,7 @@ const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
+${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
 const groupOnly=${groupOnly.toString()};
@@ -41,6 +43,7 @@ const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.co
 const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
+const tagMembers=document.getElementById('connection-tag-members');
 const summary=document.getElementById('connection-summary'),content=document.getElementById('connection-content');
 const about=document.getElementById('connection-about'),personStatus=document.getElementById('connection-action-status');
 ${review ? `const link=document.getElementById('link-person'),linkablePeople=new Set(link.dataset.people.split(' '));` : ''}
@@ -238,6 +241,8 @@ sources.replaceChildren();tags.replaceChildren();
 for(const {platform,label} of icons){
 if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platform)))pill(sources,label,sourceIcon(platform));}
 for(const tag of person?.tags??[])pill(tags,tag);
+const route=groupTagChart?.routes.get(n.groupChat);
+if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
@@ -251,6 +256,11 @@ dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
 detail.hidden=false;empty.hidden=true;
 const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
+if(groupTagChart&&!n.groupChat&&!bizNow(n)){
+try{const local=groupTagChart.tags(n.connectionIds??[n.id]);
+for(const tag of local.explicit) pill(tags,tag);
+for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.title='Inherited from '+via.join(', ');}}
+catch{personStatus.textContent='Saved chart tags could not be read.';}}
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
 link.hidden=bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
@@ -297,6 +307,9 @@ gc.unlinkedMembers+(gc.unlinkedMembers===1?' observed member is':' observed memb
 groupBack.addEventListener('click',()=>{const previous=member;member=null;paint();
 const button=[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===previous);
 (button||name).focus();});
+if(groupTagChart){
+window.addEventListener('storage',e=>{if(e.key===groupTagChart.scope||e.key===null)paint();});
+window.addEventListener('pageshow',e=>{if(e.persisted)paint();});}
 const checks=[...document.querySelectorAll('[data-platform-filter]')],search=document.getElementById('connection-search'),showBiz=document.getElementById('business-filter');
 const showOlder=document.getElementById('older-filter'),olderNote=document.getElementById('older-note');
 const OLDER_KEY='heartbeat.showOlderContacts.v1';
@@ -714,7 +727,7 @@ ${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices f
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
 
-function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = ''): string {
+function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = '', groupTagging = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
   const platforms = (Object.keys(PLATFORMS) as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
@@ -755,6 +768,7 @@ ${reviewLink}
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
 <p id="connection-member-count" class="muted" hidden></p>
+${groupTagging ? '<a id="connection-tag-members" href="triage.html" hidden>Tag members</a>' : ''}
 <ul id="connection-members" aria-label="Listed group members" hidden></ul>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div></div>
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
