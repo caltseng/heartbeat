@@ -194,6 +194,7 @@ test('checking an interrupted household creation waits for the write, rejects a 
     assert.deepEqual(await checking, { status: 200, body: { checked: true } });
     const delayed = await call('POST', commit, { generation: late, ...form, edit: editRequest });
     assert.equal(delayed.body.state, 'conflict');
+    assert.equal(delayed.body.notWritten, true);
     assert.match(delayed.body.message, /not sent/);
     // The browser never saw the first result and retries the same draft with a fresh generation.
     const replay = async (edit: typeof editRequest, id = creationId) => {
@@ -208,6 +209,7 @@ test('checking an interrupted household creation waits for the write, rejects a 
     assert.equal(revised.household.id, recovered.household.id, 'show the saved row rather than adding another');
     const reopened = await replay({ ...editRequest, name: 'Reopened draft' }, '33333333-3333-4333-8333-333333333333');
     assert.equal(reopened.state, 'conflict');
+    assert.equal(reopened.notWritten, true);
     assert.match(reopened.message, /already has a household/);
     assert.deepEqual(reopened.household, recovered.household, 'a different form cannot replace the contact’s membership');
     assert.equal(sheet.tabs.get(TAB).values[3][7], recovered.household.id);

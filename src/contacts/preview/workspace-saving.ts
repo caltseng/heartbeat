@@ -97,6 +97,9 @@ window.heartbeatSaving={
     finally{
       try{
         if(result?.state==='saved'){localStorage.removeItem(key);localStorage.removeItem(reviewedHouseholds);}
+        else if(result?.state==='conflict'&&result.notWritten===true){
+          localStorage.setItem(reviewedHouseholds,'1');localStorage.removeItem(key);
+        }
         else if(result?.state)localStorage.setItem(key,'pending');
       }catch{householdProblem='This browser could not update the household save warning.';}
       activeHousehold=null;render();

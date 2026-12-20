@@ -692,7 +692,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const table = readHouseholdTable();
     const plan = planHousehold(edit, values, table, { newId: `hh-${form?.id ?? crypto.randomBytes(6).toString('base64url')}`,
       newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows, openingContact: form?.openingContact });
-    if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message, household: plan.current && shown(plan.current) };
+    if (plan.kind === 'conflict')
+      return { state: 'conflict', notWritten: true, message: plan.message, household: plan.current && shown(plan.current) };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', household: null };
     const sheetIds = { selected: sheetId, households: plan.addSheet?.sheetId ?? table?.sheetId };
@@ -891,7 +892,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       },
       '/v1/households/commit': async body => {
         const request = body as { generation?: unknown; creationId?: unknown; openingContact?: unknown; edit?: unknown } | null;
-        if (request?.generation !== householdGeneration) return { state: 'conflict',
+        if (request?.generation !== householdGeneration) return { state: 'conflict', notWritten: true,
           message: 'The helper restarted or another household action came first. This edit was not sent.' };
         const { creationId, openingContact } = request;
         requireValue(typeof creationId === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(creationId),

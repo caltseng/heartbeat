@@ -194,7 +194,7 @@ householdForm.onsubmit=async event=>{
  const formId=householdFormId;
  if(savingHousehold||!formId)return;
  const person=householdFor;
- let confirmed=false;
+ let confirmed=false,notWritten=false;
  savingHousehold=householdSave.disabled=householdCancel.disabled=true;
  householdStatus.textContent='Saving to your Sheet…';legacyHouseholdStatus();
  try{
@@ -211,6 +211,7 @@ householdForm.onsubmit=async event=>{
     generation:ready.generation,creationId:formId,openingContact:person,edit:body}));
   }else result=await helperCall('/v1/households',body);
   confirmed=result.state==='saved';
+  notWritten=result.state==='conflict'&&result.notWritten===true;
   if(householdFormId!==formId)return;
   householdStatus.textContent=confirmed?'Saved to your Sheet and read back.':result.message;
   if(result.household&&(result.household.members.includes(person)||result.state!=='saved'))shownHousehold=result.household;
@@ -224,7 +225,7 @@ householdForm.onsubmit=async event=>{
  }catch(error){if(householdFormId===formId)householdStatus.textContent=error.message;}
  finally{
   savingHousehold=householdSave.disabled=householdCancel.disabled=false;
-  householdFailed=!confirmed;legacyHouseholdStatus();
+  householdFailed=!confirmed&&!notWritten;legacyHouseholdStatus();
   if(confirmed)void sheetStatus(householdFor!==person);
  }
 };

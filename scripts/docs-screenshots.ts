@@ -232,7 +232,8 @@ export class Browser {
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
 type OpenPageOptions = { offline?: boolean; init?: string; deviceScale?: number };
 type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
-  clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean };
+  clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean;
+  afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -285,6 +286,7 @@ async function capture(shots: Shot[], output: string) {
         fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
         process.stdout.write(`Captured ${region.file}\n`);
       }
+      await shot.afterCapture?.(browser, sessionId);
       await browser.send('Target.closeTarget', { targetId });
     }
   });
@@ -1252,7 +1254,7 @@ async function captureHelper(output: string) {
         if(form.hidden||input.value!=='A newer draft'||$('.app-household-status').textContent)
           throw Error('An old save response changed the newer form for the same person');
         window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
-          state:'conflict',message:'This person already has a household. Review it before applying your draft.',
+          state:'conflict',notWritten:true,message:'This person already has a household. Review it before applying your draft.',
           household:{id:'hh-'+firstId,name:'New household',notes:'',members:['c-priya']}
         })):originalFetch.call(window,url,options);
         form.requestSubmit();
@@ -1261,32 +1263,49 @@ async function captureHelper(output: string) {
           form.querySelector('[type=submit]').textContent.trim()!=='Apply draft')
           throw Error('The newer draft did not show the saved household for review');
         window.fetch=originalFetch;
-        (await wait('#workspace-save-ack')).click();
-        await until(()=>label.textContent==='No changes waiting','Clear reviewed household warning');
+        if(!$('#workspace-save-ack').hidden||label.textContent!=='No changes waiting')
+          throw Error('A definite conflict still requires acknowledgment or reports a save');
+        select('Maya Rivera');(await wait('.app-household-edit')).click();
+        input.closest('.app-household-form').scrollIntoView({block:'nearest'});`),
+      { ...shot('people.html', 'household-conflict', width, height, `
+        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Priya Natarajan')).click();
+        (await wait('.app-household-edit')).click();
+        const input=await wait('.app-household-form input[name=name]'),originalFetch=window.fetch;
+        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
+          state:'conflict',notWritten:true,message:'This person already has a household. Review it before applying your draft.',
+          household:{id:'hh-fixture',name:'Existing household',notes:'Saturday afternoon.',members:['c-priya']}
+        })):originalFetch.call(window,url,options);
+        input.value='Household draft';input.form.requestSubmit();
+        await wait('.app-household-view strong');
+        input.form.scrollIntoView({block:'nearest'});
         let applied;
         window.fetch=(url,options)=>{
           if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
           applied=JSON.parse(options.body).edit;
           return Promise.resolve(Response.json({state:'saved',household:{...applied,id:applied.householdId}}));
         };
-        form.requestSubmit();
-        await wait('.app-household-edit');
-        if(applied.householdId!=='hh-'+firstId||applied.before.name!=='New household'||applied.name!=='A newer draft')
-          throw Error('Apply draft did not target the reviewed household');
-        window.fetch=originalFetch;
-        select('Maya Rivera');(await wait('.app-household-edit')).click();
-        input.closest('.app-household-form').scrollIntoView({block:'nearest'});`),
-      shot('people.html', 'household-conflict', width, height, `
-        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Priya Natarajan')).click();
-        (await wait('.app-household-edit')).click();
-        const input=await wait('.app-household-form input[name=name]'),originalFetch=window.fetch;
-        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
-          state:'conflict',message:'This person already has a household. Review it before applying your draft.',
-          household:{id:'hh-fixture',name:'Existing household',notes:'Saturday afternoon.',members:['c-priya']}
-        })):originalFetch.call(window,url,options);
-        input.value='Household draft';input.form.requestSubmit();
-        await wait('.app-household-view strong');
-        input.closest('.app-household-form').scrollIntoView({block:'nearest'});`)
+        window.verifyHouseholdApply=async()=>{
+          await wait('.app-household-edit');
+          if(applied?.householdId!=='hh-fixture'||applied.before.name!=='Existing household'||applied.name!=='Household draft')
+            throw Error('Apply draft did not target the reviewed household');
+        };`),
+        afterCapture: async (browser: Browser, sessionId: string) => {
+          const point = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+            const button = document.querySelector('.app-household-form [type=submit]');
+            if (button.disabled || button.textContent.trim() !== 'Apply draft') throw Error('Apply draft is not available');
+            button.scrollIntoView({ block: 'center' });
+            const rect = button.getBoundingClientRect();
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          })()` }, sessionId);
+          if (point.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(point.exceptionDetails)}`);
+          for (const type of ['mousePressed', 'mouseReleased'])
+            await browser.send('Input.dispatchMouseEvent', { type, ...point.result.value, button: 'left', clickCount: 1 }, sessionId);
+          const result = await browser.send('Runtime.evaluate', {
+            expression: 'window.verifyHouseholdApply()', awaitPromise: true
+          }, sessionId);
+          if (result.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(result.exceptionDetails)}`);
+        }
+      }
     ]), output);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
