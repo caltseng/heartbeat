@@ -21,7 +21,7 @@ For Sheet contacts, sidebar **Tag** opens **Quick tag**. Bookmarks still work:
 
 Recent direct contacts appear before shared-chat contacts and people with no known activity.
 
-Keyboard: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
+Open **Keyboard shortcuts** to see the available keys: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
 **C** Christian, **B** Business, **J**/**K** next and previous, **S** skip,
 **D** Done, **H** tag household too.
 
@@ -35,7 +35,8 @@ person's tags. **Find a tag** reaches beyond the number shortcuts.
 Review household offers and Christian defaults before moving on.
 
 **Done** (Space, Enter or swipe left), **Skip** (S or swipe right) and
-**Undo (Z)** also work. The recap shows changes and lets you **Keep going**.
+**Undo (Z)** also work. Undo sits above the card next to the latest action.
+Open **Keyboard shortcuts** for the full list. The recap shows changes and lets you **Keep going**.
 
 Both tabs share drafts and Undo. Open the Sheet status for setup, approval or
 retry instructions. Tag rechecks the helper when you return to the window.

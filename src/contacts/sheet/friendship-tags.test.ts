@@ -764,7 +764,7 @@ frame.onload=async()=>{
    const first={[id]:bridge.pending(200).keys[id]};
    checks.sendsOnlyAfterMarker=bridge.begin(first);
    bridge.settle([{contactId:id,state:'retry',notWritten:true,message:'Receipt could not be saved.'}],first);
-   click('tag-toast-undo');key('z');
+   click('quick-undo');key('z');
    checks.knownNoWriteAllowsUndo=name()==='Extra 08'&&localTags(id)===undefined;
    key('1');key('c');key('Enter');click('quick-stop');
    const eligible=bridge.pending(200),beforeSave=notified;

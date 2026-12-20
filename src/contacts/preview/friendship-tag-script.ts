@@ -1027,8 +1027,8 @@ const li=(current!==null&&cardOf(current))||cardOf(h.id),el=(li&&li.querySelecto
 el.focus({preventScroll:true});
 // Only a card no longer on screen (a new page, or one past the edge) is brought into view, by the smallest scroll.
 const r=el.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)el.scrollIntoView({block:'nearest'});}
-function showUndo(message,action,onUndo=()=>undoContact(undefined,action)){
-clearTimeout(toastTimer);toastAction=action;toastUndo=onUndo;
+function showUndo(message,action){
+clearTimeout(toastTimer);toastAction=action;toastUndo=()=>undoContact(undefined,action);
 $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){

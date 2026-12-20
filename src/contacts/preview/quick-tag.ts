@@ -44,8 +44,9 @@ const QUICK_TAG_STYLE = `
 .quick-controls .tag-button[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
 .quick-controls :is(.primary,.ui-primary){margin-inline-start:auto}
 .quick-links{display:inline-flex;align-items:center;min-height:var(--control);padding:var(--space-1) var(--space-2)}
-#quick-undo{margin-top:var(--space-2)}
-#quick-message{min-height:1.5em;color:var(--accent)}
+.quick-feedback{display:flex;align-items:center;gap:var(--space-3);margin-bottom:var(--space-3)}
+#quick-undo{flex:none}
+#quick-message{margin:0;min-width:0;color:var(--accent)}
 `;
 
 function quickTagPanel(faith: boolean): string {
@@ -55,6 +56,8 @@ function quickTagPanel(faith: boolean): string {
 ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="random">Random 10</option></select></div>
 <p id="quick-progress" class="muted"></p></div>
 <p id="quick-sync-last" role="status" hidden></p>
+<div class="quick-feedback"><button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z" disabled>${icon('undo')}</button>
+<p id="quick-message" role="status"></p></div>
 <div class="quick-deck">
 <article id="quick-card" class="quick-card card" aria-labelledby="quick-name" hidden>
 <div class="quick-person"><span id="quick-avatar" class="ui-avatar" aria-hidden="true"></span>
@@ -74,8 +77,9 @@ aria-controls="quick-chips"></div>
 <button class="tag-button" type="button" id="quick-stop">Finish round</button></div>
 <div id="quick-details" class="quick-details"></div>
 ${faith ? '<p id="quick-sheet-mode" class="muted" role="status"></p>' : ''}
-<p class="muted">Pick a tag to move on. Pick another quickly to add it too. 1–9 and Shift+1–9 tags · R repeat · A accept suggestions ·
-${faith ? 'C Christian · ' : ''}B Business · D, Space or Enter Done · S Skip · H household. Swipe left for Done, right to skip.</p></article></div>
+<p class="muted">Pick a tag to move on. Pick another quickly to add it too. Swipe left for Done, right to skip.</p>
+<details class="tag-shortcuts"><summary>Keyboard shortcuts</summary>
+<p class="muted">1–9 and Shift+1–9 tags · R repeat · A accept suggestions · ${faith ? 'C Christian · ' : ''}B Business · D, Space or Enter Done · S Skip · H household · Z Undo.</p></details></article></div>
 <div id="quick-recap" class="card" hidden><h2 id="quick-finish" tabindex="-1">Round recap</h2><p id="quick-summary"></p>
 <ul id="quick-changes" aria-label="Tag changes by person"></ul>
 <div class="quick-controls">
@@ -86,8 +90,6 @@ ${faith ? `<button class="tag-button primary" type="button" id="quick-save">Prep
 <a class="quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in All tags</a>` : ''}
 </div>
 <p id="quick-sync-message" role="status"></p><ul id="quick-sync-cards" aria-label="Sheet save status by contact"></ul></div>
-<div class="quick-controls"><button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z">${icon('undo')}</button></div>
-<p id="quick-message" role="status"></p>
 </section>`;
 }
 
@@ -404,9 +406,8 @@ if(!action){message(statusMessage);return;}
 edited.add(id);
 if(action.kind==='draft'){
 historyQuick.push({u:action,restore:()=>undoEdit(action)});
-drawQuick();message(statusMessage);showUndo('Tags drafted.',action,undoQuick);return;}
-complete(id,action.restoreBusiness?'business':'next',action);
-showUndo('Marked done.',action,undoQuick);}
+drawQuick();message(statusMessage);return;}
+complete(id,action.restoreBusiness?'business':'next',action);}
 function quickHousehold(){
 if(swipeCard.hidden)return;
 cancelCombo();
@@ -415,12 +416,10 @@ const result=tagHousehold();
 if(!result){drawQuick();return;}
 for(const id of result.ids)edited.add(id);
 if(result.action)historyQuick.push({u:result.action,restore:()=>undoEdit(result.action)});
-drawQuick(true);message(result.text.trim());
-if(result.action)showUndo(result.text.trim(),result.action,undoQuick);}
+drawQuick(true);message(result.text.trim());}
 function undoQuick(){
 cancelCombo();ghost?.remove();
 pruneHistory();const entry=historyQuick.at(-1),result=entry?.restore();if(!result)return;
-if(entry.u===toastAction)hideUndo();
 historyQuick.pop();drawQuick(true);message('Undone.');}
 function openSheetSaving(){
 const sheet=$('tag-sheet-saving');if(!sheet)return;
@@ -502,9 +501,9 @@ else if(key==='b')choose('business');
 else if(key==='s')choose('skip');
 else if(key==='r'&&!$('quick-repeat').disabled)choose('repeat');
 else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
-else if(key==='d'||(key===' '||key==='enter')&&!e.target.closest('a,button'))choose('done');
+else if(key==='d'||(key===' '||key==='enter')&&!e.target.closest('a,button,summary'))choose('done');
 else return;e.preventDefault();});
-swipeCard.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&e.isPrimary&&!e.target.closest('button,input,label,a'))
+swipeCard.addEventListener('pointerdown',e=>{if(e.pointerType==='touch'&&e.isPrimary&&!e.target.closest('button,input,label,a,summary'))
 gesture={id:e.pointerId,x:e.clientX,y:e.clientY};});
 swipeCard.addEventListener('pointercancel',()=>{gesture=null;});
 swipeCard.addEventListener('pointerup',e=>{if(gesture?.id!==e.pointerId)return;

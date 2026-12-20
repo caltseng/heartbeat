@@ -387,6 +387,22 @@ const TRIAGE_SCRIPT = `(async () => {
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
 })()`;
 
+const CHECK_QUICK_UNDO = `(() => {
+  const undo = $('quick-undo');
+  if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
+    throw new Error('Quick tag did not advance with a single Undo action beside its feedback.');
+  }
+  const y = scrollY;
+  for (const button of [undo, $('quick-done')]) {
+    button.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const { x, y, width, height } = button.getBoundingClientRect();
+    if (width < 44 || height < 44 || !button.contains(document.elementFromPoint(x + width / 2, y + height / 2))) {
+      throw new Error(button.id + ' is clipped or covered at ' + innerWidth + 'px.');
+    }
+  }
+  scrollTo(0, y);
+})();`;
+
 const QUICK_TAG_SCREENSHOT = `(async () => {
   const $ = id => document.getElementById(id);
   await new Promise(resolve => {
@@ -400,6 +416,8 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   };
   choose('Climbing gym');
   $('quick-done').click();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  ${CHECK_QUICK_UNDO}
   document.activeElement?.blur();
   scrollTo(0, 0);
 })()`;
@@ -505,11 +523,19 @@ function tagPolishShots(page: string): Shot[] {
   `;
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json([target.spreadsheetId, target.selectedTab]);
   const scenarios: [name: string, setup: string, focus?: string, init?: string][] = [
-    ['tag-quick', quick],
+    ['tag-quick', `${quick}
+      const shortcuts = $('quick-card').querySelector('.tag-shortcuts');
+      const summary = shortcuts.querySelector('summary');
+      summary.focus();
+      if (shortcuts.open || !summary.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))) {
+        throw new Error('Quick tag intercepts the keyboard shortcut disclosure.');
+      }
+      summary.click();
+      if (!shortcuts.open) throw new Error('Quick tag shortcuts did not open.');
+      summary.click();
+    `],
     ['tag-quick-actions', quick, '#quick-done'],
-    ['tag-quick-undo', `${complete}
-      if ($('quick-card').hidden || $('tag-toast').hidden) throw new Error('Missing Quick tag Undo after advancing.');
-    `, '#quick-done'],
+    ['tag-quick-undo', complete, '#quick-done'],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -667,6 +693,7 @@ function tagPolishShots(page: string): Shot[] {
       };
       ${setup}
       await new Promise(resolve => setTimeout(resolve, 200));
+      ${name === 'tag-quick-undo' ? CHECK_QUICK_UNDO : ''}
       if (!['tag-tab-focus', 'tag-group-return'].includes(${json(name)})) document.activeElement?.blur();
       scrollTo(0, 0);
       const selector = ${json(focus ?? '')};
