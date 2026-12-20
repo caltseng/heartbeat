@@ -1,6 +1,7 @@
 import { escape } from '../core/lib.ts';
 import { isTimeZone } from '../core/period.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
+import { IMPORT_GUIDE, IMPORT_INTRO } from './import-guide.ts';
 
 // One relative-age phrase, shared verbatim by the build (Node) and the browser so both say the same thing.
 const RELATIVE_AGE_SOURCE = `function relativeAge(ms,suffix){
@@ -91,7 +92,8 @@ function sourceIcon(family: FreshnessSource['family']): string {
 }
 
 const knownTimes = (source: FreshnessSource) => (source.retrievals ?? [source])
-  .flatMap(row => row.retrievedAt ? [row.retrievedAt] : []).sort((a, b) => Date.parse(a) - Date.parse(b));
+  .flatMap(row => row.retrievedAt && Number.isFinite(Date.parse(row.retrievedAt)) ? [row.retrievedAt] : [])
+  .sort((a, b) => Date.parse(a) - Date.parse(b));
 
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
   const times = sources.flatMap(knownTimes).sort((a, b) => Date.parse(a) - Date.parse(b));
@@ -125,7 +127,45 @@ function freshnessCards(sources: FreshnessSource[], builtAt: string, timeZone: s
   }).join('');
 }
 
+function importSourceSection(sources: FreshnessSource[], builtAt: string, timeZone: string, notes?: Record<string, string>): string {
+  const family = (source: FreshnessSource) => source.viaMuse ? 'muse' : source.family;
+  const guideIds = new Set(IMPORT_GUIDE.map(guide => guide.id));
+  const cards = IMPORT_GUIDE.map(guide => {
+    const evidence = sources.filter(source => family(source) === guide.id);
+    const usable = evidence.filter(source => source.usable !== false);
+    const latest = usable.flatMap(knownTimes).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+    const complete = usable.length > 0 && usable.length === evidence.length &&
+      usable.every(source => source.coverage.completeness === 'complete');
+    const status = !usable.length ? 'Missing' : complete ? 'Complete' : 'Partial';
+    const gap = !usable.length ? (evidence.length ? 'No saved import could be used.' : 'No import is saved for this source.') :
+      complete ? 'Nothing is known to be missing within the recorded period.' : guide.gap;
+    const iconFamily = guide.id === 'muse' ? 'other' : guide.id;
+    return `<article class="fresh-card${latest ? '' : ' unknown'}" id="source-${guide.id}" aria-labelledby="source-${guide.id}-title">
+<h3 id="source-${guide.id}-title">${sourceIcon(iconFamily)}<span>${escape(guide.name)}</span></h3>
+<p>${escape(guide.contribution)}</p>
+<p class="fresh-when">${latest ? `Last updated <time datetime="${escape(latest)}">${escape(formatDay(latest, timeZone))}</time>` :
+    usable.length ? 'Last updated: Unknown' : 'Never imported'}</p>
+<p class="fresh-card-status"><strong>${status}</strong></p><p>${escape(gap)}</p>
+<ol class="import-steps">${guide.steps.map(step => `<li>${escape(step).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('')}</ol>
+${evidence.length ? `<details><summary>Technical details</summary>${evidence.map(source => {
+      const rows = source.retrievals ?? [source];
+      return `${source.retrievals ? `<small>${escape(source.label)}</small>` : ''}<ul class="lineage">${rows.map(row => `<li>${escape(row.label)}: ${row.retrievedAt ?
+        `${escape(formatInstant(row.retrievedAt, timeZone))} (${ageSpan(row.retrievedAt, builtAt)})` :
+        'retrieval date unknown'}</li>`).join('')}</ul>
+<small>Coverage window: ${escape(source.coverage.start ? formatInstant(source.coverage.start, timeZone) : 'Unknown')} to ${escape(source.coverage.end ? formatInstant(source.coverage.end, timeZone) : 'Unknown')} (end exclusive)</small>
+<small>${escape(source.coverage.basis)}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</small>`;
+    }).join('')}</details>` : ''}</article>`;
+  }).join('');
+  const other = sources.filter(source => !guideIds.has(family(source)));
+  return `<section class="panel" id="data-sources"><h2>Import by source</h2>
+<p>${escape(IMPORT_INTRO)} <a href="https://github.com/caltseng/heartbeat/blob/main/docs/import-data.md">Read the import guide</a>.</p>
+<div class="fresh-grid">${cards}</div>
+${other.length ? `<details><summary>Technical details: other saved sources</summary><div class="fresh-grid">${freshnessCards(other, builtAt, timeZone, notes)}</div></details>` : ''}
+</section>`;
+}
+
 const FRESHNESS_STYLE = `.fresh-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:8px}
+.import-steps{padding-left:22px;overflow-wrap:anywhere}.import-steps li+li{margin-top:6px}
 .fresh-card .source-icon{width:26px;height:26px;flex:none}
 .fresh-card-status{display:flex;align-items:flex-start;gap:6px;font-size:var(--text-caption);line-height:1.35;color:#46524c;overflow-wrap:anywhere}
 .status-mark{display:inline-grid;place-items:center;flex:none;width:17px;height:17px;border:1px solid #9aa59e;border-radius:50%;font-weight:750;font-size:11px;line-height:1}
@@ -134,4 +174,4 @@ const FRESHNESS_STYLE = `.fresh-grid{display:grid;grid-template-columns:repeat(a
 .fresh-card-status{margin:10px 0 4px}.lineage{padding-left:18px;font-size:var(--text-small);overflow-wrap:anywhere}.fresh-card details small{overflow-wrap:anywhere}
 .fresh-card details{margin:12px 0 0}.fresh-card details>small{margin-top:5px}.fresh-card.unknown{border-color:#c7b895}`;
 
-export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatDay, formatInstant, relativeAge, freshnessSummary, freshnessCards, coverageWords };
+export { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, relativeAge, freshnessSummary, freshnessCards, coverageWords, importSourceSection };

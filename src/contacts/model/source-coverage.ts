@@ -13,6 +13,8 @@ interface FreshnessSource {
   round?: number;
   label: string;
   retrievedAt: string | null;
+  usable?: boolean;
+  viaMuse?: boolean;
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
@@ -50,7 +52,7 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
       `Google Messages (${observations.sourceGroups.length} separate snapshot sources)` : 'Google Messages',
       retrievedAt: observations.retrievedAt ?? null, asOf: observations.period.asOf,
       coverage: observations.coverage ?? unknown, ...(retrievals ? { retrievals } : {}) }] : []),
-    ...muse.map((source): FreshnessSource => ({ source: source.source, family: source.source,
+    ...muse.map((source): FreshnessSource => ({ source: source.source, family: source.source, viaMuse: true,
       label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
@@ -71,7 +73,7 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
 }
 
 // Family and round are presentation data, not part of the saved provenance.
-const sourceProvenance = ({ family, round, ...source }: FreshnessSource) => source;
+const sourceProvenance = ({ family, round, usable, viaMuse, ...source }: FreshnessSource) => source;
 
 export { dashboardSources, sourceProvenance };
 export type { FreshnessSource };
