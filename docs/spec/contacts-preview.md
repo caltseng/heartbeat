@@ -87,7 +87,7 @@ grid data and comments; writes need direct approval, read-back and reconciliatio
 ## Friendship tags
 
 **Quick tag** shares [triage drafts and Undo](contacts-identity-review.md#friendship-tags).
-Hints never assign tags or faith. Approve Sheet batches in the helper terminal.
+Hints never assign tags or faith.
 Cards add portrait, contacts, group chats, related tags and Sheet status.
 
 ## Saved People identity source and per-build review

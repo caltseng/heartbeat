@@ -212,7 +212,7 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 
 - Tags never drive identity joins or fingerprints. Missing columns work; malformed cells fail.
 - **Christian** (C) drafts `christian_status`. Legacy `christian` is checked;
-  others are unmarked. Use **Not marked Christian**. Separate storage protects
+  others are unmarked, not negative. Use **Not marked Christian**. Separate storage protects
   status from older editors. Identity, households, catalogues and proposals are independent.
 - **Business** (B) drafts an exact-contact choice; Done shares with Connections
   and reach-out. [Businesses](contacts-preview.md#businesses) cannot sync tags or status.
@@ -222,6 +222,8 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 - **Tag several at once** uses checkboxes or page-local Shift-click.
   **Apply to N** adds tags and optional Christian or Business with one Undo.
   **Clear** or leaving deselects.
+- **Tag household too** (H) offers an added tag to named members, listing those
+  skipped because they are tagged or Done. Undo reverts the batch.
 - **Groups** shows platform, observed count and activity. **Tag members** here
   or in Connections reviews exceptions before one undoable apply, excluding you,
   businesses, existing tags, unidentified members and unfinished reviews.
@@ -232,7 +234,7 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
   domains and North American area codes. Highlights never select. Number keys toggle;
   **A** accepts scores ≥75/100 and completes one undoable review. Area codes alone
   cannot qualify; parents stay implicit. Dismissals persist by tab/contact.
-  **Easiest first** sorts by suggestion, then recency. Rounds exclude businesses
+  **Easiest first** defaults to suggestion, then recency. Rounds exclude businesses
   and contacts lacking a name or usable address.
 - **Suggestion keywords** adds aliases, domains and area codes to catalogue names
   ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).

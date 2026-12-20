@@ -360,6 +360,46 @@ if(!names.length&&!p.sharedMore)return '';
 return names.length?'Group chats: '+names.join(', ')+(p.sharedMore?' +'+p.sharedMore+' more':''):
 p.sharedMore+' shared group chat'+(p.sharedMore===1?'':'s')+' without a name';};
 const householdMembers=p=>p.household?people.filter(o=>o.id!==p.id&&o.household===p.household):[];
+// After a tag is added to someone, offer it for the rest of their household. Nobody is tagged until the owner confirms;
+// members who already have the tag, or are Done, are skipped and listed.
+let householdOffer=null;
+function householdPlan(){
+const o=householdOffer,businesses=o&&businessIds(true);
+if(!businesses||businesses.has(o.id)||!effective(o.id).some(t=>tagKey(t)===tagKey(o.tag)))return null;
+const members=householdMembers(byId.get(o.id)).filter(m=>!businesses.has(m.id));
+if(!members.length)return null;
+const has=m=>effective(m.id).some(t=>tagKey(t)===tagKey(o.tag)),ids=list=>list.map(m=>m.id);
+return {tag:o.tag,todo:ids(members.filter(m=>!has(m)&&!done(m.id))),tagged:ids(members.filter(has)),
+reviewed:ids(members.filter(m=>!has(m)&&done(m.id)))};}
+function offerHousehold(id,tag,where){householdOffer={id,tag,where};if(!householdPlan())householdOffer=null;}
+const householdNames=ids=>ids.map(id=>byId.get(id).name||'Unnamed contact').join(', ');
+const householdSkipped=plan=>(plan.tagged.length?' Already tagged, skipped: '+householdNames(plan.tagged)+'.':'')+
+(plan.reviewed.length?' Done, skipped (reopen to change): '+householdNames(plan.reviewed)+'.':'');
+function fillHouseholdOffer(box,where,confirm,dismissed){
+const plan=householdOffer?.where===where?householdPlan():null,focused=box.contains(document.activeElement)?document.activeElement.dataset.role:null;
+box.replaceChildren();box.hidden=!plan;if(!plan)return;
+const line=(text,className)=>{const p=document.createElement('p');p.textContent=text;if(className)p.className=className;box.append(p);return p;};
+line(plan.todo.length?'Tag household too? Add '+plan.tag+' for '+householdNames(plan.todo)+'.':
+plan.reviewed.length?'No one else in this household to tag with '+plan.tag+'.':
+'Everyone else in this household already has '+plan.tag+'.').setAttribute('role','status');
+if(plan.tagged.length)line('Already tagged, skipped: '+householdNames(plan.tagged),'muted');
+if(plan.reviewed.length)line('Done, skipped (reopen to change): '+householdNames(plan.reviewed),'muted');
+const row=document.createElement('div'),button=(role,text,action)=>{const b=document.createElement('button');b.type='button';
+b.className='tag-button'+(role==='household-tag'?' primary':'');b.dataset.role=role;b.textContent=text;b.addEventListener('click',action);row.append(b);return b;};
+row.className='tag-actions';box.append(row);
+if(plan.todo.length)button('household-tag','Tag household too (H)',confirm).setAttribute('aria-keyshortcuts','H');
+button('household-dismiss','No thanks',()=>{householdOffer=null;box.hidden=true;box.replaceChildren();dismissed();});
+if(focused)row.querySelector('[data-role="'+focused+'"]')?.focus({preventScroll:true});}
+// Adds the offered tag to each remaining member in one undoable step; returns null when there is nothing to tag.
+function tagHousehold(){
+const plan=householdPlan();householdOffer=null;
+if(!plan||!plan.todo.length)return null;
+const start=undo.length,ids=[];let failed=0;
+for(const id of plan.todo)if(editCard(id,{add:[plan.tag]},true)==='saved')ids.push(id);else failed++;
+const actions=undo.splice(start),action=actions.length?{kind:'batch',id:ids[0],actions}:null;
+if(action)undo.push(action);
+return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
+(failed?' '+failed+' not tagged. '+statusMessage:'')+householdSkipped(plan)};}
 let chatMembers=null;
 // People who share a listed group chat or a household with p, most shared first.
 function relatedPeople(p){
@@ -417,10 +457,11 @@ function applyCard(id,role,value){
 if(done(id)){status('Reopen this contact before making changes.');return;}
 if(!canEdit(id))return;
 hold(id);current=id;
+const adding=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 const result=editCard(id,role==='tag'?
 {[explicit(id).some(t=>tagKey(t)===tagKey(value))?'remove':'add']:[value]}:
 role==='proposal'?{add:value}:role==='faith'?{christian:value}:{business:value});
-if(result==='saved')status('Choices saved in this browser. Choose Done to finalize them.');
+if(result==='saved'){status('Choices saved in this browser. Choose Done to finalize them.');if(adding)offerHousehold(id,value,'triage');}
 else if(result==='blocked')status('Could not edit this contact: resolve draft conflicts or check the tag limit.');
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
 }
@@ -715,6 +756,8 @@ function render(){
 rememberDraftTags(Object.values(state.drafts));
 const knownBusinesses=businessIds(true);
 indexSuggestions(knownBusinesses);renderQuick();
+if(householdOffer?.where==='triage'&&current!==householdOffer.id)householdOffer=null;
+fillHouseholdOffer($('tag-household'),'triage',triageHousehold,()=>{if(current!==null)refocus(current,'pick');});
 const businesses=knownBusinesses??businessIds(),working=people.filter(p=>!businesses.has(p.id));
 displayedBusinesses=JSON.stringify([...businesses]);
 const ids=Object.keys(state.drafts).filter(id=>!businesses.has(id)),count=s=>ids.filter(id=>draftState(id)===s).length;
@@ -1001,6 +1044,15 @@ if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
 if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
 status('Undone; the previous value is restored.');return true;}
 // Undo restores the previous choices unless changed in another page.
+// Returns the batch entries that could not be restored.
+function restoreBatch(u){const failed=[];
+for(const a of [...u.actions].reverse())if(!canEdit(a.id)||!restoreDraft(a))failed.unshift(a);
+return failed;}
+function triageHousehold(){
+const anchor=householdOffer?.id,result=tagHousehold();
+if(!result){render();return;}
+hold(anchor);status(result.text.trim());render();restoreAnchor();refocus(anchor,'pick');
+if(result.action)showUndo(result.text.trim(),result.action);}
 function undoContact(id,action){leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
 if(index<0)return;const u=undo[index],target=id??u.id;hold(target);
 if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){restoreAnchor();return;}
@@ -1021,8 +1073,7 @@ if(!groupRestored){
 undo.splice(index,0,u);
 status('No changes undone. Undo newer group changes first, or check for changes in another page.');
 }else{
-const failed=[];
-for(const a of [...u.actions].reverse())if(!canEdit(a.id)||!restoreDraft(a))failed.unshift(a);
+const failed=restoreBatch(u);
 if(failed.length)undo.splice(index,0,{...u,actions:failed,restoreGroup:null,chartCount:0});
 status(u.restoreGroup&&!u.actions.length&&!u.chartCount?'Group review undone.':
 (u.actions.length-failed.length+(u.chartCount??0))+
@@ -1079,7 +1130,8 @@ e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#
 const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
 const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
-if(key==='d'&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')doneContact(id);
+if(key==='h'&&householdOffer?.where==='triage'&&householdPlan()?.todo.length)triageHousehold();
+else if(key==='d'&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')doneContact(id);
 else if(key==='a'&&!batchMode&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')acceptContactSuggestions(id);
 else if(key==='j'||key==='k'){hold(id);current=id;advance(key==='j'?1:-1);focusContact();}
 else if(key==='b'&&businessChoice(id).active)applyBusiness(id,[id],false);
