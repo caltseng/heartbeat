@@ -30,10 +30,11 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const today = localDate(snapshot.importedAt, zone);
   const rows = snapshot.contacts.map((contact, index) => {
     const activities = indexed.get(contact.sourceKey) ?? [], latest = activities[0];
-    const shared = triageActivityByContact?.get(contact.id);
-    const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}` :
-      shared?.group ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}` :
-      'No linked dated activity in this snapshot.';
+    const triage = triageActivityByContact?.get(contact.id), shared = triage?.group ? triage : undefined;
+    const matchNote = (row: ActivityRow | TriageActivity) => row.nameMatched ? ' · matched by name' : '';
+    const sharedDetail = shared ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}${matchNote(shared)}` : null;
+    const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
+      sharedDetail ?? 'No linked dated activity in this snapshot.';
     const resolved = contactName(contact, addressNames);
     const named = !resolved.nameMissing && displayNaming(resolved.name) === 'named' && resolved.name !== contact.id &&
       resolved.name !== contact.personId;
@@ -42,11 +43,12 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const sources = [...new Set([directory, ...nodes.flatMap(node => node.platformLabels),
       ...activities.map(row => PLATFORMS[row.platform])])];
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
-    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, activityDetail, sources, household,
+    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
       photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [] };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||
+    (b.shared?.day ?? '').localeCompare(a.shared?.day ?? '') ||
     a.name.localeCompare(b.name));
   const filter = (id: string, label: string, empty: string, options: string[]) =>
     `<label for="${id}">${label}<select id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
@@ -64,7 +66,8 @@ ${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.ta
 <button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
 <span class="contact-copy"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}<small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
 <small>${row.latest ? `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
-    formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(reachOutAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` : 'No saved contact date'}</small>
+    formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(reachOutAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` :
+      escape(row.sharedDetail ?? 'No saved contact date')}</small>
 <span class="contact-chips">${row.sources.map(label => `<span data-contact-source="${escape(label)}">${escape(label)}</span>`).join('')}
 ${row.tags.map(tag => `<span data-contact-tag="${escape(tag)}">${escape(tag)}</span>`).join('')}
 ${row.household ? `<span class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span></span>

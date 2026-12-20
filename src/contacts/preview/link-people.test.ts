@@ -20,7 +20,7 @@ const owner = 'owner@example.invalid';
 const phone = '+12025550100';
 
 interface ImportReport {
-  identityReview: { autoJoined: number; suggested: number; keptApart: number };
+  identityReview: { autoJoined: number; suggested: number; keptApart: number; gainedActivity: number };
   fieldCoverage: FieldCoverageReport;
 }
 
@@ -317,7 +317,7 @@ test('default full-name matching joins across saved sources without confusing na
   const names = ['Harper Meadow', 'Samantha', 'Same Fixture',
     'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Duplicate Ridge', 'Solo'];
   const records = (labels: string[], source: string) => labels.map((name, index) => ({
-    chatType: 'one_to_one', reportedChatId: `${source}-fixture-${index}`, reportedLatestSentAt: instant(24),
+    chatType: 'one_to_one', reportedChatId: `${source}-fixture-${index}`, reportedLatestSentAt: instant(source === 'messenger' ? 24 : 23),
     ...(source === 'messenger' ? { nativeEvidenceVerified: false } : {}),
     participants: [{ id: source === 'instagram' ? `fixture-${index}` : null, name }]
   }));
@@ -379,7 +379,7 @@ test('default full-name matching joins across saved sources without confusing na
   assert.ok(nicknameSuggestions >= 2 && nicknameSuggestions < counts.suggested);
   assert.deepEqual([unexplainedPairs, unexplainedNoMessages], [0, 0]);
   assert.equal(pairs.filter(pair => pair.name === 'duplicate ridge' && pair.reason === 'namesake').length, 3);
-  assert.equal(sheetNoMessages.find(row => row.contactKey === f.target('group'))?.reason, 'name-only-activity-not-attributed');
+  assert.equal(sheetNoMessages.some(row => row.contactKey === f.target('group')), false);
   assert.equal(sheetNoMessages.find(row => row.contactKey === f.target('nongmail'))?.reason, 'conflicting-email');
   assert.equal(sheetNoMessages.find(row => row.contactKey === f.target('mailbox-a'))?.reason, 'conflicting-email');
   assert.equal(sheetNoMessages.some(row => row.contactKey === f.target('mailbox')), false,
@@ -389,9 +389,13 @@ test('default full-name matching joins across saved sources without confusing na
   assert.deepEqual(initialGaps.filter(row => row.contactKey === f.target('groupme-shared'))
     .map(row => [row.reason, row.person.sources]), [['owner-separate', ['groupme']]],
     'an unlinked Sheet contact and its group-only native namesake are audited without attributing the group activity');
-  t.diagnostic(`Synthetic build: ${JSON.stringify({ merged, keptApart, nicknameSuggestions, unexplainedPairs, unexplainedNoMessages })}`);
-  assert.equal(f.triage(output).find(contact => contact.id === 'group').activity, null,
-    'name-only membership is not treated as confirmed activity for the saved contact');
+  assert.equal(counts.gainedActivity, 3, 'group-only and direct name matches count, but prior exact Gmail activity does not');
+  const activity = (dir: string, id: string) => f.triage(dir).find(contact => contact.id === id).activity;
+  assert.deepEqual(activity(output, 'group'),
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true });
+  assert.deepEqual(activity(output, 'mailbox'),
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true });
+  assert.equal(activity(output, 'same-a'), null, 'namesake does not gain activity');
   const triage = f.data<{ collections?: [string, string[]][]; contacts: { id: string; shared?: number[] }[] }>(
     output, 'triage.html', 'friendship-tag-data');
   assert.equal(triage.contacts.find(contact => contact.id === 'group').shared, undefined);
@@ -399,15 +403,25 @@ test('default full-name matching joins across saved sources without confusing na
   const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
     .flatMap(candidate => candidate.members);
   const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');
-  assert.deepEqual(reach.direct.map(({ platform }) => platform), ['Gmail', 'Gmail']);
+  assert.deepEqual(reach.direct.filter(row => row.nameMatched).map(({ day, platform }) => [day, platform]).sort(), [
+    ['2026-11-19', 'GroupMe'],
+    ['2026-11-23', 'Instagram'], ['2026-11-24', 'Messenger']
+  ]);
+  assert.ok(reach.direct.some(row => row.day === '2026-11-21' && row.platform === 'Gmail' && !row.nameMatched));
   assert.equal(reach.connectionId, named('Harper Meadow')[0].id);
+  assert.equal(named('Harper Meadow')[0].lastActivity?.slice(0, 10), '2026-11-24');
+  assert.notEqual(named('Harper Meadow')[0].ring, 'unknown');
   const groupReach = reachMembers(output).find(member => member.exclusionId === 'group');
   assert.equal(named('Group Fixture')[0].inferredSheetLink, true);
   assert.equal(groupReach.connectionId, named('Group Fixture')[0].id, 'a name match can still point to the chart');
   assert.equal(groupReach.connectionActions, undefined, 'a name-only chart match cannot expose saved methods or actions');
+  assert.deepEqual(groupReach.direct, []);
+  assert.ok(f.reach(output).includes('group'), 'name-matched group activity stays in the reconnect queue');
+  assert.ok(!f.reach(output).includes('mailbox'), 'recent direct name-matched activity counts in the reconnect queue');
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
-  assert.match(person, /data-contact-day="2026-11-21"/);
+  assert.match(person, /data-contact-day="2026-11-24"/);
+  assert.match(person, /Latest known one-to-one activity: 2026-11-24 · Messenger · matched by name/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
   const contact = f.target('mailbox');
@@ -447,20 +461,21 @@ test('default full-name matching joins across saved sources without confusing na
 
   const rejected = f.output('guarded-rejected');
   const rejection = linkPeopleFile(review, [{ person: inferred.key, contact: f.target('mailbox'), kind: 'rejected' }], now);
-  const refusesRejection = (folder: string, peopleLinksFile: string) => {
-    assert.throws(() => importContactCSV({ ...options, output: folder, peopleLinksFile }), { code: 'unexplained_duplicate_people' });
-    const diagnostic: FieldCoverageReport['duplicates'] = JSON.parse(fs.readFileSync(path.join(folder, 'duplicate-coverage.failed.json'), 'utf8'));
-    const pairs = diagnostic.pairs.filter(pair => pair.name === 'harper meadow');
-    assert.equal(pairs.length, 6, 'rejecting the chart guess separates all name-only sources on rebuild');
-    for (const pair of pairs)
-      assert.equal(pair.reason, pair.people.some(person => person.sheetContactKey === contact) ? 'owner-separate' : null,
-        'a Sheet rejection cannot explain separation between two unrelated native people');
+  const verifyRejection = (folder: string, peopleLinksFile: string) => {
+    importContactCSV({ ...options, output: folder, peopleLinksFile });
+    const people = f.graph(folder).nodes.filter(node => node.label === 'Harper Meadow');
+    assert.equal(people.length, 2);
+    assert.deepEqual(people.find(node => node.sheetContactKey === contact)?.platforms, ['gmail']);
+    assert.deepEqual(people.find(node => !node.sheetContactKey)?.platforms.sort(), ['groupme', 'instagram', 'messenger']);
+    assert.deepEqual(activity(folder, 'mailbox'),
+      { day: '2026-11-21', asOf: '2026-11-26', source: 'Gmail', group: false, days: 2 });
+    assert.ok(reachMembers(folder).find(member => member.exclusionId === 'mailbox').direct.every(row => !row.nameMatched));
   };
-  refusesRejection(rejected, f.save('reviewed-rejection.json', rejection));
+  verifyRejection(rejected, f.save('reviewed-rejection.json', rejection));
 
   const earlier = f.output('earlier-rejection');
   const file = { ...linkPeopleFile(review, [], now), rejections: [{ person: 'f'.repeat(64), contact: f.target('mailbox') }] };
-  refusesRejection(earlier, f.save('earlier-group-rejection.json', file));
+  verifyRejection(earlier, f.save('earlier-group-rejection.json', file));
 });
 
 test('an unexplained name collision writes only local diagnostics and publishes no preview', t => {

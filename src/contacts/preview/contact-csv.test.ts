@@ -954,7 +954,7 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
-test('incremental projection uses exact phones and guarded full names without attributing name-only activity', () => {
+test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {
   const asOf = '2026-12-06T02:00:00.000Z';
   const input = incrementalBatch('fixture-run', asOf, 1, [
     { id: 'phone', messages: ['p-old', 'p-new'], extra: { kindBasis: 'Details lists one peer',
@@ -988,6 +988,8 @@ test('incremental projection uses exact phones and guarded full names without at
   assert.deepEqual([chat('phone').latest, chat('legacy').latest, chat('unmatched').latest], ['2026-12-04', null, null]);
   assert.deepEqual(graph.nodes.filter(node => node.sheetContactKey).map(node => [node.sheetContactKey, node.lastActivity, node.platforms]),
     [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
+  assert.equal(graph.nodes.find(node => node.sheetContactKey === 'ada').nameMatchedChats, undefined);
+  assert.deepEqual(graph.nodes.find(node => node.sheetContactKey === 'bo').nameMatchedChats, [chat('name').id]);
   assert.equal(chat('group').label, 'Fixture Circle');
   assert.deepEqual(graph.nodes.filter(node => chat('group').members.includes(node.id)).map(node => node.label),
     ['Ada Fixture', 'Cy Fixture']);

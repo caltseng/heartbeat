@@ -411,17 +411,21 @@ test('the duplicate gate accounts for a normalized join across Sheet, Google nam
   const [contact] = snapshot.contacts;
   for (const savedNames of [gmailNames, null]) {
     const model = connectionModel({ observations, muse, contacts: snapshot.contacts, timeZone: 'UTC', gmail, gmailNames: savedNames });
-    const report = fieldCoverage(input({ bytes, snapshot, observations, graphMuse: muse, museCount: 1, gmail, gmailNames: savedNames,
-      noActivityContactKeys: new Set([contact.sourceKey]) }), model);
+    const source = input({ bytes, snapshot, observations, graphMuse: muse, museCount: 1, gmail, gmailNames: savedNames });
+    const report = fieldCoverage(source, model);
     requireFieldCoverage(report);
     const joined = model.nodes.filter(node => node.sheetContactKey === contact.sourceKey);
     assert.equal(joined.length, 1);
     assert.deepEqual(joined[0].platforms.sort(), ['gmail', 'groupme', 'instagram', 'messages', 'messenger']);
+    assert.deepEqual(model.chats.filter(chat => joined[0].nameMatchedChats.includes(chat.id)).map(chat => chat.platform).sort(),
+      ['gmail', 'groupme', 'instagram', 'messages', 'messenger']);
     assert.equal(report.duplicates.merged, 1);
     assert.deepEqual(report.duplicates.pairs, []);
-    assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason }) => [person.sources, reason]), [
-      [['gmail', 'google-messages', 'groupme', 'instagram', 'muse-messenger', 'sheet'], 'name-only-activity-not-attributed']
-    ]);
+    assert.deepEqual(report.duplicates.sheetNoMessages, []);
+    const lost = fieldCoverage({ ...source, noActivityContactKeys: new Set([contact.sourceKey]) }, model);
+    assert.equal(lost.duplicates.unexplainedNoMessages, 1);
+    assert.equal(lost.duplicates.sheetNoMessages[0].reason, null);
+    assert.throws(() => requireFieldCoverage(lost), { code: 'unexplained_duplicate_people' });
   }
 });
 

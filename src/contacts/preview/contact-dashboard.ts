@@ -158,11 +158,10 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 function workspaceActivity(options: DashboardOptions) {
   const { snapshot, observations, timeZone, selfLinks, gmail = null } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
-  const activityGraph = options.activityGraph ?? (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
+  const activityGraph = options.activityGraph ?? (!snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
     contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
-  // Chart-only identity guesses never supply per-contact activity.
   const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
@@ -172,16 +171,18 @@ function workspaceActivity(options: DashboardOptions) {
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
-  const sharedByContact = messagesRosterActivity(graph);
+  const sharedByContact: Map<string, NonNullable<ReachOutDisplay['sharedActivity']>[string]> = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);
     if (activity?.group && activity.day >= (sharedByContact.get(contact.sourceKey)?.day ?? ''))
-      sharedByContact.set(contact.sourceKey, { day: activity.day, source: activity.source });
+      sharedByContact.set(contact.sourceKey, { day: activity.day, source: activity.source,
+        ...(activity.nameMatched && { nameMatched: true as const }) });
   }
   const directActivity: ReachOutDisplay['directActivity'] = Object.create(null);
   for (const row of activityData) {
     if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
     directActivity[row.contactKey] = { day: row.day, at: row.at, platform: PLATFORMS[row.platform],
+      ...(row.nameMatched && { nameMatched: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
   return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
@@ -251,15 +252,16 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
       groupTagChartData(groupTagging, options.friendshipTagRelationships)}` });
 
-  const linkedTexts = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'one-to-one' && chat.members.length);
+  const linkedTexts = [...directIndex.chats.values()].some(chat => chat.platform === 'messages' &&
+    directIndex.activityContactsByChat.has(chat.id));
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
   const people = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, scripts: [CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT],
     data: businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
-    'Saved one-to-one text activity requires an exact number or a link you confirmed.' :
-    'No verified participant-number link was captured for one-to-one text conversations.'}
+    'Saved one-to-one texts can be linked by exact number, your review, or a unique full name without conflicting evidence.' :
+    'No link to a saved contact was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
 ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
@@ -346,7 +348,7 @@ function renderLinkPeoplePage(snapshot: ContactSnapshot, sources: FreshnessSourc
 function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
-  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts, selfLinks: options.selfLinks, exactIdentitiesOnly: true,
+  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts, selfLinks: options.selfLinks,
     timeZone: options.timeZone ?? observations?.period.timeZone ?? null });
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);

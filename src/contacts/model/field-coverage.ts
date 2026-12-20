@@ -46,7 +46,7 @@ interface LatestActivityConsistency { status: 'passed' | 'failed'; chats: number
 interface CriticalFieldExclusion { source: CoverageSource; field: CoverageField }
 
 interface FieldCoverageInput {
-  snapshot: Pick<ContactSnapshot, 'source' | 'contacts' | 'sheet'>;
+  snapshot: Pick<ContactSnapshot, 'source' | 'contacts' | 'sheet'> & Partial<Pick<ContactSnapshot, 'importedAt'>>;
   bytes?: Buffer;
   observations: Observations | null;
   graphMuse: readonly GraphRecency[];

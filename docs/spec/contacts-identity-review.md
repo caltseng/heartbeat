@@ -21,9 +21,20 @@ across platforms and to a unique Sheet contact. Distinct platform IDs or
 usernames, chat co-occurrence, distinct Sheet IDs, address or household
 conflicts, and owner exceptions prevent joins. Exact chat overlaps retain IDs;
 Instagram folder usernames contribute hashed evidence only.
-The private gate records surviving pairs and reasons, Sheet Reach out gaps
-(including Messages rosters), joins and nickname suggestions. Name-only links
-never attribute direct activity or affect Triage or Wrapped.
+
+A unique, conflict-free match can show a source's saved activity on the Sheet
+contact in Reach out, Triage and Quick tag, Connections, and People. Details
+label activity matched by name. Saved one-to-one conversations are direct;
+group conversations are shared, and a current roster alone does not date a
+person's activity. **Not this person** or marking the people separate removes
+inferred activity on rebuild without overriding exact links. Name matches
+do not add people to Triage collections or change Wrapped.
+
+The private gate records surviving pairs, separation reasons, Sheet Reach out
+gaps (including Messages roster names), joins and nickname suggestions. An
+eligible dated name match missing from Reach out is an unexplained gap.
+`identityReview.gainedActivity` counts Sheet contacts with dated activity that
+would have had none without name matching.
 
 **Same person as** prefills search. Review inferred links individually.
 Unique nicknames, prefixes (3+ letters) and first names only suggest links.

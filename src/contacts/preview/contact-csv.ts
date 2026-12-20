@@ -38,8 +38,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     if (eligible.length) suggested++;
     if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
   }
-  const activityGraph = graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
-    contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
+  const exactGraph = () => contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true });
+  const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
     friendshipTagRelationships: tagCatalogue?.relationships,
@@ -49,11 +49,19 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const zone = activity.reachOut.timeZone;
   const today = localDate(snapshot.importedAt, zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
   const utcToday = zone ? undefined : localDate(snapshot.importedAt, 'UTC');
-  const noActivityContactKeys = new Set(snapshot.sheet ? activity.reachOut.candidates.flatMap(candidate =>
-    visibleReachOutMembers(candidate, {}).flatMap(member => {
-      const { latest, shared } = reachOutActivity(member, activity.reachOutDisplay, today, utcToday, Date.parse(snapshot.importedAt));
-      return latest || shared ? [] : [member.id];
-    })) : []);
+  const activityFor = (projection: typeof activity) => projection.reachOut.candidates.flatMap(candidate =>
+    visibleReachOutMembers(candidate, {}).map(member => {
+      const { latest, shared } = reachOutActivity(member, projection.reachOutDisplay, today, utcToday, Date.parse(snapshot.importedAt));
+      return [member.id, latest || shared] as const;
+    }));
+  const contactActivity = snapshot.sheet ? activityFor(activity) : [];
+  const noActivityContactKeys = new Set(contactActivity.flatMap(([key, row]) => row ? [] : [key]));
+  const matchedActivities = contactActivity.filter(([, row]) => row?.nameMatched);
+  let gainedActivity = 0;
+  if (matchedActivities.length) {
+    const exactActivity = new Map(activityFor(workspaceActivity({ ...workspace, activityGraph: exactGraph() })));
+    gainedActivity = matchedActivities.filter(([key]) => !exactActivity.get(key)).length;
+  }
   const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length, noActivityContactKeys, nicknameSuggestions },
     graph, imported.criticalFieldExclusions);
   if (fieldCoverageReport.duplicates.unexplainedPairs || fieldCoverageReport.duplicates.unexplainedNoMessages)
@@ -90,7 +98,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = graph.linkedPhotos;
   return { ...imported, graph, fieldCoverage: fieldCoverageReport, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
-    linkedPhotos, suggested };
+    linkedPhotos, suggested, gainedActivity };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
 
@@ -121,7 +129,8 @@ function contactImportManifest(preview: ContactPreview) {
         peopleLinksFile: preview.migratedPeopleLinks ? 'people-links.json' : null } } : {}),
       ...(preview.sheetReviewReceipt ? { automaticSheetReview: preview.sheetReviewReceipt } : {}),
       ...(snapshot.sheet ? { identityReview: { autoJoined: graph.nameMatches?.autoJoined ?? 0, suggested: preview.suggested,
-        keptApart: graph.nameMatches?.keptApart.size ?? 0, mailboxMembersForReview: preview.mailboxReviewRefs.size } } : {}),
+        keptApart: graph.nameMatches?.keptApart.size ?? 0, gainedActivity: preview.gainedActivity,
+        mailboxMembersForReview: preview.mailboxReviewRefs.size } } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       photoCoverage: graph.photoCoverage,
@@ -139,7 +148,7 @@ function contactImportManifest(preview: ContactPreview) {
         directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
             (graph.messagesDirectIdentities?.linkedByReview ?? 0),
           unlinked: graph.messagesProjection?.unmatched ?? 0,
-          rule: 'one-to-one conversations use exact phones or reviewed identities; guarded full-name matches group the chart only' },
+          rule: 'one-to-one conversations use exact phones, reviewed identities or guarded full-name matches to a Sheet contact' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
           rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,

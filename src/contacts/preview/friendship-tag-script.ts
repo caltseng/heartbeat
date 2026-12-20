@@ -351,9 +351,10 @@ const stateText=id=>{const s=draftState(id),synced=syncText(id);return unsaved.h
 s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
 awaitingDone(id)?'choose Done to finalize':state.drafts[id].exportedAt?'downloaded, pending in the Sheet':'saved locally';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
-const {day,asOf,source,group}=p.activity,age=(Date.parse(asOf)-Date.parse(day))/86400000;
+const {day,asOf,source,group,nameMatched}=p.activity,age=(Date.parse(asOf)-Date.parse(day))/86400000;
 return (group?'Group activity (not direct)':'Last direct contact')+' on '+source+': '+
-(age?age+' day'+(age===1?'':'s')+' before':'the same day as')+' your latest saved data ('+day+')';};
+(age?age+' day'+(age===1?'':'s')+' before':'the same day as')+' your latest saved data ('+day+')'+
+(nameMatched?' · matched by name':'');};
 // Recognition details shared by triage cards and Quick tag: named group chats newest first, then a count of the rest.
 const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');
 if(!names.length&&!p.sharedMore)return '';
