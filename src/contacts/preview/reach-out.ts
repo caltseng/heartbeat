@@ -43,6 +43,11 @@ interface ReachOutData {
   namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean;
   recordScope?: string; savedDecisions?: ReachOutDecisions;
 }
+interface ReachOutDisplay {
+  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true }>;
+  sharedActivity?: Record<string, { day: string; source: string }>;
+  unavailableSources?: string[];
+}
 interface ReachOutDecision { kind: 'snoozed' | 'reached-out'; on: string; until: string }
 type ReachOutDecisions = Record<string, ReachOutDecision>;
 interface ChartExclusions { hide?: string[]; show?: string[]; business?: string[]; person?: string[]; activeBusinessTags?: ReadonlySet<string> }
@@ -275,6 +280,16 @@ function latestReachOut(member: ReachOutMember, today: string, utcToday?: string
       Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
 }
 
+function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, today: string, utcToday: string | undefined, now: number) {
+  const known = latestReachOut(member, today, utcToday, now), recent = display.directActivity?.[member.id];
+  const latest = recent && recent.day <= (recent.utcFallback ? utcToday : today) &&
+    (!recent.at || Date.parse(recent.at) <= now) && (!known || recent.day > known.day ||
+      recent.day === known.day && recent.at && (!known.at || Date.parse(recent.at) > Date.parse(known.at))) ? recent : known;
+  const activity = display.sharedActivity?.[member.id];
+  const shared = !latest && isReachOutDay(activity?.day) && activity.day <= today ? activity : null;
+  return { latest, shared };
+}
+
 function reachOutMethodKey(method: ReachOutMember['methods'][number]): string {
   return method.mailbox ? `mailto:${method.mailbox}` : method.href;
 }
@@ -415,7 +430,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   return result;
 }
 
-export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
+export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
 export { contactMethods };
-export type { ReachOutData, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };
+export type { ReachOutData, ReachOutDisplay, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };

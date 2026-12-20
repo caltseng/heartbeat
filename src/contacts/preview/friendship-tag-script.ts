@@ -1,6 +1,7 @@
 import { MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isLegacyChristianStatus, isFriendshipTag } from '../model/sheet-tables.ts';
 import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
+import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -506,7 +507,8 @@ finishBusiness(id,before,changes.map(c=>c.id));
 }
 const undoKey=u=>'rebased' in u?u.rebased:u.after;
 const restoringAction=id=>undo.findLast(u=>u.kind==='draft'&&u.id===id&&'restoring' in u||
-u.kind==='batch'&&u.actions.some(a=>a.id===id&&'restoring' in a));
+u.kind==='batch'&&u.actions.some(a=>a.id===id&&'restoring' in a)||
+u.kind==='done'&&u.id===id&&'restoredReviewRevision' in u);
 function waitForUndo(id){
 if(!restoringAction(id))return false;
 status('Retry saving the previous Undo before changing this draft.');return true;}
@@ -572,6 +574,10 @@ button(controls,'skip','Skip',()=>{hold(id);skipContact(id);});
 const doneButton=button(controls,'done','Done',()=>doneContact(id));
 doneButton.className='tag-button primary tag-done';
 doneButton.setAttribute('aria-keyshortcuts','D');
+const suggestions=suggestionsFor(id),suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
+if(!batchMode&&suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE)){
+const accept=button(controls,'accept-suggestions','Accept suggestions & Done (A)',()=>acceptContactSuggestions(id));
+accept.setAttribute('aria-keyshortcuts','A');controls.insertBefore(accept,doneButton);}
 if(batchMode){
 const label=document.createElement('label'),checkbox=document.createElement('input');
 label.className='tag-select';
@@ -590,7 +596,10 @@ renderBatchActions();});
 label.append(checkbox,'Select');li.prepend(label);}
 const tags=row('Friendship tags'),mine=explicit(id),own=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
 for(const t of all){const key=tagKey(t),b=button(tags,'tag',t,()=>applyCard(id,'tag',t),key,own.has(key));
-markInheritedChoice(b,inherited.get(key));}
+markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(key));}
+const suggestionList=document.createElement('ol');
+suggestionList.className='tag-suggestions';suggestionList.setAttribute('aria-label','Suggested tags for '+who);
+showSuggestions(suggestionList,id,suggestions,status,()=>refocus(id,'pick'));li.append(suggestionList);
 const input=document.createElement('input');input.dataset.role='new';input.maxLength=MAXLEN;input.autocomplete='off';
 input.placeholder='New tag';input.setAttribute('aria-label','New tag for '+who);
 const entry=document.createElement('div');entry.className='tag-row';li.append(entry);entry.append(input);
@@ -734,10 +743,11 @@ chips.append(b);if(key===focused)b.focus({preventScroll:true});}
 renderBatchActions();}
 function render(){
 rememberDraftTags(Object.values(state.drafts));
-renderQuick();
+const knownBusinesses=businessIds(true);
+indexSuggestions(knownBusinesses);renderQuick();
 if(householdOffer?.where==='triage'&&current!==householdOffer.id)householdOffer=null;
 fillHouseholdOffer($('tag-household'),'triage',triageHousehold,()=>{if(current!==null)refocus(current,'pick');});
-const businesses=businessIds(),working=people.filter(p=>!businesses.has(p.id));
+const businesses=knownBusinesses??businessIds(),working=people.filter(p=>!businesses.has(p.id));
 displayedBusinesses=JSON.stringify([...businesses]);
 const ids=Object.keys(state.drafts).filter(id=>!businesses.has(id)),count=s=>ids.filter(id=>draftState(id)===s).length;
 const lost=ids.filter(id=>draftState(id)==='draft'&&unsaved.has(id)).length,sent=ids.filter(id=>draftState(id)==='draft'&&state.drafts[id].exportedAt).length;
@@ -805,11 +815,12 @@ d.exportedAt?'Downloaded for the Sheet at '+d.exportedAt+': pending until applie
 $('tag-keep').hidden=!canKeep(p.id);
 $('tag-revert').disabled=s===null;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
+const suggested=new Map((suggestionsFor(p.id)??[]).map(row=>[tagKey(row.tag),row]));
 const pr=completed?null:pendingProposal(p.id);$('tag-proposal').hidden=!pr;
 if(pr){fill($('tag-proposed'),pr.proposedTags,'');$('tag-reason').textContent=pr.reason;}
 for(const t of all){const key=tagKey(t),b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;b.disabled=completed;
 b.setAttribute('aria-pressed',String(keys.has(key)));
-markInheritedChoice(b,inherited.get(key));b.dataset.tagKey=key;
+markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(key));b.dataset.tagKey=key;
 b.addEventListener('click',()=>{setTags(p.id,keys.has(key)?mine.filter(x=>tagKey(x)!==key):[...mine,t]);
 const again=[...$('tag-choices').querySelectorAll('button')].find(x=>x.dataset.tagKey===key);
 (again||$('tag-choices').querySelector('button')||$('tag-new')).focus();});box.append(b);}
@@ -874,25 +885,47 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id){
+function saveDone(id,add=[]){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
-const reviewBefore=reviewOf(id),business=reviewBefore==='business';
+let reviewBefore=reviewOf(id);
+const business=reviewBefore==='business',wasKept=kept.has(id);
 if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
+if(add.length&&(business||unsaved.has(id))){
+status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
 if(unsaved.has(id)&&!saveCard(id))return null;
+let suggestionEdit;
+if(add.length){
+const result=editCard(id,{add},true);
+if(result!=='saved'){
+if(result==='blocked')status('Too many tags for this contact. Choose individual tags instead.');
+return null;}
+suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
+}
 const restoreBusiness=business?businessChoice(id).change(true):null;
 if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');return null;}
 if(!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
+if(suggestionEdit){
+const failure=statusMessage;
+if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
+else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
+}
 return null;}
-const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness};
+if(suggestionEdit)undo.pop();
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,suggestionEdit};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}
-function doneContact(id){
+function acceptContactSuggestions(id){
+const add=suggestionChoices(id);
+if(add.length)doneContact(id,add);
+else{status(evidenceError||'No suggestions meet the accept threshold.');render();refocus(id,'done');}
+}
+function doneContact(id,add=[]){
 if(id===null)return;
 const before=viewOrder(businessIds()),index=before.indexOf(id);hold(id);
-const action=saveDone(id);
+const action=saveDone(id,add);
 if(!action){render();restoreAnchor();refocus(id,'done');return;}
 exitGhosts([id]);leave();
 const after=viewOrder(businessIds()),next=after[Math.min(Math.max(0,index),after.length-1)];
@@ -900,7 +933,7 @@ current=next??null;
 action.replacedBy=next;
 if(next!==undefined&&held.tops.has(id)){held.tops.set(next,held.tops.get(id));held.id=next;}
 status(action.restoreBusiness?'Done; business excluded from Sheet changes.':'Done; review saved.');
-focusContact();showUndo('Marked done.',action);}
+focusContact();showUndo(add.length?'Accepted suggestions and marked done.':'Marked done.',action);}
 function reopenContact(id){
 const skipped=state.skipped.includes(id);
 if(skipped&&!persistSkip(id,false))return;
@@ -944,32 +977,44 @@ function forgetDraftUndo(id){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
 if(u.kind==='batch')u.actions=u.actions.filter(a=>a.id!==id);
-if(u.kind==='draft'&&u.id===id||u.kind==='batch'&&!u.actions.length)undo.splice(i,1);}
+if((u.kind==='draft'||u.kind==='done'&&u.suggestionEdit)&&u.id===id||u.kind==='batch'&&!u.actions.length)undo.splice(i,1);}
 pendingUndo.delete(id);}
 function restoreDone(u){
-if(!done(u.id)||reviewRevision(u.id)!==u.revision){status('This contact’s review changed and was not undone.');return false;}
+const resumed='restoredReviewRevision' in u;
+if(reviewRevision(u.id)!==(resumed?u.restoredReviewRevision:u.revision)||!resumed&&!done(u.id)){
+status('This contact’s review changed and was not undone.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
+if(u.suggestionEdit&&(!canEdit(u.id)||!draftRestorePath(u.suggestionEdit,syncState(u.id))))return false;
+if(!resumed){
 if(!persistReview(u.id,u.reviewBefore))return false;
 if(u.restoreBusiness&&!u.restoreBusiness()){
 persistReview(u.id,'done');status('Business could not be undone. Reload triage to check this contact.');return false;}
+if(u.suggestionEdit)u.restoredReviewRevision=reviewRevision(u.id);
+}
+if(u.suggestionEdit&&!restoreDraft(u.suggestionEdit))return false;
 kept.add(u.id);
-status('Done undone; the contact is back in the queue.');return true;}
+status(u.suggestionEdit?'Suggested tags undone; the contact is back in the queue.':'Done undone; the contact is back in the queue.');return true;}
+function draftRestorePath(u,entry){
+const rebased='rebased' in u,expected=undoKey(u),current=snapshot(u.id);
+const sameEdit=key=>key===expected||!!key&&!!expected&&
+JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
+if('restoring' in u){
+if(current===u.restoring)return 'retry';
+status('This contact’s draft changed after Undo. Reload triage before retrying.');return null;}
+if(!rebased&&sameEdit(current))return 'local';
+if(rebased&&sameEdit(current)||entry?.written&&sameEdit(entry.written))return 'written';
+status('This contact’s draft changed after that action, so it was not undone.');return null;}
 function restoreDraft(u){
 if(unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 const review=reviewOf(u.id);
 if(review!==u.reviewAfter&&review!=='reopened'){
 status('This contact’s review changed after that action, so it was not undone.');return false;}
-if(!persistReview(u.id,review))return false;
-const entry=syncState(u.id);
-const rebased='rebased' in u,expected=undoKey(u);
-const sameEdit=key=>key===expected||!!key&&!!expected&&
-JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
-if('restoring' in u){
-if(snapshot(u.id)!==u.restoring){status('This contact’s draft changed after Undo. Reload triage before retrying.');return false;}}
-else if(!rebased&&sameEdit(snapshot(u.id))){
+const entry=syncState(u.id),path=draftRestorePath(u,entry);
+if(!path||!persistReview(u.id,review))return false;
+if(path==='local'){
 if(u.before)state.drafts[u.id]=u.before;else delete state.drafts[u.id];}
-else if(rebased&&sameEdit(snapshot(u.id))||entry?.written&&sameEdit(entry.written)){
+else if(path==='written'){
 // After read-back, Undo is a new draft against the confirmed Sheet value, not the old baseline.
 const p=byId.get(u.id),after=u.after?JSON.parse(u.after):null,prev=u.before;
 const beforeTags=prev?.tags??after?.base,afterTags=after?.tags??prev?.base;
@@ -979,11 +1024,10 @@ const faith=beforeFaith!==undefined&&beforeFaith!==afterFaith?beforeFaith:savedF
 if(same(p.tags,tags)&&faith===p.christianStatus)delete state.drafts[u.id];
 else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),
 ...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
-else{status('This contact’s draft changed after that action, so it was not undone.');return false;}
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id))return false;
 if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
-if(u.previous&&(rebased||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
+if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
 status('Undone; the previous value is restored.');return true;}
 // Undo restores the previous choices unless changed in another page.
 // Returns the batch entries that could not be restored.
@@ -1060,12 +1104,13 @@ for(const b of $('tag-queues').querySelectorAll('button'))b.addEventListener('cl
 if(queue==='done'||queue==='businesses')batchMode=false;current=null;advance(1);render();});
 $('friendship-tags').addEventListener('keydown',e=>{
 if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||
-e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#tag-batch,#tag-batch-toggle,[data-role="select"]'))return;
+e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#tag-batch,#tag-batch-toggle,#tag-keywords,[data-role="select"]'))return;
 const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
 const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
 if(key==='h'&&householdOffer?.where==='triage'&&householdPlan()?.todo.length)triageHousehold();
 else if(key==='d'&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')doneContact(id);
+else if(key==='a'&&!batchMode&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')acceptContactSuggestions(id);
 else if(key==='j'||key==='k'){hold(id);current=id;advance(key==='j'?1:-1);focusContact();}
 else if(key==='b'&&businessChoice(id).active)applyBusiness(id,[id],false);
 else if(done(id))return;
@@ -1136,6 +1181,7 @@ reader.onerror=()=>status('That file could not be read. Nothing was loaded.');re
 if(proposals.size){$('tag-queue-proposals').hidden=false;const businesses=businessIds();
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
+${TAG_SUGGESTIONS_SCRIPT}
 advance(1);render();
 window.addEventListener('focus',refreshBusinesses);
 window.addEventListener('storage',e=>{refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});

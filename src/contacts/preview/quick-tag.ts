@@ -51,7 +51,7 @@ function quickTagPanel(faith: boolean): string {
   return `<section class="panel" id="quick-tag" aria-labelledby="quick-title" hidden>
 <div class="quick-top"><h2 id="quick-title" tabindex="-1">Quick tag</h2><a class="quick-links" href="#friendship-tags">Back to triage</a></div>
 <div class="quick-top"><label for="quick-round">Round</label><select id="quick-round">
-<option value="recent">Recent people</option><option value="active">Untagged with lots of activity</option>
+<option value="easiest" selected>Easiest first</option><option value="recent">Recent people</option><option value="active">Untagged with lots of activity</option>
 ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="random">Random 10</option></select>
 <button class="tag-button" type="button" id="quick-reset">Reset game stats</button></div>
 <div class="quick-score"><svg viewBox="0 0 44 44" role="progressbar" aria-label="Round progress" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0" id="quick-ring">
@@ -68,9 +68,10 @@ ${faith ? '<p id="quick-sheet-mode" class="muted" role="status"></p>' : ''}
 <div class="quick-controls">${faith ? '<button class="tag-button" type="button" id="quick-faith" aria-keyshortcuts="C">Christian</button>' : ''}
 <button class="tag-button" type="button" id="quick-business" aria-keyshortcuts="B">Business</button>
 <button class="tag-button" type="button" id="quick-skip" aria-keyshortcuts="S">Skip</button>
+<button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" hidden>Accept suggestions &amp; Done (A)</button>
 <button class="tag-button primary" type="button" id="quick-done" aria-keyshortcuts="Space Enter">Done</button>
 <button class="tag-button" type="button" id="quick-stop">Finish round</button></div>
-<p class="muted">1–9 and Shift+1–9 tags · ${faith ? 'C Christian · ' : ''}B Business · Space/Enter Done · S skip · H household. Swipe left for Done, right to skip.</p></article>
+<p class="muted">1–9 and Shift+1–9 tags · A accept suggestions &amp; Done · ${faith ? 'C Christian · ' : ''}B Business · Space/Enter Done · S skip · H household. Swipe left for Done, right to skip.</p></article>
 <div id="quick-recap" hidden><h3 id="quick-finish" tabindex="-1">Round recap</h3><p id="quick-summary"></p>
 <ul id="quick-counts" aria-label="Tags chosen this round"></ul><ul id="quick-badges" aria-label="Completed collections"></ul>
 <div class="quick-controls">
@@ -184,7 +185,11 @@ return p.household?quickLine('Household: '+(data.households?.[p.household]||'Unn
 members.map(o=>o.name||'Unnamed contact').join(', '):''),'muted quick-household'):null;},
 (p,name,mine)=>quickLine(mine.length?'Tags: '+describe(mine):'No tags yet','quick-tag-line'),
 (p,name,mine,businesses)=>{const tags=relatedTags(p,businesses);
-return tags.length?quickLine('Related people are tagged: '+tags.map(t=>t.tag+' ('+t.n+')').join(', '),'muted quick-related'):null;}];
+return tags.length?quickLine('Related people are tagged: '+tags.map(t=>t.tag+' ('+t.n+')').join(', '),'muted quick-related'):null;},
+(p,name,mine,businesses,suggestions)=>{const list=document.createElement('ol');
+list.id='quick-suggestions';list.className='tag-suggestions';list.setAttribute('aria-label','Suggested tags');
+showSuggestions(list,p.id,suggestions,message,()=>$('quick-name').focus({preventScroll:true}));
+return list;}];
 let lastDone=null;
 function quickSyncLast(){
 const line=$('quick-sync-last'),s=lastDone&&syncState(lastDone);
@@ -219,17 +224,23 @@ avatar.textContent=p.named?name.trim().split(/\\s+/).slice(0,2).map(word=>Array.
 if(p.photo){const image=document.createElement('img');image.alt='';
 image.addEventListener('error',()=>image.remove(),{once:true});image.src=p.photo;avatar.append(image);}}
 $('quick-activity').textContent=activityText(p);
+const suggestions=suggestionsFor(id);
+const suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
+const counts=new Map((suggestionRows.get(id)??[]).map(row=>[tagKey(row.tag),row.relatedCount]));
+$('quick-accept').hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
 const details=$('quick-details'),focusedLink=details.contains(document.activeElement)?document.activeElement.getAttribute('href'):null;
 details.replaceChildren();
-for(const row of quickDetailRows){const node=row(p,name,mine,businesses);if(node)details.append(node);}
+for(const row of quickDetailRows){const node=row(p,name,mine,businesses,suggestions);if(node)details.append(node);}
 if(focusedLink!==null&&!focus)[...details.querySelectorAll('a')].find(a=>a.getAttribute('href')===focusedLink)?.focus({preventScroll:true});
 const chips=$('quick-chips'),previous=document.activeElement?.dataset.quickTag;
 chips.replaceChildren();
 if(!tagChoices.size)chips.textContent='No tag choices yet. Add a tag in triage to use it here.';
-for(const [i,[key,tag]] of [...tagChoices].entries()){
+const ordered=[...tagChoices].sort(([a],[b])=>(counts.get(b)??0)-(counts.get(a)??0));
+for(const [i,[key,tag]] of ordered.entries()){
 const b=document.createElement('button');b.type='button';b.className='tag-choice';b.dataset.quickTag=key;
 b.setAttribute('aria-pressed',String(tags.has(key)));b.setAttribute('aria-label',tag+' for '+name);
 markInheritedChoice(b,inherited.get(key));
+markSuggestedChoice(b,suggested.get(key));
 if(i<18){const k=document.createElement('kbd'),number=String(i%9+1);
 k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.append(k);
 b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
@@ -250,11 +261,16 @@ hideUndo();
 at=0;finished=false;historyQuick=[];results=[];initialTags=new Map();initialFaith=new Map();edited=new Set();gesture=null;
 $('quick-sync-message').textContent='';message('');
 loadProgress();const businesses=businessIds(true),kind=$('quick-round').value;
+indexSuggestions(businesses);
 const untagged=p=>!effective(p.id).length||awaitingDone(p.id)||reviewOf(p.id)==='reopened';
 const skipped=new Set(state.skipped);
-const candidates=businesses?people.filter(p=>!businesses.has(p.id)&&!skipped.has(p.id)&&!done(p.id)&&
+const candidates=businesses?people.filter(p=>p.hasIdentity&&!businesses.has(p.id)&&!skipped.has(p.id)&&!done(p.id)&&
 (kind==='faith'?data.faithReview&&(!savedFaith(p.id)||awaitingDone(p.id)&&!p.christianStatus):
 untagged(p)&&(kind!=='active'||p.activity?.days>0))):[];
+if(kind==='easiest'){
+const confidence=new Map(candidates.map(p=>[p.id,suggestionsFor(p.id)?.[0]?.confidence??0]));
+candidates.sort((a,b)=>confidence.get(b.id)-confidence.get(a.id)||
+(b.activity?.day??'').localeCompare(a.activity?.day??''));}
 if(kind==='active')candidates.sort((a,b)=>b.activity.days-a.activity.days);
 if(kind==='random')for(let i=0;i<Math.min(candidates.length,10);i++){
 const j=i+Math.floor(Math.random()*(candidates.length-i));[candidates[i],candidates[j]]=[candidates[j],candidates[i]];}
@@ -322,10 +338,13 @@ message(earned||'Choice saved locally. Choose Done to finalize it.');if(earned)c
 if(kind==='skip'){
 if(!saveSkip(id)){message(statusMessage);drawQuick(true);return;}
 complete(id,kind,undo.at(-1));render();return;}
-const action=saveDone(id);
+const add=kind==='accept'?suggestionChoices(id,businesses):[];
+if(kind==='accept'&&!add.length){drawQuick();message(evidenceError||'No suggestions meet the accept threshold.');return;}
+const action=saveDone(id,add);
 if(!action){message(statusMessage);return;}
 edited.add(id);
-complete(id,action.restoreBusiness?'business':'next',action);render();showUndo('Marked done.',action,undoQuick);}
+complete(id,action.restoreBusiness?'business':'next',action);render();
+showUndo(add.length?'Accepted suggestions and marked done.':'Marked done.',action,undoQuick);}
 function quickHousehold(){
 if($('quick-card').hidden)return;
 const result=tagHousehold();
@@ -358,7 +377,7 @@ $('quick-restart').addEventListener('click',startQuick);
 $('quick-reset').addEventListener('click',()=>{try{localStorage.removeItem(progressKey);startQuick();
 message('Game stats reset. Your saved choices are unchanged.');}catch{message('Game stats could not be reset.');}});
 $('quick-faith')?.addEventListener('click',()=>choose('faith'));
-for(const kind of ['business','done','skip'])$('quick-'+kind).addEventListener('click',()=>choose(kind));
+for(const kind of ['business','done','skip','accept'])$('quick-'+kind).addEventListener('click',()=>choose(kind));
 $('quick-stop').addEventListener('click',()=>{finished=true;drawQuick(true);});
 $('quick-undo').addEventListener('click',undoQuick);
 $('quick-save')?.addEventListener('click',()=>{
@@ -375,7 +394,8 @@ if(syncBanner)new MutationObserver(()=>{if(!quick.hidden){quickSheetMode();if(!$
 quick.addEventListener('keydown',e=>{
 if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.ctrlKey||e.metaKey||e.target.closest('select,input,textarea,[contenteditable]'))return;
 const key=e.key.toLowerCase(),digit=e.shiftKey?(/^Digit([1-9])$/.exec(e.code)?.[1]):(/^[1-9]$/.test(key)?key:null);
-const tag=digit?[...tagChoices.values()][Number(digit)-1+(e.shiftKey?9:0)]:undefined;
+const chip=digit?$('quick-chips').children[Number(digit)-1+(e.shiftKey?9:0)]:null;
+const tag=tagChoices.get(chip?.dataset.quickTag);
 if(tag!==undefined&&!$('quick-card').hidden)choose('tag',tag);
 else if(e.shiftKey)return;
 else if(key==='z'&&historyQuick.length)undoQuick();
@@ -384,6 +404,7 @@ else if(key==='c'&&data.faithReview)choose('faith');
 else if(key==='h'&&householdOffer?.where==='quick'&&householdPlan()?.todo.length)quickHousehold();
 else if(key==='b')choose('business');
 else if(key==='s')choose('skip');
+else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button'))choose('done');
 else return;e.preventDefault();});
 const swipeCard=$('quick-card');

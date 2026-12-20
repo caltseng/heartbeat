@@ -3,10 +3,9 @@ import path from 'node:path';
 import { contactSuggestions, withoutChristianStatus } from '../model/contact-data.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
-import { renderLinkPeoplePage, renderTriagePage, renderWorkspace } from './contact-dashboard.ts';
+import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
 import { prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
-import { triageActivity } from './triage-activity.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
@@ -17,36 +16,55 @@ import { TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
+import { reachOutActivity, visibleReachOutMembers } from './reach-out.ts';
+import { localDate } from '../core/period.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 
 function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
-  const { snapshot, observations, muse, graphMuse, nativeMeta, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-    googlePhotos, sources, gmailNames, participantIdentities, tagCatalogue, tagProposals, sheetReviewReceipt } = imported;
+  const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
+    googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
   const graph = contactSnapshotGraph({ ...imported, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
-  // Nothing is published unless every critical field the sources carry reaches the chart.
-  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length }, graph, imported.criticalFieldExclusions);
-  requireFieldCoverage(fieldCoverageReport);
-  const coveredSources = sources.map(source => {
-    const rows = fieldCoverageReport.sources.filter(row => row.card === source.source);
-    return rows.length ? { ...source, fieldCoverage: rows } : source;
-  });
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
-  const suggested = linkReview?.rows.filter(row => row.choices.some(choice => !choice.blocked &&
-    !linkReview.rejections.some(rejected => rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key))).length ?? 0;
+  let suggested = 0, nicknameSuggestions = 0;
+  for (const row of linkReview?.rows ?? []) {
+    const eligible = row.choices.filter(choice => !choice.blocked && !linkReview.rejections.some(rejected =>
+      rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key));
+    if (eligible.length) suggested++;
+    if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
+  }
   const activityGraph = graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
     contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
-  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, activityGraph, observations, gmail) : undefined;
-  const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
-    timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources: coveredSources, coverage, gmailNames,
-    graph, activityGraph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
+  const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
+    suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
-      'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
+      'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined };
+  const activity = workspaceActivity(workspace);
+  const zone = activity.reachOut.timeZone;
+  const today = localDate(snapshot.importedAt, zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const utcToday = zone ? undefined : localDate(snapshot.importedAt, 'UTC');
+  const noActivityContactKeys = new Set(snapshot.sheet ? activity.reachOut.candidates.flatMap(candidate =>
+    visibleReachOutMembers(candidate, {}).flatMap(member => {
+      const { latest, shared } = reachOutActivity(member, activity.reachOutDisplay, today, utcToday, Date.parse(snapshot.importedAt));
+      return latest || shared ? [] : [member.id];
+    })) : []);
+  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length, noActivityContactKeys, nicknameSuggestions },
+    graph, imported.criticalFieldExclusions);
+  if (fieldCoverageReport.duplicates.unexplainedPairs || fieldCoverageReport.duplicates.unexplainedNoMessages)
+    publish(path.join(imported.folder, 'duplicate-coverage.failed.json'),
+      { schemaVersion: 1, dataClass: 'private', status: 'failed', ...fieldCoverageReport.duplicates });
+  requireFieldCoverage(fieldCoverageReport);
+  const coveredSources = sources.map(source => {
+    const rows = fieldCoverageReport.sources.filter(row => row.card === source.source);
+    return rows.length ? { ...source, fieldCoverage: rows } : source;
+  });
+  const { activityByContact: triageActivityByContact } = activity;
+  const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
@@ -294,7 +312,8 @@ export function main() {
     return result.exitCode;
   }, error => {
     // The coverage gate's message holds only source, field and counts.
-    if (errorCode(error) === 'critical_field_dropped') process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
+    if (errorCode(error) === 'critical_field_dropped' || errorCode(error) === 'unexplained_duplicate_people')
+      process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
     process.stderr.write(`Contact preview not saved (${errorCode(error) ?? 'contact_preview_failed'}); inspect local inputs/output. No contact details printed.\n`);
     return 1;
   });
