@@ -376,6 +376,25 @@ test('default full-name matching joins across saved sources without confusing na
   assert.match(person, /data-contact-day="2026-11-21"/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
+  const contact = f.target('mailbox');
+  const prior = f.output('inferred-extension');
+  const saved = { ...linkPeopleFile(review, [], now), people: [{
+    displayName: 'Harper Meadow', members: [{ source: 'google-contacts', sourceKey: contact },
+      ...inferred.members.filter(member => member.source === 'instagram')]
+  }] };
+  importContactCSV({ ...options, output: prior, peopleLinksFile: f.save('prior-instagram.json', saved) });
+  const extension = f.review(prior);
+  const addition = extension.rows.find(row => row.label === 'Harper Meadow' && row.inferredTarget !== undefined);
+  assert.ok(addition);
+  const extended = linkPeopleFile(extension, [{ person: addition.key, contact, kind: 'confirmed' }], now);
+  assert.equal(extended.people.length, 1);
+  assert.deepEqual([...new Set(extended.people[0].members.map(member => member.source))].sort(),
+    ['gmail', 'google-contacts', 'groupme', 'instagram', 'messenger']);
+  const rebuilt = f.output('extended');
+  importContactCSV({ ...options, output: rebuilt, peopleLinksFile: f.save('extended-approval.json', extended) });
+  assert.equal(f.review(rebuilt).people.length, 1);
+  assert.ok(f.graph(rebuilt).nodes.some(node => node.label === 'Harper Meadow' && node.confirmed && node.platforms.length === 4));
+
   const confirmed = f.output('separately-confirmed');
   const approvals = { ...linkPeopleFile(review, [], now), people: [{
     displayName: 'Multi Source', carriedLegacy: true, members: [{ source: 'gmail', address: 'other@example.invalid' },
@@ -535,9 +554,11 @@ test('older approvals to newly recognized owner aliases are held without droppin
   assert.deepEqual(reach.direct, []);
 
   const legacyChatIds = [reportedChatId, 'second-owner-alias-chat'];
-  const legacyMuse = f.save('owner-alias-legacy-messenger.json', { ...f.muse, records: [...f.muse.records,
-    ...legacyChatIds.map(id => ({ chatType: 'one_to_one', reportedChatId: id, reportedLatestSentAt: instant(25),
-      nativeEvidenceVerified: false, participants: [{ name: alias, id: null }] }))] });
+  const legacyRecords = legacyChatIds.map((id): MuseRecency['records'][number] => ({
+    chatType: 'one_to_one', reportedChatId: id, reportedLatestSentAt: instant(25), nativeEvidenceVerified: false,
+    participants: [{ name: alias, id: null }]
+  }));
+  const legacyMuse = f.save('owner-alias-legacy-messenger.json', { ...f.muse, records: [...f.muse.records, ...legacyRecords] });
   const legacyOutput = f.output('owner-alias-legacy');
   importContactCSV({ ...options, museFiles: [legacyMuse], output: legacyOutput,
     peopleLinksFile: f.save('owner-alias-legacy.json', { schemaVersion: 1, kind: original.kind, dataClass: 'private', confirmedAt: now,

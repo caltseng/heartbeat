@@ -314,7 +314,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     }
     const prior = [...row.previous, ...data.boundPrevious[index]];
     const members: PersonMember[] = [...row.members, ...prior.flatMap(i => people[i].members)];
-    prior.forEach(i => absorbed.add(i));
+    for (const i of prior) if (people[i] !== entry) absorbed.add(i);
     const known = new Set(entry.members.map(ref));
     for (const member of members) {
       const key = ref(member);
