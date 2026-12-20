@@ -1,6 +1,7 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
-import { explicitMessageDay, messageCaptureScopeParts, type Observations } from '../links/messages-observations.ts';
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, observedActivityDay, type Observations } from '../links/messages-observations.ts';
+import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { gmailPeople } from './connection-identity.ts';
@@ -11,7 +12,8 @@ import type { ContactSnapshot } from './contact-data.ts';
 // Critical-field coverage gate. Every source reports, from its raw input and again from the chart data, how many people
 // have a name, group chats have a group name, chats have a date, chats have participants and people have a photo. A
 // critical field that the raw input carries but the projection drops beyond a tiny tolerance fails the build, naming the
-// source and field, unless the owner explicitly excluded that source field. Photos are reported, never blocking.
+// source and field, unless the owner explicitly excluded that source field. Photos are reported, never blocking. A chat or
+// person whose shown latest activity is older than the newest date its raw evidence carries also fails the build.
 const FIELDS = ['personName', 'groupName', 'chatDate', 'chatParticipants', 'personPhoto'] as const;
 type CoverageField = typeof FIELDS[number];
 const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
@@ -36,7 +38,11 @@ interface FieldCoverageReport {
   exclusions: CriticalFieldExclusion[];
   sources: SourceFieldCoverage[];
   duplicates: ReturnType<typeof duplicateCoverage>;
+  latestActivity: LatestActivityConsistency;
 }
+// Chats and people checked against their newest raw evidence; stale ones show an older latest activity than that evidence.
+interface LatestActivityConsistency { status: 'passed' | 'failed'; chats: number; people: number;
+  staleChats: { source: CoverageSource; count: number }[]; stalePeople: number; datedByListLabel: number }
 interface CriticalFieldExclusion { source: CoverageSource; field: CoverageField }
 
 interface FieldCoverageInput {
@@ -118,7 +124,7 @@ const displaySafe = (name: unknown): name is string =>
 // Placeholder labels the projection gives an unnamed text conversation; they are not a person's name.
 const PLACEHOLDER = /^Text conversation \d+$/;
 
-interface RawThread { scope: string; id: string; dated: boolean; participants: boolean; groupName: string | null; names: Set<string>;
+interface RawThread { scope: string; id: string; dated: boolean; latest: string | null; participants: boolean; groupName: string | null; names: Set<string>;
   directNames: Set<string>; directRefused: boolean; signatures: Set<string>; roster: boolean }
 
 // A displayed date label's calendar day under the importer's own rules (year-less labels included); malformed input reads as none.
@@ -143,7 +149,7 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
     for (const conversation of value.conversations) {
       if (conversation?.normalInboxObserved !== true) continue;
       const id = `${scope}|${conversation.threadUiId}`;
-      const thread: RawThread = threads.get(id) ?? { scope, id: conversation.threadUiId, dated: false, participants: false,
+      const thread: RawThread = threads.get(id) ?? { scope, id: conversation.threadUiId, dated: false, latest: null, participants: false,
         groupName: null, names: new Set<string>(), directNames: new Set<string>(), directRefused: false, signatures: new Set<string>(), roster: false };
       // Repeated rows for one participant index are one participant with several numbers.
       type RawParticipant = { phones: string[]; name?: string; isSelf: unknown; evidence: string | null };
@@ -172,11 +178,18 @@ function rawIncrementalThreads(observations: Observations, ownerName: string | u
       }
       thread.roster ||= others.some(row => row.phones.length > 0 || row.name !== undefined);
       thread.participants ||= members.length > 0;
-      thread.dated ||= list(conversation.observations).some(row => {
+      const days = list(conversation.observations).map(row => {
         const accessible = rawMessageDay(row?.dateAccessibilityLabel, row?.observedAt, value.timeZone);
         const displayed = rawMessageDay(row?.dateLabel, row?.observedAt, value.timeZone);
-        return (accessible && displayed && accessible !== displayed ? null : accessible ?? displayed) !== null;
+        return accessible && displayed && accessible !== displayed ? null : accessible ?? displayed;
       });
+      // The conversation list's activity label dates the chat too, under the importer's own rules.
+      try {
+        if (typeof conversation.observedAt === 'string')
+          days.push(listActivityDay(conversation.displayedActivityLabel, conversation.observedAt, value.timeZone));
+      } catch { /* A malformed observation time carries no date. */ }
+      for (const day of days) if (day && day > (thread.latest ?? '')) thread.latest = day;
+      thread.dated ||= days.some(day => day !== null);
       if (conversation.kind === 'group' && nonEmpty(conversation.groupName)) thread.groupName ??= conversation.groupName.trim();
       threads.set(id, thread);
     }
@@ -279,6 +292,73 @@ function sheetCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   return rows;
 }
 
+const DAY = /^\d{4}-\d\d-\d\d$/;
+// Calendar day of a shown or raw date: a day stays as is; an instant reads in the chart's time zone and is unknown without one.
+const activityDay = (value: string | null | undefined, zone: string | null | undefined) =>
+  !value ? null : DAY.test(value) ? value : zone && Number.isFinite(Date.parse(value)) ? localDate(value, zone) : null;
+// Whether a shown latest activity is older than raw evidence: two instants compare exactly, anything else by calendar day.
+function olderThan(shown: string | null, evidence: string | null | undefined, zone: string | null | undefined): boolean {
+  if (!shown || !evidence) return false;
+  const instant = (value: string) => !DAY.test(value) && Number.isFinite(Date.parse(value));
+  if (instant(shown) && instant(evidence)) return Date.parse(shown) < Date.parse(evidence);
+  const shownDay = activityDay(shown, zone), evidenceDay = activityDay(evidence, zone);
+  return shownDay !== null && evidenceDay !== null && shownDay < evidenceDay;
+}
+
+// Every chat's shown latest activity must be at least the newest date in its raw evidence (Messages observations and list
+// labels, Muse and native reports, Gmail threads), and every person's at least the newest date of the chats dated to them.
+// A missing date is the chat-date field's concern, not a stale one.
+function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>,
+  chats: Map<string, GraphChat>): LatestActivityConsistency {
+  const zone = model.timeZone ?? null, trace = model.fieldTrace;
+  const stale = new Map<CoverageSource, number>();
+  let checked = 0;
+  const check = (source: CoverageSource, chat: GraphChat | undefined, evidence: string | null | undefined) => {
+    if (!chat || !evidence) return;
+    checked++;
+    if (olderThan(chat.latest, evidence, zone)) stale.set(source, (stale.get(source) ?? 0) + 1);
+  };
+  const observations = input.observations;
+  if (observations) {
+    const chatOf = (thread: string) => chats.get(model.textThreadChats?.get(thread) ?? '');
+    const merged = new Map((observations.threads ?? []).map(thread =>
+      [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
+    const covered = new Set<string>(), legacy = new Map<string, string>();
+    for (const raw of rawIncrementalThreads(observations, input.selfLinks?.ownerName).values()) {
+      const thread = merged.get(`${raw.scope}|${raw.id}`);
+      if (thread === undefined) continue;
+      covered.add(thread);
+      check('google-messages', chatOf(thread), raw.latest);
+    }
+    for (const message of observations.messages) {
+      const day = covered.has(message.threadUiId) ? null : observedActivityDay(message);
+      if (day && day > (legacy.get(message.threadUiId) ?? '')) legacy.set(message.threadUiId, day);
+    }
+    for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
+  }
+  input.graphMuse.forEach((source, sourceIndex) => {
+    const id = (sourceIndex < input.museCount ? `muse-${source.source}` : source.source) as CoverageSource;
+    source.records.forEach((record, recordIndex) =>
+      check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), record.reportedLatestSentAt));
+  });
+  if (input.gmail) {
+    const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
+    for (const thread of gmailPeople(input.gmail, owners).threads)
+      check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
+  }
+  let people = 0, stalePeople = 0;
+  for (const node of nodes.values()) {
+    const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
+      .map(chat => activityDay(chat.latest, zone)).filter(Boolean).sort().at(-1);
+    if (!newest) continue;
+    people++;
+    if (!node.lastActivity || node.lastActivity < newest) stalePeople++;
+  }
+  const staleChats = [...stale].map(([source, count]) => ({ source, count }));
+  return { status: staleChats.length || stalePeople ? 'failed' : 'passed', chats: checked, people, staleChats, stalePeople,
+    datedByListLabel: model.messagesProjection?.datedByListLabel ?? 0 };
+}
+
 function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
   exclusions: readonly CriticalFieldExclusion[] = []): FieldCoverageReport {
   const nodes = new Map(model.nodes.map(node => [node.id, node]));
@@ -297,10 +377,11 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
       return [field, { ...row, critical, status }];
     })) as Record<CoverageField, FieldCount> }));
   const duplicates = duplicateCoverage(input, model);
-  const failed = duplicates.unexplainedPairs || duplicates.unexplainedNoMessages ||
+  const latestActivity = latestActivityConsistency(input, model, nodes, chats);
+  const failed = duplicates.unexplainedPairs || duplicates.unexplainedNoMessages || latestActivity.status === 'failed' ||
     sources.some(row => FIELDS.some(field => row.fields[field].status === 'failed'));
   return { schemaVersion: 1, status: failed ? 'failed' : 'passed',
-    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates };
+    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates, latestActivity };
 }
 
 // Fails with every dropped critical field named by source and field; counts only, never a name or address.
@@ -312,6 +393,11 @@ function requireFieldCoverage(report: FieldCoverageReport): void {
   requireValue(!failures.length, `Critical fields were dropped in projection (${failures.join('; ')}). ` +
     'Fix the importer, or rebuild with --exclude-critical-field <source>:<field> only if the owner excluded that field.',
   'critical_field_dropped');
+  const latest = report.latestActivity;
+  requireValue(latest.status === 'passed', `Latest activity is older than its saved evidence (${[
+    ...latest.staleChats.map(row => `${SOURCE_LABELS[row.source]}: ${row.count} chats`),
+    ...latest.stalePeople ? [`${latest.stalePeople} people`] : []].join('; ')}). Fix the importer's latest-activity projection.`,
+  'latest_activity_stale');
   const { unexplainedPairs, unexplainedNoMessages } = report.duplicates;
   requireValue(!unexplainedPairs && !unexplainedNoMessages,
     `Cross-source identity coverage failed: ${unexplainedPairs} unexplained full-name pair(s), ` +
@@ -339,4 +425,4 @@ function fieldCoverageDetails(rows: readonly SourceFieldCoverage[]): string {
 }
 
 export { CRITICAL, FIELDS, SOURCES, fieldCoverage, fieldCoverageDetails, parseCriticalFieldExclusion, requireFieldCoverage };
-export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, SourceFieldCoverage };
+export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, LatestActivityConsistency, SourceFieldCoverage };

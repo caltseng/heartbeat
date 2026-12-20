@@ -271,7 +271,8 @@ function publishContactPreview(preview: ContactPreview) {
     publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
-    return { file: path.join(folder, 'preview', 'dashboard.html'), contacts: snapshot.contacts.length, exitCode: 2 };
+    return { file: path.join(folder, 'preview', 'dashboard.html'), contacts: snapshot.contacts.length, exitCode: 2,
+    datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel };
   } finally {
     if (!published && fs.existsSync(staging)) {
       const photoDir = path.join(staging, 'photos');
@@ -310,10 +311,12 @@ export function main() {
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
+    if (result.datedByListLabel)
+      process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     return result.exitCode;
   }, error => {
     // The coverage gate's message holds only source, field and counts.
-    if (errorCode(error) === 'critical_field_dropped' || errorCode(error) === 'unexplained_duplicate_people')
+    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people'].includes(errorCode(error)))
       process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
     process.stderr.write(`Contact preview not saved (${errorCode(error) ?? 'contact_preview_failed'}); inspect local inputs/output. No contact details printed.\n`);
     return 1;

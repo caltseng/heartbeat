@@ -1,0 +1,8 @@
+Check the current authentication status
+
+Usage:
+  gwscli auth status [flags]
+
+Global Flags:
+  -h, --help                 Print help message
+      --oauth_token string   OAuth token to authenticate requests directly

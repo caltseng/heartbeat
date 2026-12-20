@@ -16,7 +16,7 @@ const sent = (id: string, date: string, to: string, extra: Partial<FakeGmailMess
 function mailbox() {
   return fakeGmail([
     { id: 't-cy', messages: [
-      sent('m1', '2026-10-05T10:00:00Z', 'cy@example.invalid', { addressDisplayNames: { emailAddress: 'cy@example.invalid', displayName: 'Cy F' } }),
+      sent('m1', '2026-10-05T10:00:00Z', 'cy@example.invalid', { addressDisplayNames: [{ emailAddress: 'cy@example.invalid', displayName: 'Cy F' }] }),
       { id: 'm2', date: '2026-10-06T10:00:00Z', labelIds: ['INBOX'], sender: 'cy@example.invalid', toRecipients: [owner],
         ccRecipients: ['dee@example.invalid'], addressDisplayNames: [{ emailAddress: 'cy@example.invalid', displayName: 'Cy Fixture' },
           { emailAddress: owner, displayName: 'Owner Fixture' }, { emailAddress: 'stranger@example.invalid', displayName: 'Not On It' }],
@@ -25,7 +25,7 @@ function mailbox() {
     { id: 't-shop', messages: [sent('m4', '2026-11-04T09:00:00Z', 'orders@shop.example',
       { addressDisplayNames: [{ emailAddress: 'orders@shop.example', displayName: 'Shop Orders' }] })] },
     { id: 't-old', messages: [sent('m5', '2026-09-01T09:00:00Z', 'old@example.invalid',
-      { addressDisplayNames: { emailAddress: 'old@example.invalid', displayName: 'Old Fixture' } })] },
+      { addressDisplayNames: [{ emailAddress: 'old@example.invalid', displayName: 'Old Fixture' }] })] },
     ...Array.from({ length: 52 }, (_, index) => ({ id: `t-pad-${index}`,
       messages: [sent(`p${index}`, '2026-11-20T09:00:00Z', `pad${index}@example.invalid`)] }))
   ]);
@@ -75,7 +75,7 @@ test('gwscli METADATA_ONLY threads save unchanged and name Gmail-only people on 
     headerNames: [{ address: 'cy@example.invalid', name: 'Cy Fixture' }, { address: owner, name: 'Owner Fixture' }],
     headerNameSource: GWSCLI_NAME_PROVENANCE }, 'the list form gives names; an address not on the message is dropped');
   assert.deepEqual(gmail.observations.find(row => row.providerMessageId === 'm1').headerNames,
-    [{ address: 'cy@example.invalid', name: 'Cy F' }], 'the object form gives a name');
+    [{ address: 'cy@example.invalid', name: 'Cy F' }], 'a single listed name is kept');
   assert.equal(gmail.observations.find(row => row.providerMessageId === 'm3').headerNames, undefined);
   assert.ok(gmail.observations.every(row => row.nativeHeaders === undefined), 'no payload.headers are reconstructed');
   assert.ok(!gmail.observations.some(row => row.providerMessageId === 'm5'));

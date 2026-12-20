@@ -1,0 +1,29 @@
+{
+  "$defs": {
+    "SearchContactsResult": {
+      "description": "A contact result from search contacts.",
+      "properties": {
+        "email": {
+          "description": "The contact's account email address.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The contact's display name.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "description": "Response message for SearchContacts.",
+  "properties": {
+    "results": {
+      "description": "The list of contacts that matched the query.",
+      "items": {
+        "$ref": "#/$defs/SearchContactsResult"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}

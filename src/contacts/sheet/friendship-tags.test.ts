@@ -2323,9 +2323,10 @@ test('group review uses exact membership evidence and preserves observed calenda
   const graph = connectionModel({ contacts: snapshot.contacts, timeZone,
     muse: [{ source: 'messenger', records: [group], retrievedAt: now }],
     observations: { period: resolvePeriod({ preset: '7d', timeZone, asOf: now }),
-      messages: [{ threadUiId: 'fixture', inferredLocalDate: '2026-12-01', requestedWindowMembership: 'inferred-inside' }],
+      messages: [{ threadUiId: 'fixture', inferredLocalDate: '2026-11-29', requestedWindowMembership: 'inferred-inside' }],
       groupThreads: [{ threadUiId: 'fixture', groupName: 'Messages Circle' }],
       threads: [{ threadUiId: 'fixture', sourceThreadUiId: 'provider-thread', scope: 'fixture-scope', kind: 'group',
+        displayedActivityDay: '2026-12-01',
         participants: [{ key: 'fixture-member', phones: ['+15550000002'], isSelf: false }] }] } });
   const [messages, messenger] = groupTagData(snapshot, graph).groups;
   assert.equal(graph.nodes.filter(node => node.label === 'Ben Fixture').length, 1, 'the chart can still join by name');
