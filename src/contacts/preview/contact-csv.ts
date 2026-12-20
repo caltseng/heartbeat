@@ -28,6 +28,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
+  const suggested = linkReview?.rows.filter(row => row.choices.some(choice => !choice.blocked &&
+    !linkReview.rejections.some(rejected => rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key))).length ?? 0;
   let triageGraph = graph;
   if (snapshot.sheet && (selfLinks?.sameNamePeople || selfLinks?.sameAs?.length)) {
     const exactLinks = Object.assign(new Map(selfLinks), selfLinks);
@@ -64,7 +66,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = graph.linkedPhotos;
-  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos, linkedPhotos };
+  return { ...imported, graph, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
+    linkedPhotos, suggested };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
 
@@ -93,6 +96,8 @@ function contactImportManifest(preview: ContactPreview) {
         inputDigest: preview.reviewedSnapshot.inputDigest, identityFingerprint: preview.reviewedSnapshot.sheet.identityFingerprint,
         peopleLinksFile: preview.migratedPeopleLinks ? 'people-links.json' : null } } : {}),
       ...(preview.sheetReviewReceipt ? { automaticSheetReview: preview.sheetReviewReceipt } : {}),
+      ...(snapshot.sheet ? { identityReview: { autoJoined: graph.nameMatches?.autoJoined ?? 0, suggested: preview.suggested,
+        keptApart: graph.nameMatches?.keptApart.size ?? 0, mailboxMembersForReview: preview.mailboxReviewRefs.size } } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       photoCoverage: graph.photoCoverage,
@@ -152,7 +157,8 @@ function contactImportManifest(preview: ContactPreview) {
         rule: selfLinks.ownerName === undefined ? 'listed participant slots are the owner and are omitted from the graph'
           : 'every participant with exactly the owner\'s normalized name is the owner and is omitted from the graph',
         sameNamePeople: selfLinks.sameNamePeople ? { separateNames: selfLinks.separateNames.length,
-          rule: 'chat entries with exactly the same normalized name are one person unless listed as separate; namesakes in one chat stay separate' } : null,
+          rule: snapshot.sheet ? 'group unique exact full names across the Sheet and available sources only when evidence agrees; namesakes and separate names stay apart' :
+            'chat entries with exactly the same normalized name are one person unless listed as separate; namesakes in one chat stay separate' } : null,
         sameAs: selfLinks.sameAs?.length ? { names: selfLinks.sameAs.length,
           rule: 'each listed name is the named person, joined only where entries show no different profiles, photos or shared chat' } : null,
         hiddenNames: selfLinks.hiddenNames?.length ? { names: selfLinks.hiddenNames.length,
@@ -171,7 +177,7 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'only addresses in owner-confirmed sent messages are shown; received-only addresses are counted, not shown; an address saved under exactly one contact name takes that name, and an address saved under the owner\'s name is the owner' } : null,
       gmailNames: gmailNames ? { file: 'gmail-names.original.json', inputDigest: gmailNames.inputDigest,
         ...graph.gmailNames,
-        rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; never merge by Gmail display name' } : null,
+        rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; the optional Sheet full-name rule checks exact evidence before joining' } : null,
       ownerConfirmedPeople: peopleLinks ? { file: 'people-links.original.json', inputDigest: peopleLinks.inputDigest,
         confirmedAt: peopleLinks.confirmedAt, people: peopleLinks.people.length,
         rule: 'listed entries are joined into one person only as the owner confirmed' } : null,

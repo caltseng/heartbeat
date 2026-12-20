@@ -95,7 +95,9 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
     // Group-only nodes can still carry explicit hide/business decisions, but never direct evidence.
     if (contact) nodesByContact.set(contact.sourceKey, [...new Set([...(nodesByContact.get(contact.sourceKey) ?? []), node])]);
   }
-  for (const [address, chat] of graph.gmailDirect?.chats ?? []) bind(chat, contactFor('email', address));
+  for (const [address, chat] of graph.gmailDirect?.chats ?? []) {
+    if (!snapshot.sheet || nodes.get(chats.get(chat)?.members[0])?.sheetContactKey) bind(chat, contactFor('email', address));
+  }
   for (const thread of observations?.threads ?? []) {
     if (thread.kind !== 'direct' || !thread.participants || thread.participants.some(person => person.isSelf === null)) continue;
     const peers = thread.participants.filter(person => person.isSelf !== true);

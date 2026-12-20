@@ -1,4 +1,4 @@
-import { text, requireValue } from '../core/lib.ts';
+import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
@@ -10,6 +10,7 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
   member.reportedChatId === null ?
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
+const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
 
 function observedAddress(name: string | null, keyOfEmail = emailKey): string | null {
   if (!name) return null;
@@ -149,5 +150,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

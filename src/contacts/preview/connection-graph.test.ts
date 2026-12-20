@@ -23,6 +23,7 @@ import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
+import type { GmailRow } from '../sources/gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.ts';
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
@@ -893,8 +894,8 @@ test('Gmail aliases bind one unnamed Sheet person without splitting activity', (
       'Postal addresses', 'Source CSV rows', 'Household (review)'],
     ['unnamed', null, [], [{ label: 'Home', value: addresses[0] }], [], [], [], '']] }] })), 'synthetic', now).contacts;
   const gmail = { account: owner, coverage: { start: '2026-11-01T00:00:00Z', end: now,
-    completeness: 'partial', basis: 'Synthetic fixture' }, observations: addresses.map((address, index) => ({
-    timestamp: `2026-11-2${index}T12:00:00.000Z`, direction: 'sent' as const, from: owner, to: [address], cc: []
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: addresses.map((address, index): GmailRow => ({
+    timestamp: `2026-11-2${index}T12:00:00.000Z`, direction: 'sent', from: owner, to: [address], cc: []
   })) };
   const graph = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: null, gmail, peopleLinks: null, contacts: [contact] });
@@ -2348,7 +2349,7 @@ test('a confirmed person never carries two different photos', () => {
   const refreshed = connectionModel({ observations: null, timeZone: 'UTC', contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
     photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
       ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
-  (person: typeof reviewed) => { dropped.push(person.displayName); });
+  { onSheetConflict: person => { dropped.push(person.displayName); } });
   assert.deepEqual(dropped, ['Ada Fixture']);
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
   const separateContacts = projectGoogleCSV(Buffer.from(
@@ -2359,7 +2360,7 @@ test('a confirmed person never carries two different photos', () => {
   connectionModel({ observations: null, timeZone: 'UTC', contacts: separateContacts, muse: [sharedProfile],
     peopleLinks: { people: [{ ...reviewed, members: [{ source: 'google-contacts', sourceKey: separateContacts[0].sourceKey },
       reviewed.members[1]] }] } },
-  (person: typeof reviewed) => { droppedProfile.push(person.displayName); });
+  { onSheetConflict: person => { droppedProfile.push(person.displayName); } });
   assert.deepEqual(droppedProfile, ['Ada Fixture']);
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);

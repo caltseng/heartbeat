@@ -39,6 +39,7 @@ function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'ema
 }
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
+const nameParts = (name: string | null) => name?.match(/^(\p{L}[\p{L}\p{M}.'’-]*) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
 const displayNaming = (name: string | null | undefined): 'named' | 'raw-address' | 'unknown' =>
   !name ? 'unknown' : emailKey(name) || normalized('phone', name) ? 'raw-address' : 'named';
 
@@ -67,4 +68,4 @@ function phoneResolver(contacts: readonly SavedContact[], contactFor: ReturnType
 }
 
 export type { SavedContact };
-export { phoneResolver, normalized, emailKey, mailboxKey, comparableName, displayNaming, contactLookup, exactContact };
+export { phoneResolver, normalized, emailKey, mailboxKey, comparableName, nameParts, displayNaming, contactLookup, exactContact };

@@ -1,6 +1,6 @@
-import { comparableName, displayNaming, emailKey, mailboxKey, normalized } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
-import { initials, memberRef, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
+import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { localDate } from '../core/period.ts';
@@ -24,7 +24,6 @@ const shortForms = new Map([
   ['jim', ['james']], ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
   ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
 ]);
-const nameParts = (name: string | null) => name?.match(/^(\p{L}+) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
 const nicknameMatch = (a: string, b: string) => a !== b &&
   (shortForms.get(a)?.includes(b) || shortForms.get(b)?.includes(a) ||
     (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)));
@@ -38,8 +37,8 @@ function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
   return a.photo && b?.photo && a.photo !== b.photo ? 'Different saved photo pairings.' : null;
 }
 
-function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence }:
-  Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence'>,
+function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence, mailboxReviewRefs }:
+  Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence' | 'mailboxReviewRefs'>,
 graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
   const { nodes, chats, linkEvidence } = graph;
@@ -105,6 +104,7 @@ graph: ConnectionModel, localPhotos = false) {
   const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const chartNames = countNames(namesByNode.values());
   const sheetBySurname = new Map<string, { name: string; given: string }[]>();
+  const sheetByGiven = new Map<string, string[]>();
   for (const name of sheetNames.keys()) {
     const parts = nameParts(name);
     if (!parts) continue;
@@ -112,17 +112,17 @@ graph: ConnectionModel, localPhotos = false) {
     const matches = sheetBySurname.get(surname) ?? [];
     matches.push({ name, given });
     sheetBySurname.set(surname, matches);
+    const givenMatches = sheetByGiven.get(given) ?? [];
+    givenMatches.push(name);
+    sheetByGiven.set(given, givenMatches);
   }
   const separateNames = new Set(selfLinks?.separateNames);
-  const nicknameFor = (labels: ReadonlySet<string>) => {
+  const uniqueShortMatch = (labels: ReadonlySet<string>, candidates: (name: string) => readonly string[]) => {
     if ([...labels].some(name => chartNames.get(name) !== 1 || sheetNames.has(name) || separateNames.has(name))) return null;
-    const alternatives = new Set([...labels].flatMap(name => {
-      const parts = nameParts(name);
-      return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
-    }));
+    const alternatives = new Set([...labels].flatMap(candidates));
     const [name] = alternatives;
     return alternatives.size === 1 && sheetNames.get(name) === 1 && (chartNames.get(name) ?? 0) <= 1 &&
-      !separateNames.has(name) ? name : null;
+      !separateNames.has(name) && !graph.nameMatches?.keptApart.has(name) ? name : null;
   };
   const sourceNames = countNames(nodes.map(node => node.platforms.flatMap(source =>
     [...namesByNode.get(node.id)].map(name => `${source}|${name}`))));
@@ -172,7 +172,8 @@ graph: ConnectionModel, localPhotos = false) {
       const day = dayOf(date);
       if (day && day <= asOf) days.add(day);
     }
-    const refs = members.map(memberRef).sort();
+    const refs = members.map(memberRef);
+    const needsMailboxReview = refs.some(ref => mailboxReviewRefs.has(ref));
     const observed = new Set<string>();
     const labels = namesByNode.get(node.id), headerNames = new Set<string>(), localParts: string[][] = [];
     for (const member of members) {
@@ -190,10 +191,17 @@ graph: ConnectionModel, localPhotos = false) {
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
+    if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
+      warnings.push('This full name could not be linked automatically. Review each person separately.');
+    if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
-    const nickname = nicknameFor(labels);
+    const nickname = uniqueShortMatch(labels, name => {
+      const parts = nameParts(name);
+      return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
+    });
+    const firstName = uniqueShortMatch(labels, name => sheetByGiven.get(name) ?? []);
     const choices = directory.flatMap((contact, index) => {
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
       const evidence: string[] = [], cautions: string[] = [];
@@ -204,11 +212,15 @@ graph: ConnectionModel, localPhotos = false) {
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
       if (photo && photosByContact[index].has(photo)) evidence.push('Same saved photo pairing');
       if (labels.has(name)) evidence.push('Same normalized name');
-      if (name && name === nickname && !hard) evidence.push('Nickname match');
+      const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
+      if (shortEligible && name && name === nickname) evidence.push('Nickname match');
+      if (shortEligible && name && name === firstName) evidence.push('First-name match');
       if (headerNames.has(name)) evidence.push('Saved email display name matches');
       if (localParts.some(tokens => tokens.length >= 2 && tokens.every(token => words.includes(token))))
         evidence.push('Email local-part words match');
       if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
+      if (needsMailboxReview && exact.some(owners => owners.size === 1 && owners.has(contact.sourceKey)))
+        evidence.push('Same Gmail mailbox');
       const overlap = [...peers].filter(key => groupByContact[index].has(key)).length;
       if (overlap) evidence.push(`${overlap} saved ${overlap === 1 ? 'contact appears' : 'contacts appear'} in both people’s group chats`);
       if (hard) cautions.push(hard);
@@ -223,19 +235,22 @@ graph: ConnectionModel, localPhotos = false) {
     const latest = dated[0];
     const directDay = dated.find(({ chat }) => chat.kind === 'one-to-one' && chat.members.length === 1)?.day ?? null;
     const displayName = named(node.label);
-    const bulkTarget = displayName && sheetNames.get(displayName) === 1 &&
+    const bulkTarget = !needsMailboxReview && !graph.nameMatches?.keptApart.has(displayName) &&
+      nameParts(displayName) && sheetNames.get(displayName) === 1 &&
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: hashJSON(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
+    rows.push({ id: node.id, key: memberGroupKey(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
       previous: previousFor(members) });
   }
-  return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null]),
+  return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
+    ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
+    mailboxReviewRefs: [...mailboxReviewRefs],
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }
@@ -254,9 +269,11 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
   address = addressConflict, eligible: (row: LinkRow, target: number) => boolean = () => true): LinkDecision[] {
   const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
   const pending = new Map(data.rows.map(row => [row.key, row]));
+  const regroupedRejections = new Set(data.rejections.filter(rejection => !pending.has(rejection.person)).map(rejection => rejection.contact));
   const byContact = new Map<number, LinkRow[]>();
   for (const row of data.rows) {
-    if (row.bulkTarget === null || occupied.has(row.key) || !eligible(row, row.bulkTarget)) continue;
+    if (row.bulkTarget === null || occupied.has(row.key) || regroupedRejections.has(data.contacts[row.bulkTarget].key) ||
+      !eligible(row, row.bulkTarget)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
     rows.push(row);
     byContact.set(row.bulkTarget, rows);
@@ -277,6 +294,7 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
   const people = data.people.map(person => ({ ...person, members: [...person.members] }));
   const rejections = [...data.rejections];
+  const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
   const absorbed = new Set<number>();
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
@@ -294,13 +312,15 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     const known = new Set(entry.members.map(ref));
     for (const member of members) {
       const key = ref(member);
+      mailboxReviewRefs.delete(key);
       if (!known.has(key)) { entry.members.push(member); known.add(key); }
     }
     delete entry.carriedLegacy;
   }
   const result = { schemaVersion: 3, dataClass: data.dataClass, kind: 'owner-confirmed-people-links',
-    confirmedAt, inputs: data.inputs, people: people.filter((_, i) => !absorbed.has(i)), rejections };
-  if (result.people.length > 500 || result.rejections.length > 10000 ||
+    confirmedAt, inputs: data.inputs, people: people.filter((_, i) => !absorbed.has(i)), rejections,
+    ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
+  if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
       new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024)
     throw new Error('This export exceeds the local people-links limit.');
   return result;

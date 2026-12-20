@@ -152,6 +152,20 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     const owners = newOwners.get(address);
     return owners?.size === 1 && owners.has(sourceKey);
   };
+  const retainsMemberAddress = (sourceKey: string, value: string | null) => {
+    const address = observedAddress(value, mailboxKey);
+    const before = oldOwners.get(address), after = newOwners.get(address);
+    if (before?.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);
+    if (before?.has(sourceKey)) {
+      const literal = observedAddress(value), prior = oldLiteralOwners.get(literal);
+      if (prior?.size === 1 && prior.has(sourceKey) && !supportsAddress(sourceKey, address)) {
+        const current = newLiteralOwners.get(literal);
+        if (current?.size !== 1 || !current.has(sourceKey)) return false;
+      }
+      if (after && before.size === after.size && [...before].every(key => after.has(key))) return true;
+    }
+    return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey);
+  };
   function supportsContact(sourceKey: string, alias = false) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
@@ -173,7 +187,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     }
     return supported;
   }
-  return { receipt, prior, current, oldOwners, newOwners, supportsAddress, supportsContact };
+  return { receipt, prior, current, retainsMemberAddress, supportsContact };
 }
 
 export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {

@@ -16,14 +16,33 @@ With a Sheet snapshot, Gmail and Googlemail addresses compare case-insensitively
 as one mailbox after ignoring local-part dots and plus suffixes. A unique mailbox
 binds like an exact address; one shared by multiple Sheet contacts does not bind
 automatically. Other domains keep their dots and plus suffixes. Comparison never
-rewrites saved or observed addresses.
+rewrites saved or observed addresses. If this comparison contradicts an older
+approval, the affected members return to **Link people** and stay unbound
+until individually confirmed. Unrelated exports and **Not this person** do
+not clear that hold. A Sheet refresh also rechecks a previously unique literal
+address if its spelling moves to another contact within a shared mailbox.
+
+When the owner enables the same-name rule, the Sheet preview can join an
+exact normalized full name across sources, including Gmail, Messages contacts
+already identified by phone or review, and GroupMe users with a saved name.
+The name must be unique within each source and among Sheet contacts. Distinct
+Sheet IDs (including contacts in different households), conflicting addresses,
+different profiles or participants in the same chat, and prior decisions to
+keep people separate prevent automatic name links. Name-only links do not
+establish direct or canonical contact activity. The private build manifest's
+`identityReview` counts joined and kept-apart full-name groups, unlinked rows
+with suggestions, and members awaiting Gmail mailbox review.
 
 In Connections **Details**, **Same person as** opens **Link people** with the
 unlinked person's search prefilled. A known nickname or a given-name prefix of
 at least three letters can suggest a unique Sheet contact when the surname
-matches. Ambiguous namesakes are not suggested on nickname evidence alone.
-**Nickname match** always needs individual review and never enters **Confirm
-all exact matches**. Existing conflict checks and business exclusions still apply.
+matches. A first-name-only label can suggest a contact when it uniquely
+matches a saved full name's given name. Ambiguous namesakes are not suggested
+on either kind of evidence alone. **Nickname match** and **First-name match**
+always need individual review. **Confirm all exact matches** only handles
+remaining eligible exact full names, not short forms, names the enabled rule
+kept apart, or links held for re-review. Existing conflict checks and business
+exclusions still apply.
 
 ## Request and workflow
 

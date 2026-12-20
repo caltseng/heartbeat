@@ -100,7 +100,7 @@ never Messages IDs or group names. ID-only participants stay unknown.
 With a Sheet snapshot, **Link people** is available in triage, People and Connections.
 Direct activity ranks first; observed days break ties. GroupMe binds saved IDs.
 From Connections details, **Same person as** opens the unlinked person's prefilled
-search. See [mailbox equivalence and nickname suggestions](contacts-identity-review.md#separate-offline-preview-candidate-review).
+search. See [mailbox equivalence and name matching](contacts-identity-review.md#separate-offline-preview-candidate-review).
 
 **Confirm all exact matches** previews links and count: unique normalized Sheet full name,
 no source namesake, address conflict or rejection. **Undo all exact matches** reverts the batch.
@@ -246,7 +246,9 @@ npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-ob
 ```
 
 `--same-name-people on` respects distinct names, same-chat participants, profiles,
-confirmed people and conflicting reviewed photo pairings.
+confirmed people and conflicting reviewed photo pairings. With a selected
+Sheet it can join [unique full names across saved sources](contacts-identity-review.md#separate-offline-preview-candidate-review)
+when no stronger evidence or owner decision contradicts the link.
 Chart hide/combine choices stay local until saved to a new rule file:
 
 ```powershell
@@ -320,8 +322,10 @@ pending preview exclusions from their preview.
 `--gmail` shows recipients of messages the owner sent, minus owner addresses;
 received-only addresses are counted, not shown. One non-owner address is
 one-to-one. Addresses take a contact name only when unique. `--gmail-names`
-labels an otherwise unnamed address with one consistent header name; Contacts
-names win and header names never join people or infer businesses.
+labels an otherwise unnamed address with one consistent header name. Contacts
+names win. A consistent header name can participate in the
+[opt-in Sheet full-name rule](contacts-identity-review.md); otherwise it is
+only a display label. Header names do not infer businesses.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

@@ -17,7 +17,7 @@ import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, validate
 import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
-import { gmailPeople, observedAddress, reviewContactAllowed } from './connection-identity.ts';
+import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
 import { contactLookup, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
 
@@ -201,7 +201,7 @@ function readContactImport(options: ContactImportOptions) {
     peopleLinks = { ...peopleLinks, people, contactsInputDigest: snapshot.inputDigest };
   }
   if ((changedSheetReview || translatedLegacy) && peopleLinks && sheetReview) {
-    const { prior, current, oldOwners, newOwners, supportsAddress, supportsContact, receipt } = sheetReview;
+    const { prior, current, retainsMemberAddress, supportsContact, receipt } = sheetReview;
     const ownerAddresses = selfLinks?.ownerAddresses ?? [];
     const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(mailboxKey));
     const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
@@ -220,15 +220,9 @@ function readContactImport(options: ContactImportOptions) {
             (!peopleLinks.reviewEvidenceDigest || person.carriedLegacy ||
               reviewContactAllowed(contact, selfLinks?.ownerName, hidden, ownerMail, ownerPhones));
         }
-        const address = member.source === 'gmail' ? observedAddress(member.address, mailboxKey) :
-          (member.source === 'messenger' || member.source === 'instagram') ? observedAddress(member.participantName, mailboxKey) : null;
-        return anchors.every(({ sourceKey }) => {
-          const before = address && oldOwners.get(address), after = address && newOwners.get(address);
-          if (before && before.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);
-          if (before && after && before.has(sourceKey) && before.size === after.size &&
-            [...before].every(key => after.has(key))) return true;
-          return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey);
-        });
+        const address = member.source === 'gmail' ? member.address :
+          (member.source === 'messenger' || member.source === 'instagram') ? member.participantName : null;
+        return anchors.every(({ sourceKey }) => retainsMemberAddress(sourceKey, address));
       });
       const anchorCount = members.filter(member => member.source === 'google-contacts').length;
       const keep = anchorCount === anchors.length && members.length > anchorCount;
@@ -346,26 +340,37 @@ function loadContactImport(options: ContactImportOptions) {
       peopleLinksFile: migratingPeople ? options.peopleLinksFile : undefined,
       sheetAliasesFile: imported.translatedLegacy ? options.sheetAliasesFile : undefined,
       friendshipTagCatalogueFile: undefined, friendshipTagProposalsFile: undefined });
-    contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse });
+    // The original persisted review may already predate Gmail mailbox equivalence.
+    contactSnapshotGraph({ ...baseline, muse: baseline.graphMuse,
+      mailboxReviewRefs: new Set(baseline.peopleLinks?.mailboxReviewRefs) }, { onMailboxConflict: () => {} });
   }
-  if (receipt && migratingPeople && peopleLinks && migratedPeopleLinks) {
+  const mailboxReviewRefs = new Set(peopleLinks?.mailboxReviewRefs ?? []);
+  if (peopleLinks && (peopleLinks.reviewEvidenceDigest !== undefined || receipt && migratingPeople && migratedPeopleLinks)) {
     const dropped = new Set<typeof peopleLinks.people[number]>();
-    contactSnapshotGraph({ ...imported, muse: imported.graphMuse }, person => {
+    const needsAttention = (person: typeof peopleLinks.people[number]) => {
       dropped.add(person);
-      for (const member of person.members) if (member.source !== 'google-contacts') {
+      for (const member of person.members) if (receipt && member.source !== 'google-contacts') {
         receipt.needsAttention.push({ kind: 'People link', label: person.displayName });
         receipt.carried--;
+      }
+    };
+    contactSnapshotGraph({ ...imported, muse: imported.graphMuse, mailboxReviewRefs: new Set(mailboxReviewRefs) }, {
+      onSheetConflict: receipt && migratingPeople && migratedPeopleLinks ? needsAttention : undefined,
+      onMailboxConflict: person => {
+        needsAttention(person);
+        for (const member of person.members) if (member.source !== 'google-contacts') mailboxReviewRefs.add(memberRef(member));
       }
     });
     if (dropped.size) {
       const people = peopleLinks.people.filter(person => !dropped.has(person));
       imported.peopleLinks = { ...peopleLinks, people };
       const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
-      imported.migratedPeopleLinks = { ...migratedPeopleLinks, people,
+      if (migratedPeopleLinks) imported.migratedPeopleLinks = { ...migratedPeopleLinks, people,
+        ...(migratedPeopleLinks.schemaVersion === 3 && mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}),
         ...(migratedPeopleLinks.schemaVersion === 2 && !anchored ? { schemaVersion: 1, inputs: undefined } : {}) };
     }
   }
-  return imported;
+  return { ...imported, mailboxReviewRefs };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
