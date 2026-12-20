@@ -271,7 +271,7 @@ test('private status drafts write booleans and read back exact cells; legacy fil
 
 test('formatted Sheet status allows unrelated tag updates but not status writes', () => {
   const snapshot = withStatus(sheet(), ['TRUE', 'FALSE']);
-  const tagChange = { contactId: 'contact-c', before: [], after: ['Fixture tag'] };
+  const tagChange: Parameters<typeof changes>[1][number] = { contactId: 'contact-c', before: [], after: ['Fixture tag'] };
   const plan = planFriendshipTags(changes(snapshot, [tagChange]), encode(snapshot));
   assert.deepEqual(plan.updates.map(({ contactId, value }) => [contactId, value]),
     [['contact-c', '["Fixture tag"]']]);

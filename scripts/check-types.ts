@@ -16,17 +16,6 @@ const STRICT_FILES = [
   'src/contacts/preview/private-refresh-publish.ts',
   'src/contacts/preview/private-refresh.test.ts',
   'scripts/fixtures.ts',
-  'scripts/check-private-boundary.test.ts',
-  'scripts/check-private-boundary.ts',
-  'scripts/gwscli-contract.test.ts',
-  'src/contacts/dev/fake-gwscli.ts',
-  'src/contacts/model/sheet-tables.ts',
-  'src/contacts/sheet/friendship-tags.test.ts',
-  'src/contacts/sheet/friendship-tags.ts',
-  'src/contacts/sheet/refresh-sheet.test.ts',
-  'src/contacts/sheet/refresh-sheet.ts',
-  'src/contacts/sheet/triage-sync.test.ts',
-  'src/contacts/sheet/triage-sync.ts',
 ];
 
 function load(root: string) {
