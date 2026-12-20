@@ -805,12 +805,15 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
         cc: [], headerNames: [{ address: 'chidi.okafor@example.invalid', name: 'Chidi Okafor' }] }] } : gmail;
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
+    const fixtureProposals = proposals(sheetBytes);
     const imported = loadContactImport({ sheetFile: file('example-sheet.json', sheetBytes),
       observationsFile: file('example-texts.json', messages()), gmailFile: file('example-gmail.json', mail),
       friendshipTagCatalogueFile: file('example-tags.json', catalogue),
-      friendshipTagProposalsFile: file('example-proposals.json', proposals(sheetBytes)), timeZone: 'UTC', output: build });
+      friendshipTagProposalsFile: file('example-proposals.json', fixtureProposals), timeZone: 'UTC', output: build });
     // The import format uses the private class; the fixture pages are synthetic and can exercise edits offline.
-    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: 'synthetic' } });
+    const syntheticClass = 'synthetic';
+    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
+      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } });
     for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
     await use(name => path.join(build, name));
   } catch (error) {
