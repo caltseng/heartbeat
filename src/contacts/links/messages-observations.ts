@@ -20,8 +20,9 @@ interface Observation {
   temporalPrecision: 'day' | 'unknown';
   possibleInstantRange: { startInclusive: string; endExclusive: string } | null;
   yearIndependentlyVerified: boolean;
-  requestedWindowMembership: 'inferred-inside' | 'inferred-outside' | 'inferred-overlaps-boundary' | 'unknown';
-  // Literal UI evidence from incremental batches; never parsed into dates, years or chronology.
+  requestedWindowMembership: 'inferred-inside' | 'inferred-outside' | 'inferred-overlaps-boundary' | 'observed-date' | 'unknown';
+  observedLocalClock?: string;
+  // Original UI labels are retained separately from the parsed calendar evidence.
   uiLabels?: { dateLabel: string | null; dateAccessibilityLabel: string | null; clockLabel: string | null;
     clockAccessibilityLabel: string | null; outgoingAttribute: string | null; observedAt: string; timestampEvidence: string };
 }
@@ -32,8 +33,10 @@ interface ObservedThread {
   threadUiId: string;
   idKind: 'provider' | 'local';
   kind: 'direct' | 'group' | 'broadcast' | 'unknown';
-  participants: { key: string; phones: string[]; isSelf?: boolean | null; selfRoleEvidence?: string | null }[] | null;
+  participants: { key: string; phones: string[]; displayName?: string; isSelf?: boolean | null; selfRoleEvidence?: string | null }[] | null;
   listActivityLabel?: string | null;
+  incremental?: true;
+  conversationName?: string | null;
   gaps?: string[];
   observedThrough?: string;
   // Set when batches merge: the snapshot namespace in which `sourceThreadUiId` is meaningful (provider account, incremental
@@ -310,6 +313,33 @@ function nullableSelfRole(value: unknown, message: string): boolean | null {
 
 // Validates the incremental Google Messages UI-metadata batch. Date and clock labels stay literal UI evidence: nothing is
 // parsed into calendar days, years or chronology, so every message keeps unknown temporal precision and window membership.
+function explicitMessageDay(label: string | null, observedAt: string, timeZone: string): string | null {
+  const match = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i.exec(label?.split('\u00b7', 1)[0].trim() ?? '');
+  if (!match) return null;
+  if (!/^(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|Jun(e)?|Jul(y)?|Aug(ust)?|Sep(t(ember)?)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)$/i.test(match[2])) return null;
+  const day = new Date(`${match[2]} ${match[3]}, ${match[4]} 00:00:00 UTC`);
+  if (!Number.isFinite(+day) || day.getUTCDate() !== Number(match[3]) ||
+      day.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }).toLowerCase() !== match[1].toLowerCase()) return null;
+  const iso = day.toISOString().slice(0, 10);
+  return iso <= localDateTime(observedAt, timeZone).date ? iso : null;
+}
+
+function explicitMessageClock(label: string | null): string | undefined {
+  const match = /^(\d{1,2}):([0-5]\d)(?:\s*(AM|PM))?$/i.exec(label?.trim() ?? '');
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  if (match[3]) {
+    if (hour < 1 || hour > 12) return undefined;
+    hour = hour % 12 + (match[3].toUpperCase() === 'PM' ? 12 : 0);
+  } else if (hour > 23) return undefined;
+  return `${String(hour).padStart(2, '0')}:${match[2]}`;
+}
+
+function observedActivityDay(row: { inferredLocalDate: string | null; requestedWindowMembership: string }): string | null {
+  return row.requestedWindowMembership === 'observed-date' || row.requestedWindowMembership === 'inferred-inside'
+    ? row.inferredLocalDate : null;
+}
+
 function validateIncrementalBatch(input: unknown, dataClass: string): Observations {
   provenanceRecord(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex',
     'retrievedAt', 'sourceRoute', 'selectedScope', 'sourceActionsUsed', 'stop', 'bodyExtraction', 'spamExclusion', 'coverage',
@@ -362,7 +392,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   let excluded = 0, renderedOnly = 0, uncaptured = 0, records = 0;
   const conversationGaps: string[] = [];
   for (const thread of conversations) {
-    provenanceRecord(thread, ['threadUiId', 'idKind', 'sourcePath', 'kind', 'groupName', 'displayedActivityLabel',
+    provenanceRecord(thread, ['threadUiId', 'idKind', 'sourcePath', 'kind', 'kindBasis', 'groupName', 'conversationName', 'displayedActivityLabel',
       'listActivityLabel', 'gaps', 'normalInboxObserved', 'spamStatus', 'observedAt', 'participantMetadata', 'observations',
       'memberNames', 'detailsParticipantCount', 'participantMetadataRetrievedAt', 'historyRetrievedAt',
       'participantMetadataReusedWithinRun', 'captured', 'batchComplete', 'participantMetadataGap', 'participantIdentityStatus',
@@ -383,6 +413,9 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     requireValue(gaps.length <= 100, 'Conversation gaps exceed their bounded source budget.');
     utc(thread.observedAt, 'conversation observedAt');
     const kind = thread.kind as ObservedThread['kind'];
+    if (thread.kindBasis !== undefined) bounded(thread.kindBasis, 'conversation kind basis', 500, true);
+    const conversationName = thread.conversationName === undefined ? null : bounded(thread.conversationName, 'conversation name', 200, true);
+    requireValue(conversationName === null || kind === 'direct', 'Conversation names are supported only for direct chats.');
     const groupName = bounded(thread.groupName, 'group name', 200, true);
     requireValue(kind === 'group' || (groupName === null && thread.memberNames === undefined),
       'Group names and member names are supported only for group conversations.');
@@ -403,28 +436,31 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       'Invalid history coverage.');
     requireValue(thread.historySourceEndVerified === undefined || thread.historySourceEndVerified === false,
       'History source end cannot be claimed verified.');
-    const participants = new Map<number, { phones: string[]; isSelf: boolean | null; selfRoleEvidence: string | null }>();
+    const participants = new Map<number, { phones: string[]; displayName?: string; isSelf?: boolean | null; selfRoleEvidence: string | null }>();
     for (const participant of array(thread.participantMetadata, 'participant metadata')) {
-      // `displayName` from the first legacy capture is accepted only as non-linking metadata and is never projected.
       provenanceRecord(participant, ['participantIndex', 'phone', 'evidence', 'observedAt',
         'identityVerifiedAgainstDirectory', 'displayName', 'isSelf', 'selfRoleEvidence'], 'participant metadata');
       const index = count(participant.participantIndex, 'participantIndex');
       const phone = participant.phone === undefined || participant.phone === null ? null :
         bounded(participant.phone, 'participant phone', 40);
       bounded(participant.evidence, 'participant evidence', 500);
-      const isSelf = nullableSelfRole(participant.isSelf ?? null, 'Participant self-role must be true, false or unknown.');
+      const isSelf = participant.isSelf === undefined ? undefined :
+        nullableSelfRole(participant.isSelf, 'Participant self-role must be true, false or unknown.');
       const selfRoleEvidence = participant.selfRoleEvidence === undefined ? null :
         bounded(participant.selfRoleEvidence, 'self-role evidence', 500, true);
-      requireValue(isSelf === null || selfRoleEvidence !== null,
+      requireValue(typeof isSelf !== 'boolean' || selfRoleEvidence !== null,
         'Known participant self-role needs its captured evidence.');
       if (participant.observedAt !== undefined) utc(participant.observedAt, 'participant observedAt');
       requireValue(participant.identityVerifiedAgainstDirectory === undefined || participant.identityVerifiedAgainstDirectory === false,
         'Participant identity cannot be claimed directory-verified.');
-      if (participant.displayName !== undefined) bounded(participant.displayName, 'participant display name', 200, true);
+      const displayName = participant.displayName === undefined ? null :
+        bounded(participant.displayName, 'participant display name', 200, true);
       const previous = participants.get(index);
       requireValue(!previous || previous.isSelf === isSelf && previous.selfRoleEvidence === selfRoleEvidence,
         'Repeated participant rows have conflicting role or provenance evidence.');
       const row = previous ?? { phones: [], isSelf, selfRoleEvidence };
+      requireValue(!row.displayName || !displayName || row.displayName === displayName, 'Repeated participant rows have conflicting names.');
+      if (displayName) row.displayName = displayName;
       if (phone !== null) row.phones.push(phone);
       participants.set(index, row);
     }
@@ -445,24 +481,37 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       'Invalid incremental message observation.');
       const key = JSON.stringify([threadUiId, messageUiId]);
       requireValue(!keys.has(key), 'Duplicate observed message.'); keys.add(key);
-      const label = (field: string) => row[field] === undefined ? null : bounded(row[field], field, 300, true);
-      return { messageUiId, threadUiId, coreUiIdMatches: false, isOutgoing: null, isRcs: null, inferredLocalDate: null,
-        dateBasis: null, temporalPrecision: 'unknown' as const, possibleInstantRange: null, yearIndependentlyVerified: false,
-        requestedWindowMembership: 'unknown',
-        uiLabels: { dateLabel: bounded(row.dateLabel, 'dateLabel', 300, true), dateAccessibilityLabel: label('dateAccessibilityLabel'),
-          clockLabel: bounded(row.clockLabel, 'clockLabel', 300, true), clockAccessibilityLabel: label('clockAccessibilityLabel'),
-          outgoingAttribute: bounded(row.outgoingAttribute, 'outgoingAttribute', 200, true),
-          observedAt: utc(row.observedAt, 'message observedAt'), timestampEvidence: bounded(row.timestampEvidence, 'timestampEvidence', 500) } };
+      const label = (field: string) => {
+        const value = row[field];
+        if (value === undefined || typeof value === 'string' && !value.trim() && value.length <= 300) return null;
+        return bounded(value, field, 300, true);
+      };
+      const uiLabels = { dateLabel: label('dateLabel'), dateAccessibilityLabel: label('dateAccessibilityLabel'),
+          clockLabel: label('clockLabel'), clockAccessibilityLabel: label('clockAccessibilityLabel'),
+          outgoingAttribute: label('outgoingAttribute'),
+          observedAt: utc(row.observedAt, 'message observedAt'), timestampEvidence: bounded(row.timestampEvidence, 'timestampEvidence', 500) };
+      const accessibleDay = explicitMessageDay(uiLabels.dateAccessibilityLabel, uiLabels.observedAt, timeZone);
+      const displayedDay = explicitMessageDay(uiLabels.dateLabel, uiLabels.observedAt, timeZone);
+      const day = accessibleDay && displayedDay && accessibleDay !== displayedDay ? null : accessibleDay ?? displayedDay;
+      const inlineClock = (value: string | null) => value?.split('\u00b7')[1]?.trim() ?? null;
+      const clocks = new Set([uiLabels.clockAccessibilityLabel, uiLabels.clockLabel, inlineClock(uiLabels.dateAccessibilityLabel),
+        inlineClock(uiLabels.dateLabel)].map(explicitMessageClock).filter(Boolean));
+      const clock = day && clocks.size === 1 ? [...clocks][0] : undefined;
+      return { messageUiId, threadUiId, coreUiIdMatches: false, isOutgoing: uiLabels.outgoingAttribute === 'true' ? true :
+        uiLabels.outgoingAttribute === 'false' ? false : null, isRcs: null, inferredLocalDate: day,
+        dateBasis: day ? 'Explicit calendar date displayed on the message' : null,
+        temporalPrecision: day ? 'day' : 'unknown', possibleInstantRange: null, yearIndependentlyVerified: false,
+        ...(clock ? { observedLocalClock: clock } : {}), requestedWindowMembership: day ? 'observed-date' : 'unknown', uiLabels };
     });
     // Only conversations seen in the normal inbox are projected; originals keep the rest.
     if (!thread.normalInboxObserved) { excluded++; continue; }
     if (thread.historyCoverage !== 'partial-bounded-loaded-dom-and-history-scrolling') renderedOnly++;
     if (thread.captured === false || thread.batchComplete === false) uncaptured++;
     messages.push(...projected);
-    const projectedThread: ObservedThread = { threadUiId, idKind: 'local', kind,
+    const projectedThread: ObservedThread = { threadUiId, idKind: 'local', kind, incremental: true,
+      ...(conversationName ? { conversationName } : {}),
       participants: participants.size === 0 ? null : [...participants].map(([index, participant]) => ({
-        key: `participant:${index}`, phones: participant.phones, isSelf: participant.isSelf,
-        selfRoleEvidence: participant.selfRoleEvidence
+        key: `participant:${index}`, ...participant
       })),
       ...(listActivityLabel !== null ? { listActivityLabel } : {}),
       ...(gaps.length ? { gaps } : {}) };
@@ -470,9 +519,13 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     conversationGaps.push(...gaps.map(gap => `${threadUiId}: ${gap}`));
     if (kind === 'group') groupThreads.push({ threadUiId, groupName, ...(memberNames ? { memberNames } : {}) });
   }
-  const gaps = ['Date and clock labels are literal UI evidence; exact native timestamps and calendar days are unknown.',
+  const gaps = ['Exact native timestamps are unverified; incomplete or ambiguous UI dates remain unknown.',
     'Snapshot-local IDs only; historical membership and source end are unverified.',
     'Normal inbox only; spam status of other senders is unknown, not inferred.'];
+  const undated = messages.filter(message => observedActivityDay(message) === null).length;
+  if (undated) gaps.push(`${undated} observations have no usable displayed calendar day.`);
+  const unknownDirection = messages.filter(message => message.isOutgoing === null).length;
+  if (unknownDirection) gaps.push(`${unknownDirection} observations have no usable outgoing attribute.`);
   if (stopped) gaps.push('The capture recorded an early stop; see its saved original.');
   if (excluded) gaps.push(`${excluded} conversations not observed in the normal inbox were excluded.`);
   if (renderedOnly) gaps.push(`${renderedOnly} conversations include only currently rendered or unknown history.`);
@@ -517,6 +570,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
 }
 
 function windowMembership(row: Observation, period: { start: string; end: string }): Observation['requestedWindowMembership'] {
+  if (row.uiLabels && row.requestedWindowMembership === 'observed-date') return 'observed-date';
   if (row.possibleInstantRange === null) return 'unknown';
   const start = new Date(row.possibleInstantRange.startInclusive).toISOString();
   const end = new Date(row.possibleInstantRange.endExclusive).toISOString();
@@ -684,10 +738,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         'A conversation is declared inconsistently across saved batches.');
       if (batch.period.end > existing.observedThrough) existing.observedThrough = batch.period.end;
       const same = (a: ObservedThread['participants'], b: ObservedThread['participants']) =>
-        isDeepStrictEqual(a?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
+        isDeepStrictEqual(a?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(), displayName: p.displayName,
           isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence })).sort((x, y) =>
           JSON.stringify(x).localeCompare(JSON.stringify(y))),
-        b?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
+        b?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(), displayName: p.displayName,
           isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence })).sort((x, y) =>
           JSON.stringify(x).localeCompare(JSON.stringify(y))));
       if (existing.participants === null && thread.participants !== null && !conflicted.has(id)) {
@@ -698,6 +752,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       }
       if (thread.listActivityLabel !== undefined && existing.listActivityLabel !== thread.listActivityLabel) {
         existing.listActivityLabel = thread.listActivityLabel;
+      }
+      if (thread.conversationName && existing.conversationName !== null) {
+        existing.conversationName = existing.conversationName && existing.conversationName !== thread.conversationName
+          ? null : thread.conversationName;
       }
       if (thread.gaps?.length) existing.gaps = [...new Set([...(existing.gaps ?? []), ...thread.gaps])];
     }
@@ -975,5 +1033,5 @@ class LineageCounter {
   keys(): string[] { return [...this.sets.keys()]; }
 }
 
-export { LineageCounter, messageLineage, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
+export { LineageCounter, messageLineage, observedActivityDay, validateObservations, validateIncrementalBatch, readObservations, mergeObservationBatches, readObservationBatches, readMuseRecency };
 export type { Observations, Observation, ObservedThread, ObservationBatch, MuseRecency, ObservationRunBudget };

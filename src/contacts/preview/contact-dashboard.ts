@@ -163,8 +163,9 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const activityData = activityRows(graph, directIndex.activityContactsByChat, zone, observations);
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
-  const days: string[] = [];
-  // Windowless incremental captures have no requested calendar window, so no timeline days are implied.
+  const observedDays = (observations?.messages ?? []).flatMap(message =>
+    message.requestedWindowMembership === 'observed-date' && message.inferredLocalDate ? [message.inferredLocalDate] : []);
+  let days: string[] = [];
   const windowless = !observations || observations.period.start === observations.period.end;
   if (!windowless) {
     const dayAt = (value: string) => localDate(value, observations.period.timeZone);
@@ -176,6 +177,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
     }
   }
   const range = days.length ? `${formatDay(days[0])} to ${formatDay(days.at(-1))}` : null;
+  days = [...new Set([...days, ...observedDays])].sort();
 
   // Connections: the interactive graph is the page's hero; friendship-tag triage lives only on its standalone page.
   const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
@@ -234,7 +236,7 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
-    'One-to-one text conversations are linked by an exact saved-number match or a link you confirmed; otherwise they stay unattributed.' :
+    'One-to-one text conversations link by exact saved number, a link you confirmed, or your enabled same-name rule; otherwise they stay unattributed to saved contacts.' :
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
@@ -264,7 +266,7 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
 <p>${ownerZone ? `Times use ${escape(zone)}.` : 'Times use UTC because no local time zone was saved.'} When only a calendar day was saved, no time is shown. Some sources only provide the latest activity in a conversation.</p>
 <h3>Google Messages capture</h3>
 <section class="cards three" aria-label="Capture overview">
-<div class="card"><div class="label">In the date range</div><div id="inside-count" class="metric">—</div><small>Messages whose inferred calendar day falls wholly inside ${range ? escape(range) : 'the selected range'}.</small></div>
+<div class="card"><div class="label">Dated messages</div><div id="inside-count" class="metric">—</div><small>Messages with an explicit displayed calendar day, or an inferred day wholly inside the requested range.</small></div>
 <div class="card"><div class="label">On the range edge</div><div id="boundary-count" class="metric">—</div><small>The inferred day overlaps the start or end of the range, so it is not confirmed inside.</small></div>
 <div class="card"><div class="label">Can't place in the date range</div><div id="unknown-count" class="metric">—</div><small>${observations ?
   'Captured messages without a usable day or date range.' :
@@ -273,8 +275,8 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
   `Captured as of ${escape(formatInstant(observations.period.asOf, zone))}; no selected date range` :
   escape(range)}</small></div>
 <label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${conversations}</select></label></div>
-<div id="timeline" class="timeline" aria-label="Daily date-inferred observed message counts"></div>
-<p id="empty-chart" class="notice">No whole-day in-window observations in this selection. This is not proof of zero activity.</p>
+<div id="timeline" class="timeline" aria-label="Daily observed message counts"></div>
+<p id="empty-chart" class="notice">No usable calendar days in this selection. This is not proof of zero activity.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Outgoing UI flags</small></div><div><strong id="incoming-count">—</strong><small>Incoming UI flags</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
 <p id="observation-count" class="muted"></p><p>Google Messages dates are inferred calendar days, not exact native timestamps. Direction labels don't confirm sending or identify a person. Empty bars mean none observed, not a known total.</p></section>
 ${museEvidence.length ? `<details><summary>Messenger and Instagram chat recency reported by Muse</summary>

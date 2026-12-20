@@ -56,7 +56,8 @@ function requestedWindow({ asOf, asOfExclusive, timeZone, year }: WrappedOptions
 // or bounded by the saved batch's own requested window; any other inferred date is unplaceable and never ranked.
 function placedDate(message: Observation): string | null {
   if (message.inferredLocalDate === null || message.temporalPrecision !== 'day') return null;
-  return message.yearIndependentlyVerified || message.requestedWindowMembership === 'inferred-inside' ? message.inferredLocalDate : null;
+  return message.yearIndependentlyVerified || message.requestedWindowMembership === 'inferred-inside' ||
+    message.requestedWindowMembership === 'observed-date' ? message.inferredLocalDate : null;
 }
 
 function rank<T extends { label: string; id: string }>(rows: T[], value: (row: T) => number): (T & { tied: boolean })[] {

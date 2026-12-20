@@ -141,6 +141,34 @@ an auth failure nor evidence that a read completed.
 
 ## Text messages (015/016)
 
+### Google Messages Web metadata
+
+The [owner-operated Messages Web workflow](contacts-manual-retrieval.md)
+is the primary route. The offline preview reuses saved incremental metadata
+batches without opening the account. Complete displayed dates (including the
+year and consistent weekday) are calendar-day activity in the capture zone;
+an available message clock is kept as local minute evidence, not a native
+timestamp. The explicit `true`/`false` outgoing attribute records sent/received.
+Blank, relative, yearless, or conflicting dates stay unknown when no complete
+date is visible in the message's accessibility label. Inbox activity labels
+are not message dates.
+
+Direct conversations match a unique saved number first, including formatted
+North American numbers corroborated by an exact `+1` Sheet address. The
+owner-enabled same-name rule may then bind a unique captured `conversationName`
+or participant display name to a unique Sheet contact. Conflicting phone
+evidence, excluded names and duplicate names do not bind. Unmatched participants
+remain conversation-local; no number or name is synthesized for missing slots.
+An approved future capture can save the optional direct `conversationName`
+from the visible contact title and participant phones from Details. Group
+names and displayed members are current chat metadata, not one-to-one activity.
+
+The private build manifest counts dated conversations, phone and name matches,
+unmatched conversations, and missing participants. Older batches continue to
+import; the handoff reports gaps that need a fresh approved capture to fill.
+
+### Optional Android archive
+
 SyncTech SMS Backup & Restore uncompressed UTF-8 XML, profile
 `synctech-xml-metadata-v1`, [`text-xml.ts`](../../src/contacts/sources/text-xml.ts),
 which pins the accepted producer comment. Owner confirmation of Android/XML
