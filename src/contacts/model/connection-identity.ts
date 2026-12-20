@@ -1,8 +1,8 @@
 import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { normalized, emailKey, mailboxKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
+import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
+import type { ConnectionOptions, GroupThreadMetadata, PersonMember, Platform, TextObservations } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
@@ -54,11 +54,36 @@ const automatedAddress = (address: string) => {
   return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || BULK_SENDER.test(domain) ||
     /noreply|no-reply|newsletter|mailer-daemon|notification|auto-?confirm/.test(local);
 };
-function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
+function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[], total = members.length): string {
   if (groupName?.trim()) return groupName.trim();
   const names = members.map(name => name?.trim() || 'Member name unknown');
-  const remaining = names.length - 2;
+  const remaining = Math.max(names.length, total) - Math.min(2, names.length);
   return names.slice(0, 2).join(', ') + (remaining > 0 ? ` and ${remaining} ${remaining === 1 ? 'other' : 'others'}` : '') || 'Members unknown';
+}
+const messagesPersonName = (name: unknown): name is string => typeof name === 'string' && /\p{L}/u.test(name) &&
+  displayNaming(name) === 'named' && !capturedPhoneKey(name) && !/^(?:unknown|member name unknown)$/i.test(name.trim());
+const messagesRosterKey = (scope: string | undefined, thread: string, slot: string) =>
+  `messages|roster|${hashJSON([scope ?? null, thread, slot])}`;
+const messagesPhoneKey = (phone: string) => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '');
+function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
+  return new Set(threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true)
+    .flatMap(row => row.phones.map(messagesPhoneKey))).filter(Boolean));
+}
+function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
+  threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts)) {
+  const name = selfLinks?.ownerName, phones = messagesOwnerPhones(threads);
+  const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
+  const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
+  const contact = (row: SavedContact) => comparableName(row.displayName) === name || row.addresses.some(({ type, value }) =>
+    type === 'email' ? emails.has(email(value)) : type === 'phone' && phones.has(messagesPhoneKey(value)));
+  const slot = ({ isSelf, displayName, phones: numbers }: {
+    isSelf?: unknown; displayName?: string | null; phones: readonly string[]
+  }) =>
+    isSelf === true || (isSelf !== false && Boolean(name && comparableName(displayName) === name)) || numbers.some(number => {
+      const saved = resolvePhone.each(number);
+      return phones.has(messagesPhoneKey(number)) || Boolean(saved && contact(saved));
+    });
+  return { name, phones, contact, slot };
 }
 // Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
 function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {
@@ -72,18 +97,21 @@ function groupInitials(groupName: string | null | undefined, members: readonly (
 // those members, and raw numbers never surface. `slots` is the observed member count when captured. Returns null when nothing
 // resolves.
 function smsGroupPresentation(group: GroupThreadMetadata, contacts: readonly SavedContact[], contactFor: ReturnType<typeof contactLookup>,
-  { linked = [], slots = null, ownerName }: { linked?: readonly string[]; slots?: number | null; ownerName?: string } = {}) {
+  { linked, slots, owner, ownerNames }: { linked: readonly string[]; slots: number | null; owner: ReturnType<typeof messagesOwner>;
+    ownerNames: ReadonlySet<string> }) {
   const byName = new Map<string, string | null>();
   for (const contact of contacts) {
     const name = comparableName(contact.displayName);
-    if (name) byName.set(name, byName.has(name) ? null : contact.displayName.trim());
+    if (name) byName.set(name, byName.has(name) || owner.contact(contact) ? null : contact.displayName.trim());
   }
-  const isOwner = (name: string | null) => ownerName !== undefined && comparableName(name) === ownerName;
-  const members = (group.memberNames ?? []).filter(name => !isOwner(name)).map(name => {
+  const members = (group.memberNames ?? []).flatMap(name => {
+    if (ownerNames.has(comparableName(name))) return [];
     const phone = normalized('phone', name), email = emailKey(name);
-    if (phone || email) return contactFor(phone ? 'phone' : 'email', phone ?? email)?.displayName?.trim() || null;
-    return byName.get(comparableName(name)) ?? null;
-  }).filter(name => !isOwner(name));
+    if (!phone && !email) return [byName.get(comparableName(name)) ?? null];
+    const contact = contactFor(phone ? 'phone' : 'email', phone ?? email);
+    if ((phone && owner.slot({ phones: [name] })) || (contact && owner.contact(contact))) return [];
+    return [contact?.displayName?.trim() || null];
+  });
   const resolved = [...new Set([...linked, ...members.filter((name): name is string => !!name)])];
   // A saved title names the group only once a member resolves; groups with no saved contact are never shown.
   if (!resolved.length) return null;
@@ -155,4 +183,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 }
 
 export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+  messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

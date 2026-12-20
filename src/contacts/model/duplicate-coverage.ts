@@ -4,11 +4,11 @@ import type { PreviewContact } from './contact-data.ts';
 import type { CoverageSource, FieldCoverageInput } from './field-coverage.ts';
 
 interface PersonRef { nodeId?: string; sources: CoverageSource[]; sheetContactKey?: string;
-  roster?: { chatId: string; displayPosition: number } }
+  rosterKeys?: string[] }
 interface Person { ref: PersonRef; node?: GraphNode; sheet?: PreviewContact }
 interface DuplicatePair { name: string; people: [PersonRef, PersonRef]; reason: NameSeparation | null; evidence?: NameGuard['evidence'] }
 type NoMessagesReason = NameSeparation | 'name-only-activity-not-attributed' | 'linked-without-attributed-activity';
-interface SheetNoMessages { contactKey: string; person: PersonRef; reason: NoMessagesReason | null }
+interface SheetNoMessages { contactKey: string; person: PersonRef; reason: NoMessagesReason | null; evidence?: NameGuard['evidence'] }
 
 function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   const bySource = new Map<string, Set<CoverageSource>>();
@@ -39,6 +39,12 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     groups.set(name, group);
   };
   const linkedKeys = new Set<string>(), excludedKeys = new Set<string>();
+  const rosterByNode = new Map<string, string[]>();
+  for (const [key, { nodeId }] of model.messagesRoster ?? []) {
+    const keys = rosterByNode.get(nodeId) ?? [];
+    keys.push(key);
+    rosterByNode.set(nodeId, keys);
+  }
   const chartNames = new Map<string, Person[]>();
   const addChartName = (name: string, person: Person) => {
     const peers = chartNames.get(name) ?? [];
@@ -57,17 +63,12 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
       if (platform !== 'whatsapp') sources.add(platform === 'messages' ? 'google-messages' : platform);
     }
     if (row) { sources.add('sheet'); linkedKeys.add(row.sourceKey); }
-    const person = { node, sheet: row, ref: { nodeId: node.id, sources: [...sources].sort(), ...(row ? { sheetContactKey: row.sourceKey } : {}) } };
+    const rosterKeys = rosterByNode.get(node.id);
+    const person = { node, sheet: row, ref: { nodeId: node.id, sources: [...sources].sort(),
+      ...(row ? { sheetContactKey: row.sourceKey } : {}), ...(rosterKeys ? { rosterKeys: rosterKeys.sort() } : {}) } };
     const name = node.naming === 'named' ? fullNameKey(node.label) : null, sheetName = fullNameKey(row?.displayName);
     for (const key of new Set([name, sheetName])) add(key, person);
     if (name) addChartName(name, person);
-  }
-  // Roster labels are not person nodes, but still need an explanation for a same-name Sheet gap.
-  for (const chat of model.chats) if (chat.platform === 'messages' && chat.kind === 'group') {
-    for (const [displayPosition, label] of (chat.observedMemberNames ?? []).entries()) {
-      const name = fullNameKey(label);
-      if (name) addChartName(name, { ref: { sources: ['google-messages'], roster: { chatId: chat.id, displayPosition } } });
-    }
   }
   for (const [key, row] of sheet) {
     if (!linkedKeys.has(key) && (!excludedKeys.has(key) || input.noActivityContactKeys?.has(key)))
@@ -92,6 +93,7 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
       if (candidate.scope === 'contact') return evidenceContact(a) || evidenceContact(b);
       const nodeIds = candidate.evidence.nodeIds;
       const evidenceNode = ({ ref }: Person) => ref.nodeId !== undefined && nodeIds.includes(ref.nodeId);
+      if (candidate.scope === 'root') return evidenceNode(a) || evidenceNode(b);
       if (nodeIds.length > 1) return evidenceNode(a) && evidenceNode(b);
       if (nodeIds.length === 1) return evidenceNode(a) && evidenceContact(b) || evidenceNode(b) && evidenceContact(a);
       return evidenceContact(a) && evidenceContact(b) && a.ref.sheetContactKey !== b.ref.sheetContactKey;
@@ -126,10 +128,11 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     const namesakes = chartNames.get(name) ?? [];
     for (const person of namesakes) {
       if (!person.ref.sources.some(source => source !== 'sheet')) continue;
-      const reason = person.sheet === row ? person.node.inferredSheetLink ? 'name-only-activity-not-attributed' : 'linked-without-attributed-activity' :
-        identities.map(identity => separationFor(name, identity, person).reason).find(Boolean) ?? null;
-      if (!reason) unexplainedNoMessages++;
-      sheetNoMessages.push({ contactKey: key, person: person.ref, reason });
+      const separation: Pick<SheetNoMessages, 'reason' | 'evidence'> = person.sheet === row ?
+        { reason: person.node.inferredSheetLink ? 'name-only-activity-not-attributed' : 'linked-without-attributed-activity' } :
+        identities.map(identity => separationFor(name, identity, person)).find(row => row.reason) ?? { reason: null };
+      if (!separation.reason) unexplainedNoMessages++;
+      sheetNoMessages.push({ contactKey: key, person: person.ref, ...separation });
     }
   }
   return { merged: model.nameMatches?.autoJoined ?? 0, keptApart, nicknameSuggestions: input.nicknameSuggestions ?? 0,

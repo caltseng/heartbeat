@@ -58,7 +58,7 @@ test('unique exact participant numbers link observed group members to saved peop
   const snapshot = project();
   const observations = merge(batch('run-a', runA, [
     { id: 'direct-ada', kind: 'direct', phones: ['+12025550100'] },
-    { id: 'g1', phones: ['+1 (202) 555-0100', '+12025550102', '+12025550199'], names: ['Ada', 'Bo', 'Unknown'] },
+    { id: 'g1', phones: ['+1 (202) 555-0100', '+12025550102', '+12025550199'], names: ['Ada Saved', 'Bo Saved', 'Unknown'] },
     { id: 'g2', phones: ['+12025550104', '+1 202 555 0104'] }]));
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   const [ada, bo] = model.nodes;
@@ -74,7 +74,7 @@ test('unique exact participant numbers link observed group members to saved peop
     ambiguous: 2, reviewedBindings: 0 });
   assert.match(bo.identityNote, /Group membership is not a direct interaction/);
   assert.match(bo.lastNote, /current Messages group member only/);
-  assert.match(model.groups[0].identityNote, /1 observed member\(s\) remain unlinked.*not historical/);
+  assert.match(model.groups[0].identityNote, /1 other observed member\(s\) are unnamed.*not historical/);
   const mapped = connectionNetwork([ada, ...model.groups], RINGS, true,
     new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo] }]]), icons: sourceIcons });
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
@@ -82,8 +82,8 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.equal(mapped.nodes.find(node => node.id === model.groups[0].id).group.countText, '2 members');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
-  assert.match(pages.people, /Observed group members link only by exact number or your review, as current members without direct activity/);
-  assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members partly linked<\/option>/);
+  assert.match(pages.people, /Messages group rosters show current members and shared group activity, not one-to-one contact/);
+  assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
 });
 
 test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from another run stay separate', () => {
@@ -100,13 +100,14 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
     { scope: scope('run-a', runA), threadUiId: 'g1', member: 'member-name:1', memberName: 'Bo', contactId: 'c-bo', contactName: 'Bo Saved' }]);
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', memberLinks });
   assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.sheetContactKey]),
-    [['Cy Saved', 'group', snapshot.contacts[2].sourceKey], ['Bo Saved', 'group', snapshot.contacts[1].sourceKey]]);
+    [['Cy Saved', 'group', snapshot.contacts[2].sourceKey], ['Bo Saved', 'group', snapshot.contacts[1].sourceKey],
+      ['Cy old phone', 'group', undefined], ['Bo', 'group', undefined]]);
   assert.match(model.nodes[0].identityNote, /You reviewed this observed Messages group member/);
   const [a, b] = ['g1@capture-1', 'g1@capture-2'].map(id => model.chats.find(chat => chat.id === model.textThreadChats.get(id)));
-  assert.deepEqual([a.members.length, a.unlinkedMembers, b.members, b.membersKnown, b.unresolved], [2, 0, [], false, true],
-    'the other run\'s identical opaque thread and participant stay unlinked');
-  assert.deepEqual(a.observedMemberNames, ['Cy old phone'], 'a reviewed roster slot shows only its saved contact');
-  assert.deepEqual(b.observedMemberNames, ['Cy old phone', 'Bo'], 'the independent capture keeps its observed roster labels');
+  const members = (chat: typeof a) => chat.members.map(id => model.nodes.find(node => node.id === id).label);
+  assert.deepEqual(members(a), ['Cy Saved', 'Bo Saved', 'Cy old phone'], 'a reviewed roster slot shows its saved contact');
+  assert.deepEqual(members(b), ['Cy old phone', 'Bo'], 'the other run keeps its own roster without inheriting reviewed links');
+  assert.equal(a.members[2], b.members[0], 'the shared name joins without inheriting a reviewed phone binding');
   assert.equal(model.messagesGroupMembers.linkedByReview, 2);
   const muse = [{ source: 'messenger' as const, retrievedAt: runA, records: [{ chatType: 'direct', reportedChatId: 'm1',
     participants: [{ name: 'Cy Chat', id: null as string | null }], reportedLatestSentAt: null as string | null }] }];
@@ -289,8 +290,8 @@ const click=id=>doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(
 const text=id=>doc.getElementById(id).textContent;
 doc.getElementById('older-filter').click();
 click(group.id);
-checks.count=text('connection-member-count')==='2 members linked';
-checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 observed member is not linked to a saved contact'&&
+checks.count=text('connection-member-count')==='2 members listed';
+checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 other member not named'&&
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
 checks.member=text('connection-summary')==='No dated messages'&&!doc.getElementById('connection-group-back').hidden&&

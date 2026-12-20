@@ -812,7 +812,9 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       } else if (existing.participants && thread.participants) {
         const incoming = thread.participants;
         existing.participants = existing.participants.map(participant => {
-          const names = incoming.filter(row => signature(row) === signature(participant)).map(row => row.displayName);
+          const candidates = incoming.filter(row => signature(row) === signature(participant));
+          const slot = candidates.find(row => row.key === participant.key);
+          const names = (slot ? [slot] : candidates).map(row => row.displayName);
           const name = participant.displayName ?? names.find(value => typeof value === 'string');
           const conflict = participant.displayName === null ||
             names.some(value => value === null || value !== undefined && comparableName(value) !== comparableName(name));

@@ -189,18 +189,16 @@ numbers; choosing applies immediately with **Undo**. Sheet linking is separate.
 
 ### Reviewed Messages group members
 
-A captured group participant links automatically only when every number
-resolves exactly to one saved contact no other participant matches. Otherwise it
-links only through an owner-reviewed binding to a Sheet Contact ID, pinned to
-that snapshot slot's evidence or displayed name. Stale, contradictory or
-ambiguous bindings fail the build. Linked membership never dates a member or
-adds direct lines; raw numbers stay hidden.
+All numbers must resolve to one saved contact no other participant matches.
+Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
+Guarded full-name joins prefer observed matches over saved-name fallbacks.
+Hide owner roster aliases and numbers; retain verified non-owner Details namesakes.
+Coverage checks slots. Reach out shows shared dates, not direct activity.
 
-Binding shape: [`messages-member-links.ts`](../../src/contacts/links/messages-member-links.ts).
+[Binding shape](../../src/contacts/links/messages-member-links.ts).
 
-1. Build with `--sheet` and `--observations` to get
-   `messages-member-candidates.json`; no contact is proposed.
-2. Bind chosen slots:
+1. Build with `--sheet` and `--observations` for `messages-member-candidates.json`.
+2. Bind slots:
 
 ```powershell
 npm run contacts:messages-members -- --candidates "<preview>\messages-member-candidates.json" --bind "2=<Contact ID>;5=<Contact ID>" --output "<new member-links.json>"

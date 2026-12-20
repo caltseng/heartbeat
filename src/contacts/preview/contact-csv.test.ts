@@ -570,7 +570,7 @@ test('day ranges use local midnights across both daylight-saving transitions', (
   }
 });
 
-test('optional observed group metadata is bounded, group-only and display-only with legacy fallback', () => {
+test('observed group metadata is bounded and projects current members with legacy title fallback', () => {
   const input = capture();
   input.manualRun.sources[0].handoff.pages[0].threads[0].kind = 'group';
   const groups = [{ threadUiId: 'fixture-thread', groupName: '<Fixture> Circle', memberNames: ['Fixture', 'Bo', 'Cy'] }];
@@ -581,27 +581,29 @@ test('optional observed group metadata is bounded, group-only and display-only w
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
-  assert.match(html, /participants remain unlinked/);
   const graphOf = (html: string) => html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1] ?? '');
   const chart: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(chart.nodes, []);
+  assert.deepEqual(chart.nodes.map(node => [node.label, node.lastActivity]), [['Fixture', null], ['Bo', null], ['Cy', null]]);
   assert.deepEqual(chart.groups.map(group => [group.id, group.groupChat]), [['group-c1', 'c1']]);
   assert.equal(chart.chats[0].kind, 'group');
-  groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
+  assert.deepEqual(chart.chats[0].members, chart.nodes.map(node => node.id));
+  groups[0].memberNames = [];
   const titledUnresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.doesNotMatch(titledUnresolved, /Circle|<option value="fixture-thread"/, 'a title alone never shows an unresolved group');
+  assert.doesNotMatch(titledUnresolved, /Circle|<option value="fixture-thread"/, 'the legacy title alone does not show an unresolved group');
   groups[0].groupName = null;
-  const unresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.doesNotMatch(unresolved, /Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
+  groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
+  const listed = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  assert.match(listed, /<option value="fixture-thread">Ada, Bo and 1 other · members listed<\/option>/);
   groups[0].memberNames = ['Ada', '+1 (202) 555-0101', 'Cy'];
   const saved = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550101\n'), 'synthetic', now);
   const resolved = graphOf(workspaceHTML({ snapshot: saved, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · unlinked<\/option>/);
+  assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · members listed<\/option>/);
   assert.match(resolved, /"label":"Ada Saved and 2 others"/);
   assert.match(resolved, /"initials":"A"/, 'the group carries its resolved member initial, not GC');
-  assert.doesNotMatch(resolved, /555|Ada,|Cy|"initials":"GC"/, 'unresolved members and raw numbers are never shown');
+  assert.match(resolved, /"label":"Cy"/, 'the observed name remains a member without a saved contact');
+  assert.doesNotMatch(resolved, /555|"initials":"GC"/, 'raw numbers are never shown');
   groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
   groups[0].groupName = 'x'.repeat(201);
   assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);
@@ -758,8 +760,8 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.platforms, node.lastActivity]),
     [['Ada Saved', 'direct', ['messages'], '2026-11-20'], ['Ed National', 'direct', ['messages'], '2026-11-20'],
-      ['Bo Saved', 'direct', ['messages'], '2026-11-20']],
-    'only exact single-contact participants become people; a 10-digit number matches its saved +1 form');
+      ['Bo Saved', 'direct', ['messages'], '2026-11-20'], ['Ada', 'group', ['messages'], null]],
+    'only exact numbers link direct chats; a roster-only person has no individual date');
   assert.ok(observations.messages.every(row => row.messageUiId.includes('=')), 'opaque message UI IDs are accepted');
   assert.match(model.nodes[0].identityNote, /captured participant number matches exactly one saved contact/);
   assert.match(model.nodes[0].lastNote, /latest observed one-to-one text \(inferred day\)/);
@@ -768,16 +770,17 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   const graph: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved']);
+  assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved', 'Ada']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
   assert.match(html, /Saved one-to-one text activity requires an exact number or a link you confirmed/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
-  assert.deepEqual(withoutParticipants.nodes, [], 'legacy saves without participant evidence still hide one-to-one SMS');
+  assert.deepEqual(withoutParticipants.nodes.map(node => [node.label, node.kind]), [['Bo Saved', 'group'], ['Ada', 'group']],
+    'legacy saves without participant evidence show roster names but cannot link one-to-one SMS');
   const emailed = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Phone 1 - Value\nAda Saved,ada@example.invalid,+12025550100\n'), 'synthetic', now);
   const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic' },
     observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['ada@example.invalid'], cc: [] }] } as GmailSource;
   const joined = connectionModel({ observations, contacts: emailed.contacts, timeZone: 'UTC', gmail });
-  assert.deepEqual(joined.nodes.map(node => [node.label, node.platforms]), [['Ada Saved', ['messages', 'gmail']]],
+  assert.deepEqual(joined.nodes.filter(node => node.kind === 'direct').map(node => [node.label, node.platforms]), [['Ada Saved', ['messages', 'gmail']]],
     'texts and emails on the same exact saved contact are one person');
   const selfUnknown = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now },
     [{ id: 'ada', kind: 'direct', phones: ['+12025550100'] }], [['ada', 'm0', '2026-11-20']]);
@@ -987,8 +990,7 @@ test('incremental projection uses exact phones and guarded full names without at
     [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
   assert.equal(chat('group').label, 'Fixture Circle');
   assert.deepEqual(graph.nodes.filter(node => chat('group').members.includes(node.id)).map(node => node.label),
-    ['Ada Fixture']);
-  assert.deepEqual(chat('group').observedMemberNames, ['Cy Fixture']);
+    ['Ada Fixture', 'Cy Fixture']);
   const exactOnly = connectionModel({ observations, contacts, selfLinks, exactIdentitiesOnly: true });
   assert.equal(exactOnly.messagesProjection.boundByName, 0);
   assert.ok(!exactOnly.nodes.some(node => node.sheetContactKey === 'bo'));

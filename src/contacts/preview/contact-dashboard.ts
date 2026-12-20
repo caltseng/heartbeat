@@ -15,7 +15,7 @@ import { groupTagChartData, groupTagData, groupTagPanel, GROUP_TAG_STYLE } from 
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { QUICK_TAG_HASH } from './quick-tag.ts';
-import { triageActivity, triageGroups } from './triage-activity.ts';
+import { messagesRosterActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
@@ -172,10 +172,12 @@ function workspaceActivity(options: DashboardOptions) {
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
-  const sharedActivity = Object.fromEntries(snapshot.contacts.flatMap(contact => {
+  const sharedByContact = messagesRosterActivity(graph);
+  for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);
-    return activity?.group ? [[contact.sourceKey, { day: activity.day, source: activity.source }] as const] : [];
-  }));
+    if (activity?.group && activity.day >= (sharedByContact.get(contact.sourceKey)?.day ?? ''))
+      sharedByContact.set(contact.sourceKey, { day: activity.day, source: activity.source });
+  }
   const directActivity: ReachOutDisplay['directActivity'] = Object.create(null);
   for (const row of activityData) {
     if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
@@ -183,7 +185,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
   return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
-    reachOutDisplay: { directActivity, sharedActivity } };
+    reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
 function renderWorkspace(options: DashboardOptions, preparedActivity = workspaceActivity(options)): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
@@ -258,7 +260,7 @@ Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
     'Saved one-to-one text activity requires an exact number or a link you confirmed.' :
     'No verified participant-number link was captured for one-to-one text conversations.'}
-${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
+${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
 ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
     triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
@@ -270,7 +272,7 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
     // Unresolved SMS conversations count in the totals above but are never listed as generic entries.
     const chat = graph.chats.find(row => row.id === graph.textThreadChats?.get(id));
     return chat?.kind === 'group' && !chat.unresolved ? [`<option value="${escape(id)}">${escape(chat.label)} · ${
-      chat.members.length ? 'members partly linked' : 'unlinked'}</option>`] : [];
+      chat.members.length ? 'members listed' : 'unlinked'}</option>`] : [];
   }).join('');
   const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];

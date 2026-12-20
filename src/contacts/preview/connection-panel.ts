@@ -293,16 +293,14 @@ document.getElementById('connection-chat-section').hidden=!history.length;
 const members=document.getElementById('connection-members');members.replaceChildren();members.hidden=!n.groupChat;
 const memberCount=document.getElementById('connection-member-count');memberCount.hidden=!n.groupChat;
 if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
-memberCount.textContent=gc.membersKnown===false?'Members not linked yet':listed.length+(listed.length===1?' member':' members')+(gc.unlinkedMembers===undefined?' listed':' linked');
+memberCount.textContent=gc.membersKnown===false?'Members not linked yet':listed.length+(listed.length===1?' member listed':' members listed');
 for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='chip';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
 item.append(button);members.append(item);}
-for(const label of gc.observedMemberNames??[]){const item=document.createElement('li');
-item.textContent=label+' · displayed name, not linked to a saved contact';members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
-item.textContent=gc.unlinkedMembers===null?'Other observed members are not linked to a saved contact; the number is unknown.':
-gc.unlinkedMembers+(gc.unlinkedMembers===1?' observed member is':' observed members are')+' not linked to a saved contact';members.append(item);}}
+item.textContent=gc.unlinkedMembers===null?'The total number of members is unknown.':
+gc.unlinkedMembers+(gc.unlinkedMembers===1?' other member not named':' other members not named');members.append(item);}}
 }}
 groupBack.addEventListener('click',()=>{const previous=member;member=null;paint();
 const button=[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===previous);
