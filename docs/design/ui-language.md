@@ -6,7 +6,8 @@ follows this spec and the [polish checklist](polish-checklist.md).
 ![Calm home reference at 1440x900 with fictional people](reference/a-calm-home.png)
 
 The [reference mock](reference/a-calm-home.html) (with [shared.js](reference/shared.js))
-uses invented names only. Where the mock and this spec differ, this spec wins.
+uses invented names only. Where the mock and this spec differ, this spec wins; see
+[differences from the reference](#differences-from-the-reference).
 
 ## Principles
 
@@ -33,7 +34,7 @@ The sidebar lists pages in this order, each with an icon and label:
 | **Data** group: Activity | none | Activity over time |
 | **Data** group: Sources | warm dot when a source needs attention | Source freshness and import guide |
 
-- Counts are pill badges on the right. Hide a count when it is zero; never show
+- Counts are pill badges on the right in `text-2` on `#efe8dc`. Hide a count when it is zero; never show
   an unknown count as zero.
 - The current page uses the accent fill with white text and `aria-current="page"`.
 - The bottom of the sidebar shows Sheet sync status, such as "Sheet synced · just now".
@@ -70,14 +71,15 @@ Below 900 px wide:
 | `sunken` | `#f4efe6` | Inset areas such as suggestions and notes |
 | `line` | `#e9e1d3` | Borders; `line-soft` `#f1ebe1` for list dividers |
 | `text` | `#1f2a29` | Body text; `text-2` `#3b4644` for secondary labels |
-| `muted` | `#6d726c` | Metadata and hints |
+| `muted` | `#676c66` | Metadata, hints and section labels |
 | `accent` | `#2f5d50` | Primary actions, current page; hover `#284f44` |
 | `accent-soft` | `#e4eee8` | Secondary buttons; border `#cfe0d6` |
 | `warm` | `#e0953a` | Attention dots and stale data |
 
 - **Type:** Segoe UI Variable, then Segoe UI, then the system UI font. Sizes: page
   title 24, panel title 20, section 16, body 14, metadata 12.5, section label
-  11 uppercase. Weights 400, 600 and 700.
+  11 uppercase. Weights: 400 body and metadata, 600 labels, buttons, chips and
+  names, 700 titles, headings and initials.
 - **Spacing:** multiples of 2 from 4 to 28; prefer 6, 12, 14, 16 and 24.
 - **Radii:** 16 for cards, panels and tiles; 12 for inputs and notes; 10 for
   buttons and nav items; full for chips, counts and avatars.
@@ -102,8 +104,10 @@ Below 900 px wide:
 - **Side panel:** avatar, name and "Last talked" line; contact icons left, Snooze
   and More right; a full-width "Mark reached out" button; then Tags, Where you
   talk and Chats sections; a note at the bottom.
-- **Avatar:** circle with a photo or two initials on a stable colour from the name.
-  Initials are 38% of the size and never clipped.
+- **Avatar:** circle with a photo or two white initials on a stable colour from the
+  name. Initials are 38% of the size and never clipped. Colours: `#a76652`,
+  `#607d64`, `#5a7997`, `#8b6b96`, `#937135`, `#4c7f81`, `#b05d72`, `#807563`,
+  `#6074ae`, `#717c3f`.
 - **Couple avatar:** two avatars overlapping by at most a quarter of their size,
   with a surface-coloured ring. Both sets of initials stay fully readable.
 - **Empty state:** a muted icon, one sentence saying what will appear and one
@@ -131,6 +135,19 @@ the same style, never by mixing in another set.
   hover and pressed states, and an accessible name.
 - All features work by keyboard; Ctrl K focuses search; Escape closes the panel.
 - Colour is never the only signal; pair dots with text or tooltips.
+
+## Differences from the reference
+
+These changes keep the reference look while meeting contrast and polish rules:
+
+- `muted` is `#676c66` instead of `#6d726c`, and section labels use it instead of
+  `#9a9b94`; the originals fall below 4.5:1 on the page and inset backgrounds.
+- Avatar colours are darker versions of the reference colours so white initials
+  reach 4.5:1.
+- Counts use `text-2` instead of muted grey.
+- Couple avatars overlap less so the back initials stay readable.
+- The reference uses in-between font weights such as 570, 650 and 720; use the
+  three weights above.
 
 ## Copy
 
