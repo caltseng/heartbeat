@@ -16,6 +16,7 @@ import { connectionsAbout, connectionsPanel, groupOnly } from './connection-pane
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel, GraphChat, GraphNode, PeopleLinks } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
@@ -882,6 +883,24 @@ test('Gmail header names label nodes and group members without overriding Contac
   assert.ok(rendered.chats.some(c => c.label === 'Header Fixture, Header Fixture'));
   assert.match(html, /id="connection-link-review" hidden><a href="sources.html#candidate-links">/);
   assert.ok(base.nodes.some(n => n.label === 'single@example.invalid'), 'no flag preserves address label');
+});
+
+test('Gmail aliases bind one unnamed Sheet person without splitting activity', () => {
+  const owner = 'owner@example.invalid', addresses = ['fixture.mailbox@gmail.com', 'fixturemailbox+home@googlemail.com'];
+  const [contact] = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['unnamed', null, [], [{ label: 'Home', value: addresses[0] }], [], [], [], '']] }] })), 'synthetic', now).contacts;
+  const gmail = { account: owner, coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: addresses.map((address, index) => ({
+    timestamp: `2026-11-2${index}T12:00:00.000Z`, direction: 'sent' as const, from: owner, to: [address], cc: []
+  })) };
+  const graph = connectionModel({ observations: null, muse: [], photos: null, timeZone: 'UTC', photoLinks: null,
+    selfLinks: null, gmail, peopleLinks: null, contacts: [contact] });
+  const bound = graph.nodes.filter(node => node.sheetContactKey === contact.sourceKey);
+  assert.equal(bound.length, 1);
+  assert.equal(bound[0].chats.length, 2);
 });
 
 test('browser Gmail header labels cannot inherit name edits and mailbox-confirmed combines survive label changes', t => {

@@ -137,6 +137,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
   const prior = new Map(before.contacts.map(contact => [contact.sourceKey, contact]));
   const current = new Map(after.contacts.map(contact => [contact.sourceKey, contact]));
   const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
+  const oldLiteralOwners = exactAddressOwners(before.contacts), newLiteralOwners = exactAddressOwners(after.contacts);
   const row = (entry: PreviewContact) => ({ ...entry.sheet.fields, [FRIENDSHIP_TAGS_COLUMN]: entry.sheet.friendshipTags });
   const edited = after.contacts.filter(contact => {
     const previous = prior.get(contact.sourceKey);
@@ -154,15 +155,23 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
   function supportsContact(sourceKey: string, alias = false) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
-    const keys = previous.addresses.map(({ type, value }) => ({ type, key: observedAddress(value, mailboxKey) }))
-      .filter(({ type, key }) => key?.startsWith(`${type}:`) && oldOwners.get(key)?.size === 1);
-    for (const { type, key } of keys) {
-      const owners = newOwners.get(key);
+    let supported = previous.displayName === next.displayName;
+    for (const { type, value } of previous.addresses) {
+      const key = observedAddress(value, mailboxKey);
+      if (!key?.startsWith(`${type}:`)) continue;
+      let owners = newOwners.get(key);
+      if (oldOwners.get(key)?.size !== 1) {
+        // An already shared mailbox may still have supported a legacy review at its literal spelling.
+        const literal = observedAddress(value);
+        if (type !== 'email' || oldLiteralOwners.get(literal)?.size !== 1) continue;
+        if (!supportsAddress(sourceKey, key)) owners = newLiteralOwners.get(literal);
+      }
       requireValue(!alias || !owners?.has(sourceKey) || owners.size === 1,
         `A reviewed Sheet alias conflicts with a newly duplicated ${type === 'email' ? 'email address' : 'phone number'}.`,
         'sheet_alias_conflict');
+      if (owners?.size !== 1 || !owners.has(sourceKey)) supported = false;
     }
-    return previous.displayName === next.displayName && keys.every(({ key }) => supportsAddress(sourceKey, key));
+    return supported;
   }
   return { receipt, prior, current, oldOwners, newOwners, supportsAddress, supportsContact };
 }

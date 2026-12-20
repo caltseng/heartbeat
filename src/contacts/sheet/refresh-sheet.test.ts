@@ -135,6 +135,25 @@ test('versioned aliases preserve exact legacy pins and require explicit safe mig
   assert.throws(() => projectSheetAliases(encode(statusAliases), project(withStatus)), /identity evidence changed/);
 });
 
+test('Sheet refresh rechecks a legacy alias supported by a literal spelling of a shared Gmail mailbox', () => {
+  const value = workbook();
+  const email = (value: string) => JSON.stringify([{ label: 'Home', value }]);
+  const [, target, other] = value.tabs[0].values;
+  target[3] = email('fixture.mailbox@gmail.com');
+  other[3] = email('fixturemailbox+other@googlemail.com');
+  const before = project(value), digest = 'a'.repeat(64);
+  const legacyKey = JSON.stringify(['google-contacts', `csv-export:${digest}`, 'identity', 'csv-row:2']);
+  const aliases = encode({ schemaVersion: 1, dataClass: 'private', kind: 'sheet-contact-aliases',
+    sheetInputDigest: before.inputDigest, legacyContactsInputDigest: digest,
+    bindings: [{ contactId: 'contact-a', legacySourceKey: legacyKey }] });
+  other[8] = 'Unrelated edit';
+  assert.ok(projectSheetAliases(aliases, project(value), before).bindings.has(legacyKey));
+  target[3] = email('different@example.invalid');
+  const refreshed = projectSheetAliases(aliases, project(value), before);
+  assert.ok(refreshed.droppedKeys.has(legacyKey));
+  assert.deepEqual(refreshed.attention, [{ kind: 'Legacy alias', label: 'Same Fixture' }]);
+});
+
 test('one refresh preserves saved reviews and immutable provenance, then reuses migrated review on another refresh', t => {
   const f = fixture(t), out = f.output();
   const result = refreshSheet(f.requestFile(), out, importContactCSV, { execute: f.execute, now: () => newTime });

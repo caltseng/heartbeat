@@ -78,7 +78,7 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
   if (identityVariants) records.push(
     ...['Sam Valley', 'Bill Canyon', 'Chris Orchard'].map((name, index) => ({
       chatType: 'one_to_one' as const, reportedChatId: `fictional-chat-${index}`, reportedLatestSentAt: instant(18),
-      nativeEvidenceVerified: false, participants: [slot(name)]
+      nativeEvidenceVerified: false as const, participants: [slot(name)]
     })),
     { chatType: 'group', reportedChatId: 'fictional-namesakes', reportedLatestSentAt: instant(18),
       nativeEvidenceVerified: false, participants: [slot('Alex Summit'), slot('Alex Summit')] });

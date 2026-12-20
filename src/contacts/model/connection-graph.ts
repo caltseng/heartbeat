@@ -422,8 +422,9 @@ function collectGmailEntries(context: ConnectionContext) {
           { source: 'gmail', address }, address, contact);
       }
     });
-    // Named addresses listed on one saved contact are that one person, so one email to several of them is not namesakes.
-    const shown = [...new Set(people.threads.flatMap(thread => thread.people))].filter(address => contactOf(address));
+    // A unique Sheet address can identify a contact even when the contact has no display name.
+    const shown = [...new Set(people.threads.flatMap(thread => thread.people))].filter(address =>
+      context.contactEmailKey === mailboxKey ? contactFor('email', address)?.sheet : contactOf(address));
     const indexShown = (keyOf: typeof emailKey) => {
       const index = new Map<string, number[]>();
       shown.forEach((address, order) => {
