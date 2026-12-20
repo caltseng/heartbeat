@@ -2029,7 +2029,8 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
   const roster = [owner, participant('100002', 'ada@example.invalid'), participant('100003', 'b1@example.invalid'),
     participant('100004', 'shop@example.invalid'), chartOnly, exception];
   function graph(later: boolean) {
-    const circle = { chatType: 'group', reportedChatId: 'circle', reportedLatestSentAt: now, groupName: 'Fixture Circle',
+    const circle: MuseRecency['records'][number] = {
+      chatType: 'group', reportedChatId: 'circle', reportedLatestSentAt: now, groupName: 'Fixture Circle', nativeEvidenceVerified: false,
       participants: later ? [newcomer, ...[...roster].reverse()] : roster };
     const other = { ...circle, reportedChatId: 'other', groupName: 'Other Circle', participants: [owner, exception] };
     const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: [],
