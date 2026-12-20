@@ -646,6 +646,8 @@ avatar.setAttribute('aria-hidden','true');avatar.textContent=tagInitials(p);
 if(p.photo){const photo=document.createElement('img');photo.alt='';photo.hidden=true;
 photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);}return avatar;}
 function cloneTagIcon(key){return $('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true);}
+function styleTagChoiceCheck(button){
+button.classList.add('tag-choice-check');button.prepend(cloneTagIcon('check'));}
 function styleTagAction(button,key,label){
 button.className='tag-button tag-icon-button';button.title=label;
 button.replaceChildren(cloneTagIcon(key));}
@@ -867,7 +869,7 @@ const chips=$('tag-batch-tags'),focused=chips.contains(document.activeElement)?d
 chips.replaceChildren();
 for(const t of all){
 const b=document.createElement('button'),key=tagKey(t);b.type='button';b.className='tag-choice';b.dataset.tagKey=key;
-b.append(cloneTagIcon('check'),t);
+b.textContent=t;styleTagChoiceCheck(b);
 b.setAttribute('aria-pressed',String(batchTags.has(key)));
 b.addEventListener('click',()=>{if(!batchTags.delete(key))batchTags.add(key);
 b.setAttribute('aria-pressed',String(batchTags.has(key)));renderBatchActions();});

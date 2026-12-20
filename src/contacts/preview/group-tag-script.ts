@@ -68,6 +68,7 @@ const button=editButton(tag,()=>{
 if(!chosen.delete(key))choose(tag,key);else issue.textContent='';drawChoices(key);drawMembers();
 });
 button.className='tag-choice';button.dataset.tagKey=key;button.setAttribute('aria-pressed',String(chosen.has(key)));
+if(!inline&&chosen.has(key))styleTagChoiceCheck(button);
 markInheritedChoice(button,inherited.get(key));choices.append(button);
 if(key===focus)button.focus({preventScroll:true});}
 const value=find.value.trim().replace(/\\s+/g,' ');

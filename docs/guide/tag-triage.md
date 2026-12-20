@@ -53,7 +53,7 @@ in this browser.
 
 ## Group and household tagging
 
-- **Tag members** in **Groups** tags eligible group members after review.
+- In **Groups**, **Tag members** shows checkmarks for tags you'll apply.
   It skips you, businesses, unidentified members and people already tagged.
   In [Connections](connections.md), use **Tag group** without leaving the
   chart, or **Tag members in Triage** for the full review.

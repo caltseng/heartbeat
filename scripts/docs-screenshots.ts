@@ -482,6 +482,21 @@ function tagPolishShots(page: string): Shot[] {
         throw new Error('The fictional group tag choices are clipped.');
       }
       choices.querySelector('button').click();
+      const chosen = () => choices.querySelector('button');
+      const inherited = choices.querySelector('button.inherited');
+      const hasCheck = button => {
+        const icon = button?.querySelector('svg');
+        return icon?.getAttribute('aria-hidden') === 'true' && getComputedStyle(icon).visibility === 'visible';
+      };
+      if (chosen().getAttribute('aria-pressed') !== 'true' || !hasCheck(chosen()) ||
+          inherited?.getAttribute('aria-pressed') !== 'false' || hasCheck(inherited)) {
+        throw new Error('Group checkmarks must mark explicitly selected tags, not inherited tags.');
+      }
+      chosen().click();
+      if (chosen().getAttribute('aria-pressed') !== 'false' || hasCheck(chosen())) {
+        throw new Error('Deselecting a group tag did not clear its checkmark.');
+      }
+      chosen().click();
       if ($('tag-group-apply').disabled || !$('tag-group-members').querySelector('input:checked')) {
         throw new Error('Missing eligible members in the fictional group review.');
       }
