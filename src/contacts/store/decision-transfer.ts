@@ -115,12 +115,13 @@ function readOperation(input: unknown): DecisionOperation {
     'Invalid person exclusion action or state.');
   } else {
     guard(on === null && zone === null && (kind === 'chart' ? action === kind && target.length === 1 && value !== null :
-      (kind === 'draft' || kind === 'skip') && action === kind && target.length === 2 && text(target[1])),
+      (kind === 'draft' || kind === 'skip' || kind === 'tag-review') && action === kind && target.length === 2 && text(target[1])),
     'Invalid tag or graph operation.');
     if (value !== null) {
       if (kind === 'chart') chartEdit(value);
       if (kind === 'draft') validateTagDraft(value);
       if (kind === 'skip') guard(value === '1', 'Invalid skip state.');
+      if (kind === 'tag-review') guard(['pending', 'business', 'done', 'reopened'].includes(value), 'Invalid tag review state.');
     }
   }
   return { id, previous, target: target as DecisionTarget, action: action as DecisionOperation['action'],

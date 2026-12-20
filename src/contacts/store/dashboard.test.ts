@@ -152,6 +152,20 @@ test('decision import preserves legacy bytes, exact reviewed mappings, prior tar
   checkInteractionStore(f.location);
 });
 
+test('decision transfer persists a completed tag review and its reopening through dashboard rebuilds', t => {
+  const f = fixture(t);
+  const done: DecisionOperation = { id: opId(1), previous: null, target: ['tag-review', 'a'],
+    action: 'tag-review', value: 'done', on: null, zone: null };
+  const reopened: DecisionOperation = { ...done, id: opId(2), previous: done.id, value: 'reopened' };
+  const importReview = (name: string, review: DecisionOperation) => importDecisionTransfer({ ...f.location,
+    input: f.save(name, JSON.stringify(f.transfer({}, [review]))) });
+  const receipt = importReview('done.json', done);
+  assert.deepEqual(readDecisionTransfer(f.location, receipt.digest).operations, [done]);
+  assert.deepEqual(f.projection().decisions.heads, [done]);
+  importReview('reopened.json', reopened);
+  assert.deepEqual(f.projection().decisions.heads, [reopened]);
+});
+
 test('historical tab decisions need a reviewed exact snapshot and keep their original keys', t => {
   const f = fixture(t), oldTab = 'Original title', bytes = legacyBytes(oldTab), [a] = f.original.contacts;
   const reach = `${LEGACY_REACH}${legacyReachId(f.original.namespace, oldTab, 'person', a.sourceKey)}`;

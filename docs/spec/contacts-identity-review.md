@@ -203,7 +203,7 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 
 - Optional `friendship_tags` are never inferred, fingerprinted or used to join
   people. Missing columns work; malformed cells fail.
-- The **Christian** checkbox autosaves a private draft for the optional per-contact
+- The **Christian** checkbox keeps a private draft for the optional per-contact
   `christian_status` boolean. Legacy `christian` is checked; `not_christian`,
   `not_sure` and blank are unmarked, not negative assertions. Reading never rewrites
   cells. Use the **Not marked Christian** queue with search. Catalogues and proposals
@@ -211,19 +211,35 @@ Formats: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   other views, ordinary exports and synthetic transfers, and is stored separately
   from tags so older pages cannot replace it.
 - **Business** shares a browser preference with Connections and reach-out by exact
-  Sheet contact, not a Sheet draft. Source-classified businesses are excluded by default and can be restored with **Not a business**.
+  Sheet contact, not a Sheet draft. **Done** commits a card's Business choice
+  and excludes the business from both Sheet columns. Source-classified businesses
+  are excluded by default and can be restored with **Not a business**.
 - Chips and shortcuts 1–9 follow catalogue order, then other Sheet labels
   alphabetically (ignoring case). New labels append in creation order through
   reloads in the same tab. Selection, Undo and inheritance never move chips.
-  Edits autosave without advancing. Select cards (Shift for a range) to apply tags
-  or checkboxes, with per-person Undo and no household expansion. C toggles
-  Christian; B toggles Business.
+  Card edits stay local until **Done**. **Tag several at once** shows a checkbox
+  per card; Shift-click selects a range on the current page. Choose tags to add
+  and optional Christian or Business changes, then **Apply to N**. The batch
+  updates the selected cards in one undoable step without completing them or
+  changing anyone else. **Clear** or leaving the mode clears the selection.
+  C toggles Christian; B toggles Business.
+- **Done** in triage and Quick tag finalizes the current choices, replaces the
+  person in queue order, and offers Undo. In triage, Enter on a contact's name
+  does the same; in Quick tag, Enter or Space completes the card. Done with no
+  tags records a completed review without inventing a Sheet change. **Skip**
+  defers review. Use the **Done** filter to reopen a contact. Undoing Done
+  restores the card, not an already written Sheet value.
 - Sort by latest direct day, distinct direct days in 12 months, name and ID.
   Use Messages, owner-sent Gmail, Muse and native evidence with exact or reviewed
   bindings, snapshot cutoffs and source zones, never device time. Label shared-chat activity separately;
   unknowns follow (named first). Unlinked WhatsApp stays unknown. Edits preserve order.
 - Only `triage.html` contains the panel, data and script. **Prepare Sheet changes**
   downloads a private handoff and shows commands; writes need owner approval.
+  After Done, actual tag or Christian changes queue for the connected helper or
+  the handoff. Completion is stored separately by Sheet, tab and contact ID,
+  survives reloads and rebuilds, and is included as `completedContactIds` in
+  the handoff. Loading the file can restore completions without overwriting a
+  local reopen. The Sheet planner does not write completion or Business fields.
   A newer matching snapshot clears drafts, but legacy values cannot confirm boolean
   writes. Changed baselines conflict until kept or discarded; handoffs omit
   conflicts and orphans.

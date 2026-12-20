@@ -32,18 +32,27 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-page{list-style:none;padding:0;margin:10px 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
 .tag-item{border:1px solid #e3ddd4;border-radius:12px;padding:8px 10px;background:#fffdf9;min-width:0}
 .tag-exit{position:absolute;z-index:1;pointer-events:none;list-style:none;overflow:hidden}
-.tag-undo-bar{position:sticky;top:0;z-index:2;display:flex;width:max-content}
+.tag-sticky{position:sticky;top:0;z-index:2}
+.tag-undo-bar{display:flex;width:max-content}
 .tag-undo-bar button:disabled{visibility:hidden}
+.tag-batch{padding:8px;background:#fffdf9;border:1px solid #ded8ce;border-radius:9px;max-height:40vh;overflow:auto}
+.tag-batch .tag-choices{margin:4px 0}
+.tag-batch select{width:auto;max-width:100%}
+.tag-toast{position:fixed;bottom:12px;right:12px;z-index:3;max-width:calc(100% - 24px);padding:8px 12px;background:#fffdf9;border:1px solid #9bb5a3;border-radius:9px}
+.tag-toast button{margin-left:8px}
 .tag-pick{scroll-margin-top:52px}
 .tag-item[aria-current="true"]{border-color:#c9b4a2;box-shadow:0 0 0 2px #f0e6dc}.tag-item .tag-choices{margin:6px 0}.tag-item .tag-actions{margin-top:6px}
+.tag-item .tag-choices:empty{display:none}
 .tag-item .tag-choice,.tag-item .tag-row input,.tag-pick,.tag-queue{min-height:44px}
 .tag-card-controls{align-items:center}.tag-card-checks{display:inline-flex;gap:8px}
-.tag-card-checks label{display:inline-flex;align-items:center;gap:3px;min-height:32px;font-size:var(--text-small)}
+.tag-card-checks label,.tag-select{display:inline-flex;align-items:center;gap:3px;min-height:32px;font-size:var(--text-small)}
 .tag-card-checks input{width:auto;min-height:0;margin:0;accent-color:#416c4e}
-.tag-card-controls .tag-choice{min-height:28px;padding:2px 7px}.tag-business-basis{display:block;color:var(--muted)}
+.tag-select input{width:auto;min-height:0;margin:0;accent-color:#416c4e}
+.tag-card-controls .tag-choice{min-height:36px;padding:2px 7px}.tag-card-controls .tag-done{margin-inline-start:auto}
+.tag-business-basis{display:block;color:var(--muted)}
 .tag-item .tag-row{flex-wrap:nowrap}
 .tag-item[aria-current="true"],.tag-item{overflow-wrap:anywhere}.tag-row input{min-width:0}.tag-choices button{max-width:100%}
-.tag-item:has([data-role="select"][aria-pressed="true"]){border-color:#9bb5a3}
+.tag-item:has([data-role="select"]:checked){border-color:#9bb5a3}
 .tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
 .tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
@@ -86,10 +95,19 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
 <a id="tag-quick-link" class="quick-links tag-button primary" href="${QUICK_TAG_HASH}">Play Quick tag</a>
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
-${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}</div>
+${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
-<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip. Select cards (Shift for a range) to apply from a selected card.</p>
-<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
+<button type="button" id="tag-batch-toggle" class="tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
+<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · Enter on a contact's name: Done.</p>
+<div class="tag-sticky">
+<div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
+<div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
+<div id="tag-batch-tags" class="tag-choices" role="group" aria-label="Tags to add"></div>
+<div class="tag-row">${storeBacked ? '' : '<label>Christian <select id="tag-batch-faith"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>'}
+<label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
+<button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
+<button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></div></div>
+<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div></div>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>${storeBacked ? '' : `
 <div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status" aria-live="polite">Checking for the Sheet helper…</p>
 <p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
@@ -134,7 +152,8 @@ ${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Im
 <li>Apply the plan through your approved Sheet workflow, or run the Sheet helper above, which saves drafts for you.</li>
 <li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts clear when a newer snapshot matches the write; Christian status must match as a Sheet boolean.</li></ol>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>
-${quickTagPanel(!storeBacked)}`;
+${quickTagPanel(!storeBacked)}
+<div id="tag-toast" class="tag-toast" hidden><span id="tag-toast-message" role="status"></span><button type="button" id="tag-toast-undo" class="tag-button">Undo</button></div>`;
 }
 
 export { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE };
