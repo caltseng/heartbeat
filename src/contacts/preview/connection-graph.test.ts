@@ -2815,7 +2815,7 @@ test('confirmed names keep a namesake with a different email apart and honor onl
 });
 
 test('confirmed names keep apart entries whose emails conflict when the Sheet contact has no saved email', t => {
-  const { base, rule, full, sourceKey, build, review, writeLinks } = sheetNicknameFixture(t, 'Will Alder', true, false);
+  const { folder, base, rule, full, sourceKey, build, review, writeLinks } = sheetNicknameFixture(t, 'Will Alder', true, false);
   const people = (graph: ConnectionModel) => graph.nodes.map(node =>
     [node.label, node.sheetContactKey ?? null, node.platforms.slice().sort().join('+')]).sort((a, b) => String(a).localeCompare(String(b)));
   assert.deepEqual(people(build(rule)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'], [full, null, 'gmail'],
@@ -2827,6 +2827,11 @@ test('confirmed names keep apart entries whose emails conflict when the Sheet co
   const confirmed = writeLinks('mailbox', linkPeopleFile(draft, [{ person: mailbox.key, contact: sourceKey, kind: 'confirmed' }], now));
   assert.deepEqual(people(build(rule, confirmed)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'],
     [full, sourceKey, 'gmail+groupme+instagram+messenger']], 'a namesake at another address stays apart from the confirmed mailbox');
+
+  const addressRule = path.join(folder, 'address-rule.json');
+  updateNameRule(base, addressRule, { sameAs: [`Will Alder=${full}`, `alder@example.invalid=${full}`] }, 'synthetic', now);
+  assert.deepEqual(people(build(addressRule)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'],
+    [full, sourceKey, 'gmail+groupme+instagram+messenger']], 'a namesake at another address stays apart from an address named in the rule');
 });
 
 test('Link people confirms a short nickname across entries not pinned in the approval', t => {

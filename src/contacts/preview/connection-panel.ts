@@ -123,7 +123,7 @@ const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label
 const sheet=matches.filter(n=>n.sheetContactKey);
 if(!sheet.length&&(ns.length!==1||ts.length!==1))return {why:'more than one person has that name'};
 // Mirrors the model: a confirmed name never pulls in an entry with a different email or phone, or one the owner rejected.
-const saved=sheet.flatMap(n=>n.sheetAddressKeys??[]),observed=[...saved,...sheet.flatMap(n=>n.addressKeys??[])],sheetKeys=sheet.map(n=>n.sheetContactKey);
+const saved=sheet.flatMap(n=>n.sheetAddressKeys??[]),observed=[...saved,...sheet.flatMap(n=>n.addressKeys??[]),...picked.flatMap(n=>n.addressKeys??[])],sheetKeys=sheet.map(n=>n.sheetContactKey);
 const conflict=(a=[],b=[])=>['email:','phone:'].some(p=>{const x=a.filter(k=>k.startsWith(p)),y=b.filter(k=>k.startsWith(p));return x.length>0&&y.length>0&&!x.some(k=>y.includes(k));});
 const against=(n,anchor=saved)=>n.sheetContactKey?'':conflict(n.addressKeys,anchor)?'one entry has a different email or phone than the Sheet contact':
 n.rejectedSheetLinks?.some(k=>sheetKeys.includes(k))?'you marked this as not the same person':'';

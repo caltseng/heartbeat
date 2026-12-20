@@ -869,6 +869,7 @@ function joinExplicitNames(context: ConnectionContext) {
     // The owner named this exact address in the rule, so its address is the confirmation, not a conflict.
     const namedByAddress = (root: string) => entriesByRoot.get(root).some(entry =>
       entryAddressKeys(context, entry).length > 0 && names.has(comparableName(entry.name)));
+    const ruleAddresses = [...roots].filter(namedByAddress).flatMap(rootAddresses);
     const sheet = new Set([...names].flatMap(name => sheetOwnersByName.get(name) ?? []));
     if (reviewed) sheet.add(reviewed);
     for (const root of roots) for (const contact of bound.get(root) ?? []) if (contact.sheet) sheet.add(contact);
@@ -879,8 +880,9 @@ function joinExplicitNames(context: ConnectionContext) {
           !reviewContactAllowed(contact, context.selfLinks?.ownerName, context.hiddenNames, { emails, phones }))) return false;
     if (contact) {
       // Confirmed names do not override conflicting evidence: an unbound entry whose email or phone differs
-      // from the Sheet contact's saved ones, or from those already observed on its person, stays separate.
-      const anchor = new Set(savedAddressKeys(contact));
+      // from the Sheet contact's saved ones, from those already observed on its person, or from an address
+      // the rule names, stays separate.
+      const anchor = new Set([...savedAddressKeys(contact), ...ruleAddresses]);
       for (const [key, matches] of bound) if (matches.has(contact))
         for (const entry of entriesByRoot.get(key) ?? []) for (const address of entryAddressKeys(context, entry)) anchor.add(address);
       for (const root of [...roots]) if (!bound.get(root)?.has(contact) && !namedByAddress(root) &&
@@ -897,6 +899,7 @@ function joinExplicitNames(context: ConnectionContext) {
     }
     // Two unbound entries with different emails or phones are not clearly the same person; keep both separate.
     const loose = [...roots].filter(root => !(contact && bound.get(root)?.has(contact)) && !namedByAddress(root));
+    for (const root of loose) if (addressConflict(rootAddresses(root), ruleAddresses)) roots.delete(root);
     for (const [index, left] of loose.entries()) for (const right of loose.slice(0, index))
       if (addressConflict(rootAddresses(left), rootAddresses(right))) {
         roots.delete(left);
