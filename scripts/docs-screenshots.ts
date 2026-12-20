@@ -104,7 +104,8 @@ function messages(includeGroupMembers: boolean) {
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'bounded-ui-metadata-observations',
     manualRun: { schemaVersion: 1, dataClass: DATA_CLASS, period: { preset: 'custom', timeZone: 'UTC', ...PERIOD, asOf: PERIOD.end },
       sources: [source] },
-    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[] } };
+    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[],
+      ...(includeGroupMembers && { groupThreads: [{ threadUiId: 't-group', groupName: 'Riverside Friends' }] }) } };
 }
 
 const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.com', retrievedAt: '2026-11-27T15:30:00.000Z', asOf: PERIOD.end,
@@ -406,7 +407,7 @@ export async function main() {
           script: `document.querySelector('.graph-panel').scrollIntoView()` },
         { page: dashboard, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }], script: `(() => {
           const $ = id => document.getElementById(id);
-          const group = JSON.parse($('connections-data').textContent).groups[0];
+          const group = JSON.parse($('connections-data').textContent).groups.find(node => node.label === 'Riverside Friends');
           const mark = document.querySelector('[data-network-node="' + group?.id + '"]');
           if (!mark) throw new Error('Missing fictional chart group');
           mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
