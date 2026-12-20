@@ -13,7 +13,7 @@ interface RefreshRequest {
   kind: 'sheet-dashboard-refresh';
   sheetFile: string;
   migrateLegacyReviews?: boolean;
-  cli: { schemaDigest: string; spreadsheetFlag: 'spreadsheet_id' | 'spreadsheetId'; valuesPath: string[] };
+  cli: { schemaDigest: string; spreadsheetFlag: 'spreadsheetId'; valuesPath: string[] };
   tables: { title: string; range: string; fields: string[] }[];
   budget: { maxCalls: number; timeoutMs: number; maxBytes: number };
   saved: Omit<ContactImportOptions, 'input' | 'googlePeopleFile' | 'sheetFile' | 'reviewedSheetFile' | 'output' | 'contactsExportedAt'>;
@@ -44,8 +44,8 @@ function validateRequest(value: RefreshRequest) {
     (value.migrateLegacyReviews === undefined || typeof value.migrateLegacyReviews === 'boolean'), 'Invalid Sheet refresh request.');
   text(value.sheetFile, 'selected saved Sheet');
   object(value.cli, ['schemaDigest', 'spreadsheetFlag', 'valuesPath'], 'inspected official CLI profile');
-  requireValue(isDigest(value.cli.schemaDigest) &&
-    ['spreadsheet_id', 'spreadsheetId'].includes(value.cli.spreadsheetFlag) &&
+  // gwscli 1.0.6 names the flag --spreadsheetId; it rejects --spreadsheet_id as an unknown flag.
+  requireValue(isDigest(value.cli.schemaDigest) && value.cli.spreadsheetFlag === 'spreadsheetId' &&
     Array.isArray(value.cli.valuesPath) && value.cli.valuesPath.length >= 1 && value.cli.valuesPath.length <= 4 &&
     value.cli.valuesPath.every(key => typeof key === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(key) &&
       !['constructor', 'prototype', '__proto__'].includes(key)), 'Invalid inspected CLI schema/parameter profile.');
@@ -134,7 +134,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
     requireValue(schemaValue !== null && typeof schemaValue === 'object' && !Array.isArray(schemaValue),
       'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
     for (const [index, table] of tables.entries()) {
-      const raw = read(['sheets', 'get_values', `--${request.cli.spreadsheetFlag}=${original.sheet.spreadsheetId}`,
+      const raw = read(['sheets', 'get_values', `--spreadsheetId=${original.sheet.spreadsheetId}`,
         `--range=${table.qualifiedRange}`], `get-values-${index + 1}.original.json`);
       let values = decodeJSON(raw, 'CLI output');
       for (const key of request.cli.valuesPath) {

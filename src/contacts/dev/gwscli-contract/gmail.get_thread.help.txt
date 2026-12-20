@@ -1,0 +1,22 @@
+Retrieves an email thread from the authenticated user's Gmail account, including its `viewUrl` and its messages (each with its own `viewUrl`).
+
+Draft messages within a thread are omitted.
+
+Use `messageFormat` to control the returned message format: `PLAIN_TEXT` (default; plain text body without HTML), `FULL_CONTENT` (only when the HTML body is needed), `MINIMAL` (subject and snippet only, no body), or `METADATA_ONLY` (basic metadata: message and thread IDs, sender, recipients, `addressDisplayNames`, `viewUrl`, labels, timestamp, and size estimate; excludes subject, snippet, and body).
+
+Usage:
+  gwscli gmail get_thread [flags]
+
+Flags:
+      --messageFormat string   Optional. Specifies the format of the messages returned within the thread. Defaults to 'PLAIN_TEXT'. Use 'FULL_CONTENT' only when the HTML body is needed. Note: 'MINIMAL' format returns 'id', 'snippet', 'subject', 'sender', 'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'date', 'labelIds', 'viewUrl' (if applicable). 'METADATA_ONLY' format returns 'id', 'sender', 'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'date', 'labelIds', 'viewUrl' (if applicable). 'FULL_CONTENT' returns 'id', 'snippet', 'subject', 'sender', 'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'date', 'labelIds', 'attachmentIds', 'plaintextBody', 'htmlBody', 'attachments', 'viewUrl' (if applicable). 'PLAIN_TEXT' returns 'id', 'snippet', 'subject', 'sender', 'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'date', 'labelIds', 'attachmentIds', 'plaintextBody', 'attachments', 'viewUrl' (if applicable, without 'htmlBody').
+      --threadId string        Required. The unique identifier of the thread to fetch.
+      --schema                 Print the output schema and structure, then exit.
+      --show-scopes            Show the OAuth scopes required for this command in the help output.
+
+Global Flags:
+  -h, --help                 Print help message
+      --oauth_token string   OAuth token to authenticate requests directly
+
+Output Format:
+  Format: JSON
+  Run with --schema to view full response structure and field definitions.
