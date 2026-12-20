@@ -133,7 +133,7 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
     page === 'sources' ? 'See what is saved and what needs a refresh.' : '';
   const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` :
     tagging ? '<div class="tag-heading"><h1>Tag</h1><p class="muted">Record where you know people from.</p></div>' :
-      intro ? `<div class="app-page-heading"><h1>${escape(title)}</h1><p class="muted">${intro}</p></div>` : '');
+      customHeading ?? (intro ? `<div class="app-page-heading"><h1>${escape(title)}</h1><p class="muted">${intro}</p></div>` : '');
   const css = `${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
