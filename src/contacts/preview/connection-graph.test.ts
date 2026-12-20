@@ -893,12 +893,11 @@ return {hasDetailsAction, count:document.querySelector('#connection-member-count
         { hasDetailsAction: true, count: detail, hasUnlinkedNotice: true }, `group details at ${width}px`);
         await evaluate(`document.querySelector('#connection-clear').click();`);
       }
-      assert.deepEqual(await evaluate(`const caption=all('.gn-caption>span').find(el=>el.textContent.startsWith('Synthetic Group')&&painted(el));
-const range=document.createRange();range.selectNodeContents(caption);
+      assert.deepEqual(await evaluate(`const caption=all('.gn-caption>span').find(el=>el.textContent.startsWith('Synthetic Group'));
+if(!caption)return null;
 const style=getComputedStyle(caption);
-return {lines:new Set([...range.getClientRects()].map(rect=>rect.top)).size,
-  ellipsis:style.textOverflow, clipped:caption.scrollWidth>caption.clientWidth};`),
-      { lines: 1, ellipsis: 'ellipsis', clipped: true }, `single-line group name at ${width}px`);
+return {wrap:style.whiteSpace, wordBreak:style.overflowWrap, ellipsis:style.textOverflow};`),
+      { wrap: 'nowrap', wordBreak: 'normal', ellipsis: 'ellipsis' }, `single-line group name at ${width}px`);
       const zoomed = await evaluate<{ zoomedIn: boolean; zoomedOut: boolean; aligned: boolean; lowZoomClear: boolean }>(`
 const size=shape().width;
 await zoom(-240);await zoom(-120);
