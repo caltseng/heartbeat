@@ -1,0 +1,139 @@
+import { comparableName, fullNameKey, mailboxKey, phoneResolver } from '../core/identity.ts';
+import type { ConnectionModel, GraphNode, NameGuard, NameSeparation } from './connection-types.ts';
+import type { PreviewContact } from './contact-data.ts';
+import type { CoverageSource, FieldCoverageInput } from './field-coverage.ts';
+
+interface PersonRef { nodeId?: string; sources: CoverageSource[]; sheetContactKey?: string;
+  roster?: { chatId: string; displayPosition: number } }
+interface Person { ref: PersonRef; node?: GraphNode; sheet?: PreviewContact }
+interface DuplicatePair { name: string; people: [PersonRef, PersonRef]; reason: NameSeparation | null; evidence?: NameGuard['evidence'] }
+type NoMessagesReason = NameSeparation | 'name-only-activity-not-attributed' | 'linked-without-attributed-activity';
+interface SheetNoMessages { contactKey: string; person: PersonRef; reason: NoMessagesReason | null }
+
+function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
+  const bySource = new Map<string, Set<CoverageSource>>();
+  for (const [slot, nodeId] of model.fieldTrace?.nodes ?? []) {
+    const [kind, index] = slot.split('|', 2);
+    const record = kind === 'muse' ? input.graphMuse[Number(index)] : undefined;
+    if (!record || record.source !== 'instagram' && record.source !== 'messenger' && record.source !== 'groupme') continue;
+    const sources = bySource.get(nodeId) ?? new Set<CoverageSource>();
+    const source = record.source !== 'groupme' && Number(index) < input.museCount ? `muse-${record.source}` as const : record.source;
+    sources.add(source);
+    bySource.set(nodeId, sources);
+  }
+  const ownerMail = new Set([...(input.selfLinks?.ownerAddresses ?? []), ...model.gmailDirect?.owner ?? []].map(mailboxKey));
+  const contactForPhones = phoneResolver(input.snapshot.contacts);
+  const ownerContacts = new Set((input.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
+    .filter(participant => participant.isSelf === true).map(participant => contactForPhones(participant.phones))));
+  const sheet = new Map(input.snapshot.contacts.filter(contact => contact.sheet && !contact.business &&
+    !ownerContacts.has(contact) &&
+    comparableName(contact.displayName) !== input.selfLinks?.ownerName &&
+    !contact.addresses.some(address => address.type === 'email' && ownerMail.has(mailboxKey(address.value))))
+    .map(contact => [contact.sourceKey, contact]));
+  const separate = new Set((input.selfLinks?.separateNames ?? []).map(fullNameKey));
+  const groups = new Map<string, Person[]>();
+  const add = (name: string | null, person: Person) => {
+    if (!name) return;
+    const group = groups.get(name) ?? [];
+    group.push(person);
+    groups.set(name, group);
+  };
+  const linkedKeys = new Set<string>(), excludedKeys = new Set<string>();
+  const chartNames = new Map<string, Person[]>();
+  const addChartName = (name: string, person: Person) => {
+    const peers = chartNames.get(name) ?? [];
+    peers.push(person);
+    chartNames.set(name, peers);
+  };
+  for (const node of model.nodes) {
+    const key = node.sheetContactKey, row = key ? sheet.get(key) : undefined;
+    if (node.business || node.isOwner) {
+      if (key) excludedKeys.add(key);
+      continue;
+    }
+    const sources = new Set(bySource.get(node.id));
+    for (const platform of node.platforms) {
+      if ((platform === 'instagram' || platform === 'messenger') && sources.has(`muse-${platform}`)) continue;
+      if (platform !== 'whatsapp') sources.add(platform === 'messages' ? 'google-messages' : platform);
+    }
+    if (row) { sources.add('sheet'); linkedKeys.add(row.sourceKey); }
+    const person = { node, sheet: row, ref: { nodeId: node.id, sources: [...sources].sort(), ...(row ? { sheetContactKey: row.sourceKey } : {}) } };
+    const name = node.naming === 'named' ? fullNameKey(node.label) : null, sheetName = fullNameKey(row?.displayName);
+    for (const key of new Set([name, sheetName])) add(key, person);
+    if (name) addChartName(name, person);
+  }
+  // Roster labels are not person nodes, but still need an explanation for a same-name Sheet gap.
+  for (const chat of model.chats) if (chat.platform === 'messages' && chat.kind === 'group') {
+    for (const [displayPosition, label] of (chat.observedMemberNames ?? []).entries()) {
+      const name = fullNameKey(label);
+      if (name) addChartName(name, { ref: { sources: ['google-messages'], roster: { chatId: chat.id, displayPosition } } });
+    }
+  }
+  for (const [key, row] of sheet) {
+    if (!linkedKeys.has(key) && (!excludedKeys.has(key) || input.noActivityContactKeys?.has(key)))
+      add(fullNameKey(row.displayName), { sheet: row, ref: { sheetContactKey: key, sources: ['sheet'] } });
+  }
+
+  const separationFor = (name: string, a: Person, b: Person): Pick<DuplicatePair, 'reason' | 'evidence'> => {
+    if (separate.has(name)) return { reason: 'owner-separate' };
+    if (a.sheet && b.sheet && a.sheet !== b.sheet &&
+      fullNameKey(a.sheet.displayName) === name && fullNameKey(b.sheet.displayName) === name) {
+      const left = a.sheet.sheet.householdId, right = b.sheet.sheet.householdId;
+      return { reason: left && right && left !== right ? 'household-conflict' : 'namesake',
+        evidence: { nodeIds: [], contactKeys: [a.sheet.sourceKey, b.sheet.sourceKey] } };
+    }
+    const guard = model.nameMatches?.guards?.get(name)?.find(candidate => {
+      const covered = ({ ref }: Person) => ref.nodeId ? candidate.nodeIds.has(ref.nodeId) :
+        ref.sheetContactKey !== undefined && candidate.contactKeys.has(ref.sheetContactKey);
+      if (!covered(a) || !covered(b)) return false;
+      const evidenceContact = ({ ref }: Person) => ref.sheetContactKey !== undefined &&
+        candidate.evidence.contactKeys.includes(ref.sheetContactKey);
+      if (candidate.scope === 'bucket') return true;
+      if (candidate.scope === 'contact') return evidenceContact(a) || evidenceContact(b);
+      const nodeIds = candidate.evidence.nodeIds;
+      const evidenceNode = ({ ref }: Person) => ref.nodeId !== undefined && nodeIds.includes(ref.nodeId);
+      if (nodeIds.length > 1) return evidenceNode(a) && evidenceNode(b);
+      if (nodeIds.length === 1) return evidenceNode(a) && evidenceContact(b) || evidenceNode(b) && evidenceContact(a);
+      return evidenceContact(a) && evidenceContact(b) && a.ref.sheetContactKey !== b.ref.sheetContactKey;
+    });
+    return guard ? { reason: guard.reason, evidence: guard.evidence } : { reason: null };
+  };
+  const keptApart: Record<NameSeparation, number> = {
+    namesake: 0, 'conflicting-email': 0, 'conflicting-phone': 0, 'household-conflict': 0, 'owner-separate': 0
+  };
+  const candidates = new Map<string, DuplicatePair>(), sheetNoMessages: SheetNoMessages[] = [];
+  const personKey = ({ nodeId, sheetContactKey }: PersonRef) => nodeId ? `node:${nodeId}` : `sheet:${sheetContactKey}`;
+  let unexplainedPairs = 0, unexplainedNoMessages = 0;
+  for (const [name, people] of groups) {
+    for (const [index, a] of people.entries()) for (let other = index + 1; other < people.length; other++) {
+      const b = people[other], key = JSON.stringify([personKey(a.ref), personKey(b.ref)].sort());
+      // A linked Sheet name and a chart label can expose the same pair under two keys.
+      const separation = separationFor(name, a, b);
+      if (!candidates.has(key) || separation.reason && !candidates.get(key).reason)
+        candidates.set(key, { name, people: [a.ref, b.ref], ...separation });
+    }
+  }
+  const pairs = [...candidates.values()];
+  for (const { reason } of pairs) {
+    if (reason) keptApart[reason]++;
+    else unexplainedPairs++;
+  }
+  for (const key of input.noActivityContactKeys ?? []) {
+    const row = sheet.get(key);
+    const name = fullNameKey(row?.displayName);
+    if (!name) continue;
+    const identities = groups.get(name)?.filter(person => person.sheet === row) ?? [];
+    const namesakes = chartNames.get(name) ?? [];
+    for (const person of namesakes) {
+      if (!person.ref.sources.some(source => source !== 'sheet')) continue;
+      const reason = person.sheet === row ? person.node.inferredSheetLink ? 'name-only-activity-not-attributed' : 'linked-without-attributed-activity' :
+        identities.map(identity => separationFor(name, identity, person).reason).find(Boolean) ?? null;
+      if (!reason) unexplainedNoMessages++;
+      sheetNoMessages.push({ contactKey: key, person: person.ref, reason });
+    }
+  }
+  return { merged: model.nameMatches?.autoJoined ?? 0, keptApart, nicknameSuggestions: input.nicknameSuggestions ?? 0,
+    unexplainedPairs, unexplainedNoMessages, pairs, sheetNoMessages };
+}
+
+export { duplicateCoverage };

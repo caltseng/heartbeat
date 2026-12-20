@@ -12,18 +12,18 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
 
-function observedAddress(name: string | null, keyOfEmail = emailKey): string | null {
+function observedAddress(name: string | null, keyOfEmail = emailKey, keyOfPhone = (value: string) => normalized('phone', value)): string | null {
   if (!name) return null;
   const email = keyOfEmail(name);
   if (email) return `email:${email}`;
-  const phone = normalized('phone', name);
+  const phone = keyOfPhone(name);
   return phone ? `phone:${phone}` : null;
 }
 
-function exactAddressOwners(contacts: readonly SavedContact[], keyOfEmail = emailKey) {
+function exactAddressOwners(contacts: readonly SavedContact[], keyOfEmail = emailKey, keyOfPhone?: (value: string) => string | null) {
   const owners = new Map<string, Set<string>>();
   for (const contact of contacts) for (const { type, value } of contact.addresses) {
-    const key = observedAddress(value, keyOfEmail);
+    const key = observedAddress(value, keyOfEmail, keyOfPhone);
     if (!key?.startsWith(`${type}:`) || !contact.sourceKey) continue;
     const keys = owners.get(key) ?? new Set<string>();
     keys.add(contact.sourceKey);

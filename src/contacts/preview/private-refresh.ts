@@ -343,10 +343,11 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     } catch (error) {
       if (mode === 'refresh' && !['rolling-back', 'rolled-back'].includes(state.status)) state.status = 'failed';
       const code = errorCode(error) ?? 'refresh_step_failed';
-      if (code === 'critical_field_dropped') step = 'coverage';
+      const coverageFailure = code === 'critical_field_dropped' || code === 'unexplained_duplicate_people';
+      if (coverageFailure) step = 'coverage';
       state.failure = { step, code };
       save();
-      if (error instanceof CollectionError && ['critical_field_dropped', 'refresh_coverage_missing'].includes(code)) throw error;
+      if (error instanceof CollectionError && (coverageFailure || code === 'refresh_coverage_missing')) throw error;
       throw new CollectionError(code, `Private refresh stopped at ${step} (${code}); inspect the private receipt and runbook.`);
     }
   } finally { releaseLock(lock, fd); }
