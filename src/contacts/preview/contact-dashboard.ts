@@ -15,6 +15,7 @@ import { connectionTagData, connectionTagEditor } from './connection-tag-editor.
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, groupTagReviewData, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
+import { WORKSPACE_SAVING_SCRIPT } from './workspace-saving.ts';
 import { EDIT_STORE_SCRIPT, EDIT_STORE_STYLE } from './edit-store-client.ts';
 import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
@@ -126,8 +127,10 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const connections = page === 'connections', tagging = page === 'triage';
   // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
   const owner = snapshot.dataClass === 'private';
+  const saveStatus = owner;
   const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), ...scripts,
-    ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT];
+    ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
+    ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
   const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
@@ -143,10 +146,10 @@ ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
 ${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")}; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
-${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
+${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus)}
 <main><div class="app-main-head">${heading}${workspaceFind()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
@@ -242,7 +245,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   days = [...new Set([...days, ...observedDays])].sort();
 
   const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
-<p>Record where you know people from. Drafts stay in this browser.</p>
+<p>Record where you know people from and review any drafts awaiting Sheet saving.</p>
 <a class="ui-button" href="triage.html">${icon('tag')}Review tags</a></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const tagEditor = Boolean(snapshot.sheet);
@@ -370,6 +373,10 @@ ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class
     about: `<p>Retrieval means when the data was collected, not when this page was built or when the latest message was sent.
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
+${snapshot.dataClass === 'private' ? `<section class="panel" id="saved-edits"><h2>Where changes are saved</h2>
+${snapshot.sheet && !chrome.storeBacked ? '<p><strong>Google Sheet:</strong> Friendship tags, Christian marks, households and notes, after a confirming read.</p>' : ''}
+<p><strong>Heartbeat's private files:</strong> Pending Sheet drafts, Review links choices, reach-out choices and business marks saved in Heartbeat survive rebuilds and browser storage loss.</p>
+<p><strong>This browser:</strong> View preferences, the helper connection, household save warnings and older changes that haven't moved to Heartbeat.</p></section>` : ''}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
@@ -402,7 +409,7 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '') : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', snapshot.dataClass === 'private') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,
@@ -433,7 +440,7 @@ function renderTriagePage(options: TriageOptions): string {
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
       { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
-    about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
+    about: '<p>These contacts come from the saved Sheet. Check the sidebar to see whether a change has reached the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,
     body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business) + (!transfer && options.reachActions ? previewDecisionData(snapshot) : ''),

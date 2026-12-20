@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { TRIAGE_SYNC_MAX_BODY_BYTES } from '../model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_MAX_BODY_BYTES, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER } from '../model/triage-sync-protocol.ts';
 import { createTriageSyncController, TRIAGE_SYNC_SCRIPT, type SyncEnvironment, type SyncPause, type SyncResult } from './triage-sync-client.ts';
 
 // A fake helper and fake timers: no network and no real Sheet.
@@ -26,15 +26,16 @@ function harness(options: { token?: string | null; status?: () => Promise<{ ok: 
     },
     schedule: (task, ms) => { const entry = { task, ms }; tasks.push(entry); return entry; },
     cancel: handle => { const index = tasks.indexOf(handle as { task: () => void; ms: number }); if (index >= 0) tasks.splice(index, 1); },
-    origin: 'http://127.0.0.1:47613', header: 'x-heartbeat-sync-token', debounce: 3000, max: options.max ?? 200,
+    origin: 'http://127.0.0.1:47613', header: 'x-heartbeat-sync-token', approvalHeader: TRIAGE_SYNC_COLUMN_APPROVAL_HEADER,
+    debounce: 3000, max: options.max ?? 200,
     maxBytes: TRIAGE_SYNC_MAX_BODY_BYTES,
     token: () => options.token === undefined ? 'k'.repeat(43) : options.token,
     target: { spreadsheetId: 'sheet', selectedTab: 'tab' },
     loadPaused: () => pause.value,
     savePaused: value => { pause.value = value; },
     withSheetLock: options.withSheetLock ?? (async (task: () => Promise<void>) => { await task(); return true; }),
-    pending: max => {
-      const ids = drafts.slice(0, max);
+    pending: (max, verifyOnly) => {
+      const ids = (verifyOnly ? drafts.filter(id => id === options.readOnlyId) : drafts).slice(0, max);
       return ids.length ? { body: { changes: ids.map(contactId => ({ contactId, draftText: options.draftText,
         ...(contactId === options.readOnlyId ? { verifyOnly: true as const } : {}) })) },
         keys: Object.fromEntries(ids.map(id => [id, id])) } : null;
@@ -77,6 +78,25 @@ test('a draft that becomes ineligible during helper detection is not sent', asyn
   assert.deepEqual(h.settled, []);
 });
 
+test('a column offer releases the pause but is sent back only after explicit approval', async () => {
+  const pause: { value: SyncPause } = { value: null };
+  const key = 'c'.repeat(43);
+  let requests = 0;
+  const h = harness({ pause, post: async () => ({ ok: true, status: 200, json: async () => ({ results: [++requests === 1 ?
+    { contactId: 'contact-a', state: 'not-sent', message: 'Add Christian column', notWritten: true, columnApproval: key } :
+    { contactId: 'contact-a', state: 'saved', message: 'Saved' }] }) }) });
+  await h.controller.flush();
+  assert.equal(h.banners.at(-1), 'column-approval');
+  assert.equal(pause.value, null);
+  await h.controller.flush();
+  assert.equal(requests, 1);
+  assert.ok(h.sentHeaders.every(headers => !(TRIAGE_SYNC_COLUMN_APPROVAL_HEADER in headers)));
+  h.controller.approveColumn();
+  await h.controller.flush();
+  assert.equal(h.sentHeaders.at(-1)[TRIAGE_SYNC_COLUMN_APPROVAL_HEADER], key);
+  assert.equal(h.banners.at(-1), 'ready');
+});
+
 test('without the helper, drafts stay local, are marked pending and the page keeps checking', async () => {
   const h = harness({ status: () => Promise.reject(new Error('connection refused')) });
   await h.controller.flush();
@@ -114,6 +134,45 @@ test('a restarted helper key, a helper for another Sheet and helper errors never
   assert.deepEqual([failing.statuses, failing.settled, failing.tasks.map(t => t.ms)],
     [['waiting-for-approval:contact-a', 'unverified:contact-a'], [], []]);
   assert.equal(pause.value, 'unverified');
+});
+
+test('a confirmed non-start resumes after reconnect without replaying an uncertain write', async () => {
+  const pause: { value: SyncPause } = { value: null };
+  let up = true, launched = false;
+  const h = harness({ pause, status: async () => {
+    if (!up) throw new Error('helper offline');
+    return { ok: true, status: 200,
+      json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true }) };
+  }, post: async () => ({ ok: true, status: 200, json: async () => ({ results: [launched ?
+    { contactId: 'contact-a', state: 'saved', message: 'Saved' } :
+    { contactId: 'contact-a', state: 'not-sent', message: 'Command did not start', notWritten: true, retryOnReconnect: true }] }) }) });
+  await h.controller.flush();
+  assert.equal(pause.value, 'reconnect');
+  up = false;
+  await h.controller.flush();
+  assert.equal(pause.value, 'reconnect');
+  assert.equal(h.requests.filter(request => request.startsWith('POST')).length, 1);
+  up = launched = true;
+  await h.controller.flush();
+  assert.deepEqual(h.settled.map(batch => batch[0].state), ['not-sent', 'saved']);
+  assert.equal(pause.value, null);
+});
+
+test('a stopped helper is detected before a new write even after a successful status check', async () => {
+  let up = true;
+  const h = harness({ status: async () => {
+    if (!up) throw new Error('helper offline');
+    return { ok: true, status: 200,
+      json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true }) };
+  } });
+  await h.controller.refreshStatus();
+  up = false;
+  await h.controller.flush();
+  assert.deepEqual(h.requests, ['GET /v1/status', 'GET /v1/status']);
+  assert.deepEqual(h.settled, []);
+  up = true;
+  await h.controller.flush();
+  assert.equal(h.settled[0][0].state, 'saved');
 });
 
 test('refreshing a previously connected helper detects its restart without sending drafts', async () => {
@@ -307,8 +366,34 @@ test('a peer with no pending drafts clears its warning after another tab settles
   assert.deepEqual(peer.requests, ['GET /v1/status']);
 });
 
-test('a lost response from a report-only helper releases an unwritten guard', async () => {
+test('a non-writable helper checks only unsettled writes and backs off until writing is available', async () => {
+  let writes = false;
+  const started: string[][] = [];
   const h = harness({
+    drafts: ['ordinary', 'unsettled'], readOnlyId: 'unsettled', max: 1,
+    status: async () => ({ ok: true, status: 200, json: async () => ({
+      kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes
+    }) }),
+    begin: keys => { started.push(Object.keys(keys)); return true; }
+  });
+  await h.controller.flush();
+  await h.controller.flush();
+  await h.controller.flush();
+  assert.deepEqual(started, [['unsettled']], 'do not create markers for ordinary drafts in any non-writable pass');
+  assert.deepEqual(h.settled.map(batch => batch.map(({ contactId }) => contactId)), [['unsettled']]);
+  assert.deepEqual(h.requests, ['GET /v1/status', 'POST /v1/changes', 'GET /v1/status', 'GET /v1/status']);
+  assert.equal(h.banners.at(-1), 'read-only');
+  assert.deepEqual(h.tasks.map(({ ms }) => ms), [10000]);
+  writes = true;
+  h.tasks.shift().task();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(started, [['unsettled'], ['ordinary']]);
+  assert.equal(h.settled.at(-1)?.[0].state, 'saved');
+});
+
+test('a lost response to verification releases the read-only request guard', async () => {
+  const h = harness({
+    readOnlyId: 'contact-a',
     status: async () => ({ ok: true, status: 200, json: async () => ({
       kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: false
     }) }),

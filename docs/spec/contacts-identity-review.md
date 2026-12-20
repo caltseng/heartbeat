@@ -291,12 +291,10 @@ backoff and logs to `sheet-helper.log` (1 MB rotation) in
 running, **3** not), `uninstall` and `pair` manage it; `service.json` there
 keeps the key and pairing secret across restarts.
 
-The helper binds `127.0.0.1:47613` and serves the pages and photos beside
-`triageFile` read-only by exact name. The `/pair#…` link redeems a 15-minute
-single-use code for an HttpOnly `SameSite=Lax` cookie, so
-<http://127.0.0.1:47613/> needs no key. Top-level navigation is allowed; other
-cross-site requests get 403; other origins (`Origin: null` or exact
-`allowedOrigins`) need the key.
+At `127.0.0.1:47613`, the helper serves exact page and photo names beside
+`triageFile`. `/pair` redeems a 15-minute single-use code for an HttpOnly
+`SameSite=Lax` cookie. Top-level navigation works; other cross-site requests
+get 403. Allowed API origins (`null` or exact `allowedOrigins`) need the key.
 
 `gwscli` runs hidden with input closed, relying on the saved
 [Always allow this tool](https://developers.google.com/workspace/guides/mcp-elicitation#approval-choices)
@@ -304,7 +302,8 @@ choice; a write that would prompt fails visibly. Pages it serves gain Recent
 saves (`GET /v1/saves`; `POST /v1/saves/undo` restores cells still as written)
 and household editing (`GET|POST /v1/households`: name, notes and members on
 the households tab, added if missing, and Household (review), then read back).
-Writes first log prior values to
+If `christian_status` is missing, adding it needs separate browser approval
+for the fresh grid and batch. Writes log prior values to
 `triage-sync-receipts.jsonl`.
 
 Drafts exclude businesses. Don't sort during sync. Before **Retry

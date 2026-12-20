@@ -1,12 +1,13 @@
 // Rebuilds the README screenshots (Home, Connections, People, Quick tag, Review links and Sources
-// at 1440x900 plus Home at 390x844, all at 2x) from a wholly fictional fixture: the real `contacts:csv`
-// preview is generated in a temporary folder and captured with a throwaway headless browser
+// at 1440x900 plus Home at 390x844, all at 2x) from a wholly fictional fixture: `contacts:csv`'s
+// preview pipeline writes fixture pages to a temporary folder for capture with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
 //   npm run docs:screenshots -- --connections-polish --output <directory>
 //   npm run docs:screenshots -- --sources-review-polish --output <directory>
 //   npm run docs:screenshots -- --quick-tag-polish --output <directory>
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -15,16 +16,20 @@ import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
+import { loadContactImport } from '../src/contacts/model/contact-import.ts';
 import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
-import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
+import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
+  TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
+import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
+import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
-import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
+import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
@@ -130,7 +135,8 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
 const BROWSER_TIMEOUT = 10_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
   data?: string; exceptionDetails?: unknown; result?: { value: unknown }; root?: { nodeId: number }; nodeId?: number;
-  currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } } };
+  currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } };
+  targetInfos?: { targetId: string; openerId?: string }[] };
 type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown;
   params?: { loaderId: string; name: string } };
 
@@ -226,7 +232,8 @@ export class Browser {
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
 type OpenPageOptions = { offline?: boolean; init?: string; deviceScale?: number };
 type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
-  clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean };
+  clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean;
+  afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -257,7 +264,8 @@ export async function openPage(browser: Browser, url: string, width: number, hei
 async function capture(shots: Shot[], output: string) {
   await withBrowser(async browser => {
     for (const shot of shots) {
-      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height, shot);
+      const url = shot.page.startsWith(TRIAGE_SYNC_ORIGIN + '/') ? shot.page : pathToFileURL(shot.page).href;
+      const { targetId, sessionId } = await openPage(browser, url, shot.width, shot.height, shot);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
@@ -278,6 +286,7 @@ async function capture(shots: Shot[], output: string) {
         fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
         process.stdout.write(`Captured ${region.file}\n`);
       }
+      await shot.afterCapture?.(browser, sessionId);
       await browser.send('Target.closeTarget', { targetId });
     }
   });
@@ -735,7 +744,7 @@ function quickTagStateShots(folder: string): Shot[] {
   return states.flatMap(({ file, chosen, suggested }) => {
     const fixture = sheet(), row = fixture.tabs[0].values[2];
     fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', '']];
-    const snapshot = projectPreviewSheet(Buffer.from(json(fixture)), DATA_CLASS, RETRIEVED);
+    const snapshot = projectPreviewSheet(Buffer.from(json({ ...fixture, dataClass: 'synthetic' })), 'synthetic', RETRIEVED);
     const [person] = snapshot.contacts;
     const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
     graph.nodes.push({
@@ -803,15 +812,17 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
         cc: [], headerNames: [{ address: 'chidi.okafor@example.invalid', name: 'Chidi Okafor' }] }] } : gmail;
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
-    const cli = tsx([path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
-      '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages()),
-      '--gmail', file('example-gmail.json', mail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
-      '--friendship-tag-proposals', file('example-proposals.json', proposals(sheetBytes)), '--time-zone', 'UTC', '--output', build],
-    { cwd: REPO_ROOT });
-    // Exit 2 is the expected persisted partial preview; anything else is a failure.
-    if (cli.error) throw cli.error;
-    if (cli.status !== 2) throw new Error(`contacts:csv exited ${cli.status}: ${cli.stderr}`);
-    await use(name => path.join(build, 'preview', name));
+    const fixtureProposals = proposals(sheetBytes);
+    const imported = loadContactImport({ sheetFile: file('example-sheet.json', sheetBytes),
+      observationsFile: file('example-texts.json', messages()), gmailFile: file('example-gmail.json', mail),
+      friendshipTagCatalogueFile: file('example-tags.json', catalogue),
+      friendshipTagProposalsFile: file('example-proposals.json', fixtureProposals), timeZone: 'UTC', output: build });
+    // The import format uses the private class; the fixture pages are synthetic and can exercise edits offline.
+    const syntheticClass = 'synthetic';
+    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
+      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } });
+    for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
+    await use(name => path.join(build, name));
   } catch (error) {
     failures.push(error);
   }
@@ -843,6 +854,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
+  const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
@@ -916,6 +928,15 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
+    { page: recovery, name: 'save-recovery-legacy-copy',
+      init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
+        JSON.stringify({base:[],tags:['Climbing gym']}));`,
+      script: `const banner=document.querySelector('.edit-store-banner');
+        if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||
+          banner.querySelector('p')?.textContent!==${json('This copy is read-only. It has 1 change that isn’t in Heartbeat yet.')}||
+          banner.querySelector('button')?.textContent!=='Move to Heartbeat'||
+          banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)}||!document.getElementById('saved-edits'))
+          throw Error("Read-only draft recovery or saving guidance is missing");` },
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
       if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
@@ -1025,6 +1046,273 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   });
   return [...shots.flatMap(shot => [shotAt(shot, 1440, 900), shotAt(shot, 390, 844)]),
     ...narrow.map(shot => shotAt(shot, 390, 844))];
+}
+
+async function captureHelper(output: string) {
+  const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const privatePages = new Map([
+    ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })]
+  ].map(([name, html]) => [name, withHelperUI(html)] as const));
+  const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
+  const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
+  const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
+  const household = { id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
+    notes: 'Ask about the neighborhood garden.' };
+  let revision = 1;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
+    const html = privatePages.get(url.pathname);
+    if (html && req.method === 'GET') { res.setHeader('content-type', 'text/html'); res.end(html); return; }
+    res.setHeader('content-type', 'application/json');
+    switch (`${req.method} ${url.pathname}`) {
+      case `GET ${EDIT_STORE_PATH}`:
+        res.end(json({ kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION, revision, imported: [],
+          entries: !url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {},
+          changes: {} }));
+        break;
+      case `POST ${EDIT_STORE_IMPORT_PATH}`:
+        req.resume(); res.end(json({ revision, added: 0, kept: 0, already: false, unchanged: 0, skipped: 0, skippedKeys: [] })); break;
+      case `POST ${EDIT_STORE_PATH}`:
+        req.resume(); res.end(json({ ok: true, revision: ++revision })); break;
+      case 'GET /v1/status':
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true })); break;
+      case 'GET /v1/saves':
+        res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
+          state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
+      case 'GET /v1/households':
+        res.end(json({ households: household.members.includes(url.searchParams.get('contact') ?? '') ? [household] : [] })); break;
+      case 'GET /v1/households/check':
+        res.end(json({ generation: 'synthetic', spreadsheetId: 'example-sheet', selectedTab: 'Contacts' })); break;
+      case 'POST /v1/households/check':
+        req.resume(); res.end(json({ checked: true })); break;
+      case 'POST /v1/households/commit':
+        req.setEncoding('utf8');
+        let body = '';
+        req.on('data', (chunk: string) => { body += chunk; });
+        req.on('end', () => {
+          const { creationId, edit } = JSON.parse(body);
+          if (edit.name === 'New household') res.end(json({ state: 'saved', household: { ...edit, id: 'hh-' + creationId } }));
+          else res.end(json(edit.name === household.name ? { state: 'saved', household } :
+            { state: 'unverified', message: 'Could not confirm the household in the Sheet.' }));
+        });
+        break;
+      case 'POST /v1/changes':
+        req.resume(); res.end(json({ results: [{ contactId: 'c-maya', state: 'not-sent', notWritten: true,
+          columnApproval: 'a'.repeat(43), message: 'Your Sheet needs a Christian status column.' }] })); break;
+      default:
+        res.writeHead(404); res.end(json({ error: 'not_found' }));
+    }
+  });
+  const origin = new URL(TRIAGE_SYNC_ORIGIN);
+  // Bind before starting Chromium so this fixture never opens a running owner's helper.
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ port: Number(origin.port), host: origin.hostname, exclusive: true }, resolve);
+  });
+  try {
+    const shot = (page: string, name: string, width: number, height: number, script: string, init = ''): Shot => ({
+      page: TRIAGE_SYNC_ORIGIN + '/' + page, width, height, init: 'if(window===top){localStorage.clear();' + init + '}',
+      clips: [{ file: `save-recovery-${name}-${width}x${height}.png` }],
+      script: `(async()=>{
+        const $=selector=>document.querySelector(selector);
+        const until=async (read,description)=>{const end=Date.now()+4000;
+          while(Date.now()<end){const value=read();if(value)return value;
+            await new Promise(resolve=>setTimeout(resolve,25));}
+          throw Error('Missing '+description);};
+        const wait=selector=>until(()=>{const node=$(selector);return node?.getClientRects().length&&node;},selector);
+        ${script}
+        if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
+      })()`
+    });
+    await capture([[1440, 900], [390, 844]].flatMap(([width, height]) => [
+      shot('sources.html?pending=1', 'paused', width, height, `
+        await wait('#workspace-save-retry');
+        const label=$('#workspace-save-label');
+        if(label.textContent!=='1 change not saved'||$('#workspace-save-warning').textContent!=='Paused')throw Error('Missing paused count');
+        await wait('.app-saves-open');
+        const text=document.createRange();text.selectNodeContents(label);
+        if(text.getClientRects().length!==1)throw Error('Paused count wraps');`,
+      `localStorage.setItem(${json(paused)},'1');`),
+      shot('sources.html', 'household-unconfirmed', width, height, `
+        const sender=document.createElement('iframe');sender.hidden=true;sender.src='dashboard.html';
+        await new Promise(resolve=>{sender.onload=resolve;document.body.append(sender);});
+        let sent;
+        void sender.contentWindow.heartbeatSaving.saveHousehold(()=>new Promise(()=>{sent=true;}));
+        await until(()=>sent,'the interrupted household request');
+        const check=await wait('#workspace-save-ack');
+        if(check.textContent!=='Check status')throw Error('An interrupted save became acknowledgeable without checking');
+        const locks=(await navigator.locks.query()).held.map(lock=>lock.name);
+        sender.remove();
+        const deadline=Date.now()+4000;
+        while((await navigator.locks.query()).held.some(lock=>locks.includes(lock.name))){
+          if(Date.now()>deadline)throw Error('The closed page retained its household lock');
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        const originalFetch=window.fetch;
+        let confirmRead;
+        window.fetch=(url,options)=>url==='/v1/households/check'&&options?.method==='POST'?new Promise(resolve=>{
+          confirmRead=()=>resolve(originalFetch.call(window,url,options));}):originalFetch.call(window,url,options);
+        check.click();
+        await until(()=>confirmRead,'Household read-back');
+        if(check.textContent!=='Check status'||!check.disabled)throw Error('Acknowledgment was offered before read-back');
+        window.fetch=originalFetch;confirmRead();
+        await until(()=>check.textContent==='Acknowledge','Acknowledge after the helper checks');
+        if(!$('#workspace-save-warning').textContent.includes('Household save not confirmed'))throw Error('Missing household warning');
+        await wait('.app-saves-open');`),
+      shot('sources.html?pending=1', 'column-approval', width, height, `
+        await wait('#workspace-save-approve');
+        const label=$('#workspace-save-label');
+        if(label.textContent!=='1 change not saved')throw Error('Missing approval count');
+        const text=document.createRange();text.selectNodeContents(label);
+        if(text.getClientRects().length!==1)throw Error('Approval count wraps');
+        await wait('.app-saves-open');`),
+      shot('dashboard.html', 'recent-saves', width, height, `
+        const opener=await wait('.app-saves-open');opener.click();
+        await wait('.app-save button[title=Undo]');
+        const dialog=$('#app-saves'),close=dialog.querySelector('[data-close]');
+        if(!dialog.open||document.activeElement!==close)throw Error('Recent saves is missing focus');`),
+      shot('people.html', 'household-edit', width, height, `
+        const select=name=>[...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes(name)).click();
+        select('Maya Rivera');
+        await wait('.app-household-view strong');
+        (await wait('.app-household-edit')).click();
+        const input=await wait('.app-household-form input[name=name]');
+        if(document.activeElement!==input||input.value!=='Rivera household')throw Error('Household editor did not open and focus');
+        const form=input.form,label=$('#workspace-save-label');
+        const originalFetch=window.fetch;
+        let release;
+        window.fetch=(url,options)=>{
+          const result=originalFetch.call(window,url,options);
+          return url==='/v1/households/commit'?
+            new Promise(resolve=>{release=()=>resolve(result);}):result;
+        };
+        input.value='Unconfirmed household';
+        form.requestSubmit();
+        await until(()=>release,'the household save request');
+        if(label.textContent!=='Saving to Sheet')throw Error('Household incorrectly shown as saved while in progress');
+        const next=document.createElement('iframe');next.hidden=true;next.src='dashboard.html';
+        const load=()=>new Promise(resolve=>{next.onload=resolve;document.body.append(next);});
+        await load();
+        const other=id=>next.contentDocument.getElementById('workspace-save-'+id);
+        if(other('label').textContent!=='1 change not saved'||other('ack').textContent!=='Check status')
+          throw Error('Another page could acknowledge a household save in progress');
+        other('ack').click();
+        await until(()=>other('warning').textContent.includes('still in progress'),'the active household save warning');
+        if(other('ack').textContent!=='Check status')throw Error('Another page cleared an active household save');
+        window.fetch=originalFetch;release();
+        const warning=await wait('#workspace-save-warning');
+        if(label.textContent!=='1 change not saved'||!warning.textContent.includes('Household save not confirmed'))
+          throw Error('Household failure did not reach the save indicator');
+        window.fetch=(url,options)=>{
+          if(url==='/v1/households/commit')throw Error('An unconfirmed household save was sent again');
+          return originalFetch.call(window,url,options);
+        };
+        form.requestSubmit();
+        await until(()=>$('.app-household-status').textContent.includes('acknowledge the previous household save'),
+          'The retry blocked by an unconfirmed save');
+        window.fetch=originalFetch;
+        form.querySelector('.app-household-cancel').click();
+        if(label.textContent!=='1 change not saved')throw Error('Cancel cleared an unconfirmed save');
+        next.remove();await load();
+        if(!other('warning').textContent.includes('Household save not confirmed'))
+          throw Error('Household warning did not survive navigation');
+        next.remove();
+        (await wait('#workspace-save-ack')).click();
+        await until(()=>label.textContent==='No changes waiting','Neutral status after acknowledgment');
+        await load();
+        if(other('label').textContent!=='No changes waiting')throw Error('Reload reported the unconfirmed save as saved');
+        next.remove();
+        (await wait('.app-household-edit')).click();
+        input.value='Rivera household';
+        form.requestSubmit();
+        await wait('.app-household-edit');
+        if(label.textContent!=='Saved to Sheet')throw Error('Confirmed household save did not clear the warning');
+        select('Priya Natarajan');
+        const create=await wait('.app-household-edit'),firstId=crypto.randomUUID(),random=crypto.randomUUID;
+        crypto.randomUUID=()=>firstId;create.click();crypto.randomUUID=random;
+        let releasePreflight,releaseSave,created;
+        window.fetch=(url,options)=>{
+          if(url==='/v1/households/check'&&options?.method==='GET')return new Promise(resolve=>{
+            releasePreflight=()=>resolve(originalFetch.call(window,url,options));});
+          if(url==='/v1/households/commit')return new Promise(resolve=>{
+            created=JSON.parse(options.body);releaseSave=()=>resolve(originalFetch.call(window,url,options));});
+          return originalFetch.call(window,url,options);
+        };
+        input.value='New household';form.requestSubmit();
+        await until(()=>releasePreflight,'the first form preflight');
+        select('Tomas Lindqvist');(await wait('.app-household-edit')).click();
+        releasePreflight();
+        await until(()=>releaseSave,'the first form commit');
+        if(created.creationId!==firstId||created.openingContact!=='c-priya'||created.edit.householdId!==null||created.edit.members.join()!=='c-priya')
+          throw Error('The pending create used a different form identity or draft');
+        select('Priya Natarajan');(await wait('.app-household-edit')).click();
+        input.value='A newer draft';
+        window.fetch=originalFetch;releaseSave();
+        await until(()=>!form.querySelector('[type=submit]').disabled,'settled first form');
+        if(form.hidden||input.value!=='A newer draft'||$('.app-household-status').textContent)
+          throw Error('An old save response changed the newer form for the same person');
+        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
+          state:'conflict',notWritten:true,message:'This person already has a household. Review it before applying your draft.',
+          household:{id:'hh-'+firstId,name:'New household',notes:'',members:['c-priya']}
+        })):originalFetch.call(window,url,options);
+        form.requestSubmit();
+        const current=await wait('.app-household-view strong');
+        if(current.textContent!=='New household'||input.value!=='A newer draft'||
+          form.querySelector('[type=submit]').textContent.trim()!=='Apply draft')
+          throw Error('The newer draft did not show the saved household for review');
+        window.fetch=originalFetch;
+        if(!$('#workspace-save-ack').hidden||label.textContent!=='No changes waiting')
+          throw Error('A definite conflict still requires acknowledgment or reports a save');
+        select('Maya Rivera');(await wait('.app-household-edit')).click();
+        input.closest('.app-household-form').scrollIntoView({block:'nearest'});`),
+      { ...shot('people.html', 'household-conflict', width, height, `
+        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Priya Natarajan')).click();
+        (await wait('.app-household-edit')).click();
+        const input=await wait('.app-household-form input[name=name]'),originalFetch=window.fetch;
+        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
+          state:'conflict',notWritten:true,message:'This person already has a household. Review it before applying your draft.',
+          household:{id:'hh-fixture',name:'Existing household',notes:'Saturday afternoon.',members:['c-priya']}
+        })):originalFetch.call(window,url,options);
+        input.value='Household draft';input.form.requestSubmit();
+        await wait('.app-household-view strong');
+        input.form.scrollIntoView({block:'nearest'});
+        let applied;
+        window.fetch=(url,options)=>{
+          if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
+          applied=JSON.parse(options.body).edit;
+          return Promise.resolve(Response.json({state:'saved',household:{...applied,id:applied.householdId}}));
+        };
+        window.verifyHouseholdApply=async()=>{
+          await wait('.app-household-edit');
+          if(applied?.householdId!=='hh-fixture'||applied.before.name!=='Existing household'||applied.name!=='Household draft')
+            throw Error('Apply draft did not target the reviewed household');
+        };`),
+        afterCapture: async (browser: Browser, sessionId: string) => {
+          const point = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+            const button = document.querySelector('.app-household-form [type=submit]');
+            if (button.disabled || button.textContent.trim() !== 'Apply draft') throw Error('Apply draft is not available');
+            button.scrollIntoView({ block: 'center' });
+            const rect = button.getBoundingClientRect();
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+          })()` }, sessionId);
+          if (point.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(point.exceptionDetails)}`);
+          const coords = point.result?.value;
+          if (!coords || typeof coords !== 'object' || !('x' in coords) || typeof coords.x !== 'number' ||
+            !('y' in coords) || typeof coords.y !== 'number') throw new Error('Apply draft has no click position');
+          for (const type of ['mousePressed', 'mouseReleased'])
+            await browser.send('Input.dispatchMouseEvent', { type, x: coords.x, y: coords.y, button: 'left', clickCount: 1 }, sessionId);
+          const result = await browser.send('Runtime.evaluate', {
+            expression: 'window.verifyHouseholdApply()', awaitPromise: true
+          }, sessionId);
+          if (result.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(result.exceptionDetails)}`);
+        }
+      }
+    ]), output);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
 }
 
 const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
@@ -1328,7 +1616,7 @@ export async function main() {
       readme('dashboard.html', 'home-narrow.png', '', [390, 844])
     ], output);
   }, !polish);
-  if (includeReview) await captureReview();
+  if (includeReview) { await captureReview(); await captureHelper(output); }
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

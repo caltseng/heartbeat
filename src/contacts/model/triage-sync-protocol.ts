@@ -3,6 +3,7 @@
 export const TRIAGE_SYNC_PORT = 47613;
 export const TRIAGE_SYNC_ORIGIN = `http://127.0.0.1:${TRIAGE_SYNC_PORT}`;
 export const TRIAGE_SYNC_TOKEN_HEADER = 'x-heartbeat-sync-token';
+export const TRIAGE_SYNC_COLUMN_APPROVAL_HEADER = 'x-heartbeat-column-approval';
 export const TRIAGE_SYNC_KEY = 'heartbeat.triageSync.v1';
 // The helper prints triage.html#heartbeat-sync=<token>; the page keeps the token and removes it from the address bar.
 export const TRIAGE_SYNC_FRAGMENT = 'heartbeat-sync';
@@ -21,12 +22,22 @@ export const TRIAGE_SYNC_COMMAND = 'npm run contacts:triage-sync -- --config "<p
 // view preferences (dismissed chart notes, showing older contacts), which stay per browser and work in read-only copies.
 export const EDIT_STORE_PATH = '/v1/edits';
 export const EDIT_STORE_IMPORT_PATH = '/v1/edits/import';
+export const EDIT_STORE_IMPORT_VERSION = 2;
 export const EDIT_STORE_LOCAL_PREFIXES: readonly string[] = ['heartbeat.triageSync.', 'heartbeat.editStore.',
   'heartbeat.dismissedNotes.', 'heartbeat.showOlderContacts.'];
 export const EDIT_STORE_MAX_VALUE_BYTES = 1024 * 1024;
 export const EDIT_STORE_MAX_BYTES = 32 * 1024 * 1024;
 export const EDIT_STORE_MAX_KEYS = 50000;
 export const EDIT_STORE_MAX_IMPORT_BYTES = 16 * 1024 * 1024;
+export interface EditImport {
+  revision: number;
+  already: boolean;
+  added: number;
+  kept: number;
+  unchanged: number;
+  skipped: number;
+  skippedKeys: string[];
+}
 export function isSharedEditKey(key: unknown): key is string {
   return typeof key === 'string' && key.length <= 1024 && key.startsWith('heartbeat.') &&
     !EDIT_STORE_LOCAL_PREFIXES.some(prefix => key.startsWith(prefix));

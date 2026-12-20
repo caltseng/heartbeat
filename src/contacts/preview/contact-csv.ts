@@ -350,4 +350,4 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { importContactCSV };
+export { importContactCSV, prepareContactPreview };

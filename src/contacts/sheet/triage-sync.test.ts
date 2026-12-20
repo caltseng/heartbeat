@@ -4,15 +4,19 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
+import { findBrowser } from '../../../scripts/fixtures.ts';
 import { errorCode, CollectionError, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, writeGwscli, type SyncConfig, type WriteMode } from './triage-sync.ts';
 import { openEditStore, type EditStore } from './edit-store.ts';
 import { createHelperSession, mintPairingCode, type HelperSession } from './helper-auth.ts';
-import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH } from '../model/triage-sync-protocol.ts';
+import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH,
+  EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { renderTriagePage } from '../preview/contact-dashboard.ts';
+import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
+import { EDIT_STORE_SCRIPT } from '../preview/edit-store-client.ts';
 import { HELPER_UI_SCRIPT, HELPER_UI_STYLE } from '../preview/helper-ui.ts';
 
 // Synthetic contacts only. A fake gwscli serves one in-memory tab, so no test reads or writes a real Sheet.
@@ -28,8 +32,11 @@ const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
-  edits?: EditStore; session?: HelperSession } = {}) {
+  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
+  const columns = options.columns ?? 12;
+  let gridWidth = options.missingStatusColumn ? STATUS : 12;
+  if (options.missingStatusColumn) for (const row of values) row.length = STATUS;
   if (options.formulaErrorColumn === HEADERS.length) {
     values[0] = [...HEADERS, 'Unrelated formula'];
     values[1].push('#N/A');
@@ -45,11 +52,15 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     if (call.help) return Buffer.from(options.scalarRequests ?
       gwscliHelp(call.service, call.command).replace('--requests stringArray', '--requests string') : gwscliHelp(call.service, call.command));
     if (args[1] === 'get_spreadsheet') {
-      assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, "--ranges='Friends'' tab'!A1:L20", '--includeGridData',
-        ...READ_FIELDS.map(field => `--fields=${field}`)]);
-      if (options.signedOut || failReads-- > 0 || (options.failReadback && writes.length))
+      const meta = !args.includes('--includeGridData');
+      const rangeWidth = meta ? 1 : args[3].charCodeAt(args[3].length - 3) - 64;
+      assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`,
+        `--ranges='Friends'' tab'!A1${meta ? '' : ':' + String.fromCharCode(64 + rangeWidth) + '20'}`,
+        ...(meta ? [] : ['--includeGridData']),
+        ...(meta ? READ_FIELDS.filter(field => field.startsWith('sheets.properties.')) : READ_FIELDS).map(field => `--fields=${field}`)]);
+      if (options.signedOut || rangeWidth > gridWidth || !meta && (failReads-- > 0 || (options.failReadback && writes.length)))
         throw new CollectionError('gwscli_failed', 'synthetic transient failure');
-      const rowData = values.map((row, rowIndex) => ({ values: row.map((cell, column) =>
+      const rowData = values.map((row, rowIndex) => ({ values: row.slice(0, rangeWidth).map((cell, column) =>
         rowIndex === 1 && column === options.formulaErrorColumn
           ? { effectiveValue: { errorValue: { type: 'N_A' } }, formattedValue: '#N/A' }
           : cell === null ? {} : {
@@ -57,7 +68,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
           typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell }
       }) }));
       return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
-        { properties: { title: TAB, sheetId: gridId }, data: [{ rowData }] }] } });
+        { properties: { title: TAB, sheetId: gridId, gridProperties: { columnCount: gridWidth, rowCount: 20 } },
+          ...(meta ? {} : { data: [{ rowData }] }) }] } });
     }
     throw new Error('unexpected read command');
   };
@@ -66,21 +78,31 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     parseGwscli(args);
     assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
     if (options.failLaunch) throw new CollectionError('gwscli_not_launched', 'synthetic launch failure');
-    const updates = args.slice(3).map(arg => {
+    let append = 0;
+    const updates = args.slice(3).flatMap(arg => {
       assert.ok(arg.startsWith('--requests='));
+      const operation = JSON.parse(arg.slice('--requests='.length));
+      if (operation.appendDimension) {
+        assert.equal(append, 0);
+        assert.deepEqual(operation.appendDimension, { sheetId: SHEET_GRID_ID, dimension: 'COLUMNS', length: 1 });
+        append = operation.appendDimension.length;
+        return [];
+      }
       const { updateCells: { start: { sheetId, columnIndex: column, rowIndex: row }, rows: data, fields } } =
-        JSON.parse(arg.slice('--requests='.length));
+        operation;
       assert.equal(sheetId, SHEET_GRID_ID);
       assert.equal(fields, 'userEnteredValue');
+      assert.ok(column < gridWidth + append);
       const { stringValue, boolValue } = data[0].values[0].userEnteredValue;
       const value: unknown = stringValue ?? boolValue;
-      return { column, row, value };
+      return [{ column, row, value }];
     });
     writes.push(updates.map(({ column, row, value }) => ({
       range: `'Friends'' tab'!${String.fromCharCode(65 + column)}${row + 1}`, values: [[value]] })));
     options.beforeWrite?.(values);
     const choice = await options.approval?.();
     if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
+    gridWidth += append;
     for (const { column, row, value } of updates) {
       while (values[row].length <= column) values[row].push('');
       values[row][column] = value;
@@ -88,14 +110,14 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     options.afterWrite?.(values);
   };
   const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: options.triageFile ?? 'triage.html', receiptFile: null,
-    range: { qualified: "'Friends'' tab'!A1:L20", columns: 12, rows: 20 }, allowedOrigins: [PANEL],
+    range: { qualified: `'Friends'' tab'!A1:${String.fromCharCode(64 + columns)}20`, columns, rows: 20 }, allowedOrigins: [PANEL],
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
   const helper = createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
     mode: options.mode ?? 'single-writer', port: 0, session: options.session, ...(options.edits ? { edits: options.edits } : {}),
     ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
-  return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; } };
+  return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; }, widenGrid: () => { gridWidth++; } };
 }
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
@@ -153,6 +175,61 @@ test('single-writer saves only planned triage cells and confirms them by a newer
   assert.deepEqual(sheet.receipts[0].cells, [
     { contactId: 'contact-a', range: "'Friends'' tab'!I2", prior: '', written: '["Work"]' },
     { contactId: 'contact-a', range: "'Friends'' tab'!J2", prior: '', written: true }]);
+});
+
+test('the first approved Christian mark adds the missing column and writes the mark in the same batch', async t => {
+  const sheet = fakeSheet({ missingStatusColumn: true });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const post = (approval?: string) => request(port, { method: 'POST', path: '/v1/changes', body: JSON.stringify(body([ada])),
+    headers: { 'content-type': 'application/json', ...(approval ? { [TRIAGE_SYNC_COLUMN_APPROVAL_HEADER]: approval } : {}) } });
+  const [offer] = JSON.parse((await post()).body).results;
+  assert.equal(offer.state, 'not-sent');
+  assert.match(offer.columnApproval, /^[\w-]{43}$/);
+  assert.deepEqual([sheet.writes, sheet.receipts], [[], []]);
+  const [result] = JSON.parse((await post(offer.columnApproval)).body).results;
+  assert.equal(result.state, 'saved', result.message);
+  assert.deepEqual(sheet.values.map(row => row[STATUS]), ['christian_status', true, undefined]);
+  assert.equal(sheet.receipts[0].addedStatusColumn, "'Friends'' tab'!J1");
+  assert.equal(sheet.calls.flat().filter(arg => arg.includes('"appendDimension"')).length, 1);
+  const [second] = await sheet.helper.sync(body([{ ...ada, contactId: 'contact-b', before: ['Choir'], after: ['Choir'] }]));
+  assert.equal(second.state, 'saved', second.message);
+  assert.equal(second.columnApproval, undefined);
+});
+
+test('changed drafts or Sheet columns invalidate approval; a full range never offers it', async t => {
+  const sheet = fakeSheet({ missingStatusColumn: true });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const post = async (changes: unknown[], approval?: string) => {
+    const response = await request(port, { method: 'POST', path: '/v1/changes', body: JSON.stringify(body(changes)),
+      headers: { 'content-type': 'application/json', ...(approval ? { [TRIAGE_SYNC_COLUMN_APPROVAL_HEADER]: approval } : {}) } });
+    assert.equal(response.status, 200);
+    return JSON.parse(response.body).results[0];
+  };
+  const offer = await post([ada]);
+  const changedDraft = await post([{ ...ada, after: ['Garden'] }], offer.columnApproval);
+  assert.ok(changedDraft.columnApproval);
+  assert.notEqual(changedDraft.columnApproval, offer.columnApproval);
+  sheet.widenGrid();
+  sheet.values[0][STATUS] = 'New header';
+  sheet.values[1][STATUS] = 'Do not overwrite';
+  const changedGrid = await post([ada], offer.columnApproval);
+  assert.ok(changedGrid.columnApproval);
+  assert.notEqual(changedGrid.columnApproval, offer.columnApproval);
+  assert.deepEqual([sheet.values[0][STATUS], sheet.values[1][STATUS], sheet.values[1][TAGS]],
+    ['New header', 'Do not overwrite', '']);
+  sheet.values[0][STATUS] = 'christian_status';
+  sheet.values[1][STATUS] = '';
+  const addedOutside = await post([ada], offer.columnApproval);
+  assert.equal(addedOutside.columnApproval, undefined);
+  const full = fakeSheet({ columns: STATUS, missingStatusColumn: true });
+  const [noRoom] = await full.helper.sync(body([ada]));
+  assert.equal(noRoom.columnApproval, undefined);
+  for (const result of [changedDraft, changedGrid, addedOutside, noRoom]) {
+    assert.deepEqual([result.state, result.notWritten, result.retryOnReconnect], ['not-sent', true, undefined], result.message);
+    assert.deepEqual([sheet.writes, sheet.receipts, full.writes, full.receipts], [[], [], [], []]);
+  }
 });
 
 test('a Sheet value that changed since the draft is reported as a conflict and never written', async () => {
@@ -322,7 +399,9 @@ test('native write limits defer excess rows without writing or guarding them as 
 test('a command that never launched is distinguished from an ambiguous write', async () => {
   const sheet = fakeSheet({ failLaunch: true });
   const [result] = await sheet.helper.sync(body([ada]));
-  assert.deepEqual([result.state, result.notWritten, sheet.writes.length], ['not-sent', true, 0]);
+  assert.deepEqual([result.state, result.notWritten, result.retryOnReconnect, sheet.writes.length], ['not-sent', true, true, 0]);
+  assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'pending');
+  assert.equal(sheet.calls.filter(args => args[1] === 'update_spreadsheet').length, 1, 'this helper will not relaunch a failed writer');
 });
 
 test('transient read failures back off and retry; a persistent failure leaves the change for later', async () => {
@@ -594,14 +673,19 @@ test('owner edits are stored by the helper for its own pages only, survive a res
     return { status: response.status, body: JSON.parse(response.body) };
   };
   const key = 'heartbeat.friendshipTagDraft.v1';
-  assert.deepEqual(await call('GET', EDIT_STORE_PATH), { status: 200, body: { kind: 'heartbeat-edits', revision: 0, entries: {}, imported: [] } });
+  assert.deepEqual(await call('GET', EDIT_STORE_PATH), { status: 200, body: { kind: 'heartbeat-edits',
+    importVersion: EDIT_STORE_IMPORT_VERSION, revision: 0, entries: {}, imported: [] } });
   assert.deepEqual(await call('POST', EDIT_STORE_PATH, { key, value: '{"a":1}', expected: null }), { status: 200, body: { ok: true, revision: 1 } });
   const stale = await call('POST', EDIT_STORE_PATH, { key, value: '{"a":2}', expected: null });
   assert.deepEqual(stale, { status: 409, body: { ok: false, revision: 1, current: '{"a":1}' } }, 'an edit made elsewhere is never overwritten');
-  assert.deepEqual((await call('GET', `${EDIT_STORE_PATH}?since=0`)).body, { kind: 'heartbeat-edits', revision: 1, changes: { [key]: '{"a":1}' } });
+  assert.deepEqual((await call('GET', `${EDIT_STORE_PATH}?since=0`)).body, { kind: 'heartbeat-edits',
+    importVersion: EDIT_STORE_IMPORT_VERSION, revision: 1, changes: { [key]: '{"a":1}' } });
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'heartbeat.triageSync.v1', value: 'x', expected: null })).status, 400,
     'the helper key stays in each browser');
   assert.equal((await call('POST', EDIT_STORE_PATH, { key: 'other', value: 'x', expected: null })).status, 400);
+  const olderImport = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'old-browser', entries: { 'heartbeat.reachOut.v1': '[]', other: 'x' } });
+  assert.equal(olderImport.status, 409, 'older pages must not mistake an incomplete import for success');
+  assert.equal((await call('GET', EDIT_STORE_PATH)).body.revision, 1, 'older pages import the entire batch or nothing');
   const imported = await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { [key]: 'older', 'heartbeat.reachOut.v1': '[]' } });
   assert.deepEqual([imported.status, imported.body.added, imported.body.kept], [200, 1, 1]);
   assert.equal((await call('POST', EDIT_STORE_IMPORT_PATH, { source: 'file:', entries: { 'heartbeat.linkPeople.v1': '{}' } })).body.already, true);
@@ -644,6 +728,7 @@ helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
     server.stdout.on('data', (chunk: Buffer) => { out += chunk; const match = /port (\d+)\n/.exec(out); if (match) resolve(Number(match[1])); });
     server.once('exit', code => reject(new Error(`synthetic helper exited ${code}`)));
   });
+
   const draft = { schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB,
     idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64), lastEditedAt: null as string | null, changes: [{ contactId: 'contact-a', before: [] as string[], after: ['Work'] }] };
   // The harness is a synthetic page in the publish folder, so it shares the helper's origin and may frame triage.
@@ -670,9 +755,159 @@ frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
 });
 
+test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');
+  const edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
+  const { helper, values, writes } = fakeSheet({ triageFile, edits, missingStatusColumn: true,
+    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  const port = await helper.listen();
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+      spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+    fs.writeFileSync(triageFile, renderTriagePage({ snapshot, observations: null }));
+    fs.writeFileSync(path.join(folder, 'sources.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).sources);
+    await withBrowser(async browser => {
+      await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      const page = await openPage(browser, `${origin}/sources.html`, 900, 800);
+      const run = async (expression: string) => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result?.value;
+      };
+      const pauseKey = JSON.stringify(TRIAGE_SYNC_KEY + '.paused.' + JSON.stringify([ID, TAB]));
+      const save = (id: string, base: string[], tags: string[], retry = false) => run(`(async()=>{
+        const key=${JSON.stringify('heartbeat.friendshipTagDraft.v1:' + JSON.stringify([ID, TAB, id]))};
+        const label=document.getElementById('workspace-save-label');
+        const retry=document.getElementById('workspace-save-retry');
+        localStorage.setItem(key,JSON.stringify({base:${JSON.stringify(base)},tags:${JSON.stringify(tags)},editedAt:new Date().toISOString()}));
+        const pending=label.textContent;
+        const end=Date.now()+9000;
+        if(${retry}){
+          while(retry.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
+          const warning=document.getElementById('workspace-save-warning');
+          if(retry.hidden||label.textContent!=='1 change not saved'||warning.hidden||
+            !warning.textContent.includes('A write may have applied. Check the Sheet and helper receipt')||localStorage.getItem(key)===null)
+            throw new Error('Sources did not expose the paused draft: '+label.textContent);
+          retry.click();
+        }
+        while(Date.now()<end){
+          if(localStorage.getItem(key)===null&&label.textContent==='Saved to Sheet')return pending;
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        throw new Error('Sheet did not confirm the change: '+label.textContent);
+      })()`);
+      assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
+      await run(`localStorage.setItem(${pauseKey},'unverified')`);
+      assert.match(String(await save('contact-a', [], ['Work'], true)), /^1 change not saved/);
+      await run(`localStorage.setItem(${pauseKey},'reconnect')`);
+      assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
+      assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html Saved to Sheet');
+      assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
+      const faithKey = JSON.stringify('heartbeat.friendshipStatusDraft.v1:' + JSON.stringify([ID, TAB, 'contact-a']));
+      assert.equal(await run(`(async()=>{
+        localStorage.setItem(${faithKey},JSON.stringify({faith:{before:false,after:true},editedAt:new Date().toISOString()}));
+        const control=document.getElementById('workspace-save-approve'),end=Date.now()+9000;
+        while(control.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
+        if(control.hidden)throw Error('Missing column approval on Sources');
+        return document.getElementById('workspace-save-label').textContent;
+      })()`), '1 change not saved');
+      assert.equal(values[0][STATUS], undefined, 'merely showing the approval does not write a column');
+      assert.equal(await run(`(async()=>{
+        document.getElementById('workspace-save-approve').click();
+        const end=Date.now()+9000;
+        while(localStorage.getItem(${faithKey})!==null&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
+        return document.getElementById('workspace-save-label').textContent;
+      })()`), 'Saved to Sheet');
+      assert.deepEqual([values[0][STATUS], values[1][STATUS]], ['christian_status', true]);
+    });
+  } finally { await helper.close(); }
+});
+
 const SECRETS = { token: 'k'.repeat(43), cookieSecret: 'c'.repeat(43) };
 const NAVIGATE = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
 const cookieOf = (response: { headers: http.IncomingHttpHeaders }) => String(response.headers['set-cookie']?.[0] ?? '').split(';')[0];
+
+test('a read-only hosted copy reports a partial transfer through a real paired browser window', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), editsFile = path.join(folder, 'move-test-edits.jsonl');
+  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits: openEditStore(editsFile),
+    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  const port = await helper.listen();
+  t.after(() => helper.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [] });
+  // Pairing needs a landing document, not a second running workspace with its own pollers.
+  fs.writeFileSync(path.join(folder, 'dashboard.html'), '<!doctype html><title>Paired</title>');
+  fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
+  // Rewrite only the preview fixture's destination and its matching CSP hash so it opens the isolated helper.
+  const script = EDIT_STORE_SCRIPT.replace(JSON.stringify(TRIAGE_SYNC_ORIGIN), JSON.stringify(origin));
+  const copy = pages.sources.replace(scriptHash(EDIT_STORE_SCRIPT), scriptHash(script)).replace(EDIT_STORE_SCRIPT, () => script);
+  const preview = http.createServer((_req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(copy); });
+  await new Promise<void>((resolve, reject) => { preview.once('error', reject); preview.listen(0, '127.0.0.1', resolve); });
+  t.after(() => new Promise<void>((resolve, reject) => preview.close(error => error ? reject(error) : resolve())));
+  const previewOrigin = `http://localhost:${(preview.address() as { port: number }).port}`;
+  const key = 'heartbeat.reachOut.v1:synthetic-copy', value = '{"example":"snoozed"}', skipped = 'heartbeat.linkPeople.v1:oversized-copy';
+  await withBrowser(async browser => {
+    await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+    const source = await openPage(browser, `${previewOrigin}/sources.html`, 900, 800, {
+      init: `localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)});
+        localStorage.setItem(${JSON.stringify(skipped)},'x'.repeat(${EDIT_STORE_MAX_VALUE_BYTES + 1}));`
+    });
+    const run = async (sessionId: string | undefined, expression: string) => {
+      const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+      assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+      return reply.result?.value;
+    };
+    assert.equal(await run(source.sessionId, 'window.heartbeatEditStore.mode()'), 'read-only');
+    const { result: point } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+      const action = [...document.querySelectorAll('.edit-store-actions button')].find(button=>button.textContent==='Move to Heartbeat');
+      if(!action)return null;
+      action.scrollIntoView({block:'center'});
+      const {x,y,width,height}=action.getBoundingClientRect();
+      return {x:x+width/2,y:y+height/2};
+    })()` }, source.sessionId);
+    const position = point?.value;
+    assert.ok(position && typeof position === 'object' && 'x' in position && 'y' in position &&
+      typeof position.x === 'number' && typeof position.y === 'number', 'the read-only source offers Move to Heartbeat');
+    await browser.send('Page.bringToFront', {}, source.sessionId);
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await browser.send('Input.dispatchMouseEvent', { type, x: position.x, y: position.y, button: 'left', clickCount: 1 }, source.sessionId);
+    let popupId: string | undefined;
+    for (let i = 0; i < 100 && !popupId; i++) {
+      const { targetInfos } = await browser.send('Target.getTargets');
+      popupId = targetInfos?.find(info => info.openerId === source.targetId)?.targetId;
+      if (!popupId) await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    assert.ok(popupId, `the Move button opened a separate top-level window: ${await run(source.sessionId,
+      'document.querySelector(".edit-store-banner p")?.textContent')}`);
+    const { sessionId } = await browser.send('Target.attachToTarget', { targetId: popupId, flatten: true });
+    const waitFor = (expression: string) => `(async()=>{const end=Date.now()+4000;
+      while(Date.now()<end){const answer=(${expression});if(answer)return answer;await new Promise(r=>setTimeout(r,25));}
+      return null;})()`;
+    // Wait for the real destination navigation before evaluating the import controls in its document.
+    for (let i = 0; i < 100; i++) {
+      const { frameTree } = await browser.send('Page.getFrameTree', {}, sessionId);
+      if (frameTree?.frame.url.startsWith(origin + '/sources.html')) break;
+      assert.ok(i < 99, 'the helper page did not open');
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    const add = "[...document.querySelectorAll('.edit-store-actions button')].find(button=>button.textContent==='Add changes')";
+    assert.equal(await run(sessionId, waitFor(`Boolean(${add})`)), true,
+      `the helper offers confirmation: ${await run(sessionId, 'document.querySelector(".edit-store-banner p")?.textContent')}`);
+    assert.equal(await run(sessionId, `localStorage.getItem(${JSON.stringify(key)})`), null, 'nothing imports before confirmation');
+    await run(sessionId, `(${add}).click()`);
+    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.includes('Still only in this browser: 1 change')`)), true);
+    assert.equal(await run(source.sessionId, `localStorage.getItem(${JSON.stringify(skipped)}).length`), EDIT_STORE_MAX_VALUE_BYTES + 1);
+    assert.equal(await run(source.sessionId, `document.querySelector('.edit-store-actions button').textContent`), 'Move to Heartbeat');
+    assert.equal(await run(sessionId, `document.querySelector('.edit-store-banner p')?.textContent?.includes('1 change remains in the other copy')`), true);
+    assert.equal(await run(sessionId, waitFor(`localStorage.getItem(${JSON.stringify(key)})`)), value, 'the helper page loads the imported value');
+  });
+  assert.deepEqual(openEditStore(editsFile).snapshot().entries, { [key]: value });
+});
 
 test('one pairing link signs this browser in with an HttpOnly same-site cookie; no key in the address', async t => {
   const folder = publishFolder(t);

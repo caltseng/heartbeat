@@ -17,6 +17,7 @@ ${SHEET_TAG_CACHE_SOURCE}
 const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
+const ownerStore=window.heartbeatEditStore;
 const $=id=>document.getElementById(id);
 const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
 const avatarTone=${avatarTone.toString()};
@@ -195,7 +196,7 @@ return record!==null&&(record.declined!==true||Object.hasOwn(record,'faith'));};
 const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!needsDone(id)&&!hasOtherDraft(id);
 // With the loopback Sheet helper, a change counts as saved only after the helper read it back from the Sheet. That
 // read-back value is cached per contact until a newer snapshot is built, so reloading this older page never shows stale tags.
-const syncing=!data.storeBacked&&(inline||data.faithReview===true)&&!transfer,sync=new Map(),listeners=[];
+const syncing=!data.storeBacked&&(inline||data.faithReview===true)&&!transfer&&ownerStore?.mode()!=='read-only',sync=new Map(),listeners=[];
 // A lost response or reload cannot turn a submitted write back into an unsent draft.
 const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
 const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
@@ -268,7 +269,7 @@ if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}
 next.christianStatus=p.christianStatusNative?value.christianStatus:null;
 next.unconfirmedChristianStatus=p.christianStatusNative?null:value.christianStatus;}
 remember(id,next,observedAfter);}
-if(syncing){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
+function loadSheetCache(){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
 for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;let v=null;try{v=JSON.parse(localStorage.getItem(key));}catch(e){}
 if(!v||!byId.has(id)||typeof v.savedAt!=='string'){localStorage.removeItem(key);continue;}
 if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
@@ -278,6 +279,7 @@ const faith=v.christianStatus??v.unconfirmedChristianStatus;
 if(data.faithReview&&booleanStatus(faith)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
 if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}}}}
 catch{status('Could not check pending Sheet verification in browser storage.');}}
+if(syncing)loadSheetCache();
 load();
 if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
@@ -336,6 +338,7 @@ const defaultForAdditions=(id,before,after)=>mayDefaultFaith(id)&&
 matchesDefault(after.filter(tag=>!before.some(old=>tagKey(old)===tagKey(tag))));
 const businessChoice=id=>{const {businessTag,businessBasis}=byId.get(id);return preferences.directoryChoice(businessTag,businessBasis);};
 function canEdit(id){
+if(ownerStore?.mode()==='read-only'){status('Open in Heartbeat to edit tags.');return false;}
 const choice=businessChoice(id);
 if(choice.readable&&!choice.active)return true;
 status(choice.readable?'Restore this contact as not a business before editing its draft.':'Saved business choices could not be read. No drafts changed.');
@@ -514,7 +517,8 @@ const adding=role==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(value));
 const result=editCard(id,role==='tag'?
 {[explicit(id).some(t=>tagKey(t)===tagKey(value))?'remove':'add']:[value]}:
 role==='proposal'?{add:value}:role==='faith'?{christian:value}:{business:value});
-if(result==='saved'){status('Choices saved in this browser. Choose Done to finalize them.');if(adding)offerHousehold(id,value,'triage');}
+if(result==='saved'){status(ownerStore?'Draft saved in Heartbeat. Choose Done to finalize it.':
+  'Choices saved in this browser. Choose Done to finalize them.');if(adding)offerHousehold(id,value,'triage');}
 else if(result==='blocked')status('Could not edit this contact: resolve draft conflicts or check the tag limit.');
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
 }
@@ -796,19 +800,42 @@ return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d
 ...(byId.get(id).businessBasis==='contacts'&&dismissed?{notBusiness:true}:{}),
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
+if(ownerStore)window.heartbeatTagSaving={
+unsaved:()=>[...unsaved],
+retryUnsaved:()=>{for(const id of unsaved)saveCard(id);render();},
+draftWarning:ids=>{
+if(!ids)return null;
+if(unsaved.size)return 'Keep this page open';
+for(const id of ids)if(state.drafts[id]&&draftState(id)==='conflict')return 'Review in Tag';
+for(const id of ids)if(state.drafts[id]&&needsDone(id))return 'Choose Done in Tag';
+return null;}};
+function refreshSheetDrafts(){
+  // Keep edits that exist only in this page; sync never submits those without a successful draft save.
+  const memory=[...unsaved].map(id=>[id,state.drafts[id],reviewOf(id),reviewRevision(id),
+    draftKeys(id).map(key=>[key,storedDrafts.get(key)]),declinedDefault.has(id)]);
+  loadSheetCache();storedDrafts.clear();reviews.clear();declinedDefault.clear();unreadable=0;load();
+  for(const [id,d,value,revision,keys,declined] of memory){
+    if(d)state.drafts[id]=d;else delete state.drafts[id];
+    if(revision===null)reviews.delete(id);else reviews.set(id,{value,revision});
+    for(const [key,raw] of keys){if(raw===undefined)storedDrafts.delete(key);else storedDrafts.set(key,raw);}
+    if(declined)declinedDefault.add(id);else declinedDefault.delete(id);
+  }
+}
 // The separately pinned sync script talks to the helper; this page alone decides which drafts are sent and how results apply.
 // A result changes a draft only if the draft is still exactly the one sent.
 if(syncing)window.heartbeatTriageSyncBridge={target:{spreadsheetId:data.spreadsheetId,selectedTab:data.selectedTab},
 subscribe:f=>{listeners.push(f);},
 begin:beginWrite,
-pending:max=>{
+pending:(max,verifyOnly=false)=>{
+if(ownerStore&&ownerStore.mode()!=='connected')return null;
+if(ownerStore&&!inline&&requests.size===0)refreshSheetDrafts();
 const verify=new Set();let ids;
 try{const businesses=businessIds(true);if(!businesses)return null;
 // An unsettled attempt can only be read back, including after an explicit retry or reload.
 for(const id of Object.keys(state.drafts))if(byId.has(id)&&!businesses.has(id)){
 const held=JSON.parse(localStorage.getItem(verifyKey(id)));
 if(held&&(!held.conflict||refreshConflict(id,held.conflict)))verify.add(id);}
-ids=sheetDrafts(businesses,verify).filter(id=>!changedElsewhere(id)&&(verify.has(id)||syncEligible(id))&&verificationFits(id)).slice(0,max);}
+ids=sheetDrafts(businesses,verify).filter(id=>!changedElsewhere(id)&&(verify.has(id)||!verifyOnly&&syncEligible(id))&&verificationFits(id)).slice(0,max);}
 catch{status('Browser storage could not be read. Nothing was sent to the Sheet.');return null;}
 if(!ids.length)return null;
 return {body:changeSet(ids,true,verify),keys:Object.fromEntries(ids.map(id=>[id,snapshot(id)]))};},
@@ -869,6 +896,7 @@ chips.append(b);if(key===focused)b.focus({preventScroll:true});}
 updateBatchScrollHint();
 renderBatchActions();}
 function render(){
+window.heartbeatSaving?.changed();
 rememberDraftTags(Object.values(state.drafts));
 const knownBusinesses=businessIds(true);
 if(inline)groupTags?.refresh();
@@ -1275,6 +1303,7 @@ e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable],#
 const id=e.target.closest('.tag-item')?.dataset.contactId??current;
 if(id===null)return;
 const key=e.key.toLowerCase(),tag=/^[1-9]$/.test(key)?[...tagChoices.values()][Number(key)-1]:undefined;
+if(ownerStore?.mode()==='read-only'&&key!=='j'&&key!=='k')return;
 if(key==='h'&&householdOffer?.where==='triage'&&householdPlan()?.todo.length)triageHousehold();
 else if(key==='d'&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')doneContact(id);
 else if(key==='a'&&!batchMode&&e.target.closest('.tag-item')&&!done(id)&&queue!=='businesses')acceptContactSuggestions(id);
@@ -1407,6 +1436,8 @@ window.addEventListener('focus',()=>{if(initialTags)refreshInlineDrafts(null);re
 if(initialTags)document.addEventListener('heartbeat-sheet-readback',()=>refreshInlineDrafts(null));
 window.addEventListener('storage',e=>{
 if(inline)refreshInlineDrafts(e.key);
+if(ownerStore&&syncing&&!inline&&requests.size===0&&!e.key?.startsWith('heartbeat.triageSync.')&&
+  (e.key===null||[DRAFT,FAITH,REVIEW,SAVED].some(prefix=>idOf(e.key,prefix)!==null))){refreshSheetDrafts();render();}
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
 })();

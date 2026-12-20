@@ -196,6 +196,7 @@ function sheetSyncBanner(standalone = false): string {
   const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button>';
   return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
 <p id="tag-sync-start"${standalone ? ' hidden' : ''}>Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
+<button type="button" id="tag-sync-approve" class="tag-button" hidden>Add Christian column</button>
 ${standalone ? `${retry}
 <details id="tag-sync-credentials" open hidden><summary id="tag-sync-key-summary" hidden>Use a different helper key</summary>
 <p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}
@@ -213,7 +214,7 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
 <a id="tag-quick-link" class="ui-button" role="tab" href="${QUICK_TAG_HASH}" aria-controls="quick-tag" aria-selected="false" tabindex="-1">${icon('bolt')}Quick tag</a>
 <a id="tag-all-tab" class="ui-button" role="tab" href="#friendship-tags" aria-controls="friendship-tags" aria-selected="true">${icon('tag')}All tags</a>
 </div>
-${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Using saved Sheet. Drafts stay in this browser until you export them.</p>` :
+${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Export reviewed changes to apply them to the Sheet.</p>` :
     `<details class="tag-sheet" id="tag-sheet-saving">
 <summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span></summary>
 ${sheetSyncBanner(true)}</details>`}

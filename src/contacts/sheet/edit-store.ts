@@ -1,18 +1,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { requireValue } from '../core/lib.ts';
-import { EDIT_STORE_MAX_BYTES, EDIT_STORE_MAX_KEYS, EDIT_STORE_MAX_VALUE_BYTES, isSharedEditKey } from '../model/triage-sync-protocol.ts';
+import { EDIT_STORE_MAX_BYTES, EDIT_STORE_MAX_KEYS, EDIT_STORE_MAX_VALUE_BYTES, isSharedEditKey,
+  type EditImport } from '../model/triage-sync-protocol.ts';
 
 // The helper's private store of every owner edit made on its pages. Pages keep browser storage only as a cache of it.
 // One append-only journal beside the helper config (outside every Git worktree): each line is a key's new value (null
 // removes it) or a record that one page address's older browser edits were imported. Start-up replays and compacts it.
 export const EDIT_STORE_FILE = 'heartbeat-edits.jsonl';
 
-type Line = { rev: number; key: string; value: string | null } | { rev: number; imported: string };
+type Transfer = { source: string; additions: [string, string][]; handled: string[]; complete: boolean };
+type RecordBody = { key: string; value: string | null } | { imported: string } | { transfer: Transfer };
+type Line = { rev: number } & RecordBody;
 export interface EditSnapshot { revision: number; entries: Record<string, string>; imported: string[] }
 export type EditChanges = { revision: number; changes: Record<string, string | null> } | (EditSnapshot & { reset: true });
 export type EditWrite = { ok: true; revision: number } | { ok: false; revision: number; current: string | null };
-export interface EditImport { revision: number; already: boolean; added: number; kept: number; unchanged: number; skipped: number }
 
 const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const validValue = (value: unknown): value is string => typeof value === 'string' && bytes(value) <= EDIT_STORE_MAX_VALUE_BYTES;
@@ -21,6 +24,13 @@ const validSource = (value: unknown): value is string => typeof value === 'strin
 export function openEditStore(file: string) {
   requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'The edit store must not be a link.', 'unsafe_output');
   const entries = new Map<string, string>(), changed = new Map<string, number>(), imported = new Set<string>();
+  const partial = new Map<string, Set<string>>();
+  function remember(source: string, handled: string[], complete: boolean) {
+    if (complete) { imported.add(source); partial.delete(source); return; }
+    const known = partial.get(source) ?? new Set<string>();
+    for (const receipt of handled) known.add(receipt);
+    partial.set(source, known);
+  }
   let revision = 0, size = 0;
   if (fs.existsSync(file)) {
     const lines = fs.readFileSync(file, 'utf8').split('\n');
@@ -33,7 +43,20 @@ export function openEditStore(file: string) {
       requireValue(line !== null && typeof line === 'object' && Number.isSafeInteger(line.rev) && line.rev > revision,
         'The edit store is damaged.', 'invalid_input');
       revision = line.rev;
-      if ('imported' in line) { imported.add(String(line.imported)); return; }
+      if ('imported' in line) { remember(String(line.imported), [], true); return; }
+      if ('transfer' in line) {
+        const record = line.transfer;
+        requireValue(record && validSource(record.source) && typeof record.complete === 'boolean' && Array.isArray(record.handled) &&
+          record.handled.every((receipt: unknown) => typeof receipt === 'string' && /^[\da-f]{64}$/.test(receipt)) && Array.isArray(record.additions),
+          'The edit store is damaged.', 'invalid_input');
+        for (const pair of record.additions) {
+          requireValue(Array.isArray(pair) && pair.length === 2 && isSharedEditKey(pair[0]) && validValue(pair[1]),
+            'The edit store is damaged.', 'invalid_input');
+          entries.set(pair[0], pair[1]);
+        }
+        remember(record.source, record.handled, record.complete);
+        return;
+      }
       requireValue(isSharedEditKey(line.key) && (line.value === null || validValue(line.value)), 'The edit store is damaged.', 'invalid_input');
       if (line.value === null) entries.delete(line.key); else entries.set(line.key, line.value);
     });
@@ -42,8 +65,9 @@ export function openEditStore(file: string) {
   // Clients that knew an older revision get a full snapshot, since compaction drops the removals they missed. Compacted
   // lines keep strictly rising revisions ending at the current one (each kept line used its own revision before).
   const floor = revision;
-  const kept: ({ key: string; value: string } | { imported: string })[] = [
-    ...[...entries].map(([key, value]) => ({ key, value })), ...[...imported].map(source => ({ imported: source }))];
+  const kept: RecordBody[] = [
+    ...[...entries].map(([key, value]) => ({ key, value })), ...[...imported].map(source => ({ imported: source })),
+    ...[...partial].map(([source, handled]): RecordBody => ({ transfer: { source, additions: [], handled: [...handled], complete: false } }))];
   const compacted = kept.map((line, index) => ({ rev: revision - kept.length + index + 1, ...line }));
   const temp = `${file}.${process.pid}.tmp`;
   writeDurably(temp, compacted.map(line => JSON.stringify(line) + '\n').join(''), 'w');
@@ -93,28 +117,38 @@ export function openEditStore(file: string) {
       apply(key, next);
       return { ok: true, revision };
     },
-    // Older browser edits from one page address are imported once. Values already in the store win; the rest are added.
-    import(source: unknown, offered: unknown): EditImport {
-      requireValue(validSource(source) && offered !== null && typeof offered === 'object' && !Array.isArray(offered),
+    // A source is complete only after every offered key is handled. Values already in the store win.
+    import(source: unknown, offered: unknown, requireComplete: unknown = false): EditImport {
+      requireValue(validSource(source) && offered !== null && typeof offered === 'object' && !Array.isArray(offered) &&
+        typeof requireComplete === 'boolean',
         'Invalid import.', 'invalid_changes');
-      const result = { revision, already: imported.has(source), added: 0, kept: 0, unchanged: 0, skipped: 0 };
+      const result: EditImport = { revision, already: imported.has(source), added: 0, kept: 0, unchanged: 0, skipped: 0, skippedKeys: [] };
       if (result.already) return result;
-      const lines: Line[] = [], additions: [string, string][] = [];
+      const known = partial.get(source), handled: string[] = [], additions: [string, string][] = [];
       let extra = 0;
       for (const [key, value] of Object.entries(offered as Record<string, unknown>)) {
-        if (!isSharedEditKey(key) || !validValue(value)) { result.skipped++; continue; }
+        if (!isSharedEditKey(key) || !validValue(value)) { result.skippedKeys.push(key); continue; }
+        const receipt = createHash('sha256').update(JSON.stringify([key, value])).digest('hex');
+        if (known?.has(receipt)) { result.unchanged++; continue; }
         const current = entries.get(key), cost = bytes(key) + bytes(value);
         if (current === value) result.unchanged++;
         else if (current !== undefined) result.kept++;
-        else if (size + extra + cost > EDIT_STORE_MAX_BYTES || entries.size + additions.length >= EDIT_STORE_MAX_KEYS) result.skipped++;
-        else { additions.push([key, value]); extra += cost; }
+        else if (size + extra + cost > EDIT_STORE_MAX_BYTES || entries.size + additions.length >= EDIT_STORE_MAX_KEYS) {
+          result.skippedKeys.push(key); continue;
+        } else { additions.push([key, value]); extra += cost; }
+        handled.push(receipt);
       }
-      for (const [key, value] of additions) lines.push({ rev: revision + lines.length + 1, key, value });
-      lines.push({ rev: revision + lines.length + 1, imported: source });
-      append(lines);
-      for (const [key, value] of additions) { revision++; apply(key, value); }
-      revision++;
-      imported.add(source);
+      result.skipped = result.skippedKeys.length;
+      if (requireComplete && result.skipped) return result;
+      const complete = result.skipped === 0;
+      if (complete || handled.length) {
+        // Commit the values and receipts on one line, so a lost reply or interrupted append cannot replay handled drafts.
+        const rev = revision + additions.length + 1;
+        append([{ rev, transfer: { source, additions, handled: complete ? [] : handled, complete } }]);
+        revision = rev;
+        for (const [key, value] of additions) apply(key, value);
+        remember(source, handled, complete);
+      }
       result.added = additions.length;
       result.revision = revision;
       return result;
@@ -125,7 +159,7 @@ export function openEditStore(file: string) {
 // Every edit reaches the file before the helper answers the page; the journal is also flushed to the disk.
 function writeDurably(file: string, text: string, flag: 'a' | 'w') {
   const handle = fs.openSync(file, flag, 0o600);
-  try { fs.writeSync(handle, text); fs.fsyncSync(handle); }
+  try { fs.writeFileSync(handle, text, 'utf8'); fs.fsyncSync(handle); }
   finally { fs.closeSync(handle); }
 }
 

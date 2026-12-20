@@ -12,7 +12,7 @@ function linkPeopleNotice(count: number): string {
   return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
-function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string) {
+function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, owner = false) {
   const sheetUrl = /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) ?
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null;
   return {
@@ -21,7 +21,8 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string) {
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
 <section class="panel link-tools" aria-labelledby="link-tools-title">
-<div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">Choices stay in this browser until you export them.</p></div>
+<div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">${owner ?
+    'Choices are saved in Heartbeat, not in the Sheet.' : 'Export your choices to keep a copy.'}</p></div>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
 <button class="ui-button" type="button" id="link-export" disabled>Export reviewed links</button></div></div>
 <p id="link-group-scope" class="muted" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo saved decisions.</p>

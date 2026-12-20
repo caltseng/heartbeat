@@ -1,27 +1,23 @@
 # Save changes to your Sheet
 
-The **Sheet helper** saves tags, households and notes to your Google Sheet. It
-runs in the background from Windows sign-in, using your signed-in `gwscli`.
-Page changes live in `heartbeat-edits.jsonl` beside its config, so its pages
-match; other copies are read-only.
+The **Sheet helper** starts at Windows sign-in. See **Sources → Where changes
+are saved** for what goes where.
 
 ## Set it up once
 
-1. Sign in to the official `gwscli` with the Sheet owner's account. When it
-   first asks about Sheet changes, choose **Always allow**.
-2. Make a private config file outside the Heartbeat folder; see the
-   [Sheet helper spec](../spec/contacts-identity-review.md#sheet-helper).
+1. Sign in to the official `gwscli` as the Sheet owner. Choose **Always allow**
+   when prompted about Sheet changes.
+2. Create a [private helper config](../spec/contacts-identity-review.md#sheet-helper)
+   outside the Heartbeat folder.
 3. Install the helper:
 
    ```powershell
    npm run contacts:sheet-helper -- install --config "<private triage-sync.json>"
    ```
 
-4. Open the **Connect Heartbeat** link it shows once in each browser or app
-   panel. After that, just open <http://127.0.0.1:47613/>. For a new link, run
+4. Open **Connect Heartbeat** once in each browser or app panel. Then use
+   <http://127.0.0.1:47613/>. For a new connection link, run
    `npm run contacts:sheet-helper -- pair`.
-
-The connection survives restarts. Other websites can't use it.
 
 ## Check, stop or remove it
 
@@ -32,23 +28,29 @@ npm run contacts:sheet-helper -- start
 npm run contacts:sheet-helper -- uninstall
 ```
 
-If it stops unexpectedly, it restarts. Its log is `sheet-helper.log` in
+It restarts on failure. Find `sheet-helper.log` in
 `%LOCALAPPDATA%\Heartbeat\sheet-helper`.
 
 ## While you work
 
-- **Done** sends a person's tags; the sidebar shows the last save.
-- **Recent saves** (the clock button) lists saves. **Undo** restores earlier
-  values unless someone changed those cells since.
-- In a person's details, **Edit household** changes the household name,
-  members or notes such as children's names. Saving checks the Sheet afterwards.
-- If the Sheet changed since you loaded it, the page asks before overwriting.
-- Businesses are never written. Don't sort while saving.
+- **Done** queues tags and Christian status. If `christian_status` is missing,
+  choose **Add Christian column**. Heartbeat rechecks the Sheet and widens the
+  grid if needed, within the configured range.
+- The sidebar counts unsaved changes. Confirmed non-starts retry on reconnect.
+  If a write may have happened, check the Sheet and `triage-sync-receipts.jsonl`
+  before choosing **Retry**.
+- **Recent saves** lists writes. **Undo** restores unchanged cells.
+- After interrupted household saves, **Check status** and review the Sheet.
+  **Acknowledge** only dismisses the warning. Review existing households before
+  choosing **Apply draft**.
+- Businesses aren't written. Don't edit or sort while saving.
 
 ## Without the helper
 
-**Prepare Sheet changes** downloads saved choices. To apply them by hand, plan
-exact cell edits and check them afterwards:
+Other copies are read-only. **Open in Heartbeat** to edit or **Move to Heartbeat**
+to recover drafts. Keep browser data until all drafts have moved.
+
+To apply downloaded **Prepare Sheet changes** by hand:
 
 ```powershell
 npm run contacts:friendship-tags -- --changes "<friendship-tag-changes.json>" --sheet "<fresh Sheet file>" --output "<new plan.json>"

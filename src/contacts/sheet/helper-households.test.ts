@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
-import { HOUSEHOLDS_RANGE, householdEdit, planHousehold } from './helper-households.ts';
+import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, type HouseholdEdit } from './helper-households.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
@@ -48,7 +48,7 @@ test('planning writes only the review column and the household row, and refuses 
   assert.equal(created.kind === 'write' && created.addSheet?.title, HOUSEHOLDS_TAB, 'a missing households tab is added');
 });
 
-function fakeSheet() {
+function fakeSheet(options: { beforeRead?: () => void; beforeWrite?: () => Promise<void> } = {}) {
   const tabs = new Map<string, { sheetId: number; values: unknown[][] }>([[TAB, { sheetId: GRID, values: contacts() }],
     [HOUSEHOLDS_TAB, { sheetId: 3, values: [['household_id', 'label'], ['hh-one', 'Fixture One']] }]]);
   const writes: string[][] = [];
@@ -56,6 +56,7 @@ function fakeSheet() {
     cell === null || cell === '' ? {} : { effectiveValue: typeof cell === 'boolean' ? { boolValue: cell } :
       typeof cell === 'number' ? { numberValue: cell } : { stringValue: cell } }) })) }];
   const execute = (args: string[]) => {
+    options.beforeRead?.();
     parseGwscli(args);
     assert.equal(args[1], 'get_spreadsheet');
     const range = args.find(arg => arg.startsWith('--ranges='));
@@ -68,11 +69,13 @@ function fakeSheet() {
     const title = range === `--ranges=${HOUSEHOLDS_RANGE}` ? HOUSEHOLDS_TAB : TAB;
     const tab = tabs.get(title);
     assert.ok(tab, 'a missing range fails the whole read, so the helper never asks for one');
-    return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title, sheetId: tab.sheetId },
+    return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{
+      properties: { title, sheetId: tab.sheetId, gridProperties: { columnCount: 26, rowCount: 1001 } },
       data: grid(tab.values) }] } });
   };
   const write = async (args: string[]) => {
     parseGwscli(args);
+    await options.beforeWrite?.();
     writes.push(args);
     for (const arg of args.slice(3)) {
       const request = JSON.parse(arg.slice('--requests='.length));
@@ -96,9 +99,9 @@ function fakeSheet() {
 }
 
 // The helper's API as a key-holding local client calls it.
-function api(port: number, method: string, urlPath: string, value?: unknown) {
+function api(port: number, method: string, urlPath: string, value?: unknown, origin = 'null') {
   return new Promise<{ status: number; body: any }>((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { origin: 'null', 'x-heartbeat-sync-token': 'k'.repeat(43),
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { origin, 'x-heartbeat-sync-token': 'k'.repeat(43),
       ...(value === undefined ? {} : { 'content-type': 'application/json' }) } }, res => {
       let text = '';
       res.setEncoding('utf8');
@@ -153,6 +156,73 @@ test('the side panel edits a household through the helper with read-back and Und
   assert.match(created.body.household.id, /^hh-[\w-]+$/);
   assert.deepEqual((await call('GET', '/v1/households?contact=contact-c')).body.households.map((h: { name: string }) => h.name), ['New Fixtures']);
   assert.equal((await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: '', notes: '', members: [] })).status, 400);
+});
+
+test('checking an interrupted household creation waits for the write, rejects a late request and makes retry safe',
+  { timeout: 10_000 }, async t => {
+  let markStarted: () => void, finishWrite: () => void;
+  const started = new Promise<void>(resolve => { markStarted = resolve; });
+  const release = new Promise<void>(resolve => { finishWrite = resolve; });
+  let reads = 0;
+  const sheet = fakeSheet({ beforeRead: () => { reads++; }, beforeWrite: async () => { markStarted(); await release; } });
+  const port = await sheet.helper.listen();
+  t.after(async () => { finishWrite(); await sheet.helper.close(); });
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const check = '/v1/households/check', commit = '/v1/households/commit';
+  const target = { spreadsheetId: ID, selectedTab: TAB };
+  const creationId = '22222222-2222-4222-8222-222222222222';
+  const editRequest: Omit<HouseholdEdit, 'before'> & { kind: 'household-edit' } =
+    { kind: 'household-edit', householdId: null, name: 'New Fixtures', notes: '', members: ['contact-c'] };
+  const form = { creationId, openingContact: 'contact-c' };
+  assert.equal((await api(port, 'GET', check)).status, 403);
+  const first = (await call('GET', check)).body.generation;
+  assert.equal(typeof first, 'string');
+  const accepted = call('POST', commit, { generation: first, ...form, edit: editRequest });
+  try {
+    await started;
+    const late = (await call('GET', check)).body.generation;
+    const checkReceived = new Promise<void>(resolve => {
+      sheet.helper.server.on('request', req => {
+        if (req.method === 'POST' && req.url === check) req.once('end', () => setImmediate(resolve));
+      });
+    });
+    const beforeCheck = reads, checking = call('POST', check, target);
+    await checkReceived;
+    assert.equal(reads, beforeCheck, 'status must not read the Sheet until the accepted write finishes');
+    finishWrite();
+    assert.equal((await accepted).body.state, 'saved');
+    assert.deepEqual(await checking, { status: 200, body: { checked: true } });
+    const delayed = await call('POST', commit, { generation: late, ...form, edit: editRequest });
+    assert.equal(delayed.body.state, 'conflict');
+    assert.equal(delayed.body.notWritten, true);
+    assert.match(delayed.body.message, /not sent/);
+    // The browser never saw the first result and retries the same draft with a fresh generation.
+    const replay = async (edit: typeof editRequest, id = creationId) => {
+      const { generation } = (await call('GET', check)).body;
+      return (await call('POST', commit, { generation, ...form, creationId: id, edit })).body;
+    };
+    const recovered = await replay(editRequest);
+    assert.equal(recovered.state, 'saved');
+    assert.equal(recovered.household.id, `hh-${creationId}`);
+    const revised = await replay({ ...editRequest, name: 'New name' });
+    assert.equal(revised.state, 'conflict');
+    assert.equal(revised.household.id, recovered.household.id, 'show the saved row rather than adding another');
+    const reopened = await replay({ ...editRequest, name: 'Reopened draft' }, '33333333-3333-4333-8333-333333333333');
+    assert.equal(reopened.state, 'conflict');
+    assert.equal(reopened.notWritten, true);
+    assert.match(reopened.message, /already has a household/);
+    assert.deepEqual(reopened.household, recovered.household, 'a different form cannot replace the contact’s membership');
+    assert.equal(sheet.tabs.get(TAB).values[3][7], recovered.household.id);
+    assert.equal(sheet.writes.length, 1);
+    const { generation } = (await call('GET', check)).body;
+    const applied = await call('POST', commit, { generation, ...form, edit: { ...editRequest,
+      householdId: reopened.household.id, before: { name: reopened.household.name, notes: reopened.household.notes,
+        members: reopened.household.members }, name: 'Reopened draft' } });
+    assert.equal(applied.body.state, 'saved');
+    assert.equal(applied.body.household.id, recovered.household.id, 'applying the reviewed draft edits the existing row');
+    assert.equal(sheet.tabs.get(HOUSEHOLDS_TAB).values.length, 3);
+    assert.equal(sheet.writes.length, 2);
+  } finally { finishWrite(); }
 });
 
 test('a household save adds the households tab when the Sheet has none', async t => {
