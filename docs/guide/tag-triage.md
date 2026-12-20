@@ -1,0 +1,82 @@
+# Tag triage and Quick tag
+
+Friendship tags record where you know someone from, like "Book club" or
+"Maple Street". They live in your Google Sheet. `triage.html` lets you choose
+them; your choices stay as **drafts** in this browser until you
+[save them to the Sheet](save-to-sheet.md).
+
+Open **Tag** from the sidebar. Tag triage and Quick tag are available when your
+contacts come from the Sheet. A `triage.html#quick-tag` bookmark still opens Quick tag directly.
+
+## Tag triage
+
+![Triage cards for fictional contacts with drafts and inherited tags](../assets/screenshots/triage-cards.png)
+
+- **Show** buttons switch between **Proposals**, **Tags: not reviewed**,
+  **Not marked Christian**, **Drafts**, **Skipped**, **All**, **Businesses**
+  and **Done**. **Find a contact** searches names, emails, phones and tags.
+- Each card shows the person, their recent activity, their tags in the Sheet
+  and your draft tags. Click a tag to add or remove it; type a **New tag** and
+  **Add tag** for one that isn't listed.
+- **Done** finishes a person; you can reopen them later. **Skip** puts them
+  aside; **Show skipped contacts again** brings them back. **Undo** reverses
+  your last change.
+- **Tag several at once** lets you tick several people (Shift-click for a
+  range) and **Apply to N** in one step.
+- **Christian** and **Business** are optional private markers. Business
+  people are left out everywhere ([Businesses](businesses-and-hiding.md)).
+- Owner **Proposals** appear with their reason. **Accept proposed tags** copies
+  them into your draft.
+
+People with recent direct contact come first, then people from shared chats,
+then people with no known activity.
+
+Keyboard: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
+**C** Christian, **B** Business, **J**/**K** next and previous, **S** skip,
+**D** Done, **H** tag household too.
+
+## Quick tag
+
+![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
+
+**Play Quick tag** (or **Quick tag** in the menu) shows one person at a time.
+Pick a **Round**: **Easiest first**, **Recent people**, **Untagged with lots of
+activity**, **Christian status** or **Random 10**. The card shows contact
+details, shared group chats and Sheet status.
+
+Choose tags, then **Done** (Space or Enter, or swipe left) or **Skip** (S, or
+swipe right). **Undo (Z)** steps back. **Finish round** shows a recap with
+**Prepare Sheet changes** and **Play again**. Levels, streaks and a daily goal
+are kept only in this browser; **Reset game stats** clears them.
+
+Quick tag and Tag triage share the same drafts and Undo.
+
+## Suggestions
+
+Heartbeat highlights likely tags using linked group chat names, tags of people
+you talk with, household tags, exact email domains and area codes. Highlights
+never select a tag for you. **A** accepts the strong suggestions and finishes
+the person in one undoable step. An area code alone is never enough.
+
+Use **Suggestion keywords** to add extra chat names, email domains and area
+codes for each tag. They are saved only in this browser.
+
+## Group and household tagging
+
+- **Groups** lists your group chats. **Tag members** tags everyone in one step,
+  after you review exceptions. You, businesses, unidentified members and people
+  who already have the tag are skipped. **Tag members** also appears in a
+  group's details on [Connections](connections.md).
+- After you add a tag, **Tag household too** (**H**) offers it to the rest of
+  that person's household. Undo reverses the whole batch.
+
+![Tagging Riverside Choir adds inherited, dashed Choir as a draft](../assets/gifs/triage.gif)
+
+## Parent tags
+
+Your tag list can say one tag belongs to another, such as "Maple Street" inside
+"Neighbors". Choosing the child lights up the parent with a dashed border and
+shows where it comes from. Inherited tags aren't saved unless you click them
+yourself; clicking keeps them even if you later remove the child.
+
+![A contact whose Sheet tag Maple Street implies an inherited Neighbors tag](../assets/screenshots/triage-contact.png)

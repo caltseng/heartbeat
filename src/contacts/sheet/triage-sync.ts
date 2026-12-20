@@ -43,7 +43,13 @@ interface CardResult { contactId: string; state: CardState; message: string; req
   observedAt?: number; notWritten?: true; businessBlocked?: true;
   current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
-  christianStatus?: { before: boolean; after: boolean }; notBusiness?: true; verifyOnly?: true }
+  christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
+  notBusiness?: true; verifyOnly?: true }
+
+function hasDefaultBasis(change: Change, tags: string[], beforeWrite = false): boolean {
+  const expected = change.christianStatus?.expectedTags;
+  return !expected || sameTags(tags, beforeWrite || sameTags(change.before, change.after) ? expected : change.after);
+}
 
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
@@ -139,13 +145,16 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
     seen.add(c.contactId);
     const status = c.christianStatus as Record<string, unknown> | undefined;
     requireValue(status === undefined || status !== null && typeof status === 'object' &&
-      typeof status.before === 'boolean' && typeof status.after === 'boolean' && status.before !== status.after,
-    'Christian status changes must be distinct booleans.', 'invalid_changes');
+      typeof status.before === 'boolean' && typeof status.after === 'boolean' && status.before !== status.after &&
+      (status.onlyIfBlank === undefined ? status.expectedTags === undefined :
+        status.onlyIfBlank === true && !status.before && status.after && Array.isArray(status.expectedTags)),
+    'Christian status changes must be distinct booleans; defaults need the Sheet tag baseline.', 'invalid_changes');
     return { contactId: c.contactId, before: parseFriendshipTags(c.before), after: parseFriendshipTags(c.after),
       ...(Array.isArray(c.inheritedAfter) ? { inheritedAfter: c.inheritedAfter as string[] } : {}),
       ...(c.notBusiness === true ? { notBusiness: true as const } : {}),
       ...(c.verifyOnly === true ? { verifyOnly: true } : {}),
-      ...(status ? { christianStatus: { before: status.before as boolean, after: status.after as boolean } } : {}) };
+      ...(status ? { christianStatus: { before: status.before as boolean, after: status.after as boolean,
+        ...(status.onlyIfBlank === true ? { onlyIfBlank: true as const, expectedTags: parseFriendshipTags(status.expectedTags) } : {}) } } : {}) };
   });
 }
 
@@ -333,7 +342,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         const tags = !sameTags(change.before, change.after), faith = change.christianStatus;
         const current = currentOf(row);
         const tagsKnown = tags && row.tagsNative, faithKnown = faith && current.christianStatusNative;
-        if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
+        if (faith?.onlyIfBlank && row.status === '' && (!tags || sameTags(row.tags, change.before)) &&
+          hasDefaultBasis(change, row.tags, true)) {
+          results.set(change.contactId, { contactId: change.contactId, state: 'not-sent', notWritten: true,
+            message: 'The Sheet still shows the original values. Retry saving this draft.' });
+        } else if (!hasDefaultBasis(change, row.tags)) {
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current,
+            message: 'The Sheet tags no longer match the Christian default draft. Check the Sheet and helper receipt.' });
+        } else if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
           results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
             current: { ...(tagsKnown ? { tags: row.tags } : {}),
               ...(faithKnown ? { christianStatus: current.christianStatus, christianStatusNative: true } : {}) },
@@ -353,6 +369,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // Parts the Sheet already shows (for example after an earlier partial write) are dropped, never rewritten.
       const c: Change = { ...change };
       if (row.tagsNative && sameTags(row.tags, c.after)) { c.before = c.after; delete c.inheritedAfter; }
+      if (sameTags(change.before, change.after) && !hasDefaultBasis(change, row.tags)) {
+        results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true,
+          current: currentOf(row), message: 'The Sheet tags no longer match the Christian default draft.' });
+        continue;
+      }
       if (c.christianStatus && row.status === c.christianStatus.after) delete c.christianStatus;
       if (sameTags(c.before, c.after) && !c.christianStatus) {
         results.set(c.contactId, { contactId: c.contactId, state: 'saved', observedAt, message: 'Saved to Sheet.' });
@@ -458,7 +479,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       const matches = row && original && (sameTags(original.before, original.after) ||
         row.tagsNative && sameTags(row.tags, original.after)) &&
         (!original.christianStatus || row.status === original.christianStatus.after);
+      const unchanged = row && original && row.status === '' && hasDefaultBasis(original, row.tags, true) &&
+        list.every((state): boolean => state === 'pending');
       const requiresReview = moved.has(c.contactId) || !row || !list.length ||
+        !unchanged && !hasDefaultBasis(original, row.tags) ||
         !applied && list.includes('applied');
       results.set(c.contactId, requiresReview || list.includes('conflict') || applied && !matches ?
         { contactId: c.contactId, state: 'conflict', ...(requiresReview ? { requiresReview: true as const } : {}),

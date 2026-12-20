@@ -1,6 +1,6 @@
 # Heartbeat contacts: shared technical contracts
 
-[Product](contacts-store-spec.md), [CONTACTS index](contacts-work-items.md),
+[Product](contacts-store-spec.md), [spec index](README.md),
 [architecture/storage/workflow](../architecture.md).
 Implementation is not authorization for private source access.
 
@@ -48,7 +48,7 @@ relationship quality.
 
 ## Invocation and capability state
 
-The [README](../../README.md#command-reference) maps commands and the synthetic
+The [architecture](../architecture.md#commands) maps commands and the synthetic
 demo/replay; [development](../development.md) defines checks.
 
 The five source skills follow the [source adapter contracts](contacts-sources.md).

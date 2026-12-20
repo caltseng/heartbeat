@@ -97,6 +97,44 @@ const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ sch
   lastEditedAt: null as string | null, changes, ...extra });
 const ada = { contactId: 'contact-a', before: [] as string[], after: ['Work'], christianStatus: { before: false, after: true } };
 
+test('guarded backfill checks its tag basis at preflight and after approval', async () => {
+  const tags = ['Fixture tag'];
+  const backfill = { contactId: 'contact-a', before: tags, after: tags,
+    christianStatus: { before: false, after: true, onlyIfBlank: true, expectedTags: tags } };
+  const stale = fakeSheet();
+  const [skipped] = await stale.helper.sync(body([backfill]));
+  assert.equal(skipped.state, 'conflict');
+  assert.equal(stale.writes.length, 0);
+
+  const pending: ReturnType<typeof fakeSheet> = fakeSheet({ approval: async () => {
+    pending.values[1][TAGS] = '["Other tag"]';
+    return 'allow';
+  } });
+  pending.values[1][TAGS] = JSON.stringify(tags);
+  const [changed] = await pending.helper.sync(body([backfill]));
+  assert.equal(changed.state, 'conflict');
+  assert.equal(changed.requiresReview, true);
+  assert.equal(pending.receipts[0].kind, 'triage-sync-write');
+  const [recovered] = await pending.helper.sync(body([{ ...backfill, verifyOnly: true }]));
+  assert.equal(recovered.state, 'conflict');
+  assert.equal(recovered.requiresReview, true);
+  assert.equal(pending.writes.length, 1);
+});
+
+test('declining a guarded tag addition leaves both drafts retryable', async () => {
+  let deny = true;
+  const sheet = fakeSheet({ approval: async () => deny ? 'deny' : 'allow' });
+  const draft = { ...ada, christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: ada.before } };
+  const [declined] = await sheet.helper.sync(body([draft]));
+  const [verified] = await sheet.helper.sync(body([{ ...draft, verifyOnly: true }]));
+  for (const result of [declined, verified])
+    assert.deepEqual([result.state, result.notWritten, result.requiresReview], ['not-sent', true, undefined]);
+  assert.equal(sheet.writes.length, 1);
+  deny = false;
+  const [retried] = await sheet.helper.sync(body([draft]));
+  assert.equal(retried.state, 'saved', retried.message);
+});
+
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
   const sheet = fakeSheet();
   const [result] = await sheet.helper.sync(body([ada]));
