@@ -10,6 +10,7 @@ import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
+import { IMPORT_GUIDE } from './import-guide.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { MuseRecency, Observation } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
@@ -91,7 +92,29 @@ test('source labels do not determine icons or which families are present', () =>
   const csv = source('google-contacts', now, { family: 'contacts-csv', label: 'Address book export' });
   const { sources } = workspace([photo, csv]);
   assert.match(sources, /id="source-photo-save-2-title"><svg[^>]*><path[^>]*fill="#1877f2"\/><\/svg><span>Archive \(round 99\)<\/span>/);
-  assert.match(sources, /Not included in this build:<\/strong> Google Messages, Gmail, Messenger via Muse, Instagram via Muse, WhatsApp, GroupMe, Google photos\./);
+  assert.match(sources, /id="source-text-messages"[^]*?Never imported[^]*?<strong>Missing<\/strong>/);
+});
+
+test('every import card has actionable steps and one honest status and date', () => {
+  const fromSaved = source('text-messages', '2026-11-22T12:00:00.000Z', { family: 'text-messages',
+    retrievals: [{ label: 'Saved batch 1', retrievedAt: '2026-11-22T12:00:00.000Z' },
+      { label: 'Saved batch 2', retrievedAt: '2026-11-23T12:00:00.000Z' }] });
+  const fromComplete = source('email', now, { family: 'email', coverage: { ...coverage, completeness: 'complete' } });
+  const { sources } = workspace([fromSaved, fromComplete]);
+  const section = sources.match(/<section class="panel" id="data-sources">[^]*?<\/section>/)[0];
+  const visible = section.replace(/<details>[^]*?<\/details>/g, '');
+  const cards = [...visible.matchAll(/<article[^>]* id="source-([^"]+)"[^]*?<\/article>/g)];
+  assert.deepEqual(cards.map(card => card[1]), IMPORT_GUIDE.map(guide => guide.id));
+  for (const [html, id] of cards) {
+    assert.match(html, /<ol class="import-steps"><li>[^<]+/);
+    assert.match(html, /class="fresh-when">(?:Last updated <time[^>]+>[^<]+<\/time>|Never imported)<\/p>/);
+    const status = id === 'email' ? 'Complete' : id === 'text-messages' ? 'Partial' : 'Missing';
+    assert.match(html, new RegExp(`<strong>${status}</strong></p><p>[^<]+\\.</p>`));
+  }
+  assert.match(visible, /Last updated <time[^>]+>Nov 23, 2026<\/time>/);
+  assert.doesNotMatch(visible, /Saved batch|end exclusive/);
+  assert.match(section, /<details><summary>Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
+  assert.match(section, /href="[^"]+\/docs\/import-data\.md"/);
 });
 
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
@@ -111,14 +134,12 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
     assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length, 1, name);
     assert.equal(html.match(/<p class="source-summary">/g)?.length, 1, name);
-    assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
+    if (name !== 'sources') assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
     assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
   }
-  assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Freshness by source<\/h2>/,
-    'per-source freshness is the first section of Data sources');
-  assert.match(pages.sources, /Not included in this build:<\/strong> Gmail, Instagram via Muse, WhatsApp, GroupMe, Facebook photos, Google photos\./);
-  assert.match(pages.sources, /id="source-text-messages"[^]*Retrieval date unknown/);
-  assert.match(pages.sources, /id="source-messenger"[^]*Last retrieved: <span data-age="2026-11-21T12:00:00.000Z">/);
+  assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Import by source<\/h2>/);
+  assert.match(pages.sources, /id="source-text-messages"[^]*?Last updated: Unknown/);
+  assert.match(pages.sources, /id="source-muse"[^]*?Last updated <time datetime="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
   assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary>About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
   assert.match(pages.activity, /id="boundary-count"/);
@@ -200,9 +221,10 @@ phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
 if(phase===2){
 checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElementById('inside-count').textContent==='0';
 phase=3;frame.src=${JSON.stringify(url('sources.html'))};return;}
-const card=doc.getElementById('source-messenger');
+const card=doc.getElementById('source-muse');
 checks.cardAge=/^\\d+ (days?|months?|years?) ago$/.test(card.querySelector('[data-age]').textContent);
-checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Retrieval date unknown');
+checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Last updated: Unknown');
+checks.technicalClosed=[...doc.querySelectorAll('#data-sources details')].every(detail=>!detail.open);
 const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
 checks.noStorage=keys(win)===storage;
 finishBrowserCheck(checks);
@@ -284,6 +306,7 @@ test('seven sources leave the Connections chart visible and all source details r
       assert.deepEqual(await evaluate(`(() => {
         ${inspectLayout}
         const cards=ids.map(id=>doc.getElementById(id)),name=cards[0].querySelector('h3 span');
+        cards[0].closest('details').open=true;
         return {fits:pageFits()&&cards.every(card=>card?.matches('.fresh-card')&&card.scrollWidth<=card.clientWidth),
           name:name.textContent===${JSON.stringify(longName)}&&name.scrollWidth<=name.clientWidth,
           mixed:cards[1].querySelectorAll('ul [data-age]').length===2,unknown:!cards[2].querySelector('[data-age]'),

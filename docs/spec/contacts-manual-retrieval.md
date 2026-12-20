@@ -1,32 +1,16 @@
 # Manual metadata retrieval V0
 
-Owner-authorized scope: a user invokes each bounded one-off retrieval in a
-**local Heartbeat project session**, using an already available source tool and
-its normal client authentication. No new OAuth connector, backend, bridge,
-background sync or future privacy-control platform is required. Development and
-review use mocks only. Policy: [manual V0 retrieval](../privacy.md#owner-authorized-manual-v0-retrieval).
-
-[Per-source routes](#per-source-routes) are not live-access proof; the gates
-below apply before actual acquisition/storage.
+Use the [import guide](../import-data.md) for saved files. For each bounded
+retrieval, use an existing client in a **local Heartbeat project session** under
+the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval). Use mocks
+for development and review; a listed route does not prove access.
 
 ## Owner walkthrough
 
-1. In a local checkout session invoke [contacts-retrieve](../../.agents/skills/contacts-retrieve/SKILL.md)
-   or ask the agent to follow it. It's a skill, not a shell command or automation.
-2. Inspect tool schemas. Privately approve source/account, fields, start/end/zone/as-of,
-   page/record limits and fresh destination. Sign in through the client, never paste
-   secrets. Missing auth is `requires_setup`; missing structured operations, field
-   selection, stable IDs or safe processing is `unsupported`. Name the gap, not an
-   empty history; continue other approved sources.
-3. Use a fresh directory under the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-   Muse additionally requires cloud-processing approval. Neither that approval nor
-   metadata output proves selective access; content needs the [bounded exception](../privacy.md#bounded-processor-access-exception).
-4. Inspect `manual-handoff.json` locally: provenance, IDs/timestamps, bounds, coverage,
-   unknowns and unfinished cursors. No uploads, [agent-app artifacts](../privacy.md#agent-app-artifact-stores),
-   Git or chat. Exit 2 indicates a usable partial bundle, not source success.
-   Resume requires fresh approval and output; no automatic fetch, resume or overwrite.
-
-Only a bounded owner trial proves a real handoff, not fixtures or Muse prose.
+Follow the [contacts-retrieve skill](../../.agents/skills/contacts-retrieve/SKILL.md)
+for approvals, sign-in, missing capability and closeout. Inspect
+`manual-handoff.json` locally, never in [agent-app artifacts](../privacy.md#agent-app-artifact-stores).
+Exit 2 means usable partial output. Only an approved real trial proves a handoff.
 
 ## Capability canary, bulk retrieval and closeout
 
@@ -199,21 +183,10 @@ tab; a new canvas may be signed out. No iMazing, extension, pairing or bridge.
 
 #### Accounts Center: Facebook or Instagram
 
-1. In [Download your information](https://accountscenter.facebook.com/info_and_permissions/dyi),
-   select one approved profile, **Messages** only, **All time**, **JSON**,
-   **Lower-quality media**, **Export to Device Once**. Instagram is a separate
-   request from Facebook. Media can include attachments: approval must cover
-   acquisition; don't open them during validation.
-2. Select categories sequentially (batched clicks can lose state). Read back
-   profile and every setting: restarting defaults to all categories, **Last year**,
-   **HTML**, **Medium**.
-3. **Start export** once. Reconcile uncertainty in **Current activity**.
-   **Requested** means preparing, not downloaded; ready archives expire after four days.
-4. **Available downloads → Download → Download your files → Download**.
-   **File 1 of 1** indicates a single file; confirm the local ZIP before retry.
-
-Facebook was preparing, without verified download. For Instagram status and
-downstream gates see [protected adoption](contacts-sources.md#protected-adoption-handoff).
+Follow the [import guide](../import-data.md) for both profiles. Select
+categories sequentially and verify settings after restarting the form. Reconcile
+uncertain requests in **Current activity** before retrying; ready archives expire
+after four days. Approval must cover any included attachments; don't open them.
 
 #### Messenger encrypted message storage
 
@@ -251,34 +224,12 @@ Neither route authorizes import. Never relabel Instagram or replace the
 
 ### GroupMe export
 
-The owner [approved](../privacy.md#contacts-010-owner-approved-policy) GroupMe and
-transient local export parsing on 2026-12-19. **Export Data** has no data-set or
-conversation filter: it always includes profile, devices, usage data, every group
-and DM, messages and attachments. Each run's approval must cover that media,
-which is never opened. The owner signs in; the agent drives the app browser panel.
-
-1. Probe downloads with a synthetic `data:` link: files must land only in the
-   Windows `Downloads` folder, with no copy in an agent-app artifact store.
-2. Open `https://web.groupme.com/signin` for owner sign-in, then **Account menu >
-   Settings > Export Data**. Before every page read, hide all elements outside
-   the dialog so chat names and previews stay out of tool output.
-3. Click **Create Export** once with the panel's native click; scripted clicks
-   are ignored and repeats register extra attempts. Use **Refresh** until
-   **Ready** lists **Data pt N** buttons (about five minutes). Never press
-   **Create Export** again: it replaces the ready export.
-4. The panel allows one automatic download per page. For each part, navigate to
-   `https://web.groupme.com/chats` again, reopen **Export Data** and click the
-   next **Data pt** once; parts arrive as `0000N.zip`. Never put the signed
-   download link in tool calls or output.
-5. Move each part unchanged into a fresh private folder and record its SHA-256
-   before and after the move.
-6. Run `contacts:retrieve-save --groupme <every 0000N.zip> --output <new empty
-   private folder>`. It lists parts, rejects duplicates, extracts only group/DM
-   conversation and message JSON plus profile to a temporary folder, then deletes
-   it (including leftovers). It writes allow-listed copies, metadata ZIP and report,
-   and validates with the importer (0 passed, 2 failed).
-7. Verify report digests; original parts remain local unless the owner deletes them.
-   Report counts only.
+Follow the [import guide](../import-data.md#groupme). Approve transient parsing and
+included attachments for each run; never open attachments. Verify Downloads with
+a synthetic link before owner sign-in, hide chat content outside the export dialog,
+and use native clicks. Reopen the dialog between parts if automatic downloads are
+limited. Never expose signed links. Verify SHA-256 across moves and against the
+slimming report; the command rejects duplicate parts and removes temporary extracts.
 
 Group conversations keep member names/nicknames, avatar URLs, mute flags and
 `muted_until` (future sentinel). DM conversation data keeps only `other_user`
@@ -288,55 +239,23 @@ The [protected run](contacts-sources.md#protected-native-meta-run) imports the Z
 
 ### Muse
 
-Muse runs in a cloud VM with external inference/telemetry; canvas, read-only,
-JSON and training opt-out are not on-device-only. Each run needs approval under
-the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval). Track
-access, submission, confirmed delivery, returned records and persistence
-separately. **Delivery not confirmed** is not a source call. Reconcile before
-retry; until records are saved say **Muse data not yet retrieved**, not zero.
+Muse uses external inference/telemetry and needs per-run cloud approval.
+Recency/group reads expose snippets and bodies; a metadata-only route is
+unverified, not auth-failed. Participant/admin helpers write, not read.
+Only the [bounded exception](../privacy.md#bounded-processor-access-exception)
+can allow content access. Reconcile unconfirmed delivery before retry.
 
-Root/thread/message help has no field selector; participant/admin helpers are
-add/remove writes, not roster reads. No runtime schema is published. Documented
-methods do not establish metadata-only support, but do not prove alternatives
-impossible. Keep this request's capability unverified, not auth-failed.
+The [preview contract](contacts-preview.md#chat-recency-groups-and-the-connections-map)
+defines accepted recency envelopes. V2 account and role evidence must be null,
+text or an object containing only `source`; remaining references only
+`nativeChatId`. Partial recency proves neither counts nor complete history.
+Project only explicit owner-sent time; never auto-bind identities.
 
-The reported recency/group route fetches snippet/body-bearing payloads;
-filtering afterward is not content-free. Do not use it under metadata-only
-rules. No processor exception is granted here; any exception needs direct
-approval for one concrete run. Saved recency snapshots are partial/unverified:
-sent times are not counts, complete history or member activity, and the adapter
-does not establish source capability. These limits do not block independently
-authorized Gmail or Google Messages work.
-
-The reader accepts `muse-reported-chat-recency` v1 and
-`muse-selected-sourceReply-evidence` v2. V2 retains operation, account/self,
-window, distinct IDs, nullable roles, timestamps, cursors, counters, references,
-unknowns and original bytes. Unrecognized fields are rejected; account and role
-evidence must be null, text or an object containing only `source`, and remaining
-references must contain only `nativeChatId`. Inputs outside that schema are not
-silently rewritten or accepted. Projection uses explicit owner-sent times only;
-identities never auto-bind. V2 is partial/unverified, not source-capability
-proof or per-message history.
-
-**Preferred:** one complete structured JSON report via native Download; keep
-scope/limits fixed, with bounded checkpoints, counts and coverage/unknown
-validation. Correlate exact request/reply IDs and newest-head/owner-ID evidence;
-reuse delivered replies only. Prompt: “Consolidate delivered replies for
-[scope/budget] only; include request IDs, coverage/unknowns and checkpoints;
-validate [expected records]. Return one JSON for native Download; make no new
-reads.” Fall back to smaller private exports; never invent artifact links or
-claim fresh-source capability.
-
-Measured packaging-only continuation reconciled an unconfirmed request,
-then consolidated five already-delivered replies into one ~10.6 KB JSON file via
-native Download. Offline comparison found exact equality for all five payloads,
-including unknowns/evidence. This verifies cached consolidation and one
-download—not fresh collection, full-source coverage, independent call metering
-or a server artifact API. Validate stable IDs, exact envelope and payloads—not
-regenerated labels. Keep bytes unchanged; hash file/displayed code separately
-(line endings/final LF differ). Preserve private partial checkpoints; unresolved delivery and
-unsupported fresh-source capability remain unknown, not complete. Acquisition
-and local projection are separate canaries.
+Prefer one private JSON via native Download for already delivered replies,
+correlating request/reply IDs, owner and head evidence with fixed bounds and
+checkpoints; make no new reads. Verify exact envelopes, IDs and payloads, not
+labels. Hash downloaded file and displayed code separately; line endings may
+differ. Cached consolidation and projection do not prove fresh collection.
 
 ### Current profile pictures
 

@@ -145,7 +145,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       direct, monthlyDirect: [...monthly.values()], triageDays: [...contactDays].map(([id, days]): [string, number] => [id, days.size]),
       whatsapp: whatsapp.chats, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
         day, sources: historyByDay.get(day).map(({ platform, importId }) => ({ platform, importId })) })) } : null,
-      sourceDigest: selected.sourceDigest, peopleTab: 'People' };
+      sourceDigest: selected.sourceDigest, peopleTab: 'People', sheetObservedAt: selection.observedAt };
     const payload = JSON.stringify(projection);
     requireValue(Buffer.byteLength(payload) <= MAX_DASHBOARD_BYTES, 'Dashboard payload exceeds its byte budget.', 'dashboard_budget_exhausted');
     const id = `dashboard-${hashJSON([DASHBOARD_ALGORITHM, payload])}`;
@@ -171,7 +171,7 @@ export type DashboardProjection = {
   monthlyDirect?: MonthlyDirect[];
   direct: DirectSource[]; decisions: ReturnType<typeof decisionAcknowledgements>;
   history: { personId: string; days: { day: string; sources: { platform: DirectSource['platform']; importId: string }[] }[] } | null;
-  sourceDigest: string; peopleTab: string;
+  sourceDigest: string; peopleTab: string; sheetObservedAt?: string | null;
 };
 
 export function readDashboardProjection(location: StoreLocation, id: string): DashboardProjection {
