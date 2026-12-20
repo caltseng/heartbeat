@@ -1108,8 +1108,8 @@ test('a newer conversation-list label dates each chat, its person, reach-out car
   const person = graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[0].sourceKey);
   assert.equal(person.lastActivity, '2026-12-20');
   assert.match(person.lastNote, /conversation-list activity date \(direction unknown\)/);
-  assert.equal(person.ring, graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[2].sourceKey).ring,
-    'a list date a day old rings like a same-day observation, not a year-old one');
+  assert.deepEqual([person.ring, graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[6].sourceKey).ring !== 'week'],
+    ['week', true], 'a list date a day old rings this week, not with year-old observations');
   const reach = prepareReachOut({ snapshot, graph, observations });
   const member = reach.candidates.flatMap(row => row.members).find(row => row.id === snapshot.contacts[0].sourceKey);
   assert.deepEqual(member.direct.map(row => row.day), ['2026-12-20']);
