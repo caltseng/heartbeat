@@ -73,6 +73,8 @@ npm run docs:screenshots
 ```
 
 Captures use fictional `contacts:csv` data and a throwaway headless profile.
+For the Home and Connections polish views at 1440x900 and 390x844, run
+`npm run docs:screenshots -- --connections-polish --output <directory>`.
 Set `HEARTBEAT_BROWSER` to override discovery or pass `-- --output <directory>`
 to capture elsewhere. Disconnects and 10-second step timeouts fail by name.
 Windows stops owned browser processes; unconfirmed shutdown retains the synthetic profile.

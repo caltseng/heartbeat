@@ -610,7 +610,7 @@ position:relative;margin-bottom:var(--space-section);overflow-wrap:anywhere}
 .reach-out-heading-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
 .reach-out-caption{margin:4px 0 12px;color:var(--reach-muted)}
 .reach-out-list{display:grid;align-content:start;align-items:start;gap:var(--space-grid);margin:0;padding:0;list-style:none;
-grid-template-columns:repeat(auto-fill,minmax(min(100%,max(16rem,calc((100% - 28px) / 3))),1fr))}
+grid-template-columns:repeat(auto-fill,minmax(min(100%,max(14rem,calc((100% - 2 * var(--space-grid)) / 3))),1fr))}
 .reach-out-item,.reach-out-exiting{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:var(--space-card);
 border:1px solid var(--reach-line);border-radius:var(--radius-panel);background:var(--reach-surface);color:var(--text);
 box-shadow:var(--shadow-card)}

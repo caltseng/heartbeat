@@ -1,10 +1,9 @@
 # Private dashboard refresh
 
-Run from a prepared Heartbeat checkout in an owner-operated Windows terminal.
-You'll need Node/npm and Chromium (set `HEARTBEAT_BROWSER` to the executable if
-not discoverable). For a live Sheet read, sign in to official `gwscli` using
-the approved account and scope. Complete other sign-ins, pairing and export
-reauthentication in the native clients. This command never handles those.
+Use an owner-operated Windows terminal, Node/npm and Chromium (set
+`HEARTBEAT_BROWSER` if not discoverable). For a live Sheet read, sign in to
+official `gwscli` with the approved account and scope. Handle other sign-ins,
+pairing and reauthentication in the native clients.
 
 Follow the [per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)
 and [private storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
@@ -18,17 +17,16 @@ development, CI or review. One config doesn't authorize another run.
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | Run `npm run contacts:gmail-gwscli` for the approved account, window and total call/time budget (rerun to resume); pass its `gmail-gwscli-metadata.json` as `--gmail`. Separately approved display names go in `--gmail-names`. |
+| Gmail | Run `npm run contacts:gmail-gwscli` (approved account, window, call/time budget; rerun to resume), one subfolder per run, all kept. Pass the parent folder as `--gmail` to [merge all runs](../spec/contacts-sources.md#official-gwscli-metadata-retrieval); refresh stops if saved Gmail would shrink. Approved names: `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
-Put projected retrieval handoffs in `sources.manualRuns` for validation and
-private saving; they do not replace importer-ready batches. List saved batches,
-catalogue, people-links and permitted photo manifests/links in `recipe.args`
-using the [preview flags](../spec/contacts-preview.md). Keep photo assets beside
-their manifests. Review exact identity bindings; don't infer links.
+Put projected handoffs in `sources.manualRuns`; they don't replace saved
+importer-ready batches. Pass batches, catalogue, people-links and permitted
+photo manifests/links via [preview flags](../spec/contacts-preview.md) in
+`recipe.args`. Keep photos beside their manifests. Review bindings; don't infer links.
 
 For GroupMe, use a fresh private preflight folder once to calculate the exact
 archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
@@ -46,38 +44,35 @@ Keep the request's authority and retention valid; separately approve photo acces
 ## 2. Run or resume
 
 Use the [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
-Config paths are relative to the config; requests retain their own path rules.
-Precreate separate non-nested run, native-output and target directories. Use an
-empty run directory or resume with the original config, directory and checkout
-revision. Don't edit inputs during verification.
+Config paths are relative to the config; requests keep their own path rules.
+Precreate separate non-nested run, native output and target directories.
+Resume with the original config, directory and revision. Don't edit inputs
+during verification.
 
-To migrate a private recipe, use its ordered `contacts:csv` argument array
-(bare array or `{"args":[...]}`); for other formats first map each field to a
-flag/value pair. Paths in the old array resolve from its file's directory.
-Create a private template with `recipe.args: []`, selected sources and targets:
+For migration, use an ordered `contacts:csv` array (bare or `{"args":[...]}`).
+Map other formats to flag/value pairs. Old paths resolve relative to the old
+file. Set `recipe.args: []`, sources and targets in the private template:
 
 ```powershell
 npm run contacts:refresh -- --convert-recipe "<legacy.json>" --template "<template.json>" --config "<new private refresh.json>"
 npm run contacts:refresh -- --config "<private refresh.json>"
 ```
 
-Conversion never overwrites a file. It replaces `--output`, `--native-meta`
-and, if using a Sheet request, old directory/baseline flags. Review those
-replacements before approving. Type the displayed approval phrase each time.
+Conversion never overwrites files. Review replacements for `--output`,
+`--native-meta` and old Sheet directory/baseline flags before typing the
+displayed approval phrase.
 
 In order: pin original bytes; verify Sheet schema/ranges and save the selected
 snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
 verify. CSV or saved People alone has no fields covered by this gate. Chromium
 checks the offline workspace at **797 px** and **320 px**.
-Only then are recoveries prepared for every target; verified photos and pages
-are copied locally with `dashboard.html` (Home) last in each target. The Connections
-map lives at `connections.html`; old selected-connection bookmarks route there automatically.
-The sidebar says "Using saved Sheet" unless it can verify the matching helper
-session and its last sync. The store-backed view doesn't suggest group tags
-or same-person links without reviewed group membership or link evidence.
-Obsolete optional pages are backed up and removed. Original exports and
-manifests aren't copied to targets. Coverage can still be partial.
+Each target gets a recovery journal before publication, with `dashboard.html`
+(Home) copied last. Old connection bookmarks redirect to `connections.html`.
+The sidebar says "Using saved Sheet" until the matching helper confirms a sync.
+The store view needs reviewed evidence for group tags and same-person links.
+Obsolete optional pages are backed up and removed. Coverage can still be partial;
+original exports and manifests aren't copied to targets.
 
 ## 3. Failure or rollback
 

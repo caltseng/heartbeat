@@ -1,7 +1,7 @@
 // Rebuilds the README screenshots from a wholly fictional fixture: the real `contacts:csv`
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
-//   npm run docs:screenshots -- [--output docs/assets/screenshots]
+//   npm run docs:screenshots -- [--connections-polish] [--output <directory>]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -210,8 +210,8 @@ export class Browser {
   }
 }
 
-// Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
-type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
+// Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
+type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to?: string }[] };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -249,15 +249,15 @@ async function capture(shots: Shot[], output: string) {
       }
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
-        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+        const bounds = region.to && await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
           const rect = selector => { const el = document.querySelector(selector); if (!el) throw new Error(selector); return el.getBoundingClientRect(); };
           const top = Math.max(0, ${region.from ? `rect(${json(region.from)}).top + scrollY - 16` : '0'});
           const bottom = rect(${json(region.to)}).bottom + scrollY + 16;
           return { x: 0, y: top, width: document.documentElement.clientWidth, height: bottom - top, scale: 1 }; })()` },
         sessionId);
-        if (exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(exceptionDetails)}`);
+        if (bounds && bounds.exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(bounds.exceptionDetails)}`);
         const { data } = await browser.send('Page.captureScreenshot',
-          { format: 'png', captureBeyondViewport: true, clip: result.value }, sessionId);
+          { format: 'png', captureBeyondViewport: !!bounds, ...(bounds ? { clip: bounds.result.value } : {}) }, sessionId);
         fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
         process.stdout.write(`Captured ${region.file}\n`);
       }
@@ -390,12 +390,23 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
 
 export async function main() {
   const args = process.argv.slice(2);
-  if (args.length && !(args.length === 2 && args[0] === '--output')) {
-    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>]');
+  const polish = args[0] === '--connections-polish';
+  const outputArgs = polish ? args.slice(1) : args;
+  if (outputArgs.length && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish] [--output <directory>]');
   }
-  const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
+  const output = path.resolve(outputArgs[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
   await withFictionalPreview(async preview => {
+    if (polish) {
+      await capture([['dashboard', 'home'], ['connections', 'connections']].flatMap(([route, name]) =>
+        [[1440, 900], [390, 844]].map(([width, height]) => ({
+          page: preview(`${route}.html`), width, height,
+          script: route === 'dashboard' && width === 1440 ? `document.querySelector('#home-recent .ui-row').click()` : undefined,
+          clips: [{ file: `${name}-${width}x${height}.png` }]
+        }))), output);
+      return;
+    }
     const triage = preview('triage.html');
     await capture([
       { page: preview('connections.html'), width: 1280, height: 900, clips: [

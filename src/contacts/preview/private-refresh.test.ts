@@ -87,6 +87,18 @@ test('schema accepts the example and conversion preserves ordered saved argument
   assert.throws(() => loadPrivateRefreshConfig(f.write('bad.json', { ...config, publishTargets: [] })), /does not match/);
 });
 
+test('a Gmail folder in the recipe passes and pins every saved copy, earlier ones included', t => {
+  const f = fixture(t), copies = f.directory('gmail'), resumed = path.join(copies, 'run-2');
+  fs.mkdirSync(resumed);
+  const files = [path.join(copies, 'earlier.json'), path.join(resumed, 'gmail-gwscli-metadata.json')];
+  files.forEach(file => fs.writeFileSync(file, '{}'));
+  f.config.recipe.args.push('--gmail', 'gmail', '--gmail-remove', 'names');
+  const loaded = loadPrivateRefreshConfig(f.configFile());
+  assert.deepEqual(loaded.recipe.gmailFile, files);
+  assert.deepEqual(loaded.recipe.gmailRemovals, ['names']);
+  assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
+});
+
 test('no approval or an edited approved config leaves everything untouched', async t => {
   const f = fixture(t), configFile = f.configFile();
   await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve: async () => false }),
@@ -109,6 +121,19 @@ test('approval pins the referenced Sheet request and baseline before any source 
   }
   assert.deepEqual(f.commands, []);
   assert.deepEqual(fs.readdirSync(f.run), []);
+});
+
+test('a refresh never publishes less Gmail than the targets already show', async t => {
+  const f = fixture(t), coverage = JSON.stringify({ schemaVersion: 1, kind: 'heartbeat-gmail-coverage',
+    merged: { threads: 3, messages: 3, namedAddresses: 2, latestActivity: '2026-11-24T10:00:00.000Z' } });
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'gmail-coverage.json'), coverage);
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after Gmail coverage dropped') }),
+  { code: 'gmail_coverage_dropped' });
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['gmail-coverage.json']);
+    assert.equal(fs.readFileSync(path.join(target, 'gmail-coverage.json'), 'utf8'), coverage);
+  }
 });
 
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
