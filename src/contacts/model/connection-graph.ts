@@ -127,6 +127,9 @@ function createConnectionContext(options: ConnectionOptions) {
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
     namedGroupChats: new Set<string>(),
+    // Source slot to entry key and source record to chat, so the field-coverage gate can follow each raw field to the chart.
+    fieldTrace: { entries: new Map<string, string>(), self: new Set<string>(), chats: new Map<string, string>(),
+      savedNamed: new Set<string>() },
     groupMembers: { groups: 0, linkedByPhone: 0, linkedByReview: 0, unlinked: 0, uncounted: 0, ambiguous: 0,
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
@@ -135,7 +138,10 @@ type ConnectionContext = ReturnType<typeof createConnectionContext>;
 function collectMuseEntries(context: ConnectionContext) {
   const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, contactFor, add, usedLinks, usedSelf } = context;
   let { selfIdentified, selfHidden } = context;
+  const trace = context.fieldTrace;
+  let sourceIndex = -1;
   for (const source of muse) {
+    sourceIndex++;
     const platform: Platform = source.source;
     const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
     const sourceDay = dayOf(source.retrievedAt);
@@ -149,6 +155,7 @@ function collectMuseEntries(context: ConnectionContext) {
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
           `${PLATFORMS[platform]} ${kind === 'unknown' ? 'chat' : 'one-to-one chat'} ${index + 1}` };
       chats.push(chat);
+      trace.chats.set(`muse|${sourceIndex}|${index}`, chat.id);
       if (chat.groupPhoto && row.groupPhoto) context.linked.set(chat.groupPhoto, row.groupPhoto);
       if (row.directEvents?.length) {
         const days = new Set<string>();
@@ -164,17 +171,18 @@ function collectMuseEntries(context: ConnectionContext) {
       const memberNames: (string | null)[] = [];
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
-        if (reported && self.has(reported)) { selfMatched = true; return; }
+        const slot = `muse|${sourceIndex}|${index}|${position}`;
+        if (reported && self.has(reported)) { selfMatched = true; trace.self.add(slot); return; }
         const at = `${platform}|${row.reportedChatId}|${position}`;
         if (selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName) {
           requireValue(reported !== null || !photoLinks?.has(at), 'The owner name rule conflicts with a confirmed photo link.');
-          selfHidden++;
+          selfHidden++; trace.self.add(slot);
           return;
         }
         if (reported === null && selfLinks?.has(at)) {
           requireValue(selfLinks.get(at) === participant.name && !photoLinks?.has(at),
             'A confirmed self link no longer matches its chat participant, or conflicts with a photo link.');
-          usedSelf.add(at); selfHidden++;
+          usedSelf.add(at); selfHidden++; trace.self.add(slot);
           return;
         }
         if (kind === 'group') memberNames.push(participant.name);
@@ -199,6 +207,7 @@ function collectMuseEntries(context: ConnectionContext) {
           capture ??= hashJSON([platform, source.retrievedAt, source.records]);
           context.businessKeys.set(entryKey, JSON.stringify([platform, capture, index, position, participant.name]));
         }
+        trace.entries.set(slot, entryKey);
         add(entryKey,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
@@ -389,7 +398,9 @@ function collectTextEntries(context: ConnectionContext) {
         linked?.contact.displayName ?? name ?? `Text conversation ${index + 1}`),
       ...(group && !members.linked.length ? { membersKnown: false as const } : {}),
       ...(group ? { memberDatesUnknown: true as const } : {}),
-      ...(members?.linked.length ? { unlinkedMembers: members.unlinked } : {}), ...(shown ? { initials: shown.initials } : {}),
+      // The count of observed but unlinked members is kept even when none link, so the chart still shows participants.
+      ...(members && (members.linked.length || members.unlinked) ? { unlinkedMembers: members.unlinked } : {}),
+      ...(shown ? { initials: shown.initials } : {}),
       ...(group && !shown ? { unresolved: true as const } : {}), latest: latestDay,
       ...(unlinked ? { unattributed: true as const } : {}),
       asOf: end ? dayOf(evidence?.incremental ? end : new Date(Date.parse(end) - 1).toISOString()) : null };
@@ -486,7 +497,10 @@ function collectGmailEntries(context: ConnectionContext) {
     context.addressNames = new Map([...googleNames].map(([address, found]) => [address, found.name]));
     for (const address of people.correspondents) {
       // Conflicting Contacts names are still Contacts evidence, not permission to choose a Gmail name.
-      if (named.has(contactAddressKey(address))) continue;
+      if (named.has(contactAddressKey(address))) {
+        context.fieldTrace.savedNamed.add(`gmail|${address}`);
+        continue;
+      }
       const found = googleNames.get(emailKey(address));
       if (found) headerNames.set(address, found.name);
     }
@@ -499,9 +513,11 @@ function collectGmailEntries(context: ConnectionContext) {
         label: kind === 'shared-email' ? groupChatLabel(null, thread.people.map(address => contactOf(address)?.[1] ?? headerNames.get(address) ?? address)) :
           `Email ${index + 1}` };
       chats.push(chat);
+      context.fieldTrace.chats.set(`gmail|${JSON.stringify(thread.people)}`, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
+        context.fieldTrace.entries.set(`gmail|${address}`, `gmail|${address}`);
         const contact = contactOf(address)?.[1], google = contact ? undefined : headerNames.get(address);
         add(`gmail|${address}`, contact ?? google ?? address, 'gmail', chat, contact ? 'contact' : 'address', null,
           { source: 'gmail', address }, address, contact, google);
@@ -999,6 +1015,7 @@ function buildConnectionNodes(context: ConnectionContext) {
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
   for (const [chat, keys] of musePeers) if (keys.length === 1 && keys[0]) context.exactContactKeysByChat.set(chat, keys[0]);
+  for (const [slot, key] of context.fieldTrace.entries) context.fieldTrace.entries.set(slot, nodes.get(find(key))?.id ?? '');
 }
 
 function attachConnectionPhotos(context: ConnectionContext) {
@@ -1245,6 +1262,8 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
+    fieldTrace: { nodes: context.fieldTrace.entries, self: context.fieldTrace.self, chats: context.fieldTrace.chats,
+      savedNamed: context.fieldTrace.savedNamed },
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
     ...(context.textThreadChats.size ? { messagesProjection: context.textProjection } : {}),

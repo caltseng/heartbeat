@@ -291,7 +291,7 @@ function messageCaptureScopeParts(runId: string, asOf: string, sourceRoute: stri
     ? [runId, asOf]
     : [runId, asOf, sourceRoute, selectedScope];
 }
-export { isValidMessagesSourceRoute, messageCaptureScopeParts };
+export { explicitMessageDay, isValidMessagesSourceRoute, messageCaptureScopeParts };
 const HISTORY_COVERAGE = ['currently-rendered-only', 'partial-bounded-loaded-dom-and-history-scrolling'];
 const PROHIBITED_PROVENANCE_KEY = /body|snippet|message.?text|content|token|cookie|password|credential|secret|authorization|attachment|html|header/i;
 

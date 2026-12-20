@@ -92,6 +92,11 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;
   namedGroupChats?: ReadonlySet<string>;
+  // Not rendered: Muse/native slot (`muse|source|record|position`) or Gmail `gmail|address` slot to node ID, owner slots,
+  // and source record to chat ID; read only by the critical-field coverage gate.
+  // `savedNamed`: Gmail addresses that saved contacts name, so the chart never gives them a Google name.
+  fieldTrace?: { nodes: ReadonlyMap<string, string>; self: ReadonlySet<string>; chats: ReadonlyMap<string, string>;
+    savedNamed: ReadonlySet<string> };
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
   linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string }> }
