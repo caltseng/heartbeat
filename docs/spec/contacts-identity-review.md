@@ -18,9 +18,9 @@ owner aliases, stay unbound pending review.
 Full-name joins fold case, accents, punctuation and parentheticals. ID-less
 same-name entries join within a platform (including Muse/native copies), then
 across platforms and to a unique Sheet contact. Distinct platform IDs or
-usernames, same-name participants in one chat, distinct Sheet IDs, conflicting
-addresses or households, and owner exceptions block joins. Instagram direct
-chat folder usernames provide hashed evidence, not unconditional joins.
+usernames, chat co-occurrence, distinct Sheet IDs, address or household
+conflicts, and owner exceptions prevent joins. Exact chat overlaps retain IDs;
+Instagram folder usernames contribute hashed evidence only.
 The private gate records surviving pairs and reasons, Sheet Reach out gaps
 (including Messages rosters), joins and nickname suggestions. Name-only links
 never attribute direct activity or affect Triage or Wrapped.

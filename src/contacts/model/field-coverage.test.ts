@@ -509,6 +509,22 @@ test('a shared Instagram folder username does not override conflicting saved ema
   assert.equal(report.duplicates.keptApart.namesake, 1);
 });
 
+test('a cross-platform namesake does not block safe observations of an already linked Sheet contact', () => {
+  const email = 'lake@example.invalid', name = 'Lake Fixture';
+  const { bytes, snapshot } = sameNameSheet([['lake', name, email]]);
+  const muse = [peer('instagram', 'exact', email, null), peer('instagram', 'display', name, null),
+    peer('messenger', 'first', name, '123456'), peer('messenger', 'second', name, '234567')];
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.merged, 1);
+  assert.equal(model.nodes.length, 3);
+  const [instagram] = model.nodes.filter(person => person.platforms.includes('instagram'));
+  assert.equal(instagram.sheetContactKey, snapshot.contacts[0].sourceKey);
+  assert.equal(instagram.chats.length, 2);
+  assert.deepEqual([...model.exactContactKeysByChat.keys()], [instagram.chats[0]]);
+});
+
 test('mailbox, captured number, household and explicit separation safeguards have distinct audit reasons', () => {
   const { bytes, snapshot } = sameNameSheet([
     ['ivy', 'Ivy Fixture', '', '+1 202-555-0110'], ['red', 'Red Fixture', 'saved@example.invalid'],

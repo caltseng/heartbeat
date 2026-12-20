@@ -11,10 +11,11 @@ const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified',
   'timestamp_unknown', 'self_unidentified', 'other_json_unread', 'group_members_omitted']);
 
 type Platform = MuseRecency['source'] | 'groupme';
+export type NativePeerId = { position: number; id: string };
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
 export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
-    nativeLocalGroupKey?: string; instagramUsernameKey?: string })[];
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
   avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
@@ -206,6 +207,11 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       if (match) {
         if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
         if (chat.instagramUsernameKey && match.others.length === 1) match.record.instagramUsernameKey = chat.instagramUsernameKey;
+        const nativeId = chat.chatType === 'one_to_one' ? chat.participants[0]?.id : null;
+        if (byId && nativeId && match.others.length === 1 && match.others[0].id === null) {
+          // Retain conflict evidence without changing the original Muse participant slot or review identity.
+          match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
+        }
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
         const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
         if (latest !== match.record.reportedLatestSentAt) {

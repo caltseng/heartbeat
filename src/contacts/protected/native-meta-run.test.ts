@@ -401,6 +401,7 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   assert.ok(messenger.limitations.includes('other_json_unread'));
   const instagram = readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic', NOW);
   assert.deepEqual(instagram.records, [{ chatType: 'one_to_one', reportedChatId: 'thread-ig',
+    instagramUsernameKey: hashJSON(['instagram-dm-username', 'donotkeepfolder']),
     participants: [{ name: 'Instagram Fixture', id: 'ig-peer' }], reportedLatestSentAt: new Date(millis(3)).toISOString(),
     directEvents: [[millis(3), 'incoming'], [millis(1), 'outgoing']] }]);
   assert.ok(!instagram.limitations.includes('self_unidentified'));
@@ -832,6 +833,17 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(peerConflict.graph[0].records[0].directEvents, undefined);
   assert.equal(peerConflict.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.deepEqual(peerConflict.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
+  const idLess = { ...muse[0].records[0], participants: [{ name: 'Friend Fixture', id: null },
+    { name: 'Owner', id: 'ig-self' }] };
+  const overlapByChat = mergeNativeMeta([{ ...muse[0], records: [idLess, { ...idLess, reportedChatId: 'other-direct',
+    participants: [{ name: 'Friend Fixture', id: '20002' }, idLess.participants[1]] }] }], [{ ...native, records: [
+    { ...native.records[0], participants: [{ name: 'Friend Fixture', id: '20001' }] }
+  ] }]);
+  const distinct = connectionModel({ observations: null, muse: overlapByChat.graph });
+  assert.equal(overlapByChat.overlap.get('instagram')?.exactChatId, 1);
+  assert.equal(overlapByChat.graph[0].records[0].participants[0].id, null);
+  assert.equal(distinct.nodes.length, 2);
+  assert.equal(distinct.nameMatches?.guards?.get('friend fixture')?.[0]?.reason, 'namesake');
   const mismatch = mergeNativeMeta(muse, [{ ...native, records: [{ ...native.records[0], chatType: 'group' }] }]);
   assert.equal(mismatch.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');

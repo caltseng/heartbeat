@@ -129,6 +129,7 @@ function createConnectionContext(options: ConnectionOptions) {
     linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
+    nativePeerKeys: new Map<string, string>(),
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
@@ -213,6 +214,10 @@ function collectMuseEntries(context: ConnectionContext) {
           phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
         const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
+        if (kind === 'one-to-one' && row.nativePeerId?.position === position) {
+          const nativeKey = participantKey(platform, row.nativePeerId.id);
+          if (nativeKey) context.nativePeerKeys.set(entryKey, `${platform}|${nativeKey}`);
+        }
         if (username) {
           const usernames = context.instagramUsernameKeys.get(entryKey) ?? new Set<string>();
           usernames.add(username);
@@ -946,10 +951,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
       ids.add(id);
       fact.identities.set(namespace, ids);
     };
-    if (entry.profile === 'reported' || entry.profile === 'confirmed') {
-      // A username and a numeric ID on the same platform are not comparable.
-      addIdentity(entry.key.slice(0, entry.key.indexOf(':')), entry.key);
-    }
+    // A username and a numeric ID on the same platform are not comparable.
+    const addAccount = (key: string) => addIdentity(key.slice(0, key.indexOf(':')), key);
+    if (entry.profile === 'reported' || entry.profile === 'confirmed') addAccount(entry.key);
+    const nativePeerKey = context.nativePeerKeys.get(entry.key);
+    if (nativePeerKey) addAccount(nativePeerKey);
     for (const username of context.instagramUsernameKeys.get(entry.key) ?? [])
       addIdentity(instagramUsername, username);
     const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey) ??
@@ -1071,9 +1077,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
     let joined = false;
     const joinLocal = (keys: Set<string>) => {
       if (keys.size < 2) return false;
-      const local = evaluate(name, keys, [], null);
+      const [existing] = new Set([...keys].flatMap(key => [...bound.get(key) ?? []]));
+      const local = evaluate(name, keys, [], existing ?? null);
       if (local.guards.length || local.unsafe) return false;
-      join(keys, null, group.get([...keys][0]));
+      join(keys, null, existing?.displayName ?? group.get([...keys][0]));
       joined = true;
       return true;
     };
