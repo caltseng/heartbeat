@@ -14,7 +14,7 @@ export function connectionTagData(options: Parameters<typeof friendshipTagData>[
     ...(triageOnlyTags?.length ? { triageOnlyTags } : {}) });
 }
 
-export function connectionTagEditor(sheet: boolean, storeBacked: boolean, reviewLink: string) {
+export function connectionTagEditor(sheet: boolean, storeBacked: boolean, reviewLink: string, mode: 'chart' | 'selection' | 'triage' = 'chart') {
   return `<section id="connection-tag-row" aria-labelledby="connection-tags-heading" hidden>
 <div class="connection-tag-heading"><h3 id="connection-tags-heading">Tags</h3>
 ${sheet ? `<button type="button" id="connection-edit-tags" class="ui-icon-button" aria-label="Edit tags" title="Edit tags"
@@ -34,10 +34,11 @@ ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 </div></section>
 <div id="connection-tag-saving" hidden>
 <p id="connection-tag-state" class="muted" role="status"></p>
-${storeBacked ? '<a class="ui-button" href="triage.html#decision-transfer-export">Review and export drafts</a>' :
+${mode === 'triage' ? '' : storeBacked ? '<a class="ui-button" href="triage.html#decision-transfer-export">Review and export drafts</a>' :
+  mode === 'selection' ? '<a class="ui-button" href="triage.html">Review drafts in Tag</a>' :
   '<button type="button" id="connection-tag-download" class="ui-button">Prepare Sheet changes</button>'}
-${storeBacked ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
-</div><p id="tag-status" class="muted" role="status"></p>` : ''}`;
+${storeBacked || mode !== 'chart' ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
+</div><p id="${mode === 'triage' ? 'selection-tag-status' : 'tag-status'}" class="muted app-action-status" role="status"></p>` : ''}`;
 }
 
 // Runs inside the existing friendship tag draft controller, not a second storage or Sheet client.
@@ -46,8 +47,10 @@ const editor=$('connection-tag-editor'),editButton=$('connection-edit-tags'),sea
 choiceBox=$('connection-tag-choices'),undoButton=$('connection-tag-undo'),tagList=$('connection-tags'),
 hint=$('connection-tag-hint'),householdBox=$('connection-tag-household'),saving=$('connection-tag-saving'),
 prepare=$('connection-tag-download'),doneButton=$('connection-tag-done'),reopenButton=$('connection-tag-reopen');
+const home=document.body.dataset.workspacePage==='home';
 const dashboardChartKey=${dashboardChartKey.toString()};
-const contactsByKey=new Map(data.storeBacked?people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionContacts));
+const contactsByKey=new Map(!inline?people.map(p=>[p.id,p.id]):data.storeBacked?
+people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionContacts));
 let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false;
 const householdOwner=new WeakMap(),triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
 const canUndo=action=>undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId;
@@ -62,7 +65,8 @@ saving.hidden=!canTag||editor.hidden&&!stateText(selectedId);
 window.heartbeatPaintChartTags?.();
 if(!eligible||selectedId===null)return;
 const explicitTags=explicit(selectedId);
-const displayedTags=reviewOf(selectedId)==='business'?[]:[...new Map([...chartOnlyTags,...explicitTags].map(tag=>[tagKey(tag),tag])).values()];
+const shownTags=home&&editor.hidden?byId.get(selectedId).tags:explicitTags;
+const displayedTags=reviewOf(selectedId)==='business'?[]:[...new Map([...chartOnlyTags,...shownTags].map(tag=>[tagKey(tag),tag])).values()];
 const tags=resolve(displayedTags);
 tagList.replaceChildren();
 for(const [tag,via] of [...displayedTags.map(tag=>[tag,null]),...tags.inherited.map(({tag,via})=>[tag,via])]){
@@ -70,7 +74,7 @@ const chip=document.createElement('span');chip.className='ui-chip'+(via?' inheri
 chip.textContent=tag+(via?' (inherited)':'');
 chip.title=via?'Inherited from '+via.join(', '):tag;
 tagList.append(chip);}
-if(!tagList.childElementCount)tagList.textContent='No tags yet';
+if(!tagList.childElementCount)tagList.textContent=home?'No saved tags.':'No tags yet';
 $('connection-tag-state').textContent=stateText(selectedId)||'';
 if(prepare)prepare.disabled=needsDone(selectedId)||!state.drafts[selectedId]&&!done(selectedId);
 if(editor.hidden)return;
@@ -122,7 +126,8 @@ if(adding)offerHousehold(selectedId,tag,'connection');
 render();
 }
 function closeEditor(){
-editor.hidden=true;editButton.setAttribute('aria-expanded','false');householdOffer=null;
+editor.hidden=true;editButton.setAttribute('aria-expanded','false');
+if(householdOffer?.where==='connection')householdOffer=null;
 }
 window.heartbeatRefreshConnectionTags=paintTags;
 window.heartbeatConnectionHasTags=key=>{
@@ -131,7 +136,9 @@ return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
 };
 window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false)=>{
 const id=contactsByKey.get(key)??null;
-if(node!==selectedNode||id!==selectedId||!taggable){closeEditor();search.value='';status('');}
+if(node!==selectedNode||id!==selectedId||!taggable){
+closeEditor();search.value='';
+if(inline)status('');else $('selection-tag-status').textContent='';}
 selectedNode=node;selectedId=id;eligible=taggable;link=linkControl;chartOnlyTags=localTags;combined=isCombined;
 paintTags();
 };

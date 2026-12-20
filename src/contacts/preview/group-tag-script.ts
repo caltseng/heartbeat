@@ -113,6 +113,8 @@ row.dataset.route=g.route;
 title.textContent=g.name;small.textContent=label(g);row.append(title,small);
 if(reviewable(g)){
 const button=editButton('Tag members',()=>open(g,button));row.append(button);}
+const inspect=editButton('Group details',()=>window.heartbeatOpenWorkspaceGroup?.(g.route,inspect));
+row.append(inspect);
 for(const rule of rules.get(g.key)??[]){
 if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&!deferred(m)&&newcomer(m,rule)&&
 missing(m.contactId===undefined?chartTagsOf(m,records):explicit(m.contactId),[rule.tag]).length))continue;

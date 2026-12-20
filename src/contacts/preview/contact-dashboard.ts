@@ -11,7 +11,7 @@ import type { Observations, MuseRecency } from '../links/messages-observations.t
 import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
-import { connectionTagData } from './connection-tag-editor.ts';
+import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
@@ -35,7 +35,7 @@ import { businessList, businessTransfer, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { workspaceChrome, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
+import { workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
 
@@ -113,12 +113,13 @@ interface PageShell {
   chrome?: WorkspaceChrome;
   reachActions?: ReachOutData;
   legacyConnectionAnchors?: string[];
+  selectionEditor?: string;
   // Tag editors also support connecting from a file to the fixed loopback Sheet helper.
   connect?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '',
-  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors }: PageShell): string {
+  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, selectionEditor }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
   const connections = page === 'connections';
   const all = [...scripts, ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
@@ -140,7 +141,7 @@ ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
 <main${connections ? ' class="connections-main"' : ''}><div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
-${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails()}
+${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails(page, selectionEditor)}
 ${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sources, zone, snapshot, legacyConnectionAnchors)}${all.map(script => `<script${script === rendererScript ? ` id="${GRAPHITI_SCRIPT_ID}"` : ''}>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -169,8 +170,10 @@ function workspaceActivity(options: DashboardOptions) {
   const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
+  const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? options.linkPeopleIds?.length ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames,
+    groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
@@ -191,14 +194,20 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
   return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
-    photoFor, chrome, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
+    photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
+}
+
+function groupTagRoutes(data: ReturnType<typeof groupTagData>) {
+  return new Map(data?.groups.map(({ id, route, members }) => [id, {
+    route, canTag: members.some(member => member.id && !member.owner)
+  }]));
 }
 
 function renderWorkspace(options: DashboardOptions, preparedActivity = workspaceActivity(options)) {
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome } =
+  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -226,7 +235,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
 <p><a href="triage.html">Open friendship-tag triage (triage.html)</a> to choose where you know each Sheet contact from.
 Triage has its own page; your drafts stay local to this browser.</p></section>` : '';
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
-  const tagEditor = hasGraph && Boolean(snapshot.sheet);
+  const tagEditor = Boolean(snapshot.sheet);
   const catalogue = tagEditor ? projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null,
     options.friendshipTagCatalogue == null ? null : options.friendshipTagRelationships ?? null, snapshot.dataClass,
     options.friendshipTagRules) : null;
@@ -234,7 +243,6 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
     proposals: options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot),
     activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph),
     addressNames: graph.addressNames }) : '';
-  const groupTagging = hasGraph ? groupTagData(snapshot, graph) : null;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(chrome.reviewCount ?? 0);
   const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
@@ -245,6 +253,9 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const inspectorDecisions = previewDecisionData(snapshot);
+  const selectionEditor = tagEditor ? connectionTagEditor(true, false, '', 'selection') : undefined;
+  const inlineData = tagData ? `<script id="friendship-tag-data" type="application/json">${tagData}</script>` : '';
+  const inlineScripts = tagEditor ? [FRIENDSHIP_TAGS_SCRIPT] : [];
   const connectionBody = `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) :
     `<section class="panel" id="connections-empty"><h2>No connections to chart</h2>
 <p>None of the saved sources in this build has a chat to draw. See <a href="people.html">People</a> for contacts and
@@ -262,26 +273,27 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
 }`,
     body: connectionBody, about: connectionAbout,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT,
-      ...(tagEditor ? [FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT] : []), ...(hasGraph ? [assets.script, chartScript] : [])],
-    ...(tagEditor ? { connect: `'self' ${TRIAGE_SYNC_ORIGIN}` } : {}),
+      ...inlineScripts, ...(tagEditor && hasGraph ? [TRIAGE_SYNC_SCRIPT] : []), ...(hasGraph ? [assets.script, chartScript] : [])],
+    selectionEditor: hasGraph ? undefined : selectionEditor,
+    connect: tagEditor && hasGraph ? `'self' ${TRIAGE_SYNC_ORIGIN}` : undefined,
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
     data: `${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
-      groupTagChartData(groupTagging, options.friendshipTagRelationships)}${
-      tagData ? `<script id="friendship-tag-data" type="application/json">${tagData}</script>` : ''}` });
-  const dashboard = shell({ page: 'home', title: 'Home', style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE,
+      groupTagChartData(groupTagging, options.friendshipTagRelationships)}${inlineData}` });
+  const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
+    style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
     body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), groupTagging ?? undefined) + transfer,
-    about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT],
-    data: businessData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
+    about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
+    data: businessData + inlineData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
       photos: [...photoURLs] })}</script>` : '') });
 
   const linkedTexts = [...directIndex.chats.values()].some(chat => chat.platform === 'messages' &&
     directIndex.activityContactsByChat.has(chat.id));
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
-  const people = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, reachActions: reachOut,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT],
-    data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
+  const people = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''), reachActions: reachOut,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT, ...inlineScripts],
+    data: inspectorDecisions + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
@@ -387,7 +399,7 @@ function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, s
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...panel.scripts] });
 }
 
-// The only page that edits friendship and group tags. Returns '' without a selected Sheet.
+// Full tag and draft review. Returns '' without a selected Sheet.
 function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
@@ -397,17 +409,20 @@ function renderTriagePage(options: TriageOptions): string {
     snapshot.dataClass, options.friendshipTagRules);
   const proposals = options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot);
   const business = sheetBusinessChoices(snapshot, graph, options.selfLinks);
+  const groupGraph = options.groupGraph ?? graph, grouping = groupTagData(snapshot, groupGraph);
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph),
-    groupReview: groupTagPanel(groupTagData(snapshot, options.groupGraph ?? graph)),
+    groupReview: groupTagPanel(grouping),
     business, addressNames: graph.addressNames, photoFor: options.photoFor });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
   return pageShell({ page: 'triage', title: 'friendship-tag triage', snapshot, sources, reachActions: options.reachActions,
-    timeZone: options.timeZone ?? graph.timeZone, chrome: options.chrome ?? workspaceChrome(snapshot, [],
-      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames }),
+    selectionEditor: connectionTagEditor(true, false, '', 'triage'),
+    timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
+      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
+      groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
     body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,

@@ -7,7 +7,7 @@ import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
 import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
-import { avatarTone, icon } from './workspace-ui.ts';
+import { avatarTone, icon, selectionPanel } from './workspace-ui.ts';
 import { connectionTagEditor } from './connection-tag-editor.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
@@ -741,22 +741,27 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .dismiss{flex:none;display:grid;place-items:center;width:32px;height:32px;margin:-6px -8px 0 0;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);font-size:20px;line-height:1}
 .dismiss:hover{background:#efe8dc;color:var(--fg)}
 .graph-tools,.graph-platforms{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:var(--text-small);line-height:var(--leading-small)}
-.graph-tools{margin:0 0 10px}#connection-search{width:210px;max-width:100%;min-height:34px;font-size:inherit}
+.graph-tools{margin:0 0 var(--space-3)}
+.graph-search{position:relative;flex:1 1 11rem;max-width:19rem}
+.graph-search .ui-icon{position:absolute;top:50%;left:var(--space-3);transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.graph-tools #connection-search{width:100%;min-height:var(--control);padding:var(--space-2) var(--space-3) var(--space-2) 34px;font-size:inherit}
 .graph-platforms{min-width:0}
 .graph-platform{position:relative;cursor:pointer}
 .graph-platform input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
-.graph-platform .chip{min-height:34px;padding:3px 7px;gap:3px}
-.graph-platform input:not(:checked)+.chip{background:transparent;color:var(--muted)}
+.graph-platform .chip{min-height:var(--control);padding:3px 7px;gap:3px;background:var(--accent-soft);border-color:var(--accent-line)}
+.graph-platform input:not(:checked)+.chip{background:var(--surface);border-color:var(--line);color:var(--muted)}
 .graph-platform input:not(:checked)+.chip .source-icon{opacity:.45}
 .graph-platform input:focus-visible+.chip{outline:2px solid currentColor;outline-offset:2px}
-.graph-filters{position:relative;z-index:3}.graph-filters summary{min-height:34px;cursor:pointer}
-.graph-filters-menu{position:absolute;z-index:1;inset-inline-end:0;top:calc(100% + 4px);width:max-content;max-width:min(220px,80vw);display:grid;gap:8px;padding:12px;border:1px solid #e3ddd4;border-radius:8px;background:#fffdf9;box-shadow:0 4px 12px #2b1e151a}
+.graph-filters{position:relative;z-index:3;margin:0}.graph-filters summary{min-height:var(--control);cursor:pointer;list-style:none}
+.graph-filters summary::-webkit-details-marker{display:none}
+.graph-filters-menu{position:absolute;z-index:1;inset-inline-end:0;top:calc(100% + 4px);width:max-content;max-width:min(260px,80vw);display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface);box-shadow:var(--shadow-side)}
 .graph-filters-menu label{display:flex;align-items:center;gap:6px}.graph-filters-menu input{width:auto;min-height:0}
-#connection-count{color:var(--muted);font-size:inherit}#older-note{display:block;margin:0 0 8px;font-size:var(--text-small)}
+#connection-count{margin-inline-start:auto;color:var(--muted);font-size:inherit;font-variant-numeric:tabular-nums}#older-note{display:block;margin:0 0 8px;font-size:var(--text-small)}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
-#connections-map .gn{--page:#fffdf9;--ink:var(--fg);--accent:#a84231;--rule:#e3ddd4;--wash:#faf7f2;padding:0;border:0;font:inherit}
+#connections-map{--map-accent:var(--accent)}
+#connections-map .gn{--page:var(--surface);--ink:var(--text);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
-#connections-map .gn-map{height:clamp(210px,54vh,600px);background:radial-gradient(circle,#fff6ef,#faf7f2 70%)}
+#connections-map .gn-map{height:max(375px,calc(100dvh - 170px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
@@ -777,35 +782,18 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #probable-business-people>summary{min-height:var(--control);align-content:center}
 }
 #connection-ring-summary{padding-inline-start:18px;font-size:var(--text-small)}
-.connection-detail-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
-.connection-detail-header .connection-heading{min-width:0}.graph-icon-button{flex:none}
+.graph-icon-button{flex:none}
 .connection-member-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 #connection-member-count{margin:var(--space-1) 0 0}
 #connection-members{margin:0;padding:0;list-style:none;font-size:var(--text-small)}
 #connection-members li+li{border-top:1px solid var(--line-soft)}
 #connection-members .muted{padding:var(--space-2) 0}
 .source-icon{flex:none;vertical-align:-4px}
-#connection-detail{display:grid;align-content:start;gap:9px}
-#connection-name{margin:0}#connection-summary{margin:0}
-.connection-heading{display:flex;gap:9px;align-items:center;min-width:0}
-.connection-heading>div{min-width:0}
-.connection-heading .ui-avatar{--avatar-size:40px}
-#connection-detail h3{margin-bottom:var(--space-2)}
 #connection-detail .ui-chip:has(.source-icon)::before{content:none}
-#connection-tags{margin:0;color:var(--muted);font-size:var(--text-small);overflow-wrap:anywhere}
-#connection-tags .inherited{border-style:dashed;color:var(--muted)}
 .connection-tag-mark{fill:var(--accent);stroke:var(--surface);stroke-width:1.5;pointer-events:none}
 .connection-member-tagged .gn-member-face{position:relative}
 .connection-member-tagged .gn-member-face::after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;
 border:1.5px solid var(--surface);border-radius:50%;background:var(--accent);pointer-events:none}
-.connection-tag-heading{display:flex;gap:var(--space-2);align-items:center;justify-content:space-between;margin-bottom:var(--space-2)}
-#connection-detail .connection-tag-heading h3{margin:0}
-#connection-edit-tags[aria-expanded="true"]{background:var(--accent-soft)}
-#connection-tag-editor{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
-#connection-tag-editor > p{margin:var(--space-2) 0}
-#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
-#connection-tag-editor .tag-choice:hover{border-color:var(--accent)}
-@media(max-width:899px){#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary{min-height:44px}}
 #connection-content{display:grid;gap:10px;min-width:0}
 #connection-reach-actions:empty{display:none}
 .connection-secondary{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center;min-width:0}
@@ -824,26 +812,26 @@ font-size:var(--text-small);text-decoration:none;text-align:left}
 #connection-unknown h4{font-size:var(--text-small);margin:6px 0 0;color:var(--muted)}
 .connection-chat-list{margin:0;padding:0;list-style:none;font-size:var(--text-small)}
 .connection-chat-list li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;
-padding:5px 0;border-bottom:1px solid #eae4db}
+padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 .connection-chat-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .connection-chat-list :is(small,time){color:var(--muted);font-size:var(--text-caption)}
 [hidden]{display:none!important}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
 @media(max-width:899px){
-#connection-search,.graph-platform .chip,.graph-filters summary,#connection-detail .connection-quiet{min-height:44px;align-content:center}
+.graph-platform .chip,.graph-filters summary,#connection-detail .connection-quiet{min-height:44px;align-content:center}
 .graph-platform .chip{min-width:44px;justify-content:center}
 a.connection-quiet{display:inline-flex;align-items:center}
 .dismiss{width:var(--icon-button);height:var(--icon-button)}
 }
 @media(max-width:600px){
 #connections-map .gn{gap:.35rem}
-#connections-map .gn-map{height:clamp(210px,28vh,240px)}
+#connections-map .gn-map{height:max(260px,calc(100dvh - 316px))}
 }
 @media(max-width:420px){
-#connection-search{flex-basis:100%;width:100%}
+.graph-search{flex-basis:100%;max-width:none}
 .graph-tools{position:relative;z-index:3}.graph-filters{position:static}
 .graph-filters-menu{inset-inline:0;top:100%;max-width:100%}
-#connections-map .gn-controls{position:static;display:flex;justify-content:flex-end}
+#connections-map .gn-controls{right:6px;top:6px}
 }
 #connection-group-details{margin-top:var(--space-2)}`;
 
@@ -871,10 +859,10 @@ function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLin
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
   const badge = (p: Platform) => `<svg class="source-icon" width="18" height="18" viewBox="-10 -10 20 20" aria-hidden="true"><use href="#badge-${p}"/></svg>`;
   return `<section class="panel graph-panel" aria-labelledby="graph-heading"><svg width="0" height="0" aria-hidden="true"><defs>${BADGES}</defs></svg>
-<div class="graph-tools"><input id="connection-search" type="search" list="connection-options" placeholder="Find people or groups" autocomplete="off" aria-label="Find people or groups"><datalist id="connection-options"></datalist>
+<div class="graph-tools"><div class="graph-search">${icon('search')}<input id="connection-search" type="search" list="connection-options" placeholder="Find people or groups" autocomplete="off" aria-label="Find people or groups"><datalist id="connection-options"></datalist></div>
 <div class="graph-platforms" role="group" aria-label="Platforms">
 ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><input type="checkbox" data-platform-filter value="${p}" aria-label="${PLATFORMS[p]}" checked><span class="chip">${badge(p)}<span>0</span></span></label>`).join('')}</div>
-<details class="graph-filters"><summary class="chip">Filters</summary><div class="graph-filters-menu">
+<details class="graph-filters"><summary class="ui-button">${icon('filter')}Filters</summary><div class="graph-filters-menu">
 <label><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
 <label title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
 <label><input type="checkbox" data-line-filter value="direct" checked>Show lines for one-to-one chats</label>
@@ -885,24 +873,22 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <button type="button" id="connection-group-details" class="ui-button" hidden>Group details</button>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
 <div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></details>
-<div id="connection-detail" data-workspace-inspector hidden>
-<button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>
-<div class="connection-detail-header"><div class="connection-heading"><span id="connection-avatar"></span><div><h2 id="connection-name" tabindex="-1"></h2>
-<p id="connection-summary"></p></div></div>
-<button type="button" id="connection-clear" data-close class="ui-icon-button ui-ghost" aria-label="Clear selection" title="Clear selection">${icon('x')}</button></div>
-<div id="connection-reach-actions" class="app-methods"></div>
+${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId: 'connection-avatar', summaryId: 'connection-summary',
+    closeId: 'connection-clear', closeLabel: 'Clear selection',
+    before: '<button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>',
+    body: `<div id="connection-reach-actions" class="app-methods"></div>
 <p id="connection-action-status" role="status"></p>
 ${connectionTagEditor(sheet, storeBacked, reviewLink)}
-<section aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading">Where you talk</h3>
+<section class="app-platform-section" aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading">Where you talk</h3>
 <div id="connection-platforms" class="app-platforms ui-chip-list"></div></section>
 <div id="connection-content">
-<section id="connection-chat-section" aria-labelledby="connection-chats-heading" hidden><h3 id="connection-chats-heading">Chats</h3>
+<section class="app-chats" id="connection-chat-section" aria-labelledby="connection-chats-heading" hidden><h3 id="connection-chats-heading">Chats</h3>
 <ul id="connection-chats" class="connection-chat-list" aria-label="Dated chats"></ul>
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
-<section id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
+<section class="app-members" id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
 <div class="connection-member-heading"><h3 id="connection-members-heading">Members</h3>
-${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.html" hidden>Tag members</a>' : ''}</div>
+${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.html" hidden>Tag group</a>' : ''}</div>
 <p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
@@ -912,7 +898,7 @@ ${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.
 <details id="connection-person-tools" hidden><summary class="connection-quiet">Same person as</summary>
 <div class="connection-secondary">${connectionPicker('connection-same', 'Same person as')}
 <button type="button" id="connection-separate" class="chip" hidden>Separate again</button></div>
-<p id="combine-note" class="muted" role="status" hidden></p></details></div></div>
+<p id="combine-note" class="muted" role="status" hidden></p></details></div>` })}
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
 <details id="hidden-people" class="notice"><summary>Hidden and businesses</summary><h3>Hidden from chart (<span id="hidden-count">0</span>)</h3><ul id="hidden-list"></ul>
 <p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>

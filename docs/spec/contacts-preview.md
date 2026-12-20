@@ -137,7 +137,8 @@ contact. No name joins or content.
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
 **Your connections**: one date, **Data sources** link. Wrapping toolbar: search,
-source counts, filters. Zoom overlays chart. Sidebar: recency or details.
+source icons with counts, **Filters**, and the number shown. Zoom and fit overlay
+the chart. Sidebar: recency or details.
 Business counts agree.
 
 Use icon-only buttons with tooltips and accessible names for actions with
@@ -163,9 +164,14 @@ people through **Link to a saved contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-Details: portrait, name, badges, tags, activity; chats newest first, undated last.
-UTC fallback preserves rings. Collapsed caveats; group Back. Name-only links
-navigate; selection cancels stale fills.
+Home, Connections, People and Tag use the same details panel. It is an aside
+on wide screens and a sheet on smaller screens. The panel shows a portrait,
+name, last contact, eligible contact actions, tags, and chats. Group details
+show last group activity and listed members instead of counting group chats as
+direct contact. **Tag group** uses the existing group review when eligible.
+Home and People keep tag edits as local drafts for review in Tag. The chart
+continues to show chats newest first, undated last, with collapsed data notes.
+UTC fallback preserves rings; selection cancels stale fills.
 **Same person as** searches names, sources, emails, phones. Confirm a local
 Sheet link; **Not combined** explains why not. Undo with **Undo** or **Separate again**.
 
