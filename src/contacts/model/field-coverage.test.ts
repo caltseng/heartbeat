@@ -392,7 +392,8 @@ test('Messages roster and Details identities join Sheet and GroupMe and show onl
   assert.equal([...graph.messagesRoster.values()].filter(member => member.nodeId === ed.id).length, 2,
     'the roster and Details keys reference one person');
   assert.ok(!graph.nodes.some(node => node.sheetContactKey === owner.sourceKey || node.label === 'Owner Fixture'));
-  const activity = workspaceActivity({ snapshot, observations, graph, muse, timeZone: 'UTC', suggestions: [] });
+  const activityGraph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', muse, exactIdentitiesOnly: true });
+  const activity = workspaceActivity({ snapshot, observations, graph, activityGraph, timeZone: 'UTC', suggestions: [] });
   const member = activity.reachOut.candidates.flatMap(candidate => candidate.members).find(person => person.id === cy.sourceKey);
   assert.deepEqual(reachOutActivity(member, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
     { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' } });
