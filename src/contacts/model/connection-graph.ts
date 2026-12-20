@@ -149,9 +149,10 @@ function collectMuseEntries(context: ConnectionContext) {
     let selfMatched = false;
     source.records.forEach((row, index) => {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
+      const groupReviewKey = kind === 'group' ? row.nativeLocalGroupKey ??
+        (row.reportedChatId && !row.reportedChatId.startsWith('local-') ? hashJSON([platform, row.reportedChatId]) : null) : null;
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
-        ...(kind === 'group' && row.reportedChatId && !row.reportedChatId.startsWith('local-') &&
-          { groupReviewKey: hashJSON([platform, row.reportedChatId]) }),
+        ...(groupReviewKey && { groupReviewKey }),
         ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
@@ -403,7 +404,7 @@ function collectTextEntries(context: ConnectionContext) {
       ...(group && !members.linked.length ? { membersKnown: false as const } : {}),
       ...(group ? { memberDatesUnknown: true as const } : {}),
       // The count of observed but unlinked members is kept even when none link, so the chart still shows participants.
-      ...(members && (members.linked.length || members.unlinked) ? { unlinkedMembers: members.unlinked } : {}),
+      ...(members && (members.linked.length || members.unlinked !== null) ? { unlinkedMembers: members.unlinked } : {}),
       ...(shown ? { initials: shown.initials } : {}),
       ...(group && !shown ? { unresolved: true as const } : {}), latest: latestDay,
       ...(unlinked ? { unattributed: true as const } : {}),

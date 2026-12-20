@@ -1,4 +1,4 @@
-import { readPrivateJSON, requireValue } from '../core/lib.ts';
+import { hashJSON, readPrivateJSON, requireValue } from '../core/lib.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import type { MuseRecency } from './messages-observations.ts';
 
@@ -13,7 +13,8 @@ const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified',
 type Platform = MuseRecency['source'] | 'groupme';
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
 export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
-  records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto })[];
+  records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
+    nativeLocalGroupKey?: string })[];
   avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
@@ -221,6 +222,9 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       ...(input.limitations.includes('self_unidentified') ? {} : { selfOmitted: true as const }),
       records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: graphChatId(chat.reportedChatId),
         participants: chat.participants.map(member => ({ ...member })), reportedLatestSentAt: chat.reportedLatestSentAt,
+        // Protected export folder IDs survive imports; overlap aliases below the projection boundary do not.
+        ...(isGroup(chat.chatType) && /^local-[a-f0-9]{32}$/.test(chat.reportedChatId) && !peerIds.has(chat.reportedChatId) &&
+          { nativeLocalGroupKey: hashJSON([input.source, input.profile, input.accountId, chat.reportedChatId]) }),
         ...(chat.directEvents && { directEvents: chat.directEvents }),
         ...(chat.groupName && { groupName: chat.groupName }),
         ...(chat.groupPhoto && { groupPhoto: input.photos?.get(chat.groupPhoto) }),

@@ -44,7 +44,7 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
         // Keep an existing local draft exportable even if this member has since linked to the Sheet.
         if (!person.owner) for (const chartId of chartIds) chart.set(chartId, { ...person, id: chartId, node });
       }
-      const known = chat.membersKnown !== false && chat.unlinkedMembers !== null;
+      const known = chat.unlinkedMembers !== null && (chat.membersKnown !== false || chat.unlinkedMembers !== undefined);
       const key = chat.groupReviewKey && groupCounts.get(chat.groupReviewKey) === 1 ? chat.groupReviewKey : null;
       return { id: chat.id, route: key ?? hashJSON([snapshot.inputDigest, chat.id, chat.platform, chat.label, [...members.keys()]]),
         name: chat.label, platform: PLATFORMS[chat.platform],

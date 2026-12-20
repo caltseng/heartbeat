@@ -25,6 +25,7 @@ import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFr
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
+import { mergeNativeMeta, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import crypto from 'node:crypto';
@@ -2125,6 +2126,37 @@ test('group review uses exact membership evidence and preserves observed calenda
   assert.ok(messenger.members[0].id);
 });
 
+test('group review distinguishes captured counts from missing rosters and native IDs from overlap aliases', () => {
+  const snapshot = project(sheet());
+  const localId = 'local-' + hash('fixture native thread').slice(0, 32);
+  const record: NativeMetaInput['records'][number] = { chatType: 'group', reportedChatId: localId,
+    participants: [{ id: '100011', name: 'Native Fixture' }], reportedLatestSentAt: now };
+  const native: NativeMetaInput = { source: 'messenger', profile: 'messenger-secure-storage-v1', profileStatus: 'canary-passed',
+    runId: '0'.repeat(36), accountId: 'owner-fixture', archiveSha256: 'a'.repeat(64), retrievedAt: now, builtAt: now,
+    expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'fixture', limitations: [], gaps: ['Partial fixture'],
+    inputDigest: 'b'.repeat(64), records: [record] };
+  const projectGroups = (input: NativeMetaInput, muse: MuseRecency[] = []) =>
+    connectionModel({ contacts: snapshot.contacts, muse: mergeNativeMeta(muse, [input]).graph,
+      observations: { messages: [], groupThreads: [{ threadUiId: 'known', groupName: 'Captured Circle' },
+        { threadUiId: 'unknown', groupName: 'Uncaptured Circle' }],
+      threads: [{ threadUiId: 'known', kind: 'group', incremental: true,
+        participants: [{ key: 'one', phones: [], isSelf: false }, { key: 'two', phones: [], isSelf: false }] },
+      { threadUiId: 'unknown', kind: 'group', incremental: true, participants: null }] } });
+  const graph = projectGroups(native);
+  const groups = groupTagData(snapshot, graph)?.groups ?? [];
+  assert.equal(groups.find(g => g.name === 'Captured Circle')?.count, 2);
+  assert.equal(groups.find(g => g.name === 'Uncaptured Circle')?.count, null);
+  const key = graph.chats.find(chat => chat.platform === 'messenger')?.groupReviewKey;
+  assert.ok(key);
+  const refreshed = projectGroups({ ...native, retrievedAt: '2026-12-02T12:00:00.000Z',
+    records: [{ ...record, participants: [...record.participants, { id: '100012', name: 'Later Native Fixture' }] }] });
+  assert.equal(refreshed.chats.find(chat => chat.platform === 'messenger')?.groupReviewKey, key);
+  const overlap = projectGroups(native, [{ source: 'messenger', retrievedAt: now,
+    records: [{ ...record, participants: [{ id: '100013', name: 'Separate Fixture' }], nativeEvidenceVerified: false }] }]);
+  assert.deepEqual(overlap.chats.filter(chat => chat.platform === 'messenger').map(chat => chat.groupReviewKey),
+    [undefined, undefined], 'an overlap alias and an unproven Muse local ID cannot own a rule');
+});
+
 test('browser group tagging reviews exceptions, applies and undoes together, and offers later members explicitly', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -2147,8 +2179,10 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
       participants: later ? [newcomer, { id: null, name: 'late@example.invalid' }, ...[...roster].reverse().map(member =>
         member === exception ? participant(member.id, 'skip@example.invalid') : member)] : roster };
     const other = { ...circle, reportedChatId: 'other', groupName: 'Other Circle', participants: [owner, exception] };
-    const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: [],
-      records: later ? [other, circle] : [circle, other] }];
+    const partial = { ...circle, reportedChatId: 'partial', groupName: 'Partial Circle',
+      participants: [owner, { id: null, name: 'River Fixture' }] };
+    const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: later ? '2026-12-02T12:00:00.000Z' : now,
+      selfIds: [owner.id], gaps: [], records: later ? [other, circle, partial] : [circle, other, partial] }];
     return connectionModel({ contacts: snapshot.contacts, muse, timeZone: 'UTC', observations: later ? {
       messages: [], groupThreads: [{ threadUiId: 'group-thread', groupName: 'Messages Circle' }],
       threads: [{ threadUiId: 'group-thread', kind: 'group',
@@ -2170,7 +2204,8 @@ let phase=0,download;const checks={};
 frame.onload=async()=>{
  const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
  const draft=()=>win.heartbeatFriendshipTagChanges(),dialog=$('tag-group-dialog');
- const circle=()=>[...$('tag-group-list').children].find(li=>li.querySelector('strong')?.textContent==='Fixture Circle');
+ const groupRow=name=>[...$('tag-group-list').children].find(li=>li.querySelector('strong')?.textContent===name);
+ const circle=()=>groupRow('Fixture Circle');
  const choice=text=>[...$('tag-group-choices').children].find(b=>b.textContent===text);
  const member=text=>[...$('tag-group-members').querySelectorAll('label')].find(el=>el.textContent.startsWith(text))?.firstElementChild;
  const settle=()=>new Promise(resolve=>win.setTimeout(resolve,10));
@@ -2218,26 +2253,35 @@ frame.onload=async()=>{
    $('tag-undo').click();
    checks.undone=draft().changes.length===0&&!draft().groupTagging&&$('tag-undo').disabled;
    select();
+   search.value='';search.dispatchEvent(new win.Event('input'));
+   groupRow('Partial Circle').querySelector('button').click();
+   choice('Neighbors').click();
+   checks.captureOnlySelected=member('River Fixture').checked;
+   $('tag-group-apply').click();
    let blob;
    win.URL.createObjectURL=value=>{blob=value;return 'blob:fixture';};
    win.HTMLAnchorElement.prototype.click=function(){};
    $('tag-download-private').click();
    download=await blob.text();
-   checks.download=sameRows(JSON.parse(download).changes)&&JSON.parse(download).groupTagging.rules.length===2;
+   const exported=JSON.parse(download);
+   checks.download=sameRows(exported.changes)&&exported.groupTagging.rules.length===3&&
+     exported.groupTagging.chartTags.some(([,tags])=>tags.join()==='Neighbors');
    phase=2;frame.src='rebuilt.html';return;
  }
  win.localStorage.clear();
  win.heartbeatLoadFriendshipTagChanges(download);
  $('tag-groups').open=true;await settle();
  const prompt=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: Community A');
- checks.notAutomatic=draft().groupTagging.chartTags.length===1&&!!prompt&&
+ checks.notAutomatic=draft().groupTagging.chartTags.length===2&&!!prompt&&
    !draft().changes.some(row=>row.contactId==='contact-later');
  checks.chartDraftSurvivesJoin=JSON.stringify(draft().groupTagging.chartTags)===JSON.stringify(JSON.parse(download).groupTagging.chartTags);
+ checks.unmatchedDraftRetained=$('tag-pending-list').textContent.includes('Unmatched chart draft: Neighbors')&&
+   $('tag-pending-list').textContent.includes('Chart Fixture: Community A, Neighbors');
  prompt.click();
  checks.newMemberOnly=member('New Fixture').checked&&member('Late Fixture').checked&&!member('Skip Fixture').checked&&!member('Ben Fixture').checked&&
    !member('Skip Fixture').parentElement.textContent.includes('Chart only');
  $('tag-group-apply').click();
- checks.explicitAcceptance=draft().groupTagging.chartTags.length===2&&
+ checks.explicitAcceptance=draft().groupTagging.chartTags.length===3&&
    draft().groupTagging.chartTags.some(([,tags])=>tags.join()==='Community A')&&
    draft().changes.some(row=>row.contactId==='contact-later'&&row.after.join()==='Community A');
  phase=3;frame.src='rebuilt-dashboard.html';

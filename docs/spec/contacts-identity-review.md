@@ -225,12 +225,12 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
 - **Tag several at once** enables checkboxes and page-local Shift-click ranges.
   **Apply to N** adds tags and optional Christian or Business changes to
   selected cards only, in one undoable step. **Clear** or leaving mode deselects all.
-- **Groups** shows platform, member count and latest activity.
-  **Tag members** here or in Connections lets you pick tags, uncheck exceptions,
-  apply, and undo together. Excludes you, businesses, already-tagged people,
-  unidentified members and unfinished reviews. Verified links draft for Sheet sync;
-  chart-only tags travel in downloads. Stable rosters offer tags to newcomers
-  without reselecting exceptions or applying tags automatically.
+- **Groups** shows platform, observed count and latest activity.
+  **Tag members** here or in Connections reviews exceptions before one undoable
+  apply. Excludes you, businesses, existing tags, unidentified members and
+  unfinished reviews. Verified links draft for Sheet sync. Chart drafts stay
+  downloadable even when unmatched. Stable groups offer tags to newcomers,
+  never automatically or to previous exceptions.
 - **Done** (D on cards, Enter/Space in Quick tag) finalizes choices and advances.
   No tags means reviewed without a Sheet write. **Skip** defers; **Done**
   allows reopening. Undo restores the card, not Sheet cells.

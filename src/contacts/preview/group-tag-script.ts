@@ -150,7 +150,7 @@ notice.textContent=message;status(message);render();refresh();showUndo(total+' '
 }
 function exportGroupTagging(settings){
 const state=read().state;
-const chartTags=state.chartTags.filter(([id])=>chartPeople.has(id)&&!chartBusiness(chartPeople.get(id),settings));
+const chartTags=state.chartTags.filter(([id])=>!chartPeople.has(id)||!chartBusiness(chartPeople.get(id),settings));
 return chartTags.length||state.rules.length?{chartTags,rules:state.rules}:undefined;}
 function importGroupTagging(incoming){
 const previous=read(),settings=preferences.read();
@@ -158,7 +158,7 @@ const chartTags=new Map(previous.state.chartTags),rules=new Map(previous.state.r
 let loaded=0,kept=0;
 for(const [id,tags] of incoming.chartTags){
 const m=chartPeople.get(id);
-if(!m||chartBusiness(m,settings)||chartTags.has(id)){kept++;continue;}
+if((m&&chartBusiness(m,settings))||chartTags.has(id)){kept++;continue;}
 chartTags.set(id,tags);loaded++;}
 const currentGroups=new Set(groups.map(g=>g.key));
 for(const row of incoming.rules){
@@ -190,7 +190,8 @@ return {refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,renderDra
 try{const state=exportGroupTagging(preferences.read());
 for(const [id,tags] of state?.chartTags??[]){
 const item=document.createElement('li');
-item.textContent=chartPeople.get(id).name+': '+describe(tags)+' (chart only; not sent to the Sheet)';
+const person=chartPeople.get(id);
+item.textContent=(person?.name??'Unmatched chart draft')+': '+describe(tags)+' (chart only; not sent to the Sheet)';
 list.append(item);}
 return !!state;}
 catch{notice.textContent='Saved group drafts or business choices could not be read.';return false;}}};
