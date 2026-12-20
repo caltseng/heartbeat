@@ -2090,7 +2090,7 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
       ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: id === 'd' || id === 'e' ? 'fixture-home' : null,
         interval: null, isSelf: 0 })),
     households: [{ id: 'fixture-home', label: 'Fixture home', interval: null }], methods: [], tags: [], sources: [],
-    direct: [{ personId: 'd', platform: 'gmail', accountId: 'fixture-account', importId: 'synthetic-gmail', lastDay: now.slice(0, 10),
+    direct: [{ personId: 'd', platform: 'messenger', accountId: 'fixture-account', importId: 'synthetic-messenger', lastDay: now.slice(0, 10),
       latestDay: now.slice(0, 10), days: 1, medianGap: null, observedAt: now, latestObservedAt: now, coverage: 'partial' }],
     catalogue: ['Alpha', 'Beta'].map<DashboardProjection['catalogue'][number]>((label, i) =>
       ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
