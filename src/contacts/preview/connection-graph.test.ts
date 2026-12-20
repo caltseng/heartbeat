@@ -2858,6 +2858,39 @@ test('Link people confirms a short nickname across entries not pinned in the app
     [[sourceKey, ['gmail', 'groupme', 'instagram', 'messenger']]]);
 });
 
+test('Connections explains a same-name choice when it shares the Sheet contact edit key', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const { folder, base, full, nickname, sourceKey, snapshot, build } = sheetNicknameFixture(t, 'Will');
+  const graph = build(base);
+  const anchor = graph.nodes.find(node => node.sheetContactKey === sourceKey);
+  const namesakes = graph.nodes.filter(node => node.label === nickname);
+  assert.ok(anchor);
+  assert.equal(namesakes.length, 2);
+  const nodes = graph.nodes.map(node => node === anchor || namesakes.includes(node)
+    ? { ...node, label: full, editLabel: undefined, editKey: undefined }
+    : node);
+  const page = path.join(folder, 'same-name.html');
+  fs.writeFileSync(page, renderDashboard({ graph: { ...graph, nodes }, snapshot, observations: null, suggestions: [] }));
+  runChecks(path.join(folder, 'same-name-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+const node=id=>doc.querySelector('[data-network-node="'+id+'"]');
+const anchor=${JSON.stringify(anchor.id)},namesakes=${JSON.stringify(namesakes.map(person => person.id))};
+node(anchor).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+doc.getElementById('connection-person-tools').open=true;
+const input=doc.getElementById('connection-same'),disabled=input.disabled;
+// Exercise the choice handler directly without removing the ambiguous-source UI guard.
+input.value=${JSON.stringify(full)};input.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+namesakes[0]+'"]').click();
+const note=doc.getElementById('combine-note');
+finishBrowserCheck({disabled,explained:!note.hidden&&note.textContent==='Not combined: more than one person has that name.',
+  unchanged:[anchor,...namesakes].every(id=>node(id))&&doc.getElementById('connection-separate').hidden});
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);`);
+});
+
 test('Connections joins all copies of a confirmed Sheet nickname and separates them again', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

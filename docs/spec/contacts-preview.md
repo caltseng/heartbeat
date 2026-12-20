@@ -167,7 +167,8 @@ Details: one portrait, name, badges, tags, activity; newest chats first,
 undated last. UTC fallback never changes rings. Caveats collapsed; Back for groups.
 Name-only links only navigate; selection cancels stale fills.
 **Same person as** searches names, sources, emails and phones. Confirm to join
-both names to a Sheet contact locally. **Undo** or **Separate again** restores entries.
+both names to a Sheet contact locally. If the choice can't be saved as a distinct
+link, **Not combined** explains why. **Undo** or **Separate again** restores entries.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
