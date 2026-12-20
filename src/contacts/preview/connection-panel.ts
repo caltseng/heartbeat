@@ -622,16 +622,21 @@ search.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isCompo
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);if(save()){filter();notifyIdentities();}});
+function notCombined(reason){
+combineNote.textContent='Not combined: '+reason+'.';combineNote.hidden=false;}
 function applySamePerson(id){
 if(!refreshChartEdits())return;
 const n=selectedPerson(),T=byId.get(id);
-if(!n||!T||n.id===T.id||absorbed.has(T.id)||hiddenNow(T))return;
+if(!n||!T||n.id===T.id||absorbed.has(T.id)||hiddenNow(T))return notCombined('that choice is no longer available');
 let a=editTag(n),pick=editTag(T);
 const {people,target,why}=combineGroup(a,pick);
-if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
-if(!people)return;
+if(why)return notCombined(why);
+if(!people)return notCombined('that choice is no longer available');
+if(tag(n.label)===tag(T.label)&&people.some(person=>person!==n&&person!==T))
+return notCombined('more than one person has that name');
 if(editTag(target)===a)[a,pick]=[pick,a];
-const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
+const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];
+if(a===t)return notCombined(a===pick?'more than one person has that name':'that choice points back to this person');
 const original=edits.combine;
 const before=combineRows(original);
 edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
@@ -907,7 +912,7 @@ ${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.
 <details id="connection-person-tools" hidden><summary class="connection-quiet">Same person as</summary>
 <div class="connection-secondary">${connectionPicker('connection-same', 'Same person as')}
 <button type="button" id="connection-separate" class="chip" hidden>Separate again</button></div>
-<p id="combine-note" class="muted" hidden></p></details></div></div>
+<p id="combine-note" class="muted" role="status" hidden></p></details></div></div>
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
 <details id="hidden-people" class="notice"><summary>Hidden and businesses</summary><h3>Hidden from chart (<span id="hidden-count">0</span>)</h3><ul id="hidden-list"></ul>
 <p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
