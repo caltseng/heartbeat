@@ -312,36 +312,35 @@ locations (`protection_git_worktree`). Sync, access, encryption and unavailable 
 are informational. Unparsed shards fail `native_meta_canary_failed` with `run-failure.json`.
 On `protected_staging_residue`, purge the named `.staging-*` directory.
 
-`<outputRoot>\run` holds `native-meta-<platform>.json` and `run-receipt.json`. Instagram/Messenger
-chats are direct with two distinct participants, exactly one owner (request ID or exact name),
-and no group signal. Instagram also checks the title; Messenger ignores titles and matches
-approved names to participants and senders exactly after NFC normalization and trimming.
-Three distinct participants or an explicit group marker means shared-only; otherwise unknown.
-GroupMe DMs require owner/peer IDs. Direct evidence keeps verified timestamps and direction, not
-content, sender identity or titles. IDs are native or opaque hashes; coverage is partial.
+`<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
+Instagram/Messenger direct chats require two distinct participants, one owner (request ID
+or exact name), no group signal. Instagram checks titles; Messenger ignores them and
+matches approved participant/sender names exactly after NFC normalization and trimming.
+Three distinct participants or an explicit group marker: shared-only. Otherwise unknown.
+GroupMe DMs require owner/peer IDs. Direct evidence retains verified timestamps/direction,
+not content, sender identities or titles. Native or hashed IDs; partial coverage.
 Reproject older imports.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
 activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
-With explicit owner approval, add `profile_photos` to `allowedFields`: cache
-thread-level images from the same archive thread (not message media) and bounded
-GroupMe roster/DM avatars from `i.groupme.com` without credentials or redirects.
-Originals stay unchanged. The receipt counts saved/missing by source; the private
-preview lists people still missing portraits. Instagram DM `thread_path` usernames
-aren't photos; no supported partner-photo route. Messenger secure-storage exports
-may lack group images and don't supply member photos. Owners can separately request
-the [Facebook friends route](../privacy.md#owner-requested-one-round-facebook-profile-pictures);
-no scraping or access bypass.
+Owner-approved `allowedFields: profile_photos` caches same-thread archive images (not
+message media) and bounded GroupMe CDN photos without credentials or redirects. Originals
+stay unchanged. Receipts count saved/missing by source; private previews list missing
+portraits. Instagram DM `thread_path` usernames aren't photos; no supported partner-photo
+route. Messenger secure-storage may lack group images and has no member photos.
+Owners can separately request [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures);
+no scraping or bypass.
 
 ## GroupMe (candidate)
 
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
-projects IDs, times, roles, mute state and user-ID names (account name, latest
-nickname, then latest sender name). It keeps validated, credential-free HTTPS
-member/DM avatar URLs for profile photos; text and attachments are
-excluded. Original ZIPs stay local unless the owner deletes them. Only the
-[protected run](#protected-native-meta-run) imports
-it; old ID-only projections need fresh retrieval. Groups over 256 members omit members.
-People-links `{"source":"groupme","userId":"<id>"}` binds a reviewed ID; names never bind.
+keeps IDs, times, roles, mute state and names (account name, latest nickname, latest sender name).
+Member, DM, message and group image URLs require safe HTTPS; only `i.groupme.com` HTTP
+upgrades. Rejected fields become null; slim reports and receipts count rejections, not blanks.
+Group names label nodes, not evidence; missing/invalid names fall back to members.
+Opt-in CDN group photos use remaining download capacity and outrank member composites.
+No group descriptions, text or attachments. Original ZIPs stay local. Only the
+[protected run](#protected-native-meta-run) imports; ID-only projections need fresh retrieval.
+Groups over 256 omit members. People-links `{"source":"groupme","userId":"<id>"}` binds reviewed IDs, never names.

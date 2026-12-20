@@ -17,10 +17,12 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:6px 0 14px}
 .tag{display:inline-flex;align-items:center;gap:2px;border:1px solid #e3ddd4;border-radius:20px;padding:3px 10px;background:#f4f0e9;font-size:var(--text-small);line-height:var(--leading-small);overflow-wrap:anywhere}
 .tag button{border:0;background:transparent;min-width:28px;min-height:28px;border-radius:50%;font-size:var(--text-small)}
-.tag.inherited{border-style:dashed;background:#fffdf9}.tag.inherited small{opacity:.75}.tag-choice.inherited{border-style:dashed}
+.tag.inherited small{opacity:.75}
 .tag-choices{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}fieldset.tag-fieldset{border:0;padding:0;margin:0;min-width:0}
 .tag-choice{border:1px solid #e3ddd4;border-radius:20px;padding:6px 12px;min-height:36px;background:#fffdf9;font-size:var(--text-small);overflow-wrap:anywhere}
-.tag-choice[aria-pressed="true"]{background:#e9eee7;border-color:#9bb5a3;font-weight:650}
+.tag-choice[aria-pressed="true"],.tag-choice.inherited,.tag.inherited{background:#e9eee7;border-color:#9bb5a3}
+.tag-choice[aria-pressed="true"],.tag-choice.inherited{font-weight:650}
+.tag.inherited,.tag-choice.inherited{border-style:dashed}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}.tag-row input{flex:1;min-width:160px;width:auto}
 .tag-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .tag-button{border:1px solid #ded8ce;border-radius:9px;padding:9px 14px;min-height:44px;background:#fffdf9;font-size:var(--text-small)}
@@ -124,8 +126,8 @@ ${storeBacked ? '' :
 <p id="tag-order" class="muted">${escape(order)}</p>
 <p class="muted">Choices are local drafts, not Sheet edits. Snapshot retrieved ${escape(snapshot.sheet.retrievedAt ?? 'at an unknown time')}.</p>${catalogue?.relationships.length ? `
 <p id="tag-inheritance" class="muted">Some tags imply others: ${escape(catalogue.relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
-Implied tags are shown as inherited (dashed) and come from your tag catalogue on every rebuild. They are never written to the Sheet or
-your drafts; choose an inherited tag to keep it explicitly, even without the tag it comes from.</p>` : ''}
+Inherited tags light up with a dashed border and show which tags they come from. They are not saved unless you select them explicitly.
+Selecting an inherited tag keeps it even if you later remove the tag it comes from.</p>` : ''}
 ${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-entered, and private.</p>'}
 <div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3><small id="tag-contact-detail" class="source-id"></small>
 <div class="label">In the Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the Sheet snapshot"></ul>
