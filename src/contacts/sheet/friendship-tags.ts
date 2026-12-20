@@ -112,11 +112,17 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
   requireValue(changesBytes.length <= MAX_BYTES, 'Tag changes exceed the 10 MB limit.');
   const value = decodeJSON(changesBytes, 'Friendship tag changes');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'spreadsheetId', 'selectedTab', 'idColumn', 'sheetInputDigest', 'lastEditedAt',
-    'changes'], 'Friendship tag changes');
+    'changes', 'completedContactIds'], 'Friendship tag changes');
   requireValue([1, 2, 3].includes(value.schemaVersion) && value.kind === CHANGES_KIND && isDigest(value.sheetInputDigest),
     'Invalid friendship tag changes.');
   requireSameTarget(value, table, 'Tag changes');
   const changes = array(value.changes, 'Friendship tag changes');
+  if (value.completedContactIds !== undefined) {
+    const completed = array(value.completedContactIds, 'Completed reviews').map(id => text(id, 'Reviewed Contact ID'));
+    requireValue(table.idColumn === 'Contact ID' && completed.length <= MAX_CHANGES &&
+      new Set(completed).size === completed.length, 'Invalid completed contact reviews.');
+    requireValue(changes.length || !completed.length, 'Completed reviews have no Sheet changes to apply.');
+  }
   requireValue(changes.length > 0 && changes.length <= MAX_CHANGES, `Expected 1-${MAX_CHANGES} tag changes.`);
   const seen = new Set<string>();
   let hasStatus = false;

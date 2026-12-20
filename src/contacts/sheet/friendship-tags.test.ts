@@ -5,12 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runBrowserChecks, cli, tempFolder } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
+import { resolvePeriod } from '../core/period.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
   friendshipTagKey, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
+import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
@@ -22,6 +24,7 @@ import { validateFriendshipTagCatalogue, validateFriendshipTagProposals, parseFr
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import crypto from 'node:crypto';
 
 
@@ -214,6 +217,13 @@ test('tag plans locate cells by stable ID, plan a missing column and report thre
   assert.throws(() => friendshipTagReadback(edited, 'c'.repeat(64), encode(applied)), /write value does not match/);
 });
 
+test('tag plans ignore completed reviews and leave a completion-only handoff unwritten', () => {
+  const value = sheet(), bytes = encode(value), completion = { completedContactIds: ['contact-a', 'contact-b'] };
+  const plan = planFriendshipTags(changes(value, [{ contactId: 'contact-b', before: [], after: ['Work'] }], completion), bytes);
+  assert.deepEqual(plan.updates.map(update => update.contactId), ['contact-b']);
+  assert.throws(() => planFriendshipTags(changes(value, [], completion), bytes), /no Sheet changes to apply/);
+});
+
 test('tag changes reject stale targets, conflicts, duplicate or unknown IDs and invalid columns', () => {
   const value = sheet(['["College"]', '', '', '']), bytes = encode(value);
   const rejects = (input: Buffer, code: string) => assert.throws(() => planFriendshipTags(input, bytes),
@@ -375,6 +385,8 @@ frame.onload=async()=>{
  const select=value=>{$('quick-round').value=value;$('quick-round').dispatchEvent(new win.Event('change'));};
  const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
  const draft=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id);
+ const localTags=id=>JSON.parse(storage.getItem('heartbeat.friendshipTagDraft.v1:'+
+   JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id])))?.tags;
  const pick=id=>{
    const card=$('tag-page').querySelector('[data-contact-id="'+id+'"] .tag-pick');
    if(!card)throw new Error('Expected triage card for '+id+' in phase '+phase+
@@ -428,37 +440,33 @@ frame.onload=async()=>{
    const id='fixture-8';
    key('1');
    checks.liveSheetMode=$('quick-sheet-mode').getAttribute('role')==='status'&&
-     $('quick-sheet-mode').textContent.includes('helper terminal')&&$('quick-message').textContent.includes('queued');
-   let first={[id]:bridge.pending(200).keys[id]};
+     $('quick-sheet-mode').textContent.includes('helper terminal')&&$('quick-message').textContent.includes('Choose Done')&&
+     !bridge.pending(200)?.keys[id];
+   click('quick-done');
+   const first={[id]:bridge.pending(200).keys[id]};
    checks.sendsOnlyAfterMarker=bridge.begin(first);
    bridge.settle([{contactId:id,state:'retry',notWritten:true,message:'Receipt could not be saved.'}],first);
-   key('z');checks.knownNoWriteAllowsUndo=draft(id)===undefined;
-   key('1');first={[id]:bridge.pending(200).keys[id]};bridge.begin(first);
-   bridge.status([id],'saving','Saving');
-   click('quick-business');key('b');
-   checks.businessWaitsForWrite=name()==='Extra 08'&&$('quick-message').textContent.includes('Wait for Sheet read-back');
-   bridge.settle([{contactId:id,state:'retry',message:'Could not read back.'}],first);
-   bridge.status([id],'pending','Helper not running');
-   key('z');
-   checks.retryPreservesDraft=$('quick-message').textContent.includes('Wait for Sheet read-back')&&
-     bridge.pending(200)?.keys[id]===first[id];
-   bridge.begin(first,[id]);bridge.settle([{contactId:id,state:'saved'}],first);
-   key('c');key('Enter');click('quick-stop');
+   click('tag-toast-undo');key('z');
+   checks.knownNoWriteAllowsUndo=name()==='Extra 08'&&localTags(id)===undefined;
+   key('1');key('c');key('Enter');click('quick-stop');
    const eligible=bridge.pending(200),beforeSave=notified;
    const changes=eligible.body.changes;
    checks.roundSaveUsesSharedStore=$('quick-save').textContent==='Queue Sheet changes'&&changes.some(row=>row.contactId===id&&row.christianStatus.after===true);
    click('quick-save');checks.saveNotifiesSameBridge=notified===beforeSave+1;
    bridge.begin({[id]:eligible.keys[id]});bridge.status([id],'saving','Saving');
    checks.recapSaving=$('quick-save').disabled&&$('quick-sync-cards').textContent.includes('Extra 08: Saving');
-   click('quick-undo');click('quick-undo');
+   click('quick-undo');
    checks.undoWaitsForReadback=$('quick-message').textContent.includes('Wait for Sheet read-back');
-   key('Enter');click('quick-stop');
+   bridge.settle([{contactId:id,state:'retry',message:'Could not read back.'}],eligible.keys);
+   const retry=bridge.pending(200);
+   checks.retryPreservesDraft=retry.keys[id]===eligible.keys[id]&&retry.body.changes.some(row=>row.contactId===id&&row.verifyOnly);
+   bridge.begin({[id]:retry.keys[id]},[id]);
    bridge.settle([{contactId:id,state:'saved'}],eligible.keys);
    checks.recapReadback=$('quick-sync-cards').textContent.includes('Extra 08: Saved to Sheet and read back')&&draft(id)===undefined;
    click('quick-undo');click('quick-undo');
-   const faith=()=>bridge.pending(200)?.body.changes.find(row=>row.contactId===id)?.christianStatus;
-   checks.undoChristianAfterReadback=$('quick-faith').getAttribute('aria-pressed')==='false'&&faith()?.before===true&&faith()?.after===false;
+   checks.undoChristianAfterReadback=$('quick-faith').getAttribute('aria-pressed')==='false'&&!bridge.pending(200)?.keys[id];
    click('quick-undo');
+   const faith=()=>bridge.pending(200)?.body.changes.find(row=>row.contactId===id)?.christianStatus;
    checks.undoTagAfterReadback=draft(id)?.before.join()==='Westside'&&draft(id)?.after.length===0&&faith()?.after===false;
    const inverse=bridge.pending(200);
    click('quick-stop');
@@ -467,7 +475,8 @@ frame.onload=async()=>{
    checks.recapConflict=!$('quick-conflicts').hidden&&$('quick-save').disabled&&$('quick-sync-cards').textContent.includes('Conflict: The Sheet changed.')&&
      !bridge.pending(200)?.body.changes.some(row=>row.contactId===id);
    await go(()=>click('quick-conflicts'));
-   checks.conflictLink=$('quick-tag').hidden&&$('tag-queue-drafts').getAttribute('aria-pressed')==='true'&&doc.activeElement===$('tag-queue-drafts');
+   checks.conflictLink=$('quick-tag').hidden&&$('tag-queue-drafts').getAttribute('aria-pressed')==='true'&&
+     doc.activeElement===$('tag-queue-drafts');
    const unknown='fixture-11',keys={[unknown]:bridge.pending(200).keys[unknown]};
    bridge.begin(keys);bridge.settle([{contactId:unknown,state:'retry',message:'Lost read-back.'}],keys);
    phase=2;win.location.reload();return;
@@ -483,26 +492,29 @@ frame.onload=async()=>{
  select('active');checks.activeFirst=name()==='Ben Fixture'&&$('quick-ring').getAttribute('aria-valuemax')==='2';
  select('faith');checks.faithIsExplicit=name()==='Ben Fixture'&&$('quick-faith').getAttribute('aria-pressed')==='false';
  const triage=()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click();
- key('c');key('Enter');select('active');checks.faithOnlyKeepsTagRound=name()==='Ben Fixture';
- await go(triage);click('tag-undo');await go(()=>click('tag-quick-link'));
- click('quick-reset');key('1');key('Enter');select('faith');checks.tagOnlyKeepsFaithRound=name()==='Ben Fixture';
- await go(triage);click('tag-undo');await go(()=>click('tag-quick-link'));click('quick-reset');
+ key('c');key('Enter');select('active');checks.faithDoneLeavesTagRound=name()==='Ada Fixture';
+ await go(triage);click('tag-undo');click('tag-undo');await go(()=>click('tag-quick-link'));
+ select('active');click('quick-reset');key('1');key('Enter');select('faith');
+ checks.tagDoneLeavesFaithRound=name()==='Extra 00';
+ await go(triage);click('tag-undo');click('tag-undo');await go(()=>click('tag-quick-link'));click('quick-reset');
  select('random');checks.randomCapsAtTen=$('quick-ring').getAttribute('aria-valuemax')==='10';
  select('recent');
  key('!',{shiftKey:true,code:'Digit1'});
- checks.secondBank=draft(a)?.after.join()==='Fixture tag 10';
- key('z');checks.undoTag=draft(a)===undefined;
+ checks.secondBank=localTags(a)?.join()==='Fixture tag 10'&&!draft(a);
+ key('z');checks.undoTag=localTags(a)===undefined;
  key('1');key('2');await go(triage);click('tag-undo');await go(()=>click('tag-quick-link'));key('z');
- checks.triageUndoKeepsQuickUndo=draft(a)===undefined;
+ checks.triageUndoKeepsQuickUndo=localTags(a)===undefined;
  key('1');key('Enter');key('1');await go(triage);click('tag-queue-drafts');pick(b);click('tag-revert');
  await go(()=>click('tag-quick-link'));key('z');key('z');
- checks.triageDiscardKeepsEarlierQuickUndo=name()==='Ada Fixture'&&draft(a)===undefined&&draft(b)===undefined;
+ checks.triageDiscardKeepsEarlierQuickUndo=name()==='Ada Fixture'&&localTags(a)===undefined&&localTags(b)===undefined;
  for(const role of ['sync-keep','sync-discard']){
-   key('1');key('Enter');key('1');
+   key('1');key('Enter');key('1');key('Enter');
    const bridge=win.heartbeatTriageSyncBridge,keys={[b]:bridge.pending(200).keys[b]};
    bridge.begin(keys);bridge.settle([{contactId:b,state:'conflict',message:'Review the Sheet value.',current:{tags:[]}}],keys);
    await go(triage);click('tag-queue-drafts');pick(b);
+   checks[role+'AvailableAfterDone']=!!doc.querySelector('[data-contact-id="'+b+'"] [data-role="reopen"]');
    doc.querySelector('[data-contact-id="'+b+'"] [data-role="'+role+'"]').click();
+   click('tag-queue-done');doc.querySelector('[data-contact-id="'+b+'"] [data-role="reopen"]').click();
    await go(()=>click('tag-quick-link'));key('z');key('z');
    checks[role+'KeepsEarlierQuickUndo']=name()==='Ada Fixture'&&!draft(a)&&
      (role==='sync-keep'?draft(b)?.after.join()==='Westside':!draft(b));
@@ -515,24 +527,27 @@ frame.onload=async()=>{
  checks.sharedSkipDoesNotReappear=name()==='Ben Fixture'&&skip(a)==='1';
  key('s');key('z');checks.undoKeepsSharedSkip=skip(a)==='1'&&skip(b)===null;
  await go(triage);click('tag-unskip');await go(()=>click('tag-quick-link'));select('recent');
- key('1');checks.oneKeyDraft=draft(a)?.after.join()==='Westside'&&name()==='Ada Fixture';
+ key('1');checks.oneKeyDraft=localTags(a)?.join()==='Westside'&&!draft(a)&&name()==='Ada Fixture';
  key('c');checks.oneKeyChristian=$('quick-faith').getAttribute('aria-pressed')==='false';
  key('z');checks.undoChristian=$('quick-faith').getAttribute('aria-pressed')==='true';
  const swipe=(start,end)=>{
    for(const [type,x] of [['pointerdown',start],['pointerup',end]])
      $('quick-name').dispatchEvent(new win.PointerEvent(type,{pointerType:'touch',pointerId:1,isPrimary:true,clientX:x,bubbles:true}));
  };
- swipe(15,100);checks.swipeSkip=name()==='Ben Fixture'&&draft(a)?.after.join()==='Westside';
+ swipe(15,100);checks.swipeSkip=name()==='Ben Fixture'&&localTags(a)?.join()==='Westside'&&!draft(a);
  key('z');checks.undoSkip=name()==='Ada Fixture';
  const media=win.matchMedia.bind(win);
  win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:false}:media(query);
- click('quick-business');checks.businessExit=name()==='Ben Fixture'&&spark()==='business'&&
+ click('quick-business');checks.businessStaged=name()==='Ada Fixture'&&$('quick-business').getAttribute('aria-pressed')==='true';
+ click('quick-done');checks.businessExit=name()==='Ben Fixture'&&spark()==='business'&&
    JSON.parse(storage.getItem('heartbeat.chartEdits.v1')).business.length===1&&win.heartbeatTriageSyncBridge.pending(10)===null;
- key('z');checks.undoBusiness=name()==='Ada Fixture';
+ key('z');checks.undoBusiness=name()==='Ada Fixture';key('z');
  win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:true}:media(query);
- key('b');checks.reducedMotion=name()==='Ben Fixture'&&!spark();
- key('z');
- swipe(100,15);checks.swipeNext=name()==='Ben Fixture'&&score().includes('10 XP');
+ key('b');click('quick-done');checks.reducedMotion=name()==='Ben Fixture'&&!spark();
+ key('z');key('z');
+ const xp=()=>Number(score().match(/(\\d+) XP/)?.[1]),beforeSwipe=xp();
+ swipe(100,15);checks.swipeNext=name()==='Ben Fixture'&&xp()===beforeSwipe+10&&
+   win.heartbeatFriendshipTagChanges().completedContactIds.includes(a);
  click('quick-faith');chips()[0].click();
  checks.badge=$('quick-message').textContent.includes('Westside complete')&&$('quick-faith').getAttribute('aria-pressed')==='true';
  key('Enter');checks.groupAndCombo=name()==='Extra 00'&&score().includes('2 combo')&&$('quick-activity').textContent.includes('Group activity (not direct)');
@@ -711,9 +726,12 @@ checks.saved=bridge.pending(10)===null&&win.heartbeatFriendshipTagChanges().chan
 const contact=JSON.parse($('friendship-tag-data').textContent).contacts.find(person=>person.id==='contact-b');
 $('tag-queue-all').click();
 contactControl('faith').click();
+checks.statusStaged=bridge.pending(10)===null;
+contactControl('done').click();
 const marked=bridge.pending(10);
 bridge.begin(marked.keys);
 bridge.settle([{contactId:contact.id,state:'saved'}],marked.keys);
+$('tag-undo').click();
 const restorePerson=win.heartbeatChartPreferences.directoryChoice(contact.businessTag,contact.businessBasis).change(true);
 const draftKey='heartbeat.friendshipStatusDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",contact.id]);
 $('tag-undo').click();
@@ -741,8 +759,9 @@ $('tag-new').value='Extra';$('tag-add').click();
 const extra=bridge.pending(10),held=extra&&Object.keys(extra.keys)[0];
 const business=()=>doc.querySelector('[data-contact-id="'+held+'"] [data-role="business"]');
 business().click();
+contactControl('done',held).click();
 checks.businessNotSent=!!held&&bridge.pending(10)===null;
-$('tag-queue-businesses').click();business().click();
+$('tag-queue-done').click();contactControl('reopen',held).click();business().click();
 const reopened=bridge.pending(10);
 checks.unmarkingBusinessAllowsSync=reopened?.keys[held]&&bridge.begin(reopened.keys);
 $('tag-undo').click();
@@ -757,6 +776,9 @@ $('tag-queue-all').click();
 contactControl('faith','contact-a').click();
 contactControl('new').value='New tag';
 contactControl('add').click();
+checks.newChoicesNotSent=bridge.pending(10)===null;
+contactControl('done','contact-a').click();
+contactControl('done').click();
 const mixed=bridge.pending(10),tagOnly=mixed?.body.changes.find(row=>row.contactId==='contact-b');
 checks.tagOnlyReadback=tagOnly?.after.includes('New tag')&&!tagOnly.christianStatus&&bridge.begin(mixed.keys);
 win.Date.now=()=>Date.parse('2026-12-02T12:01:00.000Z');
@@ -765,7 +787,8 @@ bridge.settle([
   {contactId:'contact-b',state:'saved',observedAt:Date.parse('2026-12-02T12:00:30.000Z')}
 ],mixed.keys);
 phase=2;frame.src=${JSON.stringify(pathToFileURL(rebuilt).href)};return;}
-$('tag-queue-all').click();
+$('tag-queue-done').click();contactControl('reopen').click();
+$('tag-queue-done').click();contactControl('reopen','contact-a').click();
 checks.newTagKeepsNewerSheetStatus=contactControl('faith').checked===true&&
   contactControl('pick').textContent.includes('New tag')&&bridge.pending(10)===null;
 checks.delayedReadbackDoesNotOverrideSnapshot=contactControl('faith','contact-a').checked===false;
@@ -808,6 +831,8 @@ frame.onload=()=>{
    card(a,'[data-role="faith"]').click();
    card(b,'[data-role="tag"]').click();
    card(b,'[data-role="faith"]').click();
+   card(a,'[data-role="done"]').click();
+   card(b,'[data-role="done"]').click();
    const batch=bridge.pending(10);
    checks.initialSubmissionDurable=bridge.begin(batch.keys);
    bridge.settle(batch.body.changes.map(({contactId})=>({contactId,state:'retry',message:'Lost read-back.'})),batch.keys);
@@ -858,13 +883,17 @@ frame.onload=()=>{
    checks.newSnapshotWaitsForHelper=verifying(a)&&pending(a)?.verifyOnly===true&&bridge.begin(key,[a]);
    bridge.settle([{contactId:a,state:'saved'}],key);
    checks.helperReadbackConfirmsFaith=!verifying(a)&&pending(a)===undefined;
+   $('tag-queue-done').click();card(a,'[data-role="reopen"]').click();
    $('tag-queue-all').click();card(a,'[data-role="faith"]').click();
-   checks.confirmedContactEditable=pending(a)?.christianStatus.before===true&&pending(a)?.christianStatus.after===false;
+   checks.confirmedContactEditable=!pending(a)&&card(a,'[data-role="faith"]').checked===false;
+   card(a,'[data-role="done"]').click();
+   checks.confirmedEditSendsAfterDone=pending(a)?.christianStatus.before===true&&pending(a)?.christianStatus.after===false;
    const conflictKey={[b]:bridge.pending(10).keys[b]};
    bridge.begin(conflictKey);
    bridge.settle([{contactId:b,state:'retry',message:'Lost read-back.'}],conflictKey);
    bridge.begin(conflictKey,[b]);
    bridge.settle([{contactId:b,state:'conflict',message:'Latest Sheet read',current:{tags:['Other value']}}],conflictKey);
+   $('tag-queue-drafts').click();
    card(b,'[data-role="sync-discard"]').click();
    checks.usingAvailableValueDoesNotAutoWriteUnreadField=verifying(b)&&pending(b)===undefined&&
      $('tag-status').textContent.includes('unread field remains a draft');
@@ -1142,7 +1171,7 @@ test('contacts:csv --friendship-tag-proposals keeps private bytes, reports count
   assert.deepEqual(fs.readdirSync(file('csv')), []);
 });
 
-test('browser status saves on one explicit click, supports skip and undo, and stays out of ordinary exports', t => {
+test('browser stages status until Done, supports skip and undo, and keeps ordinary exports private', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-status-synthetic-');
@@ -1174,7 +1203,7 @@ $('tag-accept').click();
 checks.proposalOnly=draft(a).tags.includes('Neighbors')&&!draft(a).faith;
 $('tag-queue-faith-unmarked').click();
 checks.unmarked=[...$('tag-page').children].map(li=>li.dataset.contactId).join()===[a,c].join()&&!faith(c).checked&&
-s.getItem(faithKey(c))===JSON.stringify(legacy)&&$('tag-pending-count').textContent==='1';
+s.getItem(faithKey(c))===JSON.stringify(legacy)&&$('tag-pending-count').textContent==='0';
 const search=$('tag-search');
 search.value='Ben';search.dispatchEvent(new win.Event('input'));checks.search=!$('tag-page').children.length;
 search.value='Ada';search.dispatchEvent(new win.Event('input'));
@@ -1185,13 +1214,16 @@ checks.submitted=doc.activeElement===faith(a)&&faith(a).checked&&draft(a).faith.
 !JSON.stringify(win.heartbeatFriendshipTagChanges()).includes('christianStatus');
 $('tag-undo').click();checks.undoSet=!draft(a).faith;
 toggle(a);
+checks.pendingStatus=!win.heartbeatTriageSyncBridge.pending(10)?.body.changes.some(row=>row.contactId===a);
+action(a,'done');
 let handoff;const Blob=win.Blob;
 win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
 const click=win.HTMLAnchorElement.prototype.click;win.HTMLAnchorElement.prototype.click=()=>{};
 $('tag-download-private').click();
 win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
-checks.handoff=handoff?.schemaVersion===3&&handoff.changes[0].christianStatus.after===true;
+checks.handoff=handoff?.schemaVersion===3&&handoff.changes[0].christianStatus.after===true&&handoff.completedContactIds.includes(a);
 // Download marks the draft as exported; submit a fresh choice before testing Undo.
+$('tag-queue-done').click();action(a,'reopen');
 toggle(a);$('tag-undo').click();
 checks.undoChange=draft(a).faith.after===true;
 search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').click();
@@ -1295,49 +1327,56 @@ function removeAndUndo(q){
 queue(q);
 const before=rect(a),motion=animated,counts=['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count);
 role(a,'business').click();
+checks[q+'Staged']=role(a,'business').checked&&count('businesses')===1;
+role(a,'done').click();
 const after=rect(b);
 checks[q+'Removal']=ids()===b&&count(q)===1&&count('all')===1&&count('businesses')===2&&
 doc.activeElement===pick(b)&&Math.abs(after.top-before.top)<=1&&Math.abs(after.left-before.left)<=1&&!$('tag-undo').disabled;
 checks[q+'Motion']=animated-motion===(reduced?0:1);
-undo();
+undo();undo();
 checks[q+'Undo']=ids()===[a,b].join()&&doc.activeElement===pick(a)&&!role(a,'business').checked&&
 Math.abs(rect(a).top-before.top)<=1&&['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count).join()===counts.join();
 }
 removeAndUndo('uncategorized');
 reduced=true;removeAndUndo('faith-unmarked');removeAndUndo('all');
-role(a,'select').click();role(b,'select').click();role(a,'faith').click();
+const batch=$('tag-batch-toggle'),apply=$('tag-batch-apply');
+const choice=(name,value)=>{$('tag-batch-'+name).value=value;$('tag-batch-'+name).dispatchEvent(new win.Event('change'));};
+batch.click();role(a,'select').click();role(b,'select').click();choice('faith','true');apply.click();batch.click();
 checks.faithMulti=role(a,'faith').checked&&role(b,'faith').checked;
 role(b,'undo').click();
-checks.faithPersonUndo=role(a,'faith').checked&&!role(b,'faith').checked;
-role(b,'faith').click();
+checks.faithBatchUndo=!role(a,'faith').checked&&!role(b,'faith').checked;
+role(a,'faith').click();role(b,'faith').click();
 removeAndUndo('drafts');
 role(a,'skip').click();role(b,'skip').click();
 removeAndUndo('skipped');
 $('tag-unskip').click();queue('all');
 role(a,'skip').click();role(b,'skip').click();queue('skipped');
-role(a,'business').click();
+role(a,'business').click();role(a,'done').click();
 $('tag-unskip').click();
-queue('businesses');role(a,'business').click();
-queue('skipped');checks.hiddenSkipSurvives=ids()===a;
+queue('done');role(a,'reopen').click();role(a,'business').click();
+queue('skipped');checks.reopenClearsOldSkip=ids()==='';
 $('tag-unskip').click();queue('all');
 role(a,'faith').click();role(b,'faith').click();
 pick(b).dispatchEvent(new win.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
+checks.businessShortcutStages=role(b,'business').checked&&count('businesses')===1;
+role(b,'done').click();
 checks.businessShortcut=ids()===a&&count('businesses')===2;
-queue('businesses');role(b,'business').click();
+queue('done');role(b,'reopen').click();role(b,'business').click();
 checks.roundTrip=ids()===c&&doc.activeElement===pick(c)&&count('all')===2;
 queue('all');checks.returned=ids()===[a,b].join()&&!role(b,'business').checked;
-role(a,'select').click();
+batch.click();role(a,'select').click();
 role(b,'select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
-role(a,'business').click();
-checks.businessMulti=ids()===''&&count('all')===0&&count('businesses')===3&&doc.activeElement===$('tag-undo')&&
-JSON.parse(s.getItem(chartKey)).business.length===2;
+choice('business','true');apply.click();batch.click();
+checks.businessMulti=ids()===[a,b].join()&&count('businesses')===1&&role(a,'business').checked&&role(b,'business').checked;
 undo();
 checks.batchUndo=ids()===[a,b].join()&&doc.activeElement===pick(a)&&
-JSON.parse(s.getItem(chartKey)).business.length===0;
+!role(a,'business').checked&&!role(b,'business').checked;
 role(a,'new').value='Business draft fixture';
 role(a,'add').click();
+role(a,'done').click();
 checks.exportIncludesPersonDraft=win.heartbeatFriendshipTagChanges().changes.some(change=>change.contactId===a);
-role(a,'business').click();
+queue('done');role(a,'reopen').click();
+role(a,'business').click();role(a,'done').click();
 checks.fits=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth;
 checks.notSheetChanges=win.heartbeatFriendshipTagChanges().changes.length===0;
 phase=2;frame.src=people;return;
@@ -1365,7 +1404,7 @@ checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Unrevie
 !suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
 phase=4;frame.src=triage;return;
 }
-$('tag-queue-all').click();
+$('tag-queue-done').click();role(a,'reopen').click();$('tag-queue-all').click();
 checks.reloadedBack=role(a,'business')?.checked===false&&role(b,'business')?.checked===false&&!role(c,'business');
 finishBrowserCheck(checks);
 };
@@ -1417,6 +1456,7 @@ frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const tags=id=>[...$(id).querySelectorAll('.tag span')].map(el=>el.textContent);
 const cardOf=name=>[...$('tag-page').children].find(li=>li.querySelector('strong').textContent===name);
+const action=(name,role)=>cardOf(name).querySelector('[data-role="'+role+'"]').click();
 const chip=(name,text)=>[...cardOf(name).querySelectorAll('button[data-role="tag"]')].find(b=>b.textContent===text);
 const stored=id=>{const v=s.getItem(key(PREFIX,id));return v===null?null:JSON.parse(v);};
 const drafts=()=>Array.from({length:s.length},(_,i)=>s.key(i)).filter(k=>k.startsWith(PREFIX));
@@ -1428,17 +1468,26 @@ checks.initial=pressed('proposals')&&!$('tag-queue-proposals').hidden&&who()==='
   $('tag-status').textContent.includes('1 proposal(s) were not offered')&&$('tag-progress-text').textContent.endsWith('2 proposal(s) to review');
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 $('tag-accept').click();
-checks.accept=who()==='Ben Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors'&&stored('contact-a').base.join()==='Choir'&&
-  !$('tag-undo').disabled&&$('tag-status').textContent.includes('not in the Sheet');
+checks.accept=who()==='Ada Fixture'&&stored('contact-a').tags.join()==='Choir,Neighbors'&&stored('contact-a').base.join()==='Choir'&&
+  !$('tag-undo').disabled&&$('tag-status').textContent.includes('Choose Done')&&
+  win.heartbeatFriendshipTagChanges().changes.length===0&&win.heartbeatTriageSyncBridge.pending(10)===null;
 $('tag-undo').click();
 checks.undoAccept=who()==='Ada Fixture'&&drafts().length===0&&!$('tag-proposal').hidden;
-$('tag-accept').click();
-const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
+action('Ada Fixture','proposal');
+checks.cardStages=who()==='Ada Fixture'&&cardOf('Ada Fixture')&&win.heartbeatFriendshipTagChanges().changes.length===0;
+action('Ada Fixture','done');
+checks.doneExports=who()==='Ben Fixture'&&!cardOf('Ada Fixture')&&win.heartbeatFriendshipTagChanges().changes[0]?.contactId==='contact-a';
+const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(key,value){
+  if(key.startsWith(PREFIX))throw new Error('quota');
+  return setItem.call(this,key,value);
+};
 $('tag-accept').click();
 checks.failNoAdvance=who()==='Ben Fixture'&&$('tag-state').textContent.startsWith('Not saved')&&$('tag-status').textContent.includes('could not save')&&
   stored('contact-b')===null;
-win.Storage.prototype.setItem=setItem;$('tag-save').click();
-checks.retrySaved=stored('contact-b').tags.join()==='Work'&&$('tag-card').hidden&&$('tag-empty-text').textContent==='No proposals left to review.';
+win.Storage.prototype.setItem=setItem;action('Ben Fixture','retry');
+checks.retrySaved=stored('contact-b').tags.join()==='Work'&&who()==='Ben Fixture';
+action('Ben Fixture','done');
+checks.queueDrained=$('tag-card').hidden&&$('tag-empty-text').textContent==='No proposals left to review.';
 $('tag-queue-uncategorized').click();
 checks.queueNoDropdown=pressed('uncategorized')&&!pressed('proposals')&&who()==='Cy <b>Fixture</b>'&&!$('tag-queues').querySelector('select')&&
   chip('Cy <b>Fixture</b>','Choir')!==undefined&&$('tag-proposal').hidden;
@@ -1447,10 +1496,11 @@ checks.quick=who()==='Cy <b>Fixture</b>'&&stored('contact-c').tags.join()==='Wor
   chip('Cy <b>Fixture</b>','Work').getAttribute('aria-pressed')==='true';
 $('tag-undo').click();
 checks.undoQuick=who()==='Cy <b>Fixture</b>'&&stored('contact-c')===null&&!$('tag-card').hidden;
+$('tag-queue-done').click();action('Ada Fixture','reopen');
 $('tag-queue-all').click();
 checks.allQueue=pressed('all')&&who()==='Ada Fixture';
 $('tag-skip').click();
-checks.skip=who()==='Ben Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))==='1';
+checks.skip=who()==='Cy <b>Fixture</b>'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))==='1';
 $('tag-undo').click();
 checks.undoSkip=who()==='Ada Fixture'&&s.getItem(key('heartbeat.friendshipTagSkip.v1:','contact-a'))===null;
 chip('Ada Fixture','Work').click();
@@ -1461,7 +1511,7 @@ frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame
 `);
 });
 
-test('browser triage saves selected cards with one click, propagates tags, supports shortcuts and preserves page order', t => {
+test('browser triage opts into batch tagging, supports shortcuts and preserves page order', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-pages-synthetic-');
@@ -1493,8 +1543,11 @@ const pressed=(name,text)=>chip(name,text).getAttribute('aria-pressed')==='true'
 const pick=name=>cardOf(name).querySelector('button[data-role="pick"]').click();
 const role=(name,action)=>cardOf(name).querySelector('[data-role="'+action+'"]');
 const keypress=(el,key)=>el.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
-const who=()=>$('tag-contact').textContent,keys=()=>s.length;
-const stored=id=>{const v=s.getItem(PREFIX+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]));return v===null?null:JSON.parse(v);};
+const who=()=>$('tag-contact').textContent,keys=()=>Object.keys(s).filter(key=>key.startsWith(PREFIX)).length;
+const storageKey=(prefix,id)=>prefix+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+const stored=id=>{const v=s.getItem(storageKey(PREFIX,id));return v===null?null:JSON.parse(v);};
+const batchToggle=$('tag-batch-toggle'),batch=$('tag-batch'),apply=$('tag-batch-apply');
+const batchTag=text=>[...$('tag-batch-tags').querySelectorAll('button')].find(b=>b.textContent===text);
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
 checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Person 10'&&who()==='Person 01'&&
@@ -1502,9 +1555,11 @@ checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Per
   cardOf('Person 01').textContent.includes('Contact activity unknown')&&!$('tag-queues').querySelector('select');
 checks.link=doc.querySelector('main .site-nav a[href="dashboard.html"]')!==null;
 const sameRow=()=>role('Person 01','faith').getBoundingClientRect().top===role('Person 01','business').getBoundingClientRect().top;
-checks.wide=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow();
+const simple=()=>!role('Person 01','select')&&batch.hidden&&batchToggle.textContent==='Tag several at once'&&
+  role('Person 01','done').classList.contains('primary');
+checks.wide=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow()&&simple();
 frame.style.width='320px';
-checks.narrow=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow();
+checks.narrow=doc.documentElement.scrollWidth<=doc.documentElement.clientWidth&&sameRow()&&simple();
 checks.catalogueOrder=hasOrder('Beta,Alpha');
 chip('Person 01','Alpha').click();
 checks.clickOrder=hasOrder('Beta,Alpha')&&pressed('Person 01','Alpha');
@@ -1513,13 +1568,48 @@ checks.unclickOrder=hasOrder('Beta,Alpha')&&!pressed('Person 01','Alpha');
 role('Person 01','undo').click();
 checks.undoOrder=hasOrder('Beta,Alpha')&&pressed('Person 01','Alpha');
 role('Person 01','undo').click();
+batchToggle.click();
+checks.optIn=!batch.hidden&&batchToggle.getAttribute('aria-pressed')==='true'&&
+  win.getComputedStyle(batch.parentElement).position==='sticky'&&
+  role('Person 03','select').getAttribute('aria-label')==='Select Person 03'&&
+  $('tag-batch-faith')!==null&&$('tag-batch-business')!==null;
 role('Person 03','select').click();
-role('Person 04','select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
-chip('Person 03','Alpha').click();
-checks.multi=who()==='Person 03'&&keys()===2&&stored('contact-03').tags.join()==='Alpha'&&stored('contact-04').tags.join()==='Alpha';
-role('Person 04','undo').click();
-checks.personUndo=keys()===1&&stored('contact-04')===null&&pressed('Person 03','Alpha');
-role('Person 03','select').click();role('Person 04','select').click();
+role('Person 05','select').dispatchEvent(new win.MouseEvent('click',{bubbles:true,shiftKey:true}));
+checks.range=role('Person 04','select').checked&&!role('Person 06','select').checked&&
+  $('tag-batch-count').textContent==='3 selected'&&apply.textContent==='Apply to 3'&&apply.disabled;
+checks.batchKeysIsolated=keypress(batchTag('Alpha'),'1')&&keypress(batchToggle,'c')&&
+  keypress(role('Person 04','select'),'d')&&keys()===0&&!win.heartbeatFriendshipTagChanges().completedContactIds&&
+  batchTag('Beta').getAttribute('aria-pressed')==='false'&&apply.disabled;
+batchTag('Alpha').click();apply.click();
+checks.applied=keys()===3&&['03','04','05'].every(n=>stored('contact-'+n).tags.join()==='Alpha')&&
+  win.heartbeatFriendshipTagChanges().changes.length===0&&!$('tag-toast').hidden;
+$('tag-toast-undo').click();
+checks.batchUndo=keys()===0&&!pressed('Person 03','Alpha')&&!pressed('Person 04','Alpha')&&!pressed('Person 05','Alpha');
+role('Person 06','select').click();role('Person 07','select').click();
+batchTag('Alpha').click();
+$('tag-batch-faith').value=$('tag-batch-business').value='true';
+const externalKey=storageKey(PREFIX,'contact-06'),external=JSON.stringify({base:[],tags:['Beta']});
+const failedFaithKey=storageKey('heartbeat.friendshipStatusDraft.v1:','contact-07');
+s.setItem(externalKey,external);
+const write=win.Storage.prototype.setItem;
+win.Storage.prototype.setItem=function(key,value){
+  if(key===failedFaithKey)throw new Error('quota');
+  return write.call(this,key,value);
+};
+apply.click();win.Storage.prototype.setItem=write;
+const failure=$('tag-status').textContent;
+checks.batchStale=s.getItem(externalKey)===external&&!role('Person 06','business').checked&&
+  s.getItem(storageKey('heartbeat.friendshipTagReview.v1:','contact-06'))===null&&failure.includes('changed in another page');
+checks.batchRollback=stored('contact-07')===null&&s.getItem(failedFaithKey)===null&&!role('Person 07','business').checked&&
+  s.getItem(storageKey('heartbeat.friendshipTagReview.v1:','contact-07'))===null&&failure.includes('2 not saved');
+s.removeItem(externalKey);
+role('Person 02','select').click();$('tag-batch-clear').click();
+checks.clear=$('tag-batch-count').textContent==='0 selected'&&!role('Person 02','select').checked;
+role('Person 02','select').click();batchToggle.click();
+checks.exitClears=batch.hidden&&!role('Person 02','select');
+batchToggle.click();
+checks.noRetainedSelection=apply.textContent==='Apply to 0'&&!role('Person 02','select').checked;
+batchToggle.click();chip('Person 03','Alpha').click();
 const newTag=role('Person 03','new');newTag.value='Reusable';
 keypress(newTag,'1');checks.typing=stored('contact-03').tags.join()==='Alpha';
 keypress(newTag,'Enter');
@@ -1543,13 +1633,14 @@ const faithKey=PREFIX.replace('Tag','Status')+JSON.stringify(['synthetic-tag-she
 checks.keyboardFaith=JSON.parse(s.getItem(faithKey)).faith.after===true;
 keypress(role('Person 10','faith'),'c');
 checks.keyboardClear=s.getItem(faithKey)===null;
-role('Person 01','select').click();
+batchToggle.click();role('Person 01','select').click();
 $('tag-page-next').click();
 checks.forward=names()[0]==='Person 11'&&who()==='Person 11'&&$('tag-page-label').textContent.startsWith('Page 2 of 3')&&keys()===2&&
-  hasOrder('Beta,Alpha,Reusable,Aardvark');
-role('Person 11','select').click();chip('Person 11','Reusable').click();
+  hasOrder('Beta,Alpha,Reusable,Aardvark')&&$('tag-batch-count').textContent==='0 selected';
+role('Person 11','select').click();batchTag('Reusable').click();apply.click();
 checks.selectionStaysOnPage=stored('contact-01')===null&&stored('contact-11').tags.join()==='Reusable';
 role('Person 11','undo').click();
+batchToggle.click();
 $('tag-page-prev').click();
 checks.back=names()[0]==='Person 01'&&pressed('Person 03','Alpha')&&pressed('Person 03','Reusable')&&keys()===2;
 pick('Person 03');
@@ -1569,7 +1660,7 @@ checks.dashboardLinksOnly=link!==null&&!$('tag-page')&&!$('friendship-tag-data')
 phase=3;link.click();return;}
 $('tag-queue-drafts').click();
 checks.standaloneShares=win.location.href===${JSON.stringify(pathToFileURL(triage).href)}&&names().join()==='Person 03,Person 10'&&
-  $('tag-pending-count').textContent==='2'&&doc.querySelector('a[href="dashboard.html"]')!==null&&!doc.getElementById('connections');
+  $('tag-pending-count').textContent==='0'&&doc.querySelector('a[href="dashboard.html"]')!==null&&!doc.getElementById('connections');
 checks.reloadOrder=hasOrder('Beta,Alpha,Reusable,Aardvark');
 keypress(role('Person 10','pick'),'1');
 checks.reloadShortcut=stored('contact-10')===null&&hasOrder('Beta,Alpha,Reusable,Aardvark');
@@ -1579,7 +1670,7 @@ frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(fra
 `);
 });
 
-test('browser card edits, retry, Skip and Undo do not jump to the detail editor', t => {
+test('browser card edits, retries, Done, Skip and Undo preserve focus and queue order', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-viewport-synthetic-');
@@ -1621,13 +1712,25 @@ checks.undoPending=stored('contact-07').tags.join()==='Alpha,Beta'&&
   cardOf('Person 07').textContent.includes('NOT saved in this browser')&&button('Person 07','retry')!==null;
 win.Storage.prototype.setItem=setItem;button('Person 07','retry').click();
 checks.undoRetried=stored('contact-07').tags.join()==='Alpha';
-win.Storage.prototype.setItem=function(){throw new Error('quota');};
+win.Storage.prototype.setItem=function(key,value){
+  if(key.startsWith(PREFIX))throw new Error('quota');
+  return setItem.call(this,key,value);
+};
 before=top('Person 09');chip('Person 09','Alpha').click();
 checks.failureStays=stored('contact-09')===null&&selected()==='Person 09'&&steady('Person 09',before)&&
   $('tag-status').textContent.includes('could not save')&&editorAway();
 win.Storage.prototype.setItem=setItem;
 button('Person 09','retry').click();
 checks.retrySaved=stored('contact-09').tags.join()==='Alpha'&&selected()==='Person 09';
+const completed=()=>win.heartbeatFriendshipTagChanges().completedContactIds??[];
+const exported=()=>win.heartbeatFriendshipTagChanges().changes.map(change=>change.contactId);
+checks.beforeDone=exported().length===0&&!completed().length;
+button('Person 09','done').click();
+checks.commitsAndReplenishes=!cardOf('Person 09')&&!!cardOf('Person 11')&&selected()==='Person 10'&&
+  exported().join()==='contact-09'&&completed().join()==='contact-09'&&!$('tag-toast').hidden;
+$('tag-toast-undo').click();
+checks.doneUndo=!!cardOf('Person 09')&&!cardOf('Person 11')&&focusedPick('Person 09')&&
+  stored('contact-09').tags.join()==='Alpha'&&!exported().length&&!completed().length;
 button('Person 10','pick').scrollIntoView({block:'nearest'});button('Person 10','skip').click();
 checks.skip=selected()==='Person 11'&&!cardOf('Person 10')&&focusedPick('Person 11')&&editorAway();
 $('tag-undo').click();
@@ -1646,6 +1749,198 @@ checks.undoRemovalRetried=stored('contact-10')===null&&cardOf('Person 10')===und
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
+test('browser store triage preserves newer journal drafts and distinguishes legacy heads and tombstones', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-journal-synthetic-'), triage = path.join(folder, 'triage.html');
+  const workbookId = 'synthetic-journal-triage';
+  const pages = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
+    people: ['a', 'b', 'c'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], sources: [], direct: [],
+    catalogue: ['Alpha', 'Beta'].map<DashboardProjection['catalogue'][number]>((label, i) =>
+      ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], priorTargets: 0, orphans: 0,
+      legacyHeads: [{ id: hash('legacy draft'), previous: null, target: ['draft', 'c'], action: 'draft',
+        value: '{"base":[],"tags":["Legacy"]}', on: null, zone: null }],
+      chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
+    history: null, sourceDigest: hash('synthetic journal triage'), peopleTab: 'Fixture people'
+  });
+  fs.writeFileSync(triage, pages['triage.html']);
+  runChecks(path.join(folder, 'browser.html'), `
+const src=${JSON.stringify(pathToFileURL(triage).href)},stale=document.createElement('iframe'),fresh=document.createElement('iframe');
+const checks={};
+const $=(frame,id)=>frame.contentDocument.getElementById(id);
+const role=(frame,id,name)=>frame.contentDocument.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
+const chip=(frame,id,label)=>[...frame.contentDocument.querySelectorAll('[data-contact-id="'+id+'"] [data-role="tag"]')]
+  .find(button=>button.textContent===label);
+stale.onload=()=>{fresh.src=src;document.body.append(fresh);};
+fresh.onload=()=>{
+  const journal=fresh.contentWindow.heartbeatDecisions,head=id=>journal.get(['draft',id]);
+  const review=id=>journal.get(['tag-review',id]);
+  const value=JSON.stringify({base:[],tags:['Beta']});
+  journal.save(['draft','a'],'draft',value);
+  const newer=head('a');
+  journal.save(['draft','b'],'draft',value);
+  journal.save(['draft','b'],'draft',null);
+  const removed=head('b');
+  $(fresh,'tag-queue-all').click();
+  chip(fresh,'c','Alpha').click();
+  const first=head('c');
+  chip(fresh,'c','Beta').click();
+  const second=head('c');
+  checks.legacyThenJournal=first?.previous===null&&second?.previous===first?.id&&
+    JSON.parse(second.value).tags.join()==='Legacy,Alpha,Beta';
+  $(stale,'tag-batch-toggle').click();
+  role(stale,'a','select').click();
+  $(stale,'tag-batch-tags').querySelector('button').click();
+  $(stale,'tag-batch-business').value='true';
+  $(stale,'tag-batch-apply').click();
+  checks.staleBatch=head('a')?.id===newer?.id&&head('a')?.value===value&&review('a')===null&&
+    !role(stale,'a','business').checked&&$(stale,'tag-status').textContent.includes('changed in another page');
+  role(stale,'b','done').click();
+  checks.staleDone=!!role(stale,'b','done')&&review('b')===null&&removed?.value===null&&
+    $(stale,'tag-status').textContent.includes('changed in another page');
+  stale.onload=()=>{
+    role(stale,'b','done').click();
+    checks.currentTombstone=review('b')?.value==='done'&&head('b')?.id===removed?.id&&!role(stale,'b','done');
+    const firstDone=review('b');
+    fresh.onload=()=>{
+      const current=fresh.contentWindow.heartbeatDecisions,completion=()=>current.get(['tag-review','b']);
+      $(fresh,'tag-queue-done').click();
+      role(fresh,'b','reopen').click();
+      role(fresh,'b','done').click();
+      const newerDone=completion();
+      $(stale,'tag-toast-undo').click();
+      checks.staleDoneUndo=newerDone?.value==='done'&&newerDone.id!==firstDone?.id&&
+        completion()?.id===newerDone.id&&$(stale,'tag-status').textContent.includes('reload triage');
+      finishBrowserCheck(checks);
+    };
+    fresh.contentWindow.location.reload();
+  };
+  stale.contentWindow.location.reload();
+};
+stale.src=src;document.body.append(stale);
+`);
+});
+
+test('browser handoff leaves a failed second draft save visible and retryable', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-handoff-retry-synthetic-'), triage = path.join(folder, 'triage.html');
+  const value = sheet(['', '', '', '']);
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: ['Alpha'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+  const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),a='contact-a',b='contact-b';
+  const role=(id,name)=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
+  const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify([${JSON.stringify(value.spreadsheetId)},${JSON.stringify(value.selectedTab)},id]);
+  const stored=id=>JSON.parse(win.localStorage.getItem(key(id)));
+  for(const id of [a,b]){role(id,'tag').click();role(id,'done').click();}
+  const write=win.Storage.prototype.setItem;
+  win.Storage.prototype.setItem=function(k,v){if(k===key(b))throw new Error('quota');return write.call(this,k,v);};
+  win.HTMLAnchorElement.prototype.click=()=>{};
+  $('tag-download-private').click();
+  const warned=$('tag-status').textContent.includes('Some drafts could not be saved');
+  win.Storage.prototype.setItem=write;
+  $('tag-queue-done').click();
+  const retry=role(b,'retry'),unsaved=warned&&!!stored(a)?.exportedAt&&!stored(b)?.exportedAt&&
+    !!retry&&role(b,'pick').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
+  retry?.click();
+  finishBrowserCheck({unsaved,retried:!!stored(b)?.exportedAt&&!role(b,'retry')});
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
+test('browser no-tag Done is distinct from Skip and survives reload and reconstructed triage', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-done-synthetic-');
+  const triage = path.join(folder, 'triage.html'), rebuilt = path.join(folder, 'rebuilt.html');
+  const value = sheet(['', '', '', '']);
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null }));
+  fs.writeFileSync(rebuilt, renderTriagePage({
+    snapshot: project({ ...value, retrievedAt: '2026-12-02T12:00:00.000Z' }), observations: null
+  }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe'),checks={};
+let phase=0,handoff;
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
+const ids=()=>[...$('tag-page').children].map(li=>li.dataset.contactId).join();
+const role=(id,name)=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
+const a='contact-a',b='contact-b',c='contact-c';
+if(phase===0){win.localStorage.clear();phase++;win.location.reload();return;}
+if(phase===1){
+  const key=(target,key)=>target.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+  checks.nameEnterUnchanged=key(role(b,'pick'),'Enter')&&ids()===[a,b,c].join();
+  role(b,'pick').click();
+  checks.nameSelects=role(b,'pick').getAttribute('aria-pressed')==='true'&&!win.heartbeatFriendshipTagChanges().completedContactIds;
+  key(role(a,'pick'),'d');
+  role(b,'skip').click();
+  checks.differentQueues=ids()===c&&win.heartbeatTriageSyncBridge.pending(10)===null;
+  $('tag-queue-skipped').click();checks.skipDefers=ids()===b;
+  $('tag-queue-done').click();checks.doneCompletes=ids()===a&&!role(a,'skip')&&!role(a,'tag')&&!!role(a,'reopen');
+  const NativeBlob=win.Blob,anchor=win.HTMLAnchorElement.prototype;
+  win.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
+  anchor.click=()=>{};
+  $('tag-download-private').click();
+  checks.completionOnlyHandoff=handoff?.completedContactIds.join()===a&&handoff.changes.length===0;
+  phase++;win.location.reload();return;
+}
+if(phase===2){
+  checks.reloadKeepsDone=ids()===c;
+  $('tag-queue-done').click();checks.reloadListsDone=ids()===a;
+  role(a,'reopen').click();
+  checks.reopen=ids()===[a,c].join()&&win.heartbeatFriendshipTagChanges().completedContactIds===undefined;
+  win.heartbeatLoadFriendshipTagChanges(JSON.stringify(handoff));
+  checks.importRespectsReopen=ids()===[a,c].join();
+  win.localStorage.clear();
+  phase++;frame.src=${JSON.stringify(pathToFileURL(rebuilt).href)};return;
+}
+checks.rebuildStartsFresh=ids()===[a,b,c].join();
+win.heartbeatLoadFriendshipTagChanges(JSON.stringify(handoff));
+checks.rebuildReappliesCompletion=ids()===[b,c].join();
+$('tag-queue-done').click();checks.rebuildListsDone=ids()===a;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
+test('browser Done undo cannot revert an identical newer completion in another tab', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-done-undo-synthetic-'), triage = path.join(folder, 'triage.html');
+  const value = sheet(['', '', '', '']);
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null }));
+  runChecks(path.join(folder, 'browser.html'), `
+const src=${JSON.stringify(pathToFileURL(triage).href)},old=document.createElement('iframe'),fresh=document.createElement('iframe');
+const $=(frame,id)=>frame.contentDocument.getElementById(id);
+const role=(frame,name)=>frame.contentDocument.querySelector('[data-contact-id="contact-a"] [data-role="'+name+'"]');
+const key='heartbeat.friendshipTagReview.v1:'+JSON.stringify([${JSON.stringify(value.spreadsheetId)},${JSON.stringify(value.selectedTab)},'contact-a']);
+old.onload=()=>{
+  role(old,'done').click();
+  const storage=old.contentWindow.localStorage,first=storage.getItem(key);
+  fresh.onload=()=>{
+    $(fresh,'tag-queue-done').click();
+    role(fresh,'reopen').click();
+    role(fresh,'done').click();
+    const latest=storage.getItem(key);
+    $(old,'tag-toast-undo').click();
+    finishBrowserCheck({newCompletion:!!latest&&latest!==first,retained:storage.getItem(key)===latest&&
+      $(old,'tag-status').textContent.includes('reload triage')&&
+      fresh.contentWindow.heartbeatFriendshipTagChanges().completedContactIds?.join()==='contact-a'});
+  };
+  fresh.src=src;document.body.append(fresh);
+};
+old.src=src;document.body.append(old);
 `);
 });
 
@@ -1771,13 +2066,16 @@ checks.promotionKeepsChild=isExplicit(cardChoice('contact-a','Region A'))&&store
 remove('Community C');
 checks.explicitParent=tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&
   isExplicit(choice('Region A'))&&off(choice('Region B'),choice('Community B'))&&stored('contact-a').tags.join()==='Region A';
-checks.exported=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)===JSON.stringify([
-  {contactId:'contact-a',before:[],after:['Region A'],inheritedAfter:['Area X']},
-  {contactId:'contact-c',before:[],after:['Community B'],inheritedAfter:['Region B']}]);
+checks.staged=!win.heartbeatFriendshipTagChanges().changes.some(change=>change.contactId==='contact-a');
 phase=2;win.location.reload();return;}
 $('tag-queue-drafts').click();
 checks.reload=$('tag-contact').textContent==='Ada Fixture'&&tags('tag-draft').join()==='Region A,Area X'&&inherited('tag-draft').length===1&&
-  s.length===2&&stored('contact-a').tags.join()==='Region A';
+  stored('contact-a').tags.join()==='Region A'&&!win.heartbeatFriendshipTagChanges().changes.some(change=>change.contactId==='contact-a');
+cardOf('contact-a').querySelector('[data-role="done"]').click();
+checks.exported=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)===JSON.stringify([
+  {contactId:'contact-a',before:[],after:['Region A'],inheritedAfter:['Area X']},
+  {contactId:'contact-c',before:[],after:['Community B'],inheritedAfter:['Region B']}]);
+$('tag-queue-done').click();cardOf('contact-a').querySelector('[data-role="reopen"]').click();
 $('tag-revert').click();
 await new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});$('tag-quick-link').click();});
 const quick=text=>[...$('quick-chips').querySelectorAll('button')].find(b=>b.dataset.quickTag===text.toLowerCase());
