@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { errorCode, CollectionError } from '../core/lib.ts';
-import { createTriageSync, type SyncConfig, type WriteMode } from './triage-sync.ts';
+import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
 import { TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
+import { parseGwscli, gwscliHelp } from '../dev/fake-gwscli.ts';
 
 // Synthetic contacts only. A fake gwscli serves one in-memory tab, so no test reads or writes a real Sheet.
 const TAB = "Friends' tab", ID = 'synthetic-sync-sheet', NOW = '2026-12-01T12:00:00.000Z';
@@ -30,11 +31,12 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   const execute = (args: string[]) => {
     calls.push(args);
     if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
-    if (args[2] === '--help') return Buffer.from('  --spreadsheetId string\n  --ranges stringArray\n  --fields stringArray\n' +
-      `  --includeGridData  Include grid data.\n  --requests ${options.scalarRequests ? 'string' : 'stringArray'}\n- \`updateCells\`: Updates cells.`);
+    const call = parseGwscli(args);
+    if (call.help) return Buffer.from(options.scalarRequests ?
+      gwscliHelp(call.command).replace('--requests stringArray', '--requests string') : gwscliHelp(call.command));
     if (args[1] === 'get_spreadsheet') {
       assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, "--ranges='Friends'' tab'!A1:L20", '--includeGridData',
-        '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue))))']);
+        ...READ_FIELDS.map(field => `--fields=${field}`)]);
       if (options.signedOut || failReads-- > 0 || (options.failReadback && writes.length))
         throw new CollectionError('gwscli_failed', 'synthetic transient failure');
       const rowData = values.map((row, rowIndex) => ({ values: row.map((cell, column) =>
@@ -51,6 +53,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   };
   const write = async (args: string[]) => {
     calls.push(args);
+    parseGwscli(args);
     assert.deepEqual(args.slice(0, 3), ['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`]);
     if (options.failLaunch) throw new CollectionError('gwscli_not_launched', 'synthetic launch failure');
     const updates = args.slice(3).map(arg => {
@@ -324,6 +327,36 @@ test('startup checks installed command shapes and refuses a signed-out gwscli', 
   assert.throws(() => fakeSheet({ signedOut: true }).helper.check(), (error: unknown) => errorCode(error) === 'gwscli_not_ready');
   assert.throws(() => fakeSheet({ missingCommand: 'update_spreadsheet' }).helper.check(), /must support sheets update_spreadsheet/);
   assert.throws(() => fakeSheet({ scalarRequests: true }).helper.check(), /missing --requests stringArray/);
+});
+
+test('the fake gwscli enforces the recorded CLI grammar', () => {
+  for (const [args, message] of [
+    [['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--includeGridData',
+      '--fields=sheets(properties(sheetId,title),data(rowData(values(effectiveValue))))'], /Invalid field/],
+    [['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--fields=sheets.properties.sheetId,sheets.properties.title'], /Invalid field/],
+    [['sheets', 'batch_update_values', `--spreadsheetId=${ID}`], /unknown command/],
+    [['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--range=A1:B2'], /unknown flag/],
+    [['sheets', 'get_values', '--range=A1:B2'], /required flag "spreadsheetId"/],
+    [['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`, '--requests=[{"updateCells":{}}]'], /one JSON Request object/]] as const) {
+    assert.throws(() => parseGwscli([...args]), message);
+  }
+  assert.deepEqual(parseGwscli(['sheets', 'get_values', `--spreadsheetId=${ID}`, '--range', 'A1:I2']).flags.get('range'), ['A1:I2']);
+});
+
+test('every gwscli invocation the helper makes passes the recorded grammar, and startup reaches a listening helper', async t => {
+  const sheet = fakeSheet();
+  sheet.helper.check();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const status = await request(port, {});
+  assert.equal(status.status, 200);
+  assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'saved');
+  // Metadata probes, startup read, preflight read, write and readback.
+  assert.deepEqual(sheet.calls.map(args => [args[1], args.includes('--help')]), [
+    ['get_spreadsheet', true], ['update_spreadsheet', true], ['get_spreadsheet', false],
+    ['get_spreadsheet', false], ['update_spreadsheet', false], ['get_spreadsheet', false]]);
+  for (const args of sheet.calls) parseGwscli(args);
+  assert.deepEqual(sheet.calls[2].filter(arg => arg.startsWith('--fields=')), READ_FIELDS.map(field => `--fields=${field}`));
 });
 
 test('the selected tab grid ID is checked both before writing and at readback', async () => {

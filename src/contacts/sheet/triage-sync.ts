@@ -23,6 +23,9 @@ export const RECEIPT_FILE = 'triage-sync-receipts.jsonl';
 const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024;
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
 const WRITE_TIMEOUT_MS = 5 * TIMEOUT_MS, COMMAND_LINE_LIMIT = 30000;
+// gwscli takes one hierarchical dot path per repeated --fields flag; it rejects Google's parenthesized field-mask syntax.
+export const READ_FIELDS = ['sheets.properties.sheetId', 'sheets.properties.title', 'sheets.data.startRow',
+  'sheets.data.startColumn', 'sheets.data.rowData.values.effectiveValue', 'sheets.data.rowData.values.formattedValue'];
 
 interface SyncConfig {
   sheetBytes: Buffer; spreadsheetId: string; selectedTab: string; triageFile: string; receiptFile: string | null;
@@ -213,8 +216,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   function readOnce(expectedGridId?: number): { bytes: Buffer; sheetId: number; values: unknown[][]; retrievedAt: string } {
     const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`,
-      `--ranges=${config.range.qualified}`, '--includeGridData',
-      '--fields=sheets(properties(sheetId,title),data(startRow,startColumn,rowData(values(effectiveValue,formattedValue))))'],
+      `--ranges=${config.range.qualified}`, '--includeGridData', ...READ_FIELDS.map(field => `--fields=${field}`)],
     { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
     const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
     requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab data.', 'sheet_response_invalid');
