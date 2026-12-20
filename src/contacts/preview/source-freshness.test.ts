@@ -238,31 +238,36 @@ frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 if(storage===null)storage=keys(win);
 if(doc.body.dataset.workspacePage==='home'){
-checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&!!doc.querySelector('#home-greeting');
-const find=doc.querySelector('.app-find');find.focus();
+const mobile=win.location.search==='?mobile=1';
+if(!mobile)checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&!!doc.querySelector('#home-greeting');
+const find=doc.querySelector(mobile?'.app-mobile-search':'.app-find');find.focus();
 doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
 const matches=doc.querySelectorAll('#app-results .ui-row');
-checks.find=doc.getElementById('app-search').open&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
-if(checks.find){
-doc.getElementById('app-search').addEventListener('close',async()=>{
+const search=doc.getElementById('app-search');
+checks[mobile?'mobileFind':'find']=search.open&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
+if(!checks[mobile?'mobileFind':'find']){finishBrowserCheck(checks);return;}
+search.addEventListener('close',async()=>{
+if(!mobile){
 const selected=doc.querySelector('.app-side .app-selection');
 checks.selection=selected?.querySelector('h2').textContent==='Bo Fixture'&&
   selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]')?.hidden===false;
+// Load the narrow viewport directly; the DOM-dump harness doesn't guarantee animation frames after a resize.
 frame.style.width='390px';
-const detail=doc.getElementById('app-mobile-details'),search=doc.getElementById('app-search');
-await new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
-checks.mobileSelection=detail.matches(':modal')&&detail.contains(selected)&&doc.activeElement.matches('[data-close]');
+frame.src=${JSON.stringify(url('dashboard.html'))}+'?mobile=1';return;}
+const detail=doc.getElementById('app-mobile-details');
+checks.mobileSelection=detail.matches(':modal')&&detail.querySelector('.app-selection h2')?.textContent==='Bo Fixture'&&
+  doc.activeElement.matches('[data-close]');
 doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 checks.searchOverDetails=search.matches(':modal')&&doc.activeElement===query;
-search.close();await new Promise(resolve=>search.addEventListener('close',resolve,{once:true}));
+await new Promise(resolve=>{search.addEventListener('close',resolve,{once:true});search.close();});
 checks.returnToDetails=detail.contains(doc.activeElement);
 detail.dispatchEvent(new win.Event('cancel',{cancelable:true}));
 checks.returnToFind=!detail.open&&doc.activeElement.matches('.app-mobile-search');
 frame.style.width='1440px';
-frame.src=${JSON.stringify(url('dashboard.html'))}+'#graph-heading';
+win.location.hash='graph-heading';
 },{once:true});
-matches[0].click();}else{frame.src=${JSON.stringify(url('dashboard.html'))}+'#graph-heading';}return;}
+matches[0].click();return;}
 if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
