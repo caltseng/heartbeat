@@ -46,10 +46,13 @@ The sidebar lists pages in this order, each with an icon and label:
 
 Use only the approved [wordmark](../assets/heartbeat-wordmark.png) and
 [icon](../assets/heartbeat-icon.png) for the Heartbeat brand. Do not redraw,
-recolor, or substitute them with text or a generic heart. Embed the original
-PNGs in the offline workspace pages. Show the wordmark up to 162 px wide in
-the sidebar; use the icon in the collapsed top bar and as the favicon on every
-workspace page. Keep the original proportions.
+recolor, or substitute them with text or a generic heart. Offline workspace
+pages embed compact WebP copies of those same assets:
+[wordmark](../assets/heartbeat-wordmark-embedded.webp) (324x60) and
+[icon](../assets/heartbeat-icon-embedded.webp) (274x252). Keep the original
+PNGs as the source artwork and keep their proportions. Show the wordmark up to
+162 px wide in the sidebar and the icon in the collapsed top bar and as the
+favicon on every workspace page.
 
 ## Layout grid
 

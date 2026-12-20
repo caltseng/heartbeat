@@ -1635,15 +1635,15 @@ test('profile keys use exact native Facebook references and never derive identit
 test('workspace pages embed the approved responsive brand and favicon without companion assets', () => {
   const pages = renderWorkspace({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [] });
-  const approved = (name: string) =>
-    fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}.png`)).toString('base64');
-  const icon = approved('icon'), wordmark = approved('wordmark');
+  const embedded = (name: string) =>
+    fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`)).toString('base64');
+  const icon = embedded('icon'), wordmark = embedded('wordmark');
   for (const [page, html] of Object.entries(pages)) {
     const brand = html.match(/<a class="app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
     assert.ok(brand, page);
-    assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/png;base64,([^"]+)"/)?.[1], icon, page);
-    assert.equal(brand.match(/<img src="data:image\/png;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
-    assert.equal(html.match(/<link rel="icon" type="image\/png" href="data:image\/png;base64,([^"]+)">/)?.[1], icon, page);
+    assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/webp;base64,([^"]+)"/)?.[1], icon, page);
+    assert.equal(brand.match(/<img src="data:image\/webp;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
+    assert.equal(html.match(/<link rel="icon" type="image\/webp" href="data:image\/webp;base64,([^"]+)">/)?.[1], icon, page);
     assert.match(html, /img-src 'self' data:; connect-src 'none'/);
   }
   assert.match(pages.connections, /href="connections.html" aria-current="page"/);

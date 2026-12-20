@@ -33,11 +33,10 @@ filter.addEventListener('change',update);update();
 let brand: { wordmark: string; icon: string } | undefined;
 
 function brandImage(name: 'wordmark' | 'icon'): string {
-  const png = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}.png`));
-  return `data:image/png;base64,${png.toString('base64')}`;
+  const image = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`));
+  return `data:image/webp;base64,${image.toString('base64')}`;
 }
 
-// Use the approved PNGs without making offline pages depend on companion files.
 function dashboardBrand() {
   return brand ??= { wordmark: brandImage('wordmark'), icon: brandImage('icon') };
 }
