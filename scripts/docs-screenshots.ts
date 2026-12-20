@@ -1298,8 +1298,11 @@ async function captureHelper(output: string) {
             return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
           })()` }, sessionId);
           if (point.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(point.exceptionDetails)}`);
+          const coords = point.result?.value;
+          if (!coords || typeof coords !== 'object' || !('x' in coords) || typeof coords.x !== 'number' ||
+            !('y' in coords) || typeof coords.y !== 'number') throw new Error('Apply draft has no click position');
           for (const type of ['mousePressed', 'mouseReleased'])
-            await browser.send('Input.dispatchMouseEvent', { type, ...point.result.value, button: 'left', clickCount: 1 }, sessionId);
+            await browser.send('Input.dispatchMouseEvent', { type, x: coords.x, y: coords.y, button: 'left', clickCount: 1 }, sessionId);
           const result = await browser.send('Runtime.evaluate', {
             expression: 'window.verifyHouseholdApply()', awaitPromise: true
           }, sessionId);
