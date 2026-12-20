@@ -77,7 +77,7 @@ const TEXTS: [thread: string, phone: string | null, days: number[]][] = [
   ['t-group', null, [5, 12, 19, 26]]
 ];
 
-function messages() {
+function messages(includeGroupMembers: boolean) {
   const day = (d: number) => `2026-11-${String(d).padStart(2, '0')}`;
   const rows = TEXTS.flatMap(([thread, , days]) => days.map((d, index) => {
     const date = day(d), next = new Date(Date.parse(`${date}T00:00:00Z`) + 86400000).toISOString();
@@ -92,7 +92,8 @@ function messages() {
     identities: [{ id: 'owner', idKind: 'local', isSelf: true }, ...direct.map(([thread, phone]) =>
       ({ id: `${thread}-peer`, idKind: 'local', isSelf: false, addresses: [{ type: 'phone', value: phone }] }))],
     memberships: [...direct.flatMap(([thread]) => [{ threadId: thread, identityId: 'owner' }, { threadId: thread, identityId: `${thread}-peer` }]),
-      ...group.map(thread => ({ threadId: thread, identityId: 'owner' }))],
+      ...group.flatMap(thread => ['owner', ...(includeGroupMembers ? ['t-maya-peer', 't-amara-peer', 't-priya-peer'] : [])]
+        .map(identityId => ({ threadId: thread, identityId })))],
     events: [] as unknown[] };
   const source = { source: 'text-messages', account: 'example-messages', connector: 'example-ui',
     fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
@@ -359,7 +360,8 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   document.activeElement?.blur();
 })()`;
 
-export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>) {
+export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>,
+  includeGroupMembers = false) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
   const failures: unknown[] = [];
   try {
@@ -372,7 +374,7 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
     const build = path.join(work, 'build');
     fs.mkdirSync(build);
     const cli = tsx([path.join(REPO_ROOT, 'src', 'contacts', 'preview', 'contact-csv.ts'),
-      '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages()),
+      '--sheet', file('example-sheet.json', sheetBytes), '--observations', file('example-texts.json', messages(includeGroupMembers)),
       '--gmail', file('example-gmail.json', gmail), '--friendship-tag-catalogue', file('example-tags.json', catalogue),
       '--friendship-tag-proposals', file('example-proposals.json', proposals(sheetBytes)), '--time-zone', 'UTC', '--output', build],
     { cwd: REPO_ROOT });
@@ -401,7 +403,29 @@ export async function main() {
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => [
         { page: dashboard, width, height, clips: [{ file: `page-${width}x${height}.png` }] },
         { page: dashboard, width, height, clips: [{ file: `connections-${width}x${height}.png` }],
-          script: `document.querySelector('.graph-panel').scrollIntoView()` }
+          script: `document.querySelector('.graph-panel').scrollIntoView()` },
+        { page: dashboard, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }], script: `(() => {
+          const $ = id => document.getElementById(id);
+          const group = JSON.parse($('connections-data').textContent).groups[0];
+          const mark = document.querySelector('[data-network-node="' + group?.id + '"]');
+          if (!mark) throw new Error('Missing fictional chart group');
+          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          if ($('connection-detail').hidden || $('connection-tag-members').hidden) throw new Error('Group details did not open');
+          const button = $('connection-tag-group');
+          if (button) {
+            button.click();
+            const search = $('tag-group-find');
+            search.value = 'choir';
+            search.dispatchEvent(new Event('input'));
+            const tag = [...$('tag-group-choices').children].find(node => node.textContent === 'Riverside Choir');
+            if (!tag || $('tag-group-dialog').hidden || !$('tag-group-members').querySelector('input:checked')) {
+              throw new Error('Fictional group editor did not open with eligible members');
+            }
+            tag.click();
+          }
+          document.activeElement?.blur();
+          ${width < 900 ? "$('connection-detail')" : "document.querySelector('.graph-panel')"}.scrollIntoView();
+        })()` }
       ]);
       shots.push({
         page: dashboard, width: 390, height: 844, clips: [{ file: 'selected-person-390x844.png' }],
@@ -429,7 +453,7 @@ export async function main() {
     ], output);
     await capture([{ page: triage, width: 960, height: 760, script: QUICK_TAG_SCREENSHOT, clips: [
       { file: 'quick-tag.png', from: '#quick-tag', to: '#quick-tag' }] }], output);
-  });
+  }, polish);
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });
