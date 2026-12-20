@@ -2,7 +2,7 @@ import { hashJSON, requireValue } from '../core/lib.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
-import { observedActivityDay } from '../links/messages-observations.ts';
+import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation } from './connection-types.ts';
 import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
@@ -122,7 +122,7 @@ function createConnectionContext(options: ConnectionOptions) {
     textContactKeys: new Map<SavedContact, string>(), textNamePhones: new Map<string, readonly string[]>(),
     memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
-    textProjection: { dated: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
+    textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     nameGuards: new Map<string, RootNameGuard[]>(),
@@ -350,7 +350,7 @@ function collectTextEntries(context: ConnectionContext) {
     groupMembers: stats, textProjection, selfLinks } = context;
   const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
   const capturedTextPhone = phoneContact;
-  const latest = new Map<string, string>();
+  const latest = threadActivityDays(observations);
   const ownerName = selfLinks?.ownerName;
   const ownerEmails = new Set((selfLinks?.ownerAddresses ?? []).map(context.contactEmailKey));
   const ownerPhones = new Set([...declared.values()].flatMap(thread => (thread.participants ?? [])
@@ -368,10 +368,6 @@ function collectTextEntries(context: ConnectionContext) {
     const label = thread.conversationName ?? participantName;
     return label && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label) ? label : null;
   };
-  for (const message of observations?.messages ?? []) {
-    const day = observedActivityDay(message);
-    if (day && day > (latest.get(message.threadUiId) ?? '')) latest.set(message.threadUiId, day);
-  }
   [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? []),
     ...[...declared.values()].filter(row => row.incremental).map(row => row.threadUiId)])].forEach((thread, index) => {
@@ -395,7 +391,7 @@ function collectTextEntries(context: ConnectionContext) {
       !participant?.phones.some(phone => ownerPhones.has(capturedPhoneKey(phone) ?? phone.replace(/\D/g, ''))) &&
       (name || participant?.phones.length);
     const end = evidence?.observedThrough ?? observations.period?.end;
-    const latestDay = latest.get(thread) ?? null;
+    const latestEntry = latest.get(thread), latestDay = latestEntry?.day ?? null;
     const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : linked || unlinked ? 'one-to-one' : 'text',
       members: [], label: shown?.label ?? (group ? 'Unresolved group conversation' :
         linked?.contact.displayName ?? name ?? `Text conversation ${index + 1}`),
@@ -405,10 +401,12 @@ function collectTextEntries(context: ConnectionContext) {
       ...(members && (members.linked.length || members.unlinked) ? { unlinkedMembers: members.unlinked } : {}),
       ...(shown ? { initials: shown.initials } : {}),
       ...(group && !shown ? { unresolved: true as const } : {}), latest: latestDay,
+      ...(latestEntry?.fromList ? { latestFromList: true as const } : {}),
       ...(unlinked ? { unattributed: true as const } : {}),
       asOf: end ? dayOf(evidence?.incremental ? end : new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
     if (latestDay) textProjection.dated++;
+    if (latestEntry?.fromList) textProjection.datedByListLabel++;
     if (!group && (evidence?.kind === 'direct' || chat.kind === 'text')) {
       if (exact) textProjection.boundByPhone++;
       else if (!reviewed) textProjection.unmatched++;
@@ -517,6 +515,8 @@ function collectGmailEntries(context: ConnectionContext) {
           `Email ${index + 1}` };
       chats.push(chat);
       context.fieldTrace.chats.set(`gmail|${JSON.stringify(thread.people)}`, chat.id);
+      // Distinct threads can share their correspondents; the full non-owner roster identifies each one.
+      context.fieldTrace.chats.set(`gmail-thread|${thread.key}`, chat.id);
       context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
@@ -1234,6 +1234,8 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
             last.chat.kind === 'unknown' ? 'latest activity in a chat of unknown type, not necessarily with them' :
               last.chat.kind === 'text' ? 'latest observed message (inferred day)' :
                 last.chat.platform === 'gmail' ? 'latest email with only them' :
+                last.chat.platform === 'messages' && last.chat.latestFromList ?
+                  'latest conversation-list activity date (direction unknown)' :
                 last.chat.platform === 'messages' ? 'latest observed one-to-one text (inferred day)' : 'latest one-to-one activity'}`,
       platformLabels: node.platforms.map(p => PLATFORMS[p]),
       identityNote: (profile === 'sameAs' ? 'Combined because you said these names are the same person.' :

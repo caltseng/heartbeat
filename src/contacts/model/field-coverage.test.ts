@@ -69,7 +69,7 @@ test('GroupMe names, group names, dates and participants reach the chart; a loss
 
 // Mirrors a saved Google Messages incremental capture: date labels with a "·" clock suffix, with or without a year,
 // formatted phones, an outgoing attribute on every observation, and a named group with member names.
-function messagesCapture(unsaved = false, refused = false, conflicted = false) {
+function messagesCapture(unsaved = false, refused = false, conflicted = false, direct: { dateLabel?: string; listLabel?: string } = {}) {
   const conversation = (threadUiId: string, kind: string, phones: string[], extra: Record<string, unknown> = {},
     dateLabel = 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM') => ({
     threadUiId, idKind: 'snapshot-local', sourcePath: `/web/u/0/conversations/${threadUiId}`, kind, groupName: null as string | null,
@@ -93,7 +93,8 @@ function messagesCapture(unsaved = false, refused = false, conflicted = false) {
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
       sourceEndVerified: false, snapshotLocalIdsOnly: true },
     conversations: [
-      conversation('direct-1', 'direct', ['(202) 555-0100'], {}, 'Wednesday, Dec 2 \u00b7 9:41 AM'),
+      conversation('direct-1', 'direct', ['(202) 555-0100'],
+        direct.listLabel ? { displayedActivityLabel: direct.listLabel } : {}, direct.dateLabel ?? 'Wednesday, Dec 2 \u00b7 9:41 AM'),
       conversation('group-1', 'group', ['(202) 555-0101', '+1 202-555-0102'],
         { groupName: 'Fixture Circle', memberNames: ['Ada Fixture', 'Bo Fixture'] }, 'Tuesday \u00b7 9:41 AM'),
       // Groups of unsaved numbers, whose member names may be the numbers themselves, and a named unlinked member.
@@ -159,6 +160,23 @@ test('the real Messages projection passes unsaved-number groups and unlinked nam
   refuses(hidden, /Google Messages person name: 3 in source, 3 dropped/);
 });
 
+test('a newer conversation-list date dates the chat and person; an older shown latest activity fails the build', () => {
+  // Observations reach only an older year; the list label shows a newer weekday.
+  const observations = messagesCapture(false, false, false,
+    { dateLabel: 'Saturday, Dec 20, 2025 \u00b7 9:41 AM', listLabel: 'Sun' }), source = input({ observations });
+  const contacts = [{ displayName: 'Ada Fixture', addresses: [{ type: 'phone', value: '+12025550100' }], sourceKey: 'ada',
+    sheet: { householdId: null } }] as Parameters<typeof connectionModel>[0]['contacts'];
+  const model = connectionModel({ observations, contacts, timeZone: 'UTC' });
+  const report = fieldCoverage(source, model);
+  assert.deepEqual([report.status, report.latestActivity.status, report.latestActivity.datedByListLabel,
+    report.latestActivity.staleChats, report.latestActivity.stalePeople], ['passed', 'passed', 1, [], 0]);
+  const stale = (refused: FieldCoverageReport, message: RegExp) => assert.throws(() => requireFieldCoverage(refused),
+    (error: Error & { code?: string }) => error.code === 'latest_activity_stale' && message.test(error.message));
+  stale(fieldCoverage(source, { ...model, chats: model.chats.map(chat => chat.latest === '2026-11-29' ?
+    { ...chat, latest: '2025-12-20' } : chat) }), /Google Messages: 1 chats/);
+  stale(fieldCoverage(source, { ...model, nodes: model.nodes.map(node => ({ ...node, lastActivity: '2025-12-20' })) }), /1 people/);
+});
+
 test('names the Messages projection deliberately withholds are not counted as dropped; year-less dates count', () => {
   const observations = messagesCapture(false, true), source = input({ observations });
   const model = connectionModel({ observations, contacts: [], timeZone: 'UTC' });
@@ -212,7 +230,12 @@ test('Gmail thread dates and correspondents and Sheet names are checked against 
   const undated = fieldCoverage(mail, { ...mailModel, chats: mailModel.chats.map(chat => ({ ...chat, latest: null as string | null })) });
   assert.deepEqual(dropped(undated), ['gmail:chatDate']);
   refuses(undated, /Gmail chat date: 1 in source, 1 dropped/);
-
+  // A received thread from an unknown sender that cc's the same correspondent is a separate, older chat, not a stale one.
+  const shared = { ...gmail, observations: [...gmail.observations, { timestamp: '2026-11-10T10:00:00Z', direction: 'received',
+    from: 'list@example.invalid', to: ['owner@example.invalid'], cc: ['ada@example.invalid'] }] } as GmailSource;
+  const sharedModel = connectionModel({ observations: null, timeZone: 'UTC', contacts: [], gmail: shared });
+  assert.deepEqual(sharedModel.chats.map(chat => chat.latest).sort(), ['2026-11-10T10:00:00Z', '2026-11-18T10:00:00Z']);
+  assert.deepEqual(fieldCoverage(input({ gmail: shared }), sharedModel).latestActivity.staleChats, []);
   const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
     'Source CSV rows', 'Household (review)'];
   const values = [headers, ...[['fixture-a', 'Ada Fixture'], ['fixture-b', 'Bo Fixture'], ['fixture-c', '']].map(
