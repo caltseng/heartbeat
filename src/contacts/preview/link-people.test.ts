@@ -235,6 +235,40 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     linkConflict, addressConflict, eligible), []);
 });
 
+test('bulk drafts survive reload with a competing row marked as a business', (t: TestContext) => {
+  const read = browserResult(t);
+  if (!read) return;
+  const f = fixture(t), data = f.review();
+  const group = data.rows.find(row => row.label === 'Group Fixture');
+  const other = data.rows.find(row => row.members[0].source === 'instagram');
+  const review = { ...data, draftScope: `${data.draftScope}-business`, rows: [
+    { ...group, observed: ['phone:+12025550101'] },
+    { ...other, bulkTarget: group.bulkTarget, observed: ['phone:+12025550102'] }
+  ] };
+  const page = path.join(f.first, 'preview', 'business-link-people.html');
+  fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
+    /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
+    (_match, start: string, end: string) => start + JSON.stringify(review) + end));
+  const result: { resumed: boolean; exportable: boolean } = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
+const frame=document.createElement('iframe');
+let reloading=false;
+frame.onload=()=>{
+  const w=frame.contentWindow,d=frame.contentDocument;
+  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:');
+  if(reloading){finishBrowserCheck({resumed:confirmed(),exportable:!d.getElementById('link-export').disabled});return;}
+  const bulk=d.getElementById('link-confirm-exact');
+  if(!bulk.disabled)throw new Error('Conflicting candidates must prevent bulk confirmation');
+  w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(other.businessTag)},null).change(true);
+  d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+  bulk.click();
+  if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
+  reloading=true;w.location.reload();
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};
+document.body.append(frame);`));
+  assert.deepEqual(result, { resumed: true, exportable: true });
+});
+
 test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
   const f = fixture(t, false, true), review = f.review(), graph = f.graph();
   const row = (label: string) => review.rows.find(row => row.label === label);
@@ -375,6 +409,29 @@ test('a pre-equivalence mailbox approval is held through later exports until the
   const mailbox = confirmed.people.find(person => person.displayName === 'Harper Meadow');
   assert.deepEqual(mailbox.members.filter(member => member.source === 'gmail').map(member => member.address).sort(),
     [email, approvedAlias].sort());
+});
+
+test('holding a mailbox alias does not invalidate an approval for another participant in its chat', (t: TestContext) => {
+  const f = fixture(t, false, true), alias = 'fixtureharpermeadow+team@googlemail.com', reportedChatId = 'synthetic-mailbox-group';
+  const names = ['Harper Meadow', alias];
+  const museFile = f.save('mailbox-group.json', { ...f.muse, records: [{ chatType: 'group', reportedChatId,
+    reportedLatestSentAt: instant(24), nativeEvidenceVerified: false, participants: names.map(name => ({ name, id: null })) }] });
+  const options = { ...f.options, museFiles: [museFile] };
+  const baseline = f.output('mailbox-group-baseline');
+  importContactCSV({ ...options, output: baseline });
+  const review = linkPeopleFile(f.review(baseline), [], now);
+  const people = ['Harper Meadow', 'Older Fixture'].map((displayName, participantIndex) => ({ displayName, members: [
+    { source: 'google-contacts', sourceKey: f.target(participantIndex === 0 ? 'mailbox' : 'older') },
+    { source: 'messenger', reportedChatId, participantIndex, participantName: names[participantIndex] }
+  ] }));
+  for (const [index, approvals] of [people, [...people].reverse()].entries()) {
+    const output = f.output(`mailbox-group-${index}`);
+    importContactCSV({ ...options, output,
+      peopleLinksFile: f.save(`mailbox-group-approvals-${index}.json`, { ...review, people: approvals }) });
+    const result = f.review(output);
+    assert.deepEqual(result.people.map(person => person.displayName), ['Harper Meadow']);
+    assert.ok(result.rows.some(row => row.label === alias && row.warnings.some(warning => /review this link again/i.test(warning))));
+  }
 });
 
 test('Sheet refresh re-reviews a literal Gmail spelling transferred within a shared mailbox', (t: TestContext) => {

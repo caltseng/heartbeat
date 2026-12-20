@@ -562,10 +562,11 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   }
   // Classify old approvals against the same evidence, before one approval can change another one's roots.
   const held = new Set(literalOwners ? people.filter(person => joinPerson(person, true)) : []);
-  for (const person of people) {
-    if (held.has(person)) onMailboxConflict(person);
-    else joinPerson(person);
+  if (held.size) {
+    for (const person of held) onMailboxConflict(person);
+    return held;
   }
+  for (const person of people) joinPerson(person);
   for (const card of contactCards) {
     const roots = [...new Set(card.map(find))], named = roots.filter(root => personOf.has(root)).map(root => personOf.get(root));
     if (roots.length < 2 || named.length > 1) continue;
@@ -1132,7 +1133,15 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
   collectMuseEntries(context);
   collectTextEntries(context);
   collectGmailEntries(context);
-  joinConfirmedPeople(context, conflicts);
+  const held = joinConfirmedPeople(context, conflicts);
+  if (held) {
+    const mailboxReviewRefs = new Set(options.mailboxReviewRefs);
+    for (const person of held)
+      for (const member of person.members) if (member.source !== 'google-contacts') mailboxReviewRefs.add(memberRef(member));
+    const peopleLinks = { ...options.peopleLinks, people: options.peopleLinks.people.filter(person => !held.has(person)) };
+    // Recollect address evidence without the held members before validating any other approvals.
+    return connectionModel({ ...options, peopleLinks, mailboxReviewRefs }, { onSheetConflict: conflicts.onSheetConflict });
+  }
   joinNameRules(context);
   joinUniqueSheetNames(context);
   buildConnectionNodes(context);

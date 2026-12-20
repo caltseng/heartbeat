@@ -58,7 +58,7 @@ const business=(edits,item)=>!edits||preferences.businessState(edits,item.busine
 function readChoices(){try{return preferences.read();}catch{return null;}}
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const exactBatch=edits=>exactLinkBatch(data,decisions,linkConflict,addressConflict,
+const exactBatch=(edits,pending=decisions)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action){const node=el('button',text);node.type='button';node.onclick=action;return node;}
@@ -93,13 +93,13 @@ function load(){
   try{
     const value=localStorage.getItem(storage),next=JSON.parse(value??'[]');
     if(!Array.isArray(next)||next.length>10500)throw new Error('Invalid review drafts.');
-    const current=[];
+    const current=[],edits=readChoices();
     let batchId,allowed;
     for(const d of next){
       if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){current.push(d);batchId=undefined;continue;}
       if(d.batch!==batchId){
         batchId=d.batch;
-        allowed=new Map(exactLinkBatch(data,current,linkConflict,addressConflict).map(match=>[match.person,match.contact]));
+        allowed=new Map(exactBatch(edits,current).map(match=>[match.person,match.contact]));
       }
       if(allowed.has(d.person)&&allowed.get(d.person)===d.contact)current.push(d);
     }
