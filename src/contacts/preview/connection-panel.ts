@@ -120,14 +120,12 @@ const ns=named(a),ts=named(t);
 if(!ns.length||!ts.length)return {};
 const picked=[...ns,...ts],keys=new Set(picked.filter(n=>!n.nameMissing).map(n=>tag(n.label)));
 const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(k=>keys.has(k))));
-let sheet=matches.filter(n=>n.sheetContactKey),one=new Set(sheet.map(n=>n.sheetContactKey)).size<2;
+let sheet=matches.filter(n=>n.sheetContactKey),one=new Set(sheet.map(n=>n.sheetContactKey)).size<2&&!matches.some(n=>n.sharedName);
 if(!one)sheet=sheet.filter(n=>picked.includes(n));
-// As in the model: conflicts block joins.
 const ks=sheet.map(n=>n.sheetContactKey),anchor=sheet.flatMap(n=>[...n.sheetAddressKeys??[],...n.addressKeys??[]]),
 clash=(x=[],y=[])=>['email:','phone:'].some(p=>{const l=x.filter(k=>k.startsWith(p)),r=y.filter(k=>k.startsWith(p));return l.length&&r.length&&!l.some(k=>r.includes(k));}),
 unbound=picked.filter(n=>!n.sheetContactKey),
 bad=(n,w=anchor)=>clash(n.addressKeys,w)||n.rejectedSheetLinks?.some(k=>ks.includes(k));
-// An unpicked Sheet namesake stays out.
 if(!picked.some(n=>n.sheetContactKey)&&unbound.some(n=>bad(n)))sheet=[];
 if(!sheet.length&&(ns.length!==1||ts.length!==1))return {why:'more than one person has that name'};
 const w=[...anchor,...unbound.flatMap(n=>n.addressKeys??[])],loose=sheet.length&&one?matches.filter(n=>!picked.includes(n)&&!n.sheetContactKey&&!bad(n,w)):[];
@@ -162,7 +160,7 @@ const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.i
 const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 observedNameTags:[...new Set([...(n.observedNameTags??[]),...(T.observedNameTags??[])])],
-addressKeys:[...new Set([...(n.addressKeys??[]),...(T.addressKeys??[])])],sheetAddressKeys:T.sheetAddressKeys??n.sheetAddressKeys,
+addressKeys:[...new Set([...(n.addressKeys??[]),...(T.addressKeys??[])])],sheetAddressKeys:T.sheetAddressKeys??n.sheetAddressKeys,sharedName:n.sharedName||T.sharedName,
 rejectedSheetLinks:[...new Set([...(n.rejectedSheetLinks??[]),...(T.rejectedSheetLinks??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[])],

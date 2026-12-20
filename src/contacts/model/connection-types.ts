@@ -64,6 +64,7 @@ interface GraphNode {
   sheetAddressKeys?: string[];
   // Sheet contacts the owner said this person is not.
   rejectedSheetLinks?: string[];
+  sharedName?: true;
   keepSeparate?: true;
   nameMatchedChats?: string[];
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];

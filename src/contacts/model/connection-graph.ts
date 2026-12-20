@@ -1382,6 +1382,11 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     entriesByNode.set(key, held);
   }
   const savedBy = new Map((context.contacts ?? []).map(contact => [contact.sourceKey, contact]));
+  const sheetNames = new Map<string, number>();
+  for (const contact of context.contacts ?? []) if (contact.sheet) {
+    const name = comparableName(contact.displayName);
+    sheetNames.set(name, (sheetNames.get(name) ?? 0) + 1);
+  }
   const placed = new Set<string>();
   for (const [key, node] of nodes) {
     const held = entriesByNode.get(key) ?? [], person = membersKey(held);
@@ -1393,6 +1398,8 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     if (observed.length) node.addressKeys = observed;
     const saved = node.sheetContactKey ? addressDigests(savedAddressKeys(savedBy.get(node.sheetContactKey))) : [];
     if (saved.length) node.sheetAddressKeys = saved;
+    // Two Sheet contacts share this name, so the browser must not join unpicked namesakes.
+    if ([node.label, ...held.map(entry => entry.name)].some(name => (sheetNames.get(comparableName(name ?? '')) ?? 0) > 1)) node.sharedName = true;
   }
   context.unplacedRejections = [...new Set((context.peopleLinks?.rejections ?? [])
     .filter(rejection => !placed.has(rejection.person)).map(rejection => rejection.contact))];

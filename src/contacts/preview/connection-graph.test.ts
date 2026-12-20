@@ -2871,6 +2871,14 @@ test('Connections joins all copies of a confirmed Sheet nickname and separates t
   const twin = path.join(folder, 'twin.html');
   fs.writeFileSync(twin, renderDashboard({ graph: { ...graph, nodes: [...graph.nodes, { ...anchor, id: 'twin-synthetic', sheetContactKey: 'sheet:twin-synthetic', editKey: 'twin-synthetic' },
     { ...graph.nodes.find(node => node.id === apart[1]), id: 'loose-synthetic', addressKeys: undefined }] }, snapshot, observations: null, suggestions: [] }));
+  // A same-named Sheet contact with no activity has no node, so the model flags the shared name for the browser.
+  const shared = build(base, links, [...snapshot.contacts, { ...snapshot.contacts[0], sourceKey: 'sheet-twin-synthetic', addresses: [] }]);
+  const sharedAnchor = shared.nodes.find(node => node.sheetContactKey === sourceKey);
+  assert.equal(sharedAnchor.sharedName, true);
+  assert.equal(anchor.sharedName, undefined);
+  const nodeless = path.join(folder, 'nodeless.html');
+  fs.writeFileSync(nodeless, renderDashboard({ graph: { ...graph, nodes: [...graph.nodes.map(node => node === anchor ? { ...node, sharedName: true as const } : node),
+    { ...graph.nodes.find(node => node.id === apart[1]), id: 'loose-synthetic', addressKeys: undefined }] }, snapshot, observations: null, suggestions: [] }));
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
 const anchor=${JSON.stringify(anchor.id)},aliasIds=${JSON.stringify(aliases.map(node => node.id))},apart=${JSON.stringify(apart)};
@@ -2903,7 +2911,13 @@ checks.conflictingNamesakesApart=[anchor,...aliasIds].every(id=>node(id));
 frame.onload=()=>{
 const node=pick(frame.contentDocument);
 checks.twinSheetApart=[anchor,...aliasIds].filter(id=>node(id)).length===1&&!!node('twin-synthetic')&&!!node('loose-synthetic');
+frame.onload=()=>{
+// The saved pick replays on load: the confirmed entries join, the unpicked namesake stays apart.
+const d=frame.contentDocument,node=id=>d.querySelector('[data-network-node="'+id+'"]');
+checks.nodelessTwinApart=[anchor,...aliasIds].filter(id=>node(id)).length===1&&!!node('loose-synthetic');
 document.getElementById('result').textContent=JSON.stringify(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(nodeless).href)};
 };
 frame.src=${JSON.stringify(pathToFileURL(twin).href)};
 };
