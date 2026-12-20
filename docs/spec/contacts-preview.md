@@ -135,13 +135,13 @@ all numbers resolving to one contact. No guessed country codes, name joins or co
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
-**Your connections** shows one update date and links to source freshness.
-The wrapping toolbar groups search, source counts and filters. Zoom sits
-on the chart. The sidebar shows recency or details; business counts agree.
+**Your connections** shows one date and links to **Data sources**. One wrapping
+toolbar holds search, source counts and filters; zoom overlays the chart.
+Sidebar: recency or details. Business counts agree.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and applicable zones; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; label occupied bands. **Show older contacts** counts older and undated marks after other filters. It defaults off and saves locally, hiding rather than reassigning bands. Search and selection temporarily reveal older entries without changing the setting. Group focus ignores member recency. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot: 0, 1–6, 7–13, 14–29, 30+, unknown. Use applicable zones; no role, volume, ID, clock or membership proxies. | [Label occupied bands][adapter]. **Show older contacts** counts older/undated marks after other filters, defaults off, saves locally and hides without rebanding. Search and selection temporarily reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
