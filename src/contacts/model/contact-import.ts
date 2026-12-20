@@ -20,6 +20,7 @@ import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
 import { mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { contactSnapshotGraph } from './connection-graph.ts';
+import { parseCriticalFieldExclusion, type CriticalFieldExclusion } from './field-coverage.ts';
 
 interface ContactImportOptions {
   input?: string;
@@ -45,14 +46,18 @@ interface ContactImportOptions {
   messagesIdentitiesFile?: string | string[];
   friendshipTagCatalogueFile?: string;
   friendshipTagProposalsFile?: string;
+  // Owner-given exclusions from the critical-field coverage gate; never inferred.
+  criticalFieldExclusions?: CriticalFieldExclusion[];
 }
 
 function contactImportArgs(argv: readonly string[], extraFlags: readonly string[], invalid: string) {
   const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--native-meta', '--photos',
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
-    '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget', ...extraFlags],
-  { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links'],
+    '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
+    '--exclude-critical-field', ...extraFlags],
+  { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links',
+    '--exclude-critical-field'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
   const budgetFlags = ['--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget']
@@ -80,7 +85,8 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
     sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
     messagesMemberLinksFile: flags.get('--messages-member-links'),
-    messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined
+    messagesIdentitiesFile: identityFiles.length ? identityFiles : undefined,
+    criticalFieldExclusions: lists.get('--exclude-critical-field').map(parseCriticalFieldExclusion)
   };
   return { flags, options };
 }
@@ -122,7 +128,8 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 function readContactImport(options: ContactImportOptions) {
   const { input, output, observationsFile, messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
-    sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile } = options;
+    sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile,
+    criticalFieldExclusions = [] } = options;
   if (timeZone !== undefined) requireValue(isTimeZone(timeZone), 'Choose a valid IANA time zone.');
   const folder = manualOutputLocation(path.resolve(output), 'private');
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty preview output directory.', 'existing_output');
@@ -327,7 +334,7 @@ function readContactImport(options: ContactImportOptions) {
     selfLinks, gmail, gmailNames, peopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, sheetReviewReceipt: sheetReview?.receipt, migratedPeopleLinks,
     memberLinks, originalMemberLinks, migratedMemberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence,
-    changedSheetReview, translatedLegacy };
+    changedSheetReview, translatedLegacy, criticalFieldExclusions };
 }
 
 function loadContactImport(options: ContactImportOptions) {

@@ -853,8 +853,11 @@ test('legacy and incremental Messages snapshots combine as separate sources with
     const file = path.join(folder, `snapshot-${index}.json`); fs.writeFileSync(file, JSON.stringify(value)); return file; });
   const result = importContactCSV({ input, output, observationsFile: files, timeZone: 'UTC' });
   const preview = path.join(output, 'preview');
-  const report: { observations: { records: number; sourceGroups: { snapshotFormat: string }[] }; sources: { source: string; label: string }[] } =
+  const report: { observations: { records: number; sourceGroups: { snapshotFormat: string }[] }; sources: { source: string; label: string }[];
+    fieldCoverage: { status: string; sources: { source: string; card: string }[] } } =
     JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.equal(report.fieldCoverage.status, 'passed', 'the manifest records the passing critical-field gate');
+  assert.deepEqual(report.fieldCoverage.sources.map(row => [row.source, row.card]), [['google-messages', 'text-messages']]);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-1.original.json')), fs.readFileSync(files[1]));
   assert.deepEqual(fs.readFileSync(path.join(preview, 'messages-2.original.json')), fs.readFileSync(files[0]));
   assert.equal(report.observations.records, 2);

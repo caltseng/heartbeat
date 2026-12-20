@@ -1,0 +1,330 @@
+import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
+import { decodeJSON, requireValue } from '../core/lib.ts';
+import { explicitMessageDay, messageCaptureScopeParts, type Observations } from '../links/messages-observations.ts';
+import type { GraphRecency } from '../links/native-meta-inputs.ts';
+import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
+import { gmailPeople } from './connection-identity.ts';
+import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
+import type { ContactSnapshot } from './contact-data.ts';
+
+// Critical-field coverage gate. Every source reports, from its raw input and again from the chart data, how many people
+// have a name, group chats have a group name, chats have a date, chats have participants and people have a photo. A
+// critical field that the raw input carries but the projection drops beyond a tiny tolerance fails the build, naming the
+// source and field, unless the owner explicitly excluded that source field. Photos are reported, never blocking.
+const FIELDS = ['personName', 'groupName', 'chatDate', 'chatParticipants', 'personPhoto'] as const;
+type CoverageField = typeof FIELDS[number];
+const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
+const FIELD_LABELS: Record<CoverageField, string> = { personName: 'person name', groupName: 'group chat name',
+  chatDate: 'chat date', chatParticipants: 'chat participants', personPhoto: 'person photo' };
+const SOURCES = ['groupme', 'instagram', 'messenger', 'muse-instagram', 'muse-messenger', 'google-messages', 'gmail', 'sheet'] as const;
+type CoverageSource = typeof SOURCES[number];
+const SOURCE_LABELS: Record<CoverageSource, string> = { groupme: 'GroupMe', instagram: 'Instagram', messenger: 'Messenger',
+  'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse', 'google-messages': 'Google Messages',
+  gmail: 'Gmail', sheet: 'Selected Sheet' };
+// Lost items allowed per critical field: half a percent of the raw items carrying it, rounded down, so small sources allow none.
+const TOLERANCE = 0.005;
+
+interface Count { total: number; present: number }
+interface FieldCount { raw: Count; chart: Count; lost: number; critical: boolean; status: 'passed' | 'failed' | 'excluded' | 'reported' }
+interface SourceFieldCoverage { source: CoverageSource; label: string; card: string; fields: Record<CoverageField, FieldCount> }
+interface FieldCoverageReport {
+  schemaVersion: 1;
+  status: 'passed' | 'failed';
+  tolerance: number;
+  criticalFields: CoverageField[];
+  exclusions: CriticalFieldExclusion[];
+  sources: SourceFieldCoverage[];
+}
+interface CriticalFieldExclusion { source: CoverageSource; field: CoverageField }
+
+interface FieldCoverageInput {
+  snapshot: Pick<ContactSnapshot, 'source' | 'contacts' | 'sheet'>;
+  bytes?: Buffer;
+  observations: Observations | null;
+  graphMuse: readonly GraphRecency[];
+  museCount: number;
+  gmail: GmailSource | null;
+  gmailNames: GmailNames | null;
+  selfLinks: SelfLinks | null;
+}
+
+type Tally = { raw: Count; chart: Count; lost: number };
+const tally = (): Tally => ({ raw: { total: 0, present: 0 }, chart: { total: 0, present: 0 }, lost: 0 });
+type Tallies = Record<CoverageField, Tally>;
+const tallies = () => Object.fromEntries(FIELDS.map(field => [field, tally()])) as Tallies;
+const named = (name: string | null | undefined) => displayNaming(name) === 'named';
+
+// One item's journey: whether the raw input carried the field, whether the chart shows it, and whether the chart has the item.
+function note(row: Tally, raw: boolean, chart: boolean | null) {
+  row.raw.total++;
+  if (raw) row.raw.present++;
+  if (chart !== null) {
+    row.chart.total++;
+    if (chart) row.chart.present++;
+  }
+  if (raw && !chart) row.lost++;
+}
+
+function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
+  const trace = model.fieldTrace;
+  const bySource = new Map<CoverageSource, { card: string; rows: Tallies }>();
+  input.graphMuse.forEach((source, sourceIndex) => {
+    const muse = sourceIndex < input.museCount;
+    const id = (muse ? `muse-${source.source}` : source.source) as CoverageSource;
+    const entry = bySource.get(id) ?? { card: muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
+    bySource.set(id, entry);
+    const people = new Map<string, { name: boolean; photo: boolean; nodes: Set<string> }>();
+    source.records.forEach((record, recordIndex) => {
+      const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
+      let others = 0;
+      record.participants.forEach((participant, position) => {
+        const slot = `muse|${sourceIndex}|${recordIndex}|${position}`;
+        if (trace?.self.has(slot)) return;
+        others++;
+        const key = participant.id ? `id|${participant.id}` : slot;
+        const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
+        person.name ||= named(participant.name);
+        person.photo ||= !!participant.id && !!source.avatarPhotos?.has(participant.id);
+        const node = trace?.nodes.get(slot);
+        if (node) person.nodes.add(node);
+        people.set(key, person);
+      });
+      const group = record.chatType === 'group';
+      note(entry.rows.chatDate, record.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
+      note(entry.rows.chatParticipants, others > 0, chat ? hasParticipants(chat) : null);
+      if (group) note(entry.rows.groupName, !!record.groupName?.trim(), chat ? chat.label === record.groupName?.trim() : null);
+    });
+    for (const person of people.values()) {
+      const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
+      note(entry.rows.personName, person.name, shown.length ? shown.some(node => node.naming === 'named') : null);
+      note(entry.rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
+    }
+  });
+  return [...bySource].map(([source, { card, rows }]) => ({ source, card, rows }));
+}
+
+const nonEmpty = (value: unknown) => typeof value === 'string' && value.trim() !== '';
+// A chart chat shows participants as linked people, display-only observed names or a count of unlinked members.
+const hasParticipants = (chat: GraphChat) => chat.members.length > 0 || !!chat.observedMemberNames?.length || (chat.unlinkedMembers ?? 0) > 0;
+// Saved JSON is untyped; a missing or malformed list reads as empty.
+const list = (value: unknown): any[] => Array.isArray(value) ? value : [];
+// Names the projection may display: phone numbers and email addresses are never shown as a person's name.
+const displaySafe = (name: unknown): name is string =>
+  typeof name === 'string' && named(name) && !/^[\d\s()+.-]+$/.test(name) && !emailKey(name);
+// Placeholder labels the projection gives an unnamed text conversation; they are not a person's name.
+const PLACEHOLDER = /^Text conversation \d+$/;
+
+interface RawThread { scope: string; id: string; dated: boolean; participants: boolean; groupName: string | null; names: Set<string>;
+  directNames: Set<string>; directRefused: boolean; signatures: Set<string>; roster: boolean }
+
+// A displayed date label's calendar day under the importer's own rules (year-less labels included); malformed input reads as none.
+function rawMessageDay(label: unknown, observedAt: unknown, timeZone: string) {
+  if (typeof label !== 'string' || !label.trim() || typeof observedAt !== 'string') return null;
+  try { return explicitMessageDay(label, observedAt, timeZone)?.day ?? null; } catch { return null; }
+}
+
+// Reads saved incremental batches straight from their original bytes, so a drop in validation is also caught. Only
+// participants and names the projection may use count: known non-owner roles, display-safe group member names, and a direct
+// conversation's one participant name or conversation name when they agree. Group participants' Details names never show.
+function rawIncrementalThreads(observations: Observations, ownerName: string | undefined) {
+  const threads = new Map<string, RawThread>();
+  const safe = (name: unknown): name is string => displaySafe(name) && comparableName(name) !== ownerName;
+  const text = (value: unknown) => nonEmpty(value) ? (value as string).trim() : undefined;
+  for (const batch of observations.batches ?? []) {
+    if (!batch.originalBytes) continue;
+    const value = decodeJSON(batch.originalBytes, 'Messages batch');
+    if (value?.kind !== 'google-messages-incremental-ui-metadata-batch' || !Array.isArray(value.conversations)) continue;
+    const scope = JSON.stringify(['capture', ...messageCaptureScopeParts(value.runId, new Date(value.asOf).toISOString(),
+      value.sourceRoute, value.selectedScope ?? null)]);
+    for (const conversation of value.conversations) {
+      if (conversation?.normalInboxObserved !== true) continue;
+      const id = `${scope}|${conversation.threadUiId}`;
+      const thread: RawThread = threads.get(id) ?? { scope, id: conversation.threadUiId, dated: false, participants: false,
+        groupName: null, names: new Set<string>(), directNames: new Set<string>(), directRefused: false, signatures: new Set<string>(), roster: false };
+      // Repeated rows for one participant index are one participant with several numbers.
+      type RawParticipant = { phones: string[]; name?: string; isSelf: unknown; evidence: string | null };
+      const byIndex = new Map<unknown, RawParticipant>();
+      for (const row of list(conversation.participantMetadata)) {
+        const entry: RawParticipant = byIndex.get(row?.participantIndex) ?? { phones: [], isSelf: row?.isSelf, evidence: text(row?.selfRoleEvidence) ?? null };
+        if (nonEmpty(row?.phone)) entry.phones.push(row.phone);
+        entry.name ??= text(row?.displayName);
+        byIndex.set(row?.participantIndex, entry);
+      }
+      const rows = [...byIndex.values()];
+      const others = rows.filter(row => row.isSelf !== true && row.isSelf !== null && !(ownerName && comparableName(row.name) === ownerName));
+      const members = conversation.kind === 'group' ? list(conversation.memberNames).filter(safe) : [];
+      for (const name of members) thread.names.add(comparableName(name));
+      // The merge's own participant signature: normalized numbers, role and role evidence.
+      if (rows.length) thread.signatures.add(JSON.stringify(rows.map(row => JSON.stringify(
+        [row.phones.map(phone => normalized('phone', phone) ?? phone).sort(), row.isSelf ?? null, row.evidence])).sort()));
+      if (conversation.kind === 'direct') {
+        const known = rows.filter(row => row.isSelf !== true);
+        const participant = rows.length ? (known.length === 1 && known[0].isSelf !== null ? known[0] : null) : undefined;
+        const conversationName = text(conversation.conversationName), participantName = participant?.name;
+        const label = participant === null ? null : conversationName && participantName &&
+          comparableName(conversationName) !== comparableName(participantName) ? null : conversationName ?? participantName;
+        if (label === null) thread.directRefused = true;
+        else if (label !== undefined) thread.directNames.add(safe(label) ? comparableName(label) : '');
+      }
+      thread.roster ||= others.some(row => row.phones.length > 0 || row.name !== undefined);
+      thread.participants ||= members.length > 0;
+      thread.dated ||= list(conversation.observations).some(row => {
+        const accessible = rawMessageDay(row?.dateAccessibilityLabel, row?.observedAt, value.timeZone);
+        const displayed = rawMessageDay(row?.dateLabel, row?.observedAt, value.timeZone);
+        return (accessible && displayed && accessible !== displayed ? null : accessible ?? displayed) !== null;
+      });
+      if (conversation.kind === 'group' && nonEmpty(conversation.groupName)) thread.groupName ??= conversation.groupName.trim();
+      threads.set(id, thread);
+    }
+  }
+  // Batches that disagree on a conversation's participants leave it without them, and on a direct conversation's name leave
+  // it unnamed, as their merge does.
+  for (const thread of threads.values()) {
+    thread.participants ||= thread.roster && thread.signatures.size <= 1;
+    const [name] = thread.directNames;
+    if (!thread.directRefused && thread.signatures.size <= 1 && thread.directNames.size === 1 && name) thread.names.add(name);
+  }
+  return threads;
+}
+
+function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
+  const observations = input.observations, rows = tallies();
+  const ownerName = input.selfLinks?.ownerName;
+  const chatOf = (thread: string) => chats.get(model.textThreadChats?.get(thread) ?? '');
+  // Names are compared per conversation, so names another conversation shows never cover a drop here. An unlinked direct
+  // conversation shows its accepted name as the chat title.
+  const noteNames = (raw: ReadonlySet<string>, chat: GraphChat | undefined) => {
+    const members = chat ? chat.members.map(id => nodes.get(id))
+      .filter(node => node?.naming === 'named' && !PLACEHOLDER.test(node.label)).length + (chat.observedMemberNames?.length ?? 0) : 0;
+    const shown = chat && chat.kind !== 'group' && raw.has(comparableName(chat.label)) ? Math.max(members, 1) : members;
+    const reached = Math.min(raw.size, shown);
+    rows.personName.raw.total += raw.size;
+    rows.personName.raw.present += raw.size;
+    rows.personName.chart.total += chat ? raw.size : 0;
+    rows.personName.chart.present += reached;
+    rows.personName.lost += raw.size - reached;
+  };
+  const declared = observations.threads ?? [];
+  const merged = new Map(declared.map(thread => [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
+  const covered = new Set<string>();
+  for (const raw of rawIncrementalThreads(observations, ownerName).values()) {
+    const thread = merged.get(`${raw.scope}|${raw.id}`);
+    if (thread) covered.add(thread);
+    const chat = thread === undefined ? undefined : chatOf(thread);
+    note(rows.chatDate, raw.dated, chat ? chat.latest !== null : null);
+    note(rows.chatParticipants, raw.participants, chat ? hasParticipants(chat) : null);
+    if (raw.groupName !== null) note(rows.groupName, true, chat ? chat.label === raw.groupName : null);
+    noteNames(raw.names, chat);
+  }
+  // Legacy and in-memory saves have no separate original conversation shape; their validated observations are the raw input.
+  const byThread = new Map(declared.map(thread => [thread.threadUiId, thread]));
+  const groups = new Map((observations.groupThreads ?? []).map(group => [group.threadUiId, group]));
+  const legacy = [...new Set([...observations.messages.map(message => message.threadUiId), ...groups.keys(),
+    ...declared.map(thread => thread.threadUiId)])].filter(thread => !covered.has(thread));
+  for (const thread of legacy) {
+    const chat = chatOf(thread), group = groups.get(thread);
+    const members = (group?.memberNames ?? []).filter(name => displaySafe(name) && comparableName(name) !== ownerName);
+    const participants = members.length > 0 ||
+      !!byThread.get(thread)?.participants?.some(row => row.isSelf !== true && row.isSelf !== null && row.phones.length);
+    note(rows.chatDate, observations.messages.some(message => message.threadUiId === thread && message.inferredLocalDate !== null),
+      chat ? chat.latest !== null : null);
+    note(rows.chatParticipants, participants, chat ? hasParticipants(chat) : null);
+    if (group?.groupName?.trim()) note(rows.groupName, true, chat ? chat.label === group.groupName.trim() : null);
+    noteNames(new Set(members.map(name => comparableName(name))), chat);
+  }
+  const shown = model.nodes.filter(node => node.platforms.includes('messages'));
+  rows.personPhoto.chart = { total: shown.length, present: shown.filter(node => !!node.photo).length };
+  return rows;
+}
+
+function gmailCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
+  const rows = tallies(), trace = model.fieldTrace;
+  const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
+  const people = gmailPeople(input.gmail, owners);
+  // The importer's own Google name resolution: saved Contacts names, then the latest human header name. Addresses a saved
+  // contact names never take a Google name, so conflicting saved names leave no raw name for the chart to lose.
+  const googleNames = gmailAddressNames(input.gmail, input.gmailNames);
+  for (const address of people.correspondents) {
+    const name = !trace?.savedNamed.has(`gmail|${address}`) && named(googleNames.get(emailKey(address) ?? '')?.name);
+    const node = nodes.get(trace?.nodes.get(`gmail|${address}`) ?? '');
+    note(rows.personName, name, node ? node.naming === 'named' : null);
+    note(rows.personPhoto, false, node ? !!node.photo : null);
+  }
+  for (const thread of people.threads) {
+    const chat = chats.get(trace?.chats.get(`gmail|${JSON.stringify(thread.people)}`) ?? '');
+    note(rows.chatDate, !!thread.latest, chat ? chat.latest !== null : null);
+    note(rows.chatParticipants, thread.people.length > 0, chat ? hasParticipants(chat) : null);
+  }
+  return rows;
+}
+
+function sheetCoverage(input: FieldCoverageInput, model: ConnectionModel) {
+  const rows = tallies(), sheet = input.snapshot.sheet;
+  const value = decodeJSON(input.bytes, 'Sheet snapshot');
+  const values: unknown[][] = list(value?.tabs).find(tab => tab?.title === sheet.selectedTab)?.values ?? [];
+  const column = Array.isArray(values[0]) ? values[0].indexOf('Name') : -1;
+  const raw = values.slice(1).map(row => Array.isArray(row) && column >= 0 ? row[column] : null);
+  rows.personName.raw = { total: raw.length, present: raw.filter(name => typeof name === 'string' && named(name)).length };
+  const contacts = input.snapshot.contacts;
+  // Sheet contacts are compared in aggregate: the people data shows each Sheet row as one contact.
+  rows.personName.chart = { total: contacts.length,
+    present: contacts.filter(contact => named(contact.sheet?.fields?.Name as string) && named(contact.displayName)).length };
+  rows.personName.lost = Math.max(0, rows.personName.raw.present - rows.personName.chart.present);
+  rows.personPhoto.raw.total = raw.length;
+  rows.personPhoto.chart = { total: contacts.length, present: contacts.filter(contact => model.contactPhotos?.has(contact.sourceKey)).length };
+  return rows;
+}
+
+function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
+  exclusions: readonly CriticalFieldExclusion[] = []): FieldCoverageReport {
+  const nodes = new Map(model.nodes.map(node => [node.id, node]));
+  const chats = new Map(model.chats.map(chat => [chat.id, chat]));
+  const rows: { source: CoverageSource; card: string; rows: Tallies }[] = [];
+  if (input.snapshot.sheet && input.bytes) rows.push({ source: 'sheet', card: input.snapshot.source, rows: sheetCoverage(input, model) });
+  if (input.observations) rows.push({ source: 'google-messages', card: 'text-messages', rows: messagesCoverage(input, model, nodes, chats) });
+  rows.push(...museCoverage(input, model, nodes, chats));
+  if (input.gmail) rows.push({ source: 'gmail', card: 'email', rows: gmailCoverage(input, model, nodes, chats) });
+  const excluded = new Set(exclusions.map(row => `${row.source}|${row.field}`));
+  const sources = rows.map(({ source, card, rows: counts }): SourceFieldCoverage => ({ source, label: SOURCE_LABELS[source], card,
+    fields: Object.fromEntries(FIELDS.map(field => {
+      const row = counts[field], critical = CRITICAL.includes(field);
+      const allowed = Math.floor(row.raw.present * TOLERANCE);
+      const status = !critical ? 'reported' : excluded.has(`${source}|${field}`) ? 'excluded' : row.lost > allowed ? 'failed' : 'passed';
+      return [field, { ...row, critical, status }];
+    })) as Record<CoverageField, FieldCount> }));
+  return { schemaVersion: 1, status: sources.some(row => FIELDS.some(field => row.fields[field].status === 'failed')) ? 'failed' : 'passed',
+    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources };
+}
+
+// Fails with every dropped critical field named by source and field; counts only, never a name or address.
+function requireFieldCoverage(report: FieldCoverageReport): void {
+  const failures = report.sources.flatMap(row => CRITICAL.filter(field => row.fields[field].status === 'failed').map(field => {
+    const count = row.fields[field];
+    return `${row.label} ${FIELD_LABELS[field]}: ${count.raw.present} in source, ${count.lost} dropped before the chart`;
+  }));
+  requireValue(!failures.length, `Critical fields were dropped in projection (${failures.join('; ')}). ` +
+    'Fix the importer, or rebuild with --exclude-critical-field <source>:<field> only if the owner excluded that field.',
+  'critical_field_dropped');
+}
+
+function parseCriticalFieldExclusion(value: string): CriticalFieldExclusion {
+  const [source, field, ...rest] = value.split(':');
+  requireValue(!rest.length && (SOURCES as readonly string[]).includes(source) && (CRITICAL as readonly string[]).includes(field),
+    `Exclude a critical field as <source>:<field>, with source one of ${SOURCES.join(', ')} and field one of ${CRITICAL.join(', ')}.`);
+  return { source: source as CoverageSource, field: field as CoverageField };
+}
+
+// Raw-versus-chart counts for one Data sources card's Technical details.
+function fieldCoverageDetails(rows: readonly SourceFieldCoverage[]): string {
+  return rows.map(row => `<table class="field-coverage"><caption>${row.label}: source fields reaching the chart</caption>
+<thead><tr><th scope="col">Field</th><th scope="col">In source</th><th scope="col">In chart</th><th scope="col">Dropped</th></tr></thead><tbody>${
+  FIELDS.map(field => {
+    const count = row.fields[field];
+    return `<tr><th scope="row">${FIELD_LABELS[field][0].toUpperCase()}${FIELD_LABELS[field].slice(1)}${count.critical ? '' : ' (not blocking)'}</th>` +
+      `<td>${count.raw.present} of ${count.raw.total}</td><td>${count.chart.present} of ${count.chart.total}</td>` +
+      `<td>${count.lost}${count.status === 'excluded' ? ' (excluded by owner)' : ''}</td></tr>`;
+  }).join('')}</tbody></table>`).join('');
+}
+
+export { CRITICAL, FIELDS, SOURCES, fieldCoverage, fieldCoverageDetails, parseCriticalFieldExclusion, requireFieldCoverage };
+export type { CoverageField, CoverageSource, CriticalFieldExclusion, FieldCoverageInput, FieldCoverageReport, SourceFieldCoverage };
