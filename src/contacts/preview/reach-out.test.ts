@@ -902,6 +902,10 @@ test('browser decision transitions and explicit local save survive a rebuild wit
     const setup = `
 const list=document.getElementById('reach-out-list'),panel=list.closest('section'),rows=()=>[...list.children];
 const mark=()=>rows()[0].querySelector('[data-reach-out-done]'),undo=document.getElementById('reach-out-undo');
+const snooze=card=>{
+  card.querySelector('.reach-out-snooze summary').click();
+  card.querySelector('[data-reach-out-snooze="week"]').click();
+};
 const status=document.getElementById('reach-out-status'),save=document.getElementById('reach-out-save'),
 saved=document.getElementById('reach-out-save-status');
 const settle=()=>Promise.allSettled(panel.getAnimations({subtree:true}).map(a=>a.finished));
@@ -914,8 +918,9 @@ const fits=()=>document.documentElement.scrollWidth===document.documentElement.c
       await browser.navigate(url, sessionId);
       assert.deepEqual(await evaluate(`(async()=>{${setup}
 const done=mark(),old=rows()[0].dataset.reachOutId,prior=new Set(rows().map(el=>el.dataset.reachOutId));
-const primary=getComputedStyle(done).backgroundColor==='rgba(0, 0, 0, 0)'&&
-done.getBoundingClientRect().height>=32&&done.querySelector('[aria-hidden="true"]')?.textContent==='\\u2713';
+const style=getComputedStyle(done),surface=getComputedStyle(rows()[0]).backgroundColor;
+const primary=style.backgroundColor===surface&&style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
+done.getBoundingClientRect().height>=44&&!!done.querySelector('svg[aria-hidden="true"] path')&&done.textContent==='Reached out';
 const saveHidden=save.hidden&&!!save.closest('.reach-out-heading');
 done.click();
 const saveShown=!save.hidden;
@@ -989,7 +994,7 @@ decision().click();
 window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:async()=>{}})});
 save.click();await new Promise(resolve=>setTimeout(resolve,0));
 if(!saved.textContent.includes('Saved to Heartbeat'))throw new Error(saved.textContent);
-rows().find(el=>el.dataset.reachOutId===id).querySelector('[data-reach-out-snooze]').click();
+snooze(rows().find(el=>el.dataset.reachOutId===id));
 decision().click();
 })()`);
     await browser.navigate(rebuilt, sessionId);
@@ -1002,8 +1007,12 @@ const empty=document.getElementById('reach-out-empty');
 const preferences=window.heartbeatChartPreferences,data=JSON.parse(document.getElementById('reach-out-data').textContent);
 const exactTag=data.candidates[0].members[0].businessTag;
 for(const action of ['done','snooze','exclude','business']){
-const only=rows()[0]?.dataset.reachOutId;if(!only)return false;
-rows()[0].querySelector('[data-reach-out-'+action+']').click();
+const card=rows()[0],only=card?.dataset.reachOutId;if(!only)return false;
+if(action==='snooze')snooze(card);
+else{
+if(action!=='done')card.querySelector('.reach-out-more summary').click();
+card.querySelector('[data-reach-out-'+action+']').click();
+}
 if(rows().length||empty.hidden||document.activeElement.id!=='reach-out-heading'||!status.textContent.includes('No eligible suggestions'))return false;
 if(action==='business'&&!preferences.read().business.includes(exactTag))return false;
 undo.click();
@@ -1018,6 +1027,7 @@ return true;
       await browser.navigate(target, sessionId);
       assert.equal(await evaluate(`(()=>{${setup}
 const before=new Set(rows().map(el=>el.dataset.reachOutId)),old=rows()[0].dataset.reachOutId;
+rows()[0].querySelector('.reach-out-more summary').click();
 rows()[0].querySelector('[data-reach-out-business]').click();
 const first=rows().find(el=>!before.has(el.dataset.reachOutId))||document.getElementById('reach-out-heading');
 const replaced=rows().length===${count}&&!rows().some(el=>el.dataset.reachOutId===old)&&

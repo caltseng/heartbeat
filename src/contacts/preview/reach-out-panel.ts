@@ -40,7 +40,7 @@ const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPrefer
 const exclusionStore=transfer||window.heartbeatReachExclusions;
 const pendingMessage=' Saved in this browser only.';
 const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
-const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()},isReachOutDecision=${isReachOutDecision.toString()};
+const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()};
 const reachOutAge=${reachOutAge.toString()};
 const initials=${initials.toString()},contactIcon=${contactIcon.toString()};
 const sharedActivityLabel='Last in a group chat',noActivity='No saved messages found';
@@ -74,7 +74,8 @@ const tagCounts=new Map();
 for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
 tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
-${storeBacked ? 'const legacyTargets=[];function load(){}' : `const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.members.filter(member=>member.legacyPersonId)
+${storeBacked ? 'const legacyTargets=[];function load(){}' : `const isReachOutDecision=${isReachOutDecision.toString()};
+const legacyTargets=data.candidates.flatMap(candidate=>[candidate,...candidate.members.filter(member=>member.legacyPersonId)
 .map(member=>({id:member.legacyPersonId,label:null,members:[member]}))]);
 function load(){const next=Object.assign(Object.create(null),embedded);let invalid=0;
 if(transfer)return;
@@ -157,6 +158,10 @@ return journalChange(exclusionStore,['reach-exclusion',id],active?'exclude':'res
 'Excluded from reach-out suggestions.':'Restored eligibility for reach-out suggestions.',card,report);}
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action,name=label){const el=text('button',label);el.type='button';el.setAttribute('aria-label',name);el.addEventListener('click',action);return el;}
+const durations=[['week','1 week'],['month','1 month'],['quarter','3 months']];
+function markReached(apply){const on=day();return apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
+'Marked reached out. Suggestions are paused for one month.');}
+function snoozeFor(apply,value,label){const on=day();return apply('snooze',{kind:'snoozed',on,until:snoozeUntil(on,value)},'Snoozed for '+label+'.');}
 function cardDisclosure(kind,label,name,icon){
 const details=text('details','','reach-out-menu reach-out-'+kind),summary=text('summary','','reach-out-icon');
 details.name='reach-out-card-menu';
@@ -190,7 +195,7 @@ label.append(text('span',' via '+latest.platform+(latest.nameMatched?' · matche
 return label;}
 function methodGroup(parent,label,methods,{shared=false,showLabel=true,showMethodLabel=false}={}){
 const group=text('div','','reach-out-method-links');
-if(showLabel)parent.append(text('strong',label));
+if(showLabel){const heading=text('strong',label);heading.title=label;parent.append(heading);}
 parent.append(group);
 if(!methods.length)group.append(text('small','No saved phone or email.'));
 const destination=method=>decodeURIComponent(method.href.split(':')[1]);
@@ -283,15 +288,14 @@ if(!readable||!allowed()||excluded()){
 report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return false;}
 return transfer?transferChange(['person',member.id],action,value,message,link.candidate.id,report):
 change(member.legacyPersonId??link.candidate.id,value,message,link.candidate.id,report);};
-const done=button('Mark reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
-'Marked reached out. Suggestions are paused for one month.');},'Mark reached out to '+member.name);
+const done=button('Mark reached out',()=>markReached(apply),'Mark reached out to '+member.name);
 const check=text('span','\\u2713 ');check.setAttribute('aria-hidden','true');done.prepend(check);
 actions.append(done);
 const snooze=document.createElement('details'),summary=text('summary','Snooze');
 snooze.className='connection-snooze';snooze.append(summary);
-for(const [value,label] of [['week','1 week'],['month','1 month'],['quarter','3 months']]){
-snooze.append(button(label,()=>{const on=day();
-if(apply('snooze',{kind:'snoozed',on,until:snoozeUntil(on,value)},'Snoozed for '+label+'.')){
+for(const [value,label] of durations){
+snooze.append(button(label,()=>{
+if(snoozeFor(apply,value,label)){
 snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label));}
 actions.append(snooze);
 const toggle=id&&exclusionStore?button('',()=>{
@@ -390,19 +394,15 @@ const reason=latest?(latest.utcFallback?'Last contact age unknown':reachOutAge(l
 shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
 const age=text('span',reason,'reach-out-age');age.title=reason;title.append(age);
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
-const tags=[...new Set(row.members.flatMap(member=>member.tags))];
-if(tags.length)evidence.append(text('p','Saved tags: '+tags.join(', ')+'.'));
 if(transfer&&row.review)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+
 '; desired interval '+(member.desiredMonths==null?'unset':member.desiredMonths+' months')+'.'));
 const methods=text('div','','reach-out-methods'),hasMethods=row.members.some(member=>member.methods.length)||row.household?.methods.length;
 if(household||hasMethods){
-for(const member of row.members){
+const addMethods=(label,items,options)=>{
 const line=text('div','','reach-out-method-row');methods.append(line);
-methodGroup(line,member.name,member.methods,{showLabel:household});
-if(household)line.querySelector('strong').title=member.name;}
-if(row.household?.methods.length){
-const line=text('div','','reach-out-method-row');methods.append(line);
-methodGroup(line,'Shared household methods',row.household.methods,{shared:true});}}
+methodGroup(line,label,items,options);};
+for(const member of row.members)addMethods(member.name,member.methods,{showLabel:household});
+if(row.household?.methods.length)addMethods('Shared household methods',row.household.methods,{shared:true});}
 if(!hasMethods){const link=text('a','Review in People','reach-out-people');link.href='people.html';
 methods.append(link);}
 li.append(methods);
@@ -417,15 +417,12 @@ const saved=transfer?transferChange(row.household?
 ['household',row.household.id,row.household.membership,selected.map(member=>member.id).sort()]:['person',row.members[0].id],action,value,message,row.id):
 change(selected.length<row.members.length?selected[0].legacyPersonId:row.id,value,message,row.id);
 if(!saved&&scope)cardScopes.set(row.id,scope);};
-const done=button('Reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
-'Marked reached out. Suggestions are paused for one month.');});
+const done=button('Reached out',()=>markReached(apply));
 done.dataset.reachOutDone='';
 const doneLabel=text('span','Reached out');done.replaceChildren(contactIcon('Check'),doneLabel);
 const snooze=cardDisclosure('snooze','Snooze','Snooze '+row.label,'Clock');
-const durations=[['week','1 week'],['month','1 month'],['quarter','3 months']];
 const pauseButtons=durations.map(([value,label])=>{
-const later=button(label,()=>{const on=day(),until=snoozeUntil(on,value);
-apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');});
+const later=button(label,()=>snoozeFor(apply,value,label));
 later.dataset.reachOutSnooze=value;snooze.content.append(later);return later;});
 const more=cardDisclosure('more','More','More options for '+row.label,'More');
 const updateScope=()=>{
@@ -548,7 +545,7 @@ width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;b
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-card-title h3,.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
-.reach-out-panel :is(button,summary,select,.reach-out-people,.reach-out-method-links a){min-height:var(--reach-button)}
+.reach-out-panel :is(button,summary,select,.reach-out-people){min-height:var(--reach-button)}
 .reach-out-panel :is(button,.reach-out-people,.reach-out-method-links a,.reach-out-icon){
 padding:4px 8px;border:1px solid var(--reach-line);border-radius:10px;background:var(--reach-surface);font-size:13px;
 transition:background-color 120ms}
