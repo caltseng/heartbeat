@@ -275,22 +275,19 @@ Exclude self, hidden, business, excluded and paused people. Shared activity
 doesn't affect eligibility or direct counts. Directory-only follows the graph
 on refresh; decisions preserve position.
 
-Show one line about the most recent known one-to-one contact, or the most
-recent group conversation if there is no one-to-one date. Missing data doesn't
-imply no contact. Household cards show one row of contact methods per person;
-shared methods appear separately and are omitted when the household is narrowed.
-**Reached out** pauses for a month; the Snooze button opens one-week, one-month
-and three-month choices. Both default to everyone shown; **More** lets you
-change who to pause and holds Exclude, Mark as business, Contact dates and
-Details. A choice stays selected when you return to the page and never adds
-people who weren't selected. Contact dates lists each person's dates, sources
-and unavailable imports.
-Exclusions are reversible. Decisions announce and focus replacements; Undo
-focuses restored cards. Reduced motion skips animation.
+Show the latest known one-to-one contact, otherwise the latest group
+conversation. Missing data doesn't imply no contact. Households show one method
+row per person; shared methods appear only for full households.
+**Reached out** pauses for a month. Snooze offers one week, one month or three
+months. Both default to everyone shown. **More** holds member selection (kept
+across refreshes without widening), reversible exclusions, business marking,
+**Contact dates** (per-person dates, sources and unavailable imports), and **Details**.
+Decisions announce and focus replacements; Undo restores focus. Reduced motion
+skips animation.
 
-**Save reach-outs** appears in the header when there are unsaved decisions.
-Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
-`contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer
+**Save reach-outs** appears in the header only for pending decisions. Save
+outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv`
+and save again after Undo/Return. SQLite requires synthetic transfer
 import and rebuilt acknowledgement.
 
 ### Reach-out Details and business triage

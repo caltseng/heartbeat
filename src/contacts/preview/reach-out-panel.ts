@@ -157,8 +157,8 @@ return journalChange(exclusionStore,['reach-exclusion',id],active?'exclude':'res
 'Excluded from reach-out suggestions.':'Restored eligibility for reach-out suggestions.',card,report);}
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action,name=label){const el=text('button',label);el.type='button';el.setAttribute('aria-label',name);el.addEventListener('click',action);return el;}
-function cardDisclosure(label,name,icon){
-const details=text('details','','reach-out-menu'),summary=text('summary','','reach-out-icon');
+function cardDisclosure(kind,label,name,icon){
+const details=text('details','','reach-out-menu reach-out-'+kind),summary=text('summary','','reach-out-icon');
 details.name='reach-out-card-menu';
 summary.title=label;summary.setAttribute('aria-label',name);
 const glyph=text('span',icon);glyph.setAttribute('aria-hidden','true');summary.append(glyph);
@@ -418,15 +418,13 @@ const done=button('Reached out',()=>{const on=day();apply('reached_out',{kind:'r
 'Marked reached out. Suggestions are paused for one month.');});
 done.dataset.reachOutDone='';
 const check=text('span','\\u2713'),doneLabel=text('span','Reached out');check.setAttribute('aria-hidden','true');done.replaceChildren(check,doneLabel);
-const snooze=cardDisclosure('Snooze','Snooze '+row.label,'\\u23F1\\uFE0E');
-snooze.details.classList.add('reach-out-snooze');
+const snooze=cardDisclosure('snooze','Snooze','Snooze '+row.label,'\\u23F1\\uFE0E');
 const durations=[['week','1 week'],['month','1 month'],['quarter','3 months']];
 const pauseButtons=durations.map(([value,label])=>{
 const later=button(label,()=>{const on=day(),until=snoozeUntil(on,value);
 apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');});
 later.dataset.reachOutSnooze=value;snooze.content.append(later);return later;});
-const more=cardDisclosure('More','More options for '+row.label,'\\u2026');
-more.details.classList.add('reach-out-more');
+const more=cardDisclosure('more','More','More options for '+row.label,'\\u2026');
 const updateScope=()=>{
 const all=selected.length===row.members.length,label=all?row.label:selected.map(member=>member.name).join(' & ');
 doneLabel.textContent='Reached out'+(all?'':' ('+selected.length+')');
