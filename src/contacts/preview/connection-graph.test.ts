@@ -241,6 +241,8 @@ const controls=()=>['connection-search','business-filter','hidden-people','busin
 if(phase===0){
 const toolbar=doc.querySelector('.graph-tools'),menu=toolbar.querySelector('details'),map=doc.querySelector('.gn-map');
 const zoom=[...doc.querySelectorAll('.gn-controls button')];
+checks.chartReady=doc.getElementById('connections-error').hidden&&
+  Number(doc.querySelector('[data-platform-filter][value="messenger"]').nextElementSibling.querySelector('span').textContent)>0;
 checks.iconOnlyCameraControls=['Zoom in','Zoom out','Fit map'].every(label=>zoom.some(button=>
   button.title===label&&button.getAttribute('aria-label')===label&&
   button.querySelector('svg')?.checkVisibility()&&button.innerText.trim()===''));
@@ -831,10 +833,14 @@ ${body}})()` }, sessionId);
           "[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();");
         assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
         assert.equal(await evaluate(`return all('#connection-options option',document).some(el=>el.label.startsWith('Synthetic Group')&&el.label.includes(${JSON.stringify(accessible)}));`), true);
-        assert.equal(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
+        assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
 mark.dispatchEvent(new MouseEvent('click',{bubbles:true}));
-return document.querySelector('#connection-member-count').textContent===${JSON.stringify(detail)}&&
-document.querySelector('#connection-members').textContent.includes(${JSON.stringify(unlinked)});`), true);
+const details=document.querySelector('#connection-group-details');
+const hasDetailsAction=!details.hidden;
+if(hasDetailsAction)details.click();
+return {hasDetailsAction, count:document.querySelector('#connection-member-count').textContent,
+  hasUnlinkedNotice:document.querySelector('#connection-members').textContent.includes(${JSON.stringify(unlinked)})};`),
+        { hasDetailsAction: true, count: detail, hasUnlinkedNotice: true }, `group details at ${width}px`);
         await evaluate(`document.querySelector('#connection-clear').click();`);
       }
       const multi = ['10,124,255', '197,34,31'];

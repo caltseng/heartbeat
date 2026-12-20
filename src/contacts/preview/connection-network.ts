@@ -120,10 +120,12 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
   const legend = host.querySelector('.gn-band-overflow');
   if (legend) {
     legend.setAttribute('aria-label', 'Activity ranges not labeled on the map, from the center outward');
-    const labelRanges = () => {
-      for (const entry of legend.children) {
-        const label = entry.textContent.replace(/^Ring (\d+): /, '$1. ');
-        if (label !== entry.textContent) entry.textContent = label;
+    const { labelRanges } = {
+      labelRanges() {
+        for (const entry of legend.children) {
+          const label = entry.textContent.replace(/^Ring (\d+): /, '$1. ');
+          if (label !== entry.textContent) entry.textContent = label;
+        }
       }
     };
     // Graphiti replaces the fallback list when the visible rings change.

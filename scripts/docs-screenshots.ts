@@ -398,18 +398,30 @@ export async function main() {
   const output = path.resolve(outputArgs[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
   await withFictionalPreview(async preview => {
+    const checkConnections = `(() => {
+      const warning = document.getElementById('connections-error');
+      if (!warning?.hidden) throw new Error(warning?.textContent ?? 'Connections chart is missing.');
+      const controls = [...document.querySelectorAll('.gn-grid .gn-controls button')];
+      const counts = [...document.querySelectorAll('[data-platform-filter]')];
+      if (!document.querySelector('.gn-map [data-network-node]') ||
+        controls.length !== 3 || !controls.every(button => button.title && button.querySelector('svg')) ||
+        !counts.some(input => Number(input.nextElementSibling?.querySelector('span')?.textContent) > 0)) {
+        throw new Error('Connections chart controls or source counts did not initialize.');
+      }
+    })()`;
     if (polish) {
       await capture([['dashboard', 'home'], ['connections', 'connections']].flatMap(([route, name]) =>
         [[1440, 900], [390, 844]].map(([width, height]) => ({
           page: preview(`${route}.html`), width, height,
-          script: route === 'dashboard' && width === 1440 ? `document.querySelector('#home-recent .ui-row').click()` : undefined,
+          script: route === 'connections' ? checkConnections :
+            width === 1440 ? `document.querySelector('#home-recent .ui-row').click()` : undefined,
           clips: [{ file: `${name}-${width}x${height}.png` }]
         }))), output);
       return;
     }
     const triage = preview('triage.html');
     await capture([
-      { page: preview('connections.html'), width: 1280, height: 900, clips: [
+      { page: preview('connections.html'), width: 1280, height: 900, script: checkConnections, clips: [
         { file: 'dashboard-connections.png', to: '.graph-panel' }] },
       { page: preview('sources.html'), width: 1280, height: 900, clips: [
         { file: 'dashboard-sources.png', to: '#data-sources' }] },

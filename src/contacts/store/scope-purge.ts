@@ -3,6 +3,7 @@ import path from 'node:path';
 import { errorCode, hashJSON, isText, requireValue } from '../core/lib.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { decisionJournalId } from '../model/decision-keys.ts';
+import { TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
 import { DASHBOARD_ALGORITHM } from './dashboard-summary.ts';
 import {
   artifactDigest, artifactPath, finishStorePurge, maintainInteractionStore, PURGE_SCOPE_PREFIX,
@@ -201,20 +202,22 @@ function removeCopies(location: StoreLocation, copies: Artifact[], registered: R
     try {
       const pending = copy.disposition === 'pending';
       const unpublished = pending && copy.kind === 'dashboard' &&
-        /^(heartbeat-dashboard-[a-f0-9]{64})\/(?:dashboard|people|activity|sources|triage)\.html$/.exec(copy.relative_path);
+        /^(heartbeat-dashboard-[a-f0-9]{64})\/([a-z-]+\.html)$/.exec(copy.relative_path);
       const unwrittenExport = pending && copy.kind === 'decision-recovery' &&
         /^heartbeat-decision-recovery-[a-z0-9_-]{1,64}\.json$/i.test(copy.relative_path);
-      const folder = unpublished && path.join(location.root, unpublished[1]);
+      const folder = unpublished && TRIAGE_SYNC_PAGES.includes(unpublished[2]) && path.join(location.root, unpublished[1]);
       if (folder && !fs.lstatSync(folder, { throwIfNoEntry: false })) { forget(copy, false); continue; }
       const file = artifactPath(location, copy.relative_path, true);
-      if (folder && !abandonedFolders.has(folder) && fs.readdirSync(folder)
-        .some(name => /^(?:dashboard|people|activity|sources|triage)\.html\.[a-f0-9-]{36}\.tmp$/i.test(name))) {
+      if (folder && !abandonedFolders.has(folder) && fs.readdirSync(folder).some(name => {
+        const page = /^([a-z-]+\.html)\.[a-f0-9-]{36}\.tmp$/i.exec(name)?.[1];
+        return page !== undefined && TRIAGE_SYNC_PAGES.includes(page.toLowerCase());
+      })) {
         abandonedFolders.add(folder);
         problems.push('unregistered-remnant');
       }
       if (folder && abandonedFolders.has(folder)) continue;
       if (!fs.lstatSync(file, { throwIfNoEntry: false })) {
-        if (unpublished || unwrittenExport) forget(copy, false);
+        if (folder || unwrittenExport) forget(copy, false);
         else problems.push('missing-copy');
         continue;
       }

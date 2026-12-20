@@ -423,7 +423,7 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   assert.equal(enrichedReport.gmail.records, 1);
   assert.equal(enrichedReport.gmail.nativeEvidence.duplicateProviderIdsCollapsed, 1);
   assert.deepEqual(enrichedReport.gmail.nativeEvidence.selectedProviderMessageIds, ['provider-message-1']);
-  const enrichedHtml = fs.readFileSync(enrichedImport.file, 'utf8');
+  const enrichedHtml = fs.readFileSync(path.join(path.dirname(enrichedImport.file), 'connections.html'), 'utf8');
   assert.equal(JSON.parse(enrichedHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1])
     .chats.length, 1);
 
@@ -1317,7 +1317,7 @@ test('CSV import builds one graph and reuses it for the dashboard', t => {
   // A zone no other test formats, so its first shared formatter construction is observable here.
   const result = importContactCSV({ input, output, gmailFile, timeZone: 'Pacific/Chatham' });
   assert.equal(graphFormats, 1, 'the graph calendar is initialized once, not again by dashboard rendering');
-  const html = fs.readFileSync(result.file, 'utf8');
+  const html = fs.readFileSync(path.join(path.dirname(result.file), 'connections.html'), 'utf8');
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.timeZone, 'Pacific/Chatham');
   const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));

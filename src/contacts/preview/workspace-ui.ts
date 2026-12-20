@@ -2,7 +2,7 @@ import { jsonForHtml } from '../core/lib.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import { initials } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import { chartTag } from '../model/decision-keys.ts';
+import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
@@ -34,7 +34,6 @@ const ICONS = {
 };
 export const icon = (name: keyof typeof ICONS) =>
   `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-export const uiIcons = Object.fromEntries((Object.keys(ICONS) as (keyof typeof ICONS)[]).map(name => [name, icon(name)]));
 export function avatarTone(name: string) {
   let hash = 0;
   for (const letter of name) hash = (hash * 31 + letter.codePointAt(0)) >>> 0;
@@ -114,8 +113,13 @@ export const workspaceDetails = () => `<aside class="app-side" aria-label="Selec
 <p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p></div></template>`;
 
 export function workspaceData(chrome: WorkspaceChrome, sources: FreshnessSource[], timeZone: string, snapshot: ContactSnapshot) {
+  // Keep the offline search index compact; it travels with every standalone page.
+  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats }) =>
+    [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
+      chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
-    ...chrome, timeZone, sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab } : null,
+    people, reviewCount: chrome.reviewCount, timeZone,
+    sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab } : null,
     sources: sources.map(source => ({ label: source.family === 'google-sheets' ? 'Google Sheet' : source.label, failing: source.usable === false || !!source.hasFailedSave,
       dates: (source.retrievals ?? [source]).flatMap(row => row.retrievedAt ? [row.retrievedAt] : []) }))
   })}</script>`;
@@ -129,7 +133,10 @@ if(document.body.dataset.workspacePage==='home'){
  redirect();window.addEventListener('hashchange',redirect);
 }
 const data=JSON.parse($('#workspace-data').textContent);
-const icons=${JSON.stringify(uiIcons)}, avatarTone=${avatarTone.toString()};
+const dashboardChartKey=${dashboardChartKey.toString()};
+const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo])=>
+ ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source])=>({day,source})),connection,photo}));
+const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
@@ -259,7 +266,7 @@ function refresh(){
 const pref=window.heartbeatChartPreferences;
 try{
 const edits=pref?.read();blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
-visiblePeople=data.people.filter(person=>!blocked(person.business));readable=true;
+visiblePeople=people.filter(person=>!blocked(person.business));readable=true;
 }catch{visiblePeople=[];readable=false;}
 const taggable=visiblePeople.filter(person=>person.taggable);
 const untagged=new Map(taggable.filter(person=>!person.tags.length).map(person=>[person.key,person]));

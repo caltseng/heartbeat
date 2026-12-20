@@ -469,7 +469,8 @@ const frame=document.createElement('iframe');frame.style.cssText='width:320px;he
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
-const expected=JSON.parse(doc.getElementById('connections-data').textContent).nodes.map(n=>n.id).sort();
+const chart=JSON.parse(doc.getElementById('connections-data').textContent).nodes;
+const expected=chart.map(n=>n.id).sort();
 const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
 const initial=before===JSON.stringify(expected)&&edges()===0;
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
@@ -484,7 +485,9 @@ const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;
 const saved=JSON.parse(win.heartbeatDecisions.get(['chart']).value);
-finishBrowserCheck({initial,badges,focused,toggled,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
+doc.getElementById('connection-clear').click();
+const found=win.heartbeatOpenWorkspacePerson(chart[0].editKey,null)&&doc.getElementById('connection-name').textContent===chart[0].label;
+finishBrowserCheck({initial,badges,focused,toggled,found,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -715,6 +718,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       children: Element[] = [];
       dataset = {};
       textContent = '';
+      classList = { contains: () => false };
       setAttribute() {}
       addEventListener() {}
       replaceChildren() { this.children = []; }
@@ -722,7 +726,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       prepend(...children: Element[]) { this.children.unshift(...children); }
     }
     const nodes = new Map<string, Element>([['reach-out-data',
-      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
+      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: () => new Element() })]]);
     class Clock extends Date { constructor() { super(now); } }
     vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
@@ -747,7 +751,8 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE scope_id=?')
     .run(cutoff, expired.generation));
   assert.throws(() => f.projection(), { code: 'store_retention_required' });
-  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, 7);
+  const pageCount = fs.readdirSync(path.dirname(expired.entry)).length;
+  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, pageCount);
   assert.equal(fs.existsSync(expired.entry), false);
   assert.equal(fs.existsSync(independent.entry), true);
 
@@ -766,7 +771,7 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE relative_path=?')
     .run(cutoff, first));
   assert.equal(inspectStoreRetention(f.location).usable, false);
-  assert.equal(purgeStoreScope(f.location, { kind: 'decision-journal', id: workbookId }).removedCopies, 7);
+  assert.equal(purgeStoreScope(f.location, { kind: 'decision-journal', id: workbookId }).removedCopies, pageCount + 2);
   for (const file of [first, second, dependent.relativeEntry]) assert.equal(fs.existsSync(path.join(f.location.root, file)), false);
   assert.throws(() => readDecisionTransfer(f.location, original.digest), { code: 'legacy_input_missing' });
   const rebuilt = f.projection();

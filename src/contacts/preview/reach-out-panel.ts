@@ -6,7 +6,7 @@ import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, r
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
-import { avatarTone, icon, uiIcons } from './workspace-ui.ts';
+import { avatarTone, icon } from './workspace-ui.ts';
 
 function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, compact = false): string {
   return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
@@ -45,7 +45,8 @@ const panel=source.closest('.reach-out-panel');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()};
 const reachOutAge=${reachOutAge.toString()};
 const initials=${initials.toString()},contactIcon=${contactIcon.toString()};
-const icons=${JSON.stringify(uiIcons)},avatarTone=${avatarTone.toString()};
+const icons=${JSON.stringify(Object.fromEntries(
+    (['mail', 'msg', 'phone', 'check', 'clock', 'more'] as const).map(name => [name, icon(name)])))},avatarTone=${avatarTone.toString()};
 const sharedActivityLabel='Last in a group chat',noActivity='No saved messages found';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const reachOutActivity=${reachOutActivity.toString()};
