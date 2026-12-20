@@ -121,6 +121,20 @@ test('guarded backfill checks its tag basis at preflight and after approval', as
   assert.equal(pending.writes.length, 1);
 });
 
+test('declining a guarded tag addition leaves both drafts retryable', async () => {
+  let deny = true;
+  const sheet = fakeSheet({ approval: async () => deny ? 'deny' : 'allow' });
+  const draft = { ...ada, christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: [] } };
+  const [declined] = await sheet.helper.sync(body([draft]));
+  const [verified] = await sheet.helper.sync(body([{ ...draft, verifyOnly: true }]));
+  for (const result of [declined, verified])
+    assert.deepEqual([result.state, result.notWritten, result.requiresReview], ['not-sent', true, undefined]);
+  assert.equal(sheet.writes.length, 1);
+  deny = false;
+  const [retried] = await sheet.helper.sync(body([draft]));
+  assert.equal(retried.state, 'saved', retried.message);
+});
+
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
   const sheet = fakeSheet();
   const [result] = await sheet.helper.sync(body([ada]));

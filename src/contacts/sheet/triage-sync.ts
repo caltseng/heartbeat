@@ -46,9 +46,9 @@ interface Change { contactId: string; before: string[]; after: string[]; inherit
   christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
   notBusiness?: true; verifyOnly?: true }
 
-function hasDefaultBasis(change: Change, tags: string[]): boolean {
+function hasDefaultBasis(change: Change, tags: string[], beforeWrite = false): boolean {
   const expected = change.christianStatus?.expectedTags;
-  return !expected || sameTags(tags, sameTags(change.before, change.after) ? expected : change.after);
+  return !expected || sameTags(tags, beforeWrite || sameTags(change.before, change.after) ? expected : change.after);
 }
 
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
@@ -342,7 +342,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         const tags = !sameTags(change.before, change.after), faith = change.christianStatus;
         const current = currentOf(row);
         const tagsKnown = tags && row.tagsNative, faithKnown = faith && current.christianStatusNative;
-        if (!hasDefaultBasis(change, row.tags)) {
+        if (faith?.onlyIfBlank && row.status === '' && (!tags || sameTags(row.tags, change.before)) &&
+          hasDefaultBasis(change, row.tags, true)) {
+          results.set(change.contactId, { contactId: change.contactId, state: 'not-sent', notWritten: true,
+            message: 'The Sheet still shows the original values. Retry saving this draft.' });
+        } else if (!hasDefaultBasis(change, row.tags)) {
           results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current,
             message: 'The Sheet tags no longer match the Christian default draft. Check the Sheet and helper receipt.' });
         } else if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
@@ -475,8 +479,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       const matches = row && original && (sameTags(original.before, original.after) ||
         row.tagsNative && sameTags(row.tags, original.after)) &&
         (!original.christianStatus || row.status === original.christianStatus.after);
+      const unchanged = row && original && row.status === '' && hasDefaultBasis(original, row.tags, true) &&
+        list.every(state => state === 'pending');
       const requiresReview = moved.has(c.contactId) || !row || !list.length ||
-        !hasDefaultBasis(original, row.tags) ||
+        !unchanged && !hasDefaultBasis(original, row.tags) ||
         !applied && list.includes('applied');
       results.set(c.contactId, requiresReview || list.includes('conflict') || applied && !matches ?
         { contactId: c.contactId, state: 'conflict', ...(requiresReview ? { requiresReview: true as const } : {}),

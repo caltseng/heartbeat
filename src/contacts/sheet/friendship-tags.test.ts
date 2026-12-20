@@ -147,6 +147,7 @@ checks.clearFailure=!!card(c).querySelector('[data-role="retry"]')&&
   $('tag-status').textContent.includes('Could not save the unchecked choice');
 card(c).querySelector('[data-role="done"]').click();
 checks.clearCannotFinalize=!!card(c).querySelector('[data-role="retry"]')&&win.heartbeatTriageSyncBridge.pending(10)===null;
+checks.failedClearPreservesStoredDraft=row('Faith',c)?.faith.after===true&&!row('FaithDeclined',c);
 win.Storage.prototype.setItem=setItem;
 card(c).querySelector('[data-role="retry"]').click();
 checks.clearRetried=!card(c).querySelector('[data-role="retry"]')&&row('FaithDeclined',c)===1;

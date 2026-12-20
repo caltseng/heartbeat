@@ -598,12 +598,13 @@ if(before!==after||reviewBefore!==reviewAfter||declining)
 undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter,declining});}
 function saveCard(id,options){
 if(waitForReadback(id))return false;
-if(!persistDraft(id,options))return false;
-if(pendingUndo.has(id)){const {before,previous,reviewBefore,declining}=pendingUndo.get(id);
-if(declining){
-declinedDefault.add(id);
-try{localStorage.setItem(declineKey(id),'1');}
+const pending=pendingUndo.get(id);
+if(pending?.declining&&!declinedDefault.has(id)){
+if(!currentDraft(id)){unsaved.add(id);return false;}
+try{localStorage.setItem(declineKey(id),'1');declinedDefault.add(id);}
 catch{unsaved.add(id);status('Could not save the unchecked choice. Check browser storage and retry before choosing Done.');return false;}}
+if(!persistDraft(id,options))return false;
+if(pending){const {before,previous,reviewBefore,declining}=pending;
 pendingUndo.delete(id);
 recordDraftUndo(id,before,previous,reviewBefore,declining);}
 return true;
