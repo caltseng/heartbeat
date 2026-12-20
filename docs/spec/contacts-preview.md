@@ -2,7 +2,7 @@
 
 `contacts:csv`, `contacts:refresh` and saved-file link review follow the
 [privacy boundary](../privacy.md) and [approved retrieval routes](contacts-manual-retrieval.md#per-source-routes).
-Development and review use synthetic fixtures.
+Development and review use synthetic fixtures. See the [private refresh runbook](../runbooks/private-refresh.md) for verified multi-target publishing.
 
 ## CSV preview and exits
 

@@ -220,11 +220,15 @@ function cleanFolder(folder: string, failures: unknown[]) {
 }
 
 // Opens a page at a fixed viewport in the throwaway browser.
-export async function openPage(browser: Browser, url: string, width: number, height: number) {
+export async function openPage(browser: Browser, url: string, width: number, height: number, offline = false) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
   await browser.send('Page.setLifecycleEventsEnabled', { enabled: true }, sessionId);
+  if (offline) {
+    await browser.send('Network.enable', {}, sessionId);
+    await browser.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId);
+  }
   await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
   await browser.navigate(url, sessionId);
   return { targetId, sessionId };
@@ -259,11 +263,11 @@ async function capture(shots: Shot[], output: string) {
 }
 
 // Runs `use` in a headless browser with a throwaway profile, then checks shutdown and removes the profile.
-export async function withBrowser(use: (browser: Browser) => Promise<void>) {
+export async function withBrowser(use: (browser: Browser) => Promise<void>, profileRoot = os.tmpdir()) {
   const executable = findBrowser();
   if (!executable) throw new Error('No Chromium browser found; set HEARTBEAT_BROWSER.');
   const windows = process.platform === 'win32';
-  const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-screenshots-')));
+  const profile = fs.realpathSync.native(fs.mkdtempSync(path.join(profileRoot, '.heartbeat-browser-')));
   const started = new Date().toISOString();
   const child = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
     ...(windows ? ['--disable-crashpad-for-testing'] : []),
@@ -318,7 +322,7 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>) {
   } finally {
     child.unref();
   }
-  if (!stopped) throw new AggregateError(failures, `Browser teardown not confirmed; retained synthetic profile: ${profile}: ${failures.map(String).join('; ')}`);
+  if (!stopped) throw new AggregateError(failures, `Browser teardown not confirmed; retained the throwaway profile: ${profile}: ${failures.map(String).join('; ')}`);
   cleanFolder(profile, failures);
 }
 

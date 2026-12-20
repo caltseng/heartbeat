@@ -87,7 +87,8 @@ broader processing.
 
 The [offline preview](spec/contacts-preview.md) reads only supplied or saved
 local files; `contacts:refresh` reads only approved Sheet cells via configured
-official `gwscli` with bounded owner approval each run. All originals, bundles,
+official `gwscli` with bounded owner approval each run. The [refresh runbook](runbooks/private-refresh.md)
+preserves existing source and local publication approvals. All originals, bundles,
 candidates, review pages, link/binding/rule files and refresh records stay
 private under the manual storage policy. Candidates never apply automatically;
 only owner-reviewed numbered or bound decisions link. The [Wrapped skill](spec/contacts-wrapped.md)

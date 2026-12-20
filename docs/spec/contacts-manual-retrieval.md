@@ -7,7 +7,7 @@ background sync or future privacy-control platform is required. Development and
 review use mocks only. Policy: [manual V0 retrieval](../privacy.md#owner-authorized-manual-v0-retrieval).
 
 [Per-source routes](#per-source-routes) are not live-access proof; the gates
-below apply before actual acquisition/storage.
+below apply before acquisition/storage. Continue with the [private refresh runbook](../runbooks/private-refresh.md).
 
 ## Owner walkthrough
 

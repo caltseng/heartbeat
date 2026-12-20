@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Heartbeat private refresh configuration v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "kind", "runDirectory", "sources", "recipe", "publishTargets"],
+  "properties": {
+    "$schema": { "type": "string", "minLength": 1, "maxLength": 1024 },
+    "schemaVersion": { "const": 1 },
+    "kind": { "const": "heartbeat-private-refresh" },
+    "runDirectory": { "type": "string", "minLength": 1, "maxLength": 1024, "description": "An empty dedicated local directory outside Git, or this config's existing run." },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sheetRequest": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "nativeMetaRequest": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "manualRuns": { "type": "array", "uniqueItems": true, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
+        "groupMeParts": { "type": "array", "uniqueItems": true, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["args"],
+      "properties": {
+        "args": {
+          "type": "array",
+          "maxItems": 512,
+          "items": { "type": "string", "minLength": 1, "maxLength": 1024 },
+          "description": "Ordered contacts:csv flag/value pairs. Do not include --output or --native-meta. Use either one directory source here or sources.sheetRequest."
+        }
+      }
+    },
+    "publishTargets": { "type": "array", "uniqueItems": true, "minItems": 1, "maxItems": 8, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } }
+  }
+}

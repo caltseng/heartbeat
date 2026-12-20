@@ -1,0 +1,308 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { createInterface } from 'node:readline/promises';
+import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, openLock, persist, publish, readPrivateFile,
+  releaseLock, requireValue, within, CollectionError, REPO_ROOT } from '../core/lib.ts';
+import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-run.ts';
+import { parseRunRequest, PROTECTED_PROFILES } from '../protected/run-request.ts';
+import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
+import { slimGroupMeExport } from '../review/groupme-slim.ts';
+import { readSheetRefreshRequest, refreshSheet } from '../sheet/refresh-sheet.ts';
+import { importContactCSV } from './contact-csv.ts';
+import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
+import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
+import { fileHash, publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
+
+const RECEIPT = 'private-refresh-receipt.json';
+const CHECKPOINT = 'private-refresh-step.json';
+const MAX_STATE = 16 * 1024 * 1024;
+const MAX_HANDOFF = 64 * 1024 * 1024;
+const read = (file: string, max = MAX_STATE): unknown =>
+  decodeJSON(readPrivateFile(file, max, 'Choose a bounded local refresh input.'), 'Refresh input');
+type Receipt = {
+  schemaVersion: 1; generation: string; configDigest: string; inputDigest: string | null;
+  steps: Record<string, { digest: string; completedAt: string }>;
+  targets: Record<string, 'published' | 'restored'>;
+  nativeStarted?: string;
+  status: 'running' | 'failed' | 'published' | 'rolling-back' | 'rolled-back';
+  failure?: { step: string; code: string };
+};
+type Dependencies = {
+  approve?: (mode: 'refresh' | 'rollback', digest: string) => Promise<boolean>;
+  readSheet?: Parameters<typeof refreshSheet>[3];
+  runNative?: typeof runProtectedNativeMeta;
+  browser?: typeof checkRefreshBrowser;
+};
+const overlap = (a: string, b: string) => within(a, b) || within(b, a);
+
+function implementationDigest() {
+  const repo = fs.realpathSync(REPO_ROOT);
+  const inputs = [
+    ['package.json'], ['package-lock.json'], ['tsconfig.json'], ['docs', 'runbooks', 'private-refresh.schema.json'],
+    ['scripts', 'docs-screenshots.ts'], ['scripts', 'fixtures.ts']
+  ];
+  return hashJSON([treeHashes(path.join(repo, 'src', 'contacts')), ...inputs.map(parts => fileHash(path.join(repo, ...parts)))]);
+}
+
+async function approve(mode: 'refresh' | 'rollback', digest: string) {
+  requireValue(process.stdin.isTTY, 'Run in an owner-operated terminal; an exact per-run approval is required.', 'refresh_approval_required');
+  const prompt = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const phrase = `${mode} ${digest.slice(0, 12)}`;
+    return (await prompt.question(`Inspect the private config, source approvals and paths. To approve this ${mode}, type "${phrase}": `)) === phrase;
+  } finally { prompt.close(); }
+}
+
+function confirmLocation(file: string, writable: readonly string[]) {
+  manualOutputLocation(path.dirname(file), 'private');
+  requireValue(writable.every(directory => !within(directory, file)), 'An original may not be inside a run or publish directory.',
+    'unsafe_refresh_overlap');
+}
+
+function receiptFor(file: string, configDigest: string): Receipt {
+  const looksLikeReceipt = (value: unknown): value is Receipt => {
+    if (!value || typeof value !== 'object') return false;
+    const item = value as Partial<Receipt>;
+    return item.schemaVersion === 1 && typeof item.generation === 'string' && /^[\da-f-]{36}$/.test(item.generation) &&
+      item.configDigest === configDigest && (item.inputDigest === null || isDigest(item.inputDigest)) &&
+      !!item.steps && typeof item.steps === 'object' && !Array.isArray(item.steps) &&
+      !!item.targets && typeof item.targets === 'object' && !Array.isArray(item.targets) &&
+      ['running', 'failed', 'published', 'rolling-back', 'rolled-back'].includes(item.status ?? '');
+  };
+  if (!fs.existsSync(file)) return { schemaVersion: 1, generation: randomUUID(), configDigest, inputDigest: null,
+    steps: {}, targets: {}, status: 'running' };
+  fileHash(file);
+  const receipt = read(file);
+  requireValue(looksLikeReceipt(receipt), 'The private receipt does not match this config; use a fresh run directory.',
+    'refresh_receipt_mismatch');
+  return receipt;
+}
+
+function coveragePassed(preview: string) {
+  const manifest = read(path.join(preview, 'contact-import.json')) as {
+    fieldCoverage?: { schemaVersion?: unknown; status?: unknown; sources?: unknown };
+  } | null;
+  requireValue(manifest?.fieldCoverage?.schemaVersion === 1 && manifest.fieldCoverage.status === 'passed' &&
+    Array.isArray(manifest.fieldCoverage.sources) && manifest.fieldCoverage.sources.length > 0,
+  'No passing critical-field coverage report was produced; nothing can be published.', 'refresh_coverage_missing');
+}
+
+export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {}) {
+  const config = loadPrivateRefreshConfig(configFile);
+  const { digest, runDirectory: root, targets } = config;
+  const writable = [root, ...targets];
+  writable.forEach((location, index) => {
+    manualOutputLocation(location, 'private');
+    requireValue(path.dirname(location) !== location && writable.slice(0, index).every(other => !overlap(other, location)),
+      'The run and publish directories must be separate, non-nested local directories.', 'unsafe_refresh_overlap');
+  });
+  confirmLocation(path.resolve(configFile), writable);
+  requireValue(await (dependencies.approve ?? approve)(mode, digest), 'Exact owner approval is required for this invocation.',
+    'refresh_approval_required');
+  requireValue(fileHash(path.resolve(configFile)) === digest, 'The config changed during approval.', 'refresh_input_changed');
+  const lock = path.join(root, '.heartbeat-refresh.lock'), receiptFile = path.join(root, RECEIPT);
+  const fd = openLock(lock, () => new CollectionError('refresh_locked', 'This private refresh directory is locked.'), {});
+  try {
+    const existing = fs.existsSync(receiptFile);
+    requireValue(existing || (mode === 'refresh' && fs.readdirSync(root).length === 1),
+      'Use a fresh empty run directory or the original private receipt.', 'refresh_existing_output');
+    const state = receiptFor(receiptFile, digest);
+    const save = () => persist(receiptFile, state);
+    const touched = (index: number) => Object.hasOwn(state.targets, index + 1);
+    let step = mode === 'rollback' ? 'rollback' : 'inputs';
+    const targetDone = (index: number) => {
+      state.targets[index + 1] = mode === 'rollback' ? 'restored' : 'published';
+      save();
+    };
+    const publication = { root, targets, generation: state.generation, touched, onTarget: targetDone };
+    try {
+      if (mode === 'rollback') {
+        state.status = 'rolling-back';
+        delete state.failure;
+        save();
+        publishRefreshTargets(publication, null);
+        state.status = 'rolled-back';
+        save();
+        return;
+      }
+      requireValue(!['rolling-back', 'rolled-back'].includes(state.status) && !Object.values(state.targets).includes('restored'),
+        'A rolled-back generation cannot be republished; use a new private run.', 'refresh_already_rolled_back');
+      state.status = 'running';
+      delete state.failure;
+      save();
+      const groupMeArchive = path.join(root, 'groupme', 'groupme-metadata.zip');
+      const originals = [...config.inputs];
+      originals.forEach(file => confirmLocation(file, writable));
+      const sheetInput = config.sheetRequest ? readSheetRefreshRequest(config.sheetRequest) : undefined;
+      const native = config.nativeMetaRequest
+        ? parseRunRequest(readPrivateFile(config.nativeMetaRequest, 64 * 1024, 'Choose a bounded protected request.'), 'private')
+        : undefined;
+      if (native) {
+        const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
+        requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
+          'The protected run needs its own external output root.', 'unsafe_refresh_overlap');
+        writable.push(nativeOutput);
+        const group = native.inputs.find(input => input.profile === 'groupme-export-v1');
+        requireValue(!config.groupMeParts.length || group?.archive === groupMeArchive,
+          'The protected request must pin the deterministic GroupMe output.', 'refresh_groupme_approval_required');
+        // Only the protected runner can open raw archives; its request pins their approved digests.
+        requireValue(native.inputs.every(({ archive }) => archive === groupMeArchive ||
+          writable.every(folder => !within(folder, archive))), 'A protected original overlaps a refresh output.', 'unsafe_refresh_overlap');
+      }
+      if (sheetInput) {
+        const { request } = sheetInput;
+        requireValue(path.isAbsolute(request.sheetFile), 'Pin an absolute path for the Sheet baseline.', 'refresh_sheet_baseline_path');
+        originals.push(request.sheetFile);
+        requireValue(Object.keys(request.saved).length === 0,
+          'Move saved Sheet supplements to the refresh recipe; keep request.saved empty.', 'refresh_sheet_recipe_split');
+      }
+      const inputHashes = () => [...new Set(originals)].map(file => {
+        confirmLocation(file, writable);
+        return [file, fileHash(file)];
+      });
+      const hashes = inputHashes(), codeDigest = implementationDigest(), inputDigest = hashJSON([hashes, codeDigest]);
+      const verifyOriginals = () => requireValue(hashJSON(inputHashes()) === hashJSON(hashes),
+        'An original changed during the refresh; no further target will be updated.', 'refresh_input_changed');
+      const verifyApprovedRequest = (file: string, expected: string) => requireValue(fileHash(file) === expected &&
+        hashes.find(([name]) => name === file)?.[1] === expected,
+        'A source request changed during the refresh.', 'refresh_input_changed');
+      requireValue(hashes[0][1] === digest, 'The config changed during preflight.', 'refresh_input_changed');
+      requireValue(state.inputDigest === null || state.inputDigest === inputDigest,
+        'An original or refresh implementation changed since the last attempt; use a fresh config/run.', 'refresh_input_changed');
+      state.inputDigest = inputDigest;
+      save();
+
+      // A completed step is atomically named only after its exact outputs are pinned.
+      const checkpoint = async (name: string, execute: (directory: string, interrupted: boolean) => void | Promise<void>) => {
+        step = name;
+        const directory = path.join(root, name), present = fs.existsSync(directory), prior = state.steps[name];
+        if (!present) {
+          requireValue(!prior, 'A checkpoint is missing; do not replay a completed step.', 'refresh_checkpoint_changed');
+          const prefix = `.refresh-stage-${name}-`;
+          const interrupted = fs.readdirSync(root).some(file => file.startsWith(prefix));
+          const stage = fs.mkdtempSync(path.join(root, prefix));
+          await execute(stage, interrupted);
+          publish(path.join(stage, CHECKPOINT), { configDigest: digest, inputDigest,
+            digest: hashJSON(treeHashes(stage)), completedAt: new Date().toISOString() });
+          fs.renameSync(stage, directory);
+        }
+        manualOutputLocation(directory, 'private');
+        const memo = read(path.join(directory, CHECKPOINT)) as {
+          configDigest?: string; inputDigest?: string; digest?: string; completedAt?: string;
+        } | null;
+        requireValue(memo?.configDigest === digest && memo.inputDigest === inputDigest &&
+          isDigest(memo.digest) && typeof memo.completedAt === 'string' &&
+          (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(treeHashes(directory, CHECKPOINT)),
+        'A completed checkpoint changed; do not replay it.', 'refresh_checkpoint_changed');
+        state.steps[name] = { digest: memo.digest, completedAt: memo.completedAt };
+        save();
+        return directory;
+      };
+
+      const sheet = sheetInput ? await checkpoint('sheet', (directory, interrupted) => {
+        requireValue(!interrupted, 'A Sheet read may already have run; reconcile and start a new approved run.',
+          'refresh_sheet_interrupted');
+        verifyApprovedRequest(config.sheetRequest!, hash(sheetInput.requestBytes));
+        refreshSheet(config.sheetRequest!, directory, undefined, dependencies.readSheet);
+      }) : undefined;
+      for (const [index, file] of config.manualRuns.entries()) {
+        await checkpoint(`manual-${index + 1}`, directory => {
+          const run = read(file, MAX_HANDOFF) as ManualRun;
+          requireValue(run?.dataClass === 'private', 'Expected a private projected handoff.', 'refresh_handoff_invalid');
+          saveManualRun(run, directory);
+          requireValue(run.sources.every(source => ['partial', 'collected'].includes(source.status)),
+            'An approved handoff has a failed or unavailable source.', 'refresh_source_unavailable');
+        });
+      }
+      if (config.groupMeParts.length) await checkpoint('groupme', directory => {
+        const { report, exitCode } = slimGroupMeExport(config.groupMeParts, directory);
+        const group = native?.inputs.find(input => input.profile === 'groupme-export-v1');
+        requireValue(exitCode === 0 && report.archive, 'GroupMe slimming/import verification failed.', 'refresh_groupme_failed');
+        requireValue(report.archive.sha256 === group?.archiveSha256,
+          'The GroupMe metadata digest needs a matching owner-approved protected request.', 'refresh_groupme_approval_required');
+      });
+      const nativeFiles: string[] = [];
+      const verifyNative = () => {
+        if (!native) return;
+        const run = path.join(native.outputRoot, 'run');
+        const memo = read(path.join(root, 'native', 'private-refresh-native.json')) as { outputDigest?: string } | null;
+        requireValue(isDigest(memo?.outputDigest) && memo.outputDigest === hashJSON(treeHashes(run)),
+          'Protected run outputs were changed or purged.', 'refresh_native_receipt_mismatch');
+      };
+      if (config.nativeMetaRequest && native) {
+        await checkpoint('native', async directory => {
+          const run = path.join(native.outputRoot, 'run');
+          verifyApprovedRequest(config.nativeMetaRequest!, native.requestDigest);
+          if (!state.nativeStarted) {
+            requireValue(fs.readdirSync(native.outputRoot).length === 0,
+              'The protected run needs a fresh empty output directory.', 'refresh_native_existing_output');
+            verifyOriginals();
+            state.nativeStarted = native.requestDigest;
+            save();
+            await (dependencies.runNative ?? runProtectedNativeMeta)(config.nativeMetaRequest!);
+          }
+          requireValue(state.nativeStarted === native.requestDigest && fs.existsSync(run),
+            'An interrupted protected run needs reconciliation; do not replay extraction.', 'refresh_native_interrupted');
+          const receipt = read(path.join(run, 'run-receipt.json')) as {
+            schemaVersion?: number; kind?: string; dataClass?: string; requestDigest?: string; status?: string;
+            outputs?: { file: string; sha256: string }[];
+          } | null;
+          const tree = treeHashes(run);
+          requireValue(receipt?.schemaVersion === 1 && receipt.kind === RECEIPT_KIND && receipt.dataClass === 'private' &&
+            receipt.requestDigest === native.requestDigest && receipt.status === 'committed' &&
+            Array.isArray(receipt.outputs) && receipt.outputs.length === native.inputs.length && native.inputs.every(({ profile }) => {
+              const file = `native-meta-${PROTECTED_PROFILES[profile]}.json`;
+              return receipt.outputs!.some(output => output?.file === file && isDigest(output.sha256) && tree[file] === output.sha256);
+            }),
+            'Protected output does not match this exact request.', 'refresh_native_receipt_mismatch');
+          publish(path.join(directory, 'private-refresh-native.json'), { outputDigest: hashJSON(tree) });
+        });
+        step = 'native';
+        verifyNative();
+        const run = path.join(native.outputRoot, 'run');
+        for (const { profile } of native.inputs) {
+          const file = path.join(run, `native-meta-${PROTECTED_PROFILES[profile]}.json`);
+          readNativeMetaInput(file);
+          nativeFiles.push(file);
+        }
+      }
+      const build = await checkpoint('build', directory => {
+        const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
+        importContactCSV({ ...config.recipe, output: directory, nativeMetaFiles: nativeFiles,
+          ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
+        step = 'coverage';
+        coveragePassed(path.join(directory, 'preview'));
+      });
+      const preview = path.join(build, 'preview');
+      step = 'coverage';
+      coveragePassed(preview);
+      const verified = treeHashes(preview), files = publishableFiles(verified), buildDigest = hashJSON(verified);
+      const browser = await checkpoint('browser', async directory => {
+        await (dependencies.browser ?? checkRefreshBrowser)(preview, directory);
+        publish(path.join(directory, 'private-refresh-browser.json'), { buildDigest, widths: REFRESH_WIDTHS });
+      });
+      const report = read(path.join(browser, 'private-refresh-browser.json')) as { buildDigest?: string; widths?: unknown } | null;
+      requireValue(report?.buildDigest === buildDigest && JSON.stringify(report.widths) === JSON.stringify(REFRESH_WIDTHS) &&
+        buildDigest === hashJSON(treeHashes(preview)), 'Build changed during verification; no target was updated.', 'refresh_input_changed');
+      verifyOriginals();
+      requireValue(implementationDigest() === codeDigest, 'Refresh implementation changed during verification.', 'refresh_input_changed');
+      verifyNative();
+      step = 'publish';
+      publishRefreshTargets({ ...publication, beforeWrite: () => {
+        requireValue(!native || Date.now() < Date.parse(native.retention.expiresAt),
+          'Protected retention expired; no further target will be updated.', 'protected_retention_expired');
+      } }, { build: preview, assets: files });
+      state.status = 'published';
+      save();
+    } catch (error) {
+      if (mode === 'refresh' && !['rolling-back', 'rolled-back'].includes(state.status)) state.status = 'failed';
+      state.failure = { step, code: errorCode(error) ?? 'refresh_step_failed' };
+      save();
+      const code = state.failure.code;
+      if (error instanceof CollectionError && code === 'critical_field_dropped') throw error;
+      throw new CollectionError(code, `Private refresh stopped at ${step} (${code}); inspect the private receipt and runbook.`);
+    }
+  } finally { releaseLock(lock, fd); }
+}
