@@ -224,18 +224,20 @@ Neither route authorizes import. Never relabel Instagram or replace the
 
 ### GroupMe export
 
-Follow the [import guide](../import-data.md#groupme). Approve transient parsing and
-included attachments for each run; never open attachments. Verify Downloads with
-a synthetic link before owner sign-in, hide chat content outside the export dialog,
-and use native clicks. Reopen the dialog between parts if automatic downloads are
-limited. Never expose signed links. Verify SHA-256 across moves and against the
-slimming report; the command rejects duplicate parts and removes temporary extracts.
+Follow the [import guide](../import-data.md#groupme). Per run, approve transient
+parsing and attachment acquisition; never open attachments. Probe Downloads with
+a synthetic link before sign-in. Hide chat content outside the dialog, use native
+clicks, and reopen between parts if needed. Never expose signed links. Verify
+SHA-256 across moves and against the report. Slimming rejects duplicate parts and
+removes temporary extracts.
 
-Group conversations keep member names/nicknames, avatar URLs, mute flags and
-`muted_until` (future sentinel). DM conversation data keeps only `other_user`
-name/avatar; last-message summaries are ignored and DM mute isn't exported.
-Owner-muted groups are excluded and counted; deleted stubs are unsent, not activity.
-The [protected run](contacts-sources.md#protected-native-meta-run) imports the ZIP.
+Check before slimming and [again before protected import](contacts-sources.md#protected-native-meta-run).
+`--check` writes nothing; report source/field/rule counts only. Exit 0 permits
+repairs; exit 2 blocks. Keep originals local.
+
+Groups keep member names/nicknames, avatars and mute state (`muted_until`: future
+sentinel). DM conversation data keeps only `other_user` name/avatar.
+Count and exclude owner-muted groups; deleted stubs aren't activity.
 
 ### Muse
 
