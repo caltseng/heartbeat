@@ -1924,6 +1924,7 @@ test('Connections hides older bands until toggled, searched or selected, without
     const measure = async (body: string) => {
       const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, awaitPromise: true,
         expression: `(async () => {
+if(document.readyState!=='complete')await new Promise(resolve=>window.addEventListener('load',resolve,{once:true}));
 const doc=document,map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
 const mark=id=>map.querySelector('[data-network-node="'+id+'"]');
 const search=doc.getElementById('connection-search');
@@ -1942,6 +1943,7 @@ for(const mark of marks){const id=mark.dataset.networkNode;if(id==='you')continu
 return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
   radii:[...map.querySelectorAll('circle.gn-ring')].map(el=>rect(el).width/2).sort((a,b)=>a-b),
   threadRings:map.querySelectorAll('.gn-thread-ring').length,
+  storedOlder:localStorage.getItem('heartbeat.showOlderContacts.v1'),
   checked:older.checked,count:Number(doc.getElementById('older-count').textContent),
   selected:doc.getElementById('connection-detail').hidden?null:doc.getElementById('connection-name').textContent,
   note:doc.getElementById('older-note').hidden?'':doc.getElementById('older-note').textContent,
@@ -1958,7 +1960,7 @@ return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
       assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
       return result.value as { placed: Record<string, { distance: number; thread: boolean }>; radii: number[];
         camera: number[]; focus: string;
-        threadRings: number; fitted: boolean; checked: boolean; count: number; selected: string | null;
+        threadRings: number; fitted: boolean; storedOlder: string | null; checked: boolean; count: number; selected: string | null;
         note: string; memberNames: string[]; centerLine: boolean; labels: string[]; fitsPage: boolean };
     };
     const check = (state: Awaited<ReturnType<typeof measure>>, visible: typeof bands, when: string) => {
@@ -2007,7 +2009,9 @@ search.dispatchEvent(new Event('change'));`);
       check(restored, bands, `after restoring Instagram at ${width}px`);
       assert.ok(restored.radii.every((radius, i) => Math.abs(radius - expanded.radii[i]) < 1));
       await browser.navigate(pathToFileURL(rebuilt).href, sessionId);
-      assert.equal((await measure('')).checked, true, 'the choice survives a compatible rebuild');
+      const rebuiltState = await measure('');
+      assert.equal(rebuiltState.checked, true,
+        `the choice survives a compatible rebuild at ${width}px (stored ${restored.storedOlder} before, ${rebuiltState.storedOlder} after)`);
       await measure('older.click();');
       await browser.navigate(`${url}#connection=${person.id}`, sessionId);
       const linked = await measure('');
@@ -2016,6 +2020,25 @@ search.dispatchEvent(new Event('change'));`);
       await browser.navigate(pathToFileURL(rebuilt).href, sessionId);
       assert.equal((await measure('')).checked, false, 'the unchecked choice also survives a reload');
     }
+    // Leave a browser history entry with an unchecked form control, then save the opposite choice.
+    const history = await browser.send('Page.getNavigationHistory', {}, sessionId);
+    const previous = history.entries?.[history.currentIndex];
+    assert.ok(previous && previous.url === pathToFileURL(rebuilt).href);
+    await browser.navigate(url, sessionId);
+    assert.equal((await measure('older.click();')).checked, true);
+    await browser.send('Page.navigateToHistoryEntry', { entryId: previous.id }, sessionId);
+    const deadline = Date.now() + 5_000;
+    for (;;) {
+      const current = await browser.send('Page.getNavigationHistory', {}, sessionId);
+      if (current.entries?.[current.currentIndex]?.id === previous.id) break;
+      assert.ok(Date.now() < deadline, 'the rebuilt file returns from browser history');
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const back = await measure(fit);
+    assert.equal(back.storedOlder, 'true', 'the newer choice is still in profile storage');
+    assert.equal(back.checked, true, 'browser history must not restore the old unchecked value');
+    check(back, bands, 'after restoring the rebuilt file from history');
+    assert.equal((await measure('older.click();')).checked, false);
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.navigate(url, sessionId);
     const fitted = await measure(fit + "map.scrollIntoView({block:'center'});");

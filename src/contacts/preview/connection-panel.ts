@@ -715,7 +715,7 @@ function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLin
 <div class="graph-platforms" role="group" aria-label="Platforms">
 ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><input type="checkbox" data-platform-filter value="${p}" aria-label="${PLATFORMS[p]}" checked><span class="chip">${badge(p)}<span>0</span></span></label>`).join('')}</div>
 <details class="graph-filters"><summary class="chip">Filters</summary><div class="graph-filters-menu">
-<label><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
+<label><input type="checkbox" id="older-filter" autocomplete="off">Show older contacts (<span id="older-count">0</span>)</label>
 <label title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
 <label><input type="checkbox" data-line-filter value="direct" checked>Show focused person line</label>
 </div></details>
