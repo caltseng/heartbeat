@@ -27,6 +27,7 @@
     "contacts:triage-sync": "node --import tsx src/contacts/sheet/triage-sync.ts",
     "contacts:collect": "node --import tsx src/contacts/review/collect.ts",
     "contacts:email": "node --import tsx src/contacts/sources/email.ts",
+    "contacts:gmail-gwscli": "node --import tsx src/contacts/sources/gmail-gwscli.ts",
     "contacts:google": "node --import tsx src/contacts/sources/google.ts",
     "contacts:messenger": "node --import tsx src/contacts/sources/messenger.ts",
     "contacts:text-xml": "node --import tsx src/contacts/sources/text-xml.ts",

@@ -4,7 +4,7 @@
 
 | Source | What is saved today |
 | --- | --- |
-| Gmail | **Yes, metadata only.** Native v2 rows have message/thread IDs, direction and optional history ID, internal date, labels and selected headers. Legacy rows have timestamp, direction and addresses, not per-row provider IDs. Both retain account/retrieval/coverage evidence. Optional display names are per address. [Validators](../../src/contacts/sources/gmail-metadata.ts). |
+| Gmail | **Yes, metadata only.** Native v2 rows have message/thread IDs, direction and optional history ID, internal date, labels and selected headers or gwscli address fields. Legacy rows have timestamp, direction and addresses, not per-row provider IDs. Both retain account/retrieval/coverage evidence. Optional display names are per address. [Validators](../../src/contacts/sources/gmail-metadata.ts). |
 | Google Messages | **Yes, metadata only.** Per observation: conversation/message IDs (possibly capture-local), nullable direction/transport, date/clock labels or inferred days, and gaps. Not exact timestamps or complete history. [Validators](../../src/contacts/links/messages-observations.ts). |
 | Muse (Instagram/Messenger) | **No.** Per chat: references, membership, owner-sent recency, optional last activity, plus capture/account/window/cursor/gap evidence. [Validator](../../src/contacts/links/messages-observations.ts). |
 | Native Instagram/Messenger and WhatsApp | **No real import.** Meta activation is pending; content-bearing downloads remain in external private acquisition storage. No WhatsApp input is recorded; producer compatibility is unverified. |

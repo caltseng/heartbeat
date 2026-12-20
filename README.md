@@ -66,6 +66,7 @@ except approved photo capture. Keep private files outside Git per the
 | `contacts:triage-sync` | [Sheet helper](docs/spec/contacts-identity-review.md#sheet-helper) |
 | `contacts:collect` | [Import metadata](docs/spec/contacts-technical-spec.md) |
 | `contacts:email` | [Gmail pages](docs/spec/contacts-sources.md#email-metadata-013014) |
+| `contacts:gmail-gwscli` | [gwscli Gmail](docs/spec/contacts-sources.md#official-gwscli-metadata-retrieval) |
 | `contacts:google` | [Mock People](docs/spec/contacts-sources.md#google-identities-011012) |
 | `contacts:messenger` | [Messenger shards](docs/spec/contacts-sources.md#messenger-017018) |
 | `contacts:native-meta-run` | [Protected Meta export run](docs/spec/contacts-sources.md#protected-native-meta-run) |
