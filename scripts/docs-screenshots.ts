@@ -485,12 +485,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   });
   const reviewNamesakes = reviewWith('polish-review-namesakes', data => {
     const original = data.contacts.findIndex(candidate => candidate.id === 'c-elena');
+    const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length &&
+      row.choices.some(choice => choice.contact === original && !choice.blocked));
+    if (!candidate) throw new Error('Missing fictional namesake review fixture');
     const contact: LinkPeopleData['contacts'][number] = {
       ...data.contacts[original], photo: undefined, addresses: [], normalized: []
     };
-    return { ...data, contacts: [...data.contacts.map((entry, i) => i === original ? contact : entry),
-      { ...contact, id: 'c-elena-example', key: 'example-elena', businessTag: 'example-elena' }],
-      boundFacts: [...data.boundFacts, []], boundObserved: [...data.boundObserved, []], boundPrevious: [...data.boundPrevious, []] };
+    const contacts = [contact, { ...contact, id: 'c-elena-example', key: 'example-elena', businessTag: 'example-elena' }];
+    return { ...data, contacts, boundFacts: [[], []], boundObserved: [[], []], boundPrevious: [[], []],
+      rows: [{ ...candidate, label: contact.name, initials: contact.initials, nameMissing: undefined, warnings: [],
+        choices: contacts.map((_, contact) => ({ contact, evidence: ['Same normalized name'], warnings: [], blocked: false })),
+        bulkTarget: null }] };
   });
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
@@ -560,8 +565,13 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       'if(!row)throw Error("Missing searchable pair");row.querySelector("details").open=true;' +
       'row.querySelector("input").value="Elena";row.querySelector("input").dispatchEvent(new Event("input"));' +
       `const detail=row.querySelector('details'),matches=detail.querySelectorAll('li.link-side');
-      if(matches.length!==2||!matches[0].textContent.includes('Contact ID: c-elena')||
-        !matches[1].textContent.includes('Contact ID: c-elena-example'))throw Error("Missing distinguishable namesakes");` +
+      const ids=['c-elena','c-elena-example'];
+      if(matches.length!==2||ids.some((id,i)=>!Array.from(matches[i].querySelectorAll('small')).some(
+        line=>line.textContent==='Contact ID: '+id)))throw Error("Missing distinguishable namesakes");
+      if(matches[0].textContent.replace('Contact ID: '+ids[0],'')!==matches[1].textContent.replace('Contact ID: '+ids[1],'')||
+        Array.from(matches).some(match=>match.querySelector('.link-warning,[data-confirm]:disabled')||
+          match.querySelector('.link-evidence').textContent!=='The names match, ignoring case and punctuation.'))
+        throw Error("Namesake matches should differ only by contact ID");` +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
     { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
       `if(document.getElementById('link-confirm-exact').disabled)throw Error("Missing exact match");` },

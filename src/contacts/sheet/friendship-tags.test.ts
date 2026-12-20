@@ -2983,8 +2983,14 @@ frame.onload=async()=>{
    finishBrowserCheck(checks);return;
  }
  if(phase===1){
+   const closeGroupReview=async close=>{
+     if(!dialog.open)throw Error('Expected an open group review dialog');
+     const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+     close();
+     await closed;
+   };
    checks.chartOpenedReview=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
-   $('tag-group-cancel').click();await settle();
+   await closeGroupReview(()=>$('tag-group-cancel').click());
    const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
    groupDetails.click();
    const tagGroup=[...sheet.querySelectorAll('a')].find(a=>a.textContent==='Tag group');
@@ -2992,7 +2998,7 @@ frame.onload=async()=>{
    const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
    doc.activeElement.dispatchEvent(escape);
    checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
-   dialog.close();await settle();
+   await closeGroupReview(()=>dialog.close());
    checks.groupFocusReturns=doc.activeElement===tagGroup&&sheet.open;
    sheet.querySelector('[data-close]').click();
    $('tag-queue-all').click();
