@@ -1,7 +1,7 @@
 # Heartbeat: relationship and contacts store
 
 Product contract. [Technical contracts](contacts-technical-spec.md),
-[CONTACTS index](contacts-work-items.md). This document describes the product,
+[spec index](README.md). This document describes the product,
 not live access.
 
 ## Purpose and scope

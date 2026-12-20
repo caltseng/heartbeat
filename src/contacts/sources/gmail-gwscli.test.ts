@@ -7,6 +7,7 @@ import { CollectionError, errorCode } from '../core/lib.ts';
 import { fakeGmail, parseGwscli, type FakeGmailMessage } from '../dev/fake-gwscli.ts';
 import { retrieveGmailMetadata, GWSCLI_NAME_PROVENANCE } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
+import { readGmailSnapshots } from './gmail-snapshots.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 
 // Synthetic mailbox only; no test runs the real gwscli or reads a real account.
@@ -177,6 +178,19 @@ test('an interrupted expansion resumes without re-reading committed pages or thr
   assert.equal(result.calls, 5, 'the interrupted attempt consumes a call too');
   assert.deepEqual(result.months.map(({ status, found, read }) => [status, found, read]),
     [['complete', 2, 2], ['complete', 1, 1]]);
+});
+
+test('a budget-limited newest-first run is a partial snapshot that merges with another saved run', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-merge-synthetic-'), fake = mailbox(), now = clock();
+  const newer = path.join(parent, 'newer'), older = path.join(parent, 'older');
+  fs.mkdirSync(newer);
+  fs.mkdirSync(older);
+  assert.equal(retrieveGmailMetadata({ ...options(newer, 3), start: '2026-11-01' }, { execute: fake.execute, now }).exitCode, 2);
+  assert.equal(retrieveGmailMetadata({ ...options(older), end: '2026-11-01' }, { execute: fake.execute, now }).exitCode, 0);
+  const { gmail, files } = readGmailSnapshots([parent], 'synthetic');
+  assert.equal(files.length, 2);
+  assert.deepEqual(gmail.observations.map(row => row.providerMessageId).sort(), ['m1', 'm2', 'm3', 'm4']);
+  assert.equal(gmail.coverage.completeness, 'partial');
 });
 
 test('backoff and time-limited calls share the cumulative budget across reruns', t => {

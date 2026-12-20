@@ -3,16 +3,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, decodeJSON, errorCode, hash, isDigest, manualOutputLocation, openLock, publish, readPrivateFile, releaseLock,
   requireValue } from '../core/lib.ts';
+import { GRAPHITI_SCRIPT_ID, RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
+import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
 
 const OPTIONAL_PAGES = ['triage.html', LINK_PEOPLE_FILE];
+// Data published beside the pages; absent from a build, it is removed from the target.
+const OPTIONAL_DATA = [GMAIL_COVERAGE_FILE];
 const REQUIRED_PAGES = ['people.html', 'activity.html', 'sources.html', 'dashboard.html'];
 export const REFRESH_PAGES = [...REQUIRED_PAGES.slice(0, -1), ...OPTIONAL_PAGES, 'dashboard.html'];
-const optional = (name: string) => OPTIONAL_PAGES.includes(name);
+const optional = (name: string) => OPTIONAL_PAGES.includes(name) || OPTIONAL_DATA.includes(name);
 const PHOTO = /^photos\/(?:profile|google|native)-photo-[a-f0-9]{64}\.(?:jpg|png|webp)$/;
-const isAsset = (name: string) => REFRESH_PAGES.includes(name) || PHOTO.test(name);
+const isAsset = (name: string) => REFRESH_PAGES.includes(name) || OPTIONAL_DATA.includes(name) || PHOTO.test(name);
 const STATE_BYTES = 16 * 1024 * 1024;
 const GENERATION = 'private-refresh-generation.json';
+const RENDERER_ID = new RegExp(`(?:^|\\s)id\\s*=\\s*["']?${GRAPHITI_SCRIPT_ID}\\b`, 'i');
 type FileHashes = Record<string, string>;
 type PublicationFiles = Record<string, string | null>;
 type Recovery = { schemaVersion: 1; generation: string; previousGeneration: string | null;
@@ -68,8 +73,25 @@ export function treeHashes(root: string, ignored?: string): FileHashes {
 
 export function publishableFiles(build: FileHashes): PublicationFiles {
   requireValue(REQUIRED_PAGES.every(name => Object.hasOwn(build, name)), 'The verified build is missing a workspace page.', 'refresh_build_incomplete');
-  const names = [...Object.keys(build).filter(name => PHOTO.test(name)), ...REFRESH_PAGES];
+  const names = [...Object.keys(build).filter(name => PHOTO.test(name)), ...OPTIONAL_DATA, ...REFRESH_PAGES];
   return Object.fromEntries(names.map(name => [name, build[name] ?? null]));
+}
+
+export function verifyRefreshRenderer(build: string, files: PublicationFiles,
+  renderer: { digest: string; expectedVersion: string; style: string }) {
+  for (const name of REFRESH_PAGES) {
+    if (files[name] === null) continue;
+    const bytes = fs.readFileSync(path.join(build, name)), html = bytes.toString('utf8');
+    const bundles = [...html.matchAll(/<script\b([^>]*)>([^]*?)<\/script\s*>/gi)].filter(([, attrs, script]) =>
+      RENDERER_ID.test(attrs) || /^\s*(?:"use strict";)?\s*var\s+GraphitiNetwork\s*=/.test(script));
+    const chart = name === 'dashboard.html' && html.includes('<div id="connections-map">');
+    requireValue(bundles.length === Number(chart) && (!chart ||
+      bundles[0][1] === ` id="${GRAPHITI_SCRIPT_ID}"` && hash(bundles[0][2]) === renderer.digest),
+    `The Graphiti script in ${name} does not match the pinned renderer (${renderer.expectedVersion}). Rebuild the dashboard.`, RENDERER_MISMATCH);
+    requireValue(name !== 'dashboard.html' || html.match(/<style>([^]*?)<\/style>/)?.[1].includes(`\n${renderer.style}\n`),
+      `The Graphiti styles in ${name} do not match the pinned renderer (${renderer.expectedVersion}). Rebuild the dashboard.`, RENDERER_MISMATCH);
+    requireValue(hash(bytes) === files[name], 'Build changed during verification; no target was updated.', 'refresh_input_changed');
+  }
 }
 
 function copy(source: string, destination: string, digest: string, expected: string | null,

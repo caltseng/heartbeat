@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { NetworkBand, NetworkEdge, NetworkNode, NetworkObservation } from 'graphiti/network' with { 'resolution-mode': 'import' };
 import type { mountNetwork, NetworkGroupPresentation, NetworkIconBadge, NetworkSnapshot } from 'graphiti/network-browser' with { 'resolution-mode': 'import' };
+import { hash } from '../core/lib.ts';
+import { verifyGraphiti } from '../core/renderer-pin.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 
@@ -202,15 +204,12 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
   return root;
 }
 
-let assets: { script: string; style: string; notice: string } | undefined;
 export function connectionAssets() {
-  if (assets) return assets;
-  const bundle = require.resolve('graphiti/network-browser-classic.js');
-  const read = (file: string) => readFileSync(file, 'utf8').replace(/\r\n?/g, '\n');
-  const script = read(bundle), style = read(require.resolve('graphiti/network-inline.css'));
-  const license = read(path.resolve(path.dirname(bundle), '..', 'LICENSE'));
+  const { read, expectedVersion } = verifyGraphiti(require, 'browser');
+  const script = read('dist/network-browser.iife.js'), style = read('dist/network-inline.css'), license = read('LICENSE');
   if (/<\/script/i.test(script) || /<\/style|@import|url\(/i.test(style) || /--/.test(license)) {
     throw new Error('The vendored Graphiti assets cannot be embedded as standalone file HTML.');
   }
-  return assets = { script, style, notice: `<!-- Graphiti network browser control\n${license.trimEnd()}\n-->` };
+  return { script, style, digest: hash(script), expectedVersion,
+    notice: `<!-- Graphiti network browser control\n${license.trimEnd()}\n-->` };
 }

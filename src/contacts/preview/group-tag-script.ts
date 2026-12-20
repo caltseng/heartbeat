@@ -42,11 +42,11 @@ const exceptions=rows=>rule?rows.filter(({member,index})=>
 manual.get(index)===false&&newcomer(member,rule)).map(({member})=>member):[];
 const reviewable=g=>!g.members.every(m=>!m.id||m.owner);
 const available=()=>new Map([...tagChoices,...initial.state.rules.flatMap(([,tag])=>
-tagChoices.has(tagKey(tag))?[]:[[tagKey(tag),tag]]),...manual]);
+tagChoices.has(tagKey(tag))||retired.has(tagKey(tag))?[]:[[tagKey(tag),tag]]),...manual]);
 function commitCustom(){
 if(rule)return;
 const tag=find.value.trim().replace(/\\s+/g,' ');
-if(!validTag(tag))return;
+if(!validTag(tag)||retired.has(tagKey(tag)))return;
 const key=tagKey(tag);if(!available().has(key))manual.set(key,tag);
 chosen.set(key,available().get(key));find.value='';drawChoices();drawMembers();find.focus();}
 function drawChoices(focus){
@@ -61,7 +61,7 @@ button.className='tag-choice';button.setAttribute('aria-pressed',String(chosen.h
 markInheritedChoice(button,inherited.get(key));choices.append(button);
 if(key===focus)button.focus({preventScroll:true});}
 const value=find.value.trim().replace(/\\s+/g,' ');
-add.hidden=!validTag(value)||options.has(tagKey(value));}
+add.hidden=!validTag(value)||options.has(tagKey(value))||retired.has(tagKey(value));}
 function drawMembers(){
 const tags=[...chosen.values()];members.replaceChildren();let eligible=0;
 for(const [index,member] of group.members.entries()){
@@ -103,6 +103,7 @@ try{state=read().state;settings=preferences.read();}
 catch{notice.textContent='Saved group drafts or business choices could not be read.';}
 const records=new Map(state?.chartTags??[]),rules=new Map();
 for(const [key,tag,ids] of state?.rules??[]){
+if(retired.has(tagKey(tag)))continue;
 const values=rules.get(key)??[];values.push({tag,reviewed:new Set(ids)});rules.set(key,values);}
 const term=search.value.trim().toLocaleLowerCase(),rows=[];
 for(const g of groups){
