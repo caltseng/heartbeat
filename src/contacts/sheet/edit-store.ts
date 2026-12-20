@@ -83,13 +83,14 @@ export function openEditStore(file: string) {
     write(key: unknown, value: unknown, expected: unknown): EditWrite {
       requireValue(isSharedEditKey(key) && (value === null || validValue(value)) && (expected === null || typeof expected === 'string'),
         'Invalid edit.', 'invalid_changes');
+      const next = value as string | null;
       const current = entries.get(key) ?? null;
       if (current !== expected) return { ok: false, revision, current };
-      if (current === value) return { ok: true, revision };
-      requireValue(fits(key, value), 'The edit store is full.', 'too_large');
-      append([{ rev: revision + 1, key, value }]);
+      if (current === next) return { ok: true, revision };
+      requireValue(fits(key, next), 'The edit store is full.', 'too_large');
+      append([{ rev: revision + 1, key, value: next }]);
       revision++;
-      apply(key, value);
+      apply(key, next);
       return { ok: true, revision };
     },
     // Older browser edits from one page address are imported once. Values already in the store win; the rest are added.
