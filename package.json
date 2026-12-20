@@ -62,6 +62,6 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "better-sqlite3": "12.9.0",
-    "graphiti": "file:vendor/graphiti-bfa51f01c22f1e24a1bcc55c3f1dad535b7fc03c.tgz"
+    "graphiti": "file:vendor/graphiti-f851227041bd4b3cada9cc485241d95ce4f65b07.tgz"
   }
 }
