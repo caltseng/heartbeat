@@ -865,6 +865,10 @@ function joinExplicitNames(context: ConnectionContext) {
   const join = (names: Set<string>, label: string, reviewed?: SavedContact) => {
     const roots = new Set([...names].flatMap(name => [...entriesByName.get(name) ?? []].map(entry => find(entry.key))));
     if (!roots.size) return true;
+    const rootAddresses = (root: string) => entriesByRoot.get(root).flatMap(entry => entryAddressKeys(context, entry));
+    // The owner named this exact address in the rule, so its address is the confirmation, not a conflict.
+    const namedByAddress = (root: string) => entriesByRoot.get(root).some(entry =>
+      entryAddressKeys(context, entry).length > 0 && names.has(comparableName(entry.name)));
     const sheet = new Set([...names].flatMap(name => sheetOwnersByName.get(name) ?? []));
     if (reviewed) sheet.add(reviewed);
     for (const root of roots) for (const contact of bound.get(root) ?? []) if (contact.sheet) sheet.add(contact);
@@ -875,10 +879,12 @@ function joinExplicitNames(context: ConnectionContext) {
           !reviewContactAllowed(contact, context.selfLinks?.ownerName, context.hiddenNames, { emails, phones }))) return false;
     if (contact) {
       // Confirmed names do not override conflicting evidence: an unbound entry whose email or phone differs
-      // from the Sheet contact's saved ones stays a separate person.
-      const saved = savedAddressKeys(contact);
-      for (const root of [...roots]) if (!bound.get(root)?.has(contact) &&
-        addressConflict(entriesByRoot.get(root).flatMap(entry => entryAddressKeys(context, entry)), saved)) roots.delete(root);
+      // from the Sheet contact's saved ones, or from those already observed on its person, stays separate.
+      const anchor = new Set(savedAddressKeys(contact));
+      for (const [key, matches] of bound) if (matches.has(contact))
+        for (const entry of entriesByRoot.get(key) ?? []) for (const address of entryAddressKeys(context, entry)) anchor.add(address);
+      for (const root of [...roots]) if (!bound.get(root)?.has(contact) && !namedByAddress(root) &&
+        addressConflict(rootAddresses(root), anchor)) roots.delete(root);
       for (const [key, matches] of bound) if (matches.has(contact)) roots.add(key);
       const rejections = rejectedPeople.get(contact.sourceKey);
       if (rejections) {
@@ -889,6 +895,14 @@ function joinExplicitNames(context: ConnectionContext) {
         if ([...rejections].some(person => !currentPeople.has(person))) return false;
       }
     }
+    // Two unbound entries with different emails or phones are not clearly the same person; keep both separate.
+    const loose = [...roots].filter(root => !(contact && bound.get(root)?.has(contact)) && !namedByAddress(root));
+    for (const [index, left] of loose.entries()) for (const right of loose.slice(0, index))
+      if (addressConflict(rootAddresses(left), rootAddresses(right))) {
+        roots.delete(left);
+        roots.delete(right);
+      }
+    if (!roots.size) return false;
     const alreadyConfirmed = [...roots].filter(root => linkedPeople.has(root));
     if (alreadyConfirmed.length > 1) return false;
     const survivor = alreadyConfirmed[0] ?? [...roots].find(key => bound.get(key)?.has(contact)) ?? [...roots][0];

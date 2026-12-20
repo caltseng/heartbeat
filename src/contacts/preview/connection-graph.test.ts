@@ -2678,7 +2678,8 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 });
 
 // `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
-function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false) {
+// Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
+function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true) {
   const folder = tempFolder(t, 'same-as-sheet-synthetic-');
   const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
   const full = 'William Alder', address = 'alder@example.invalid';
@@ -2701,7 +2702,7 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
     tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
       'Postal addresses', 'Source CSV rows', 'Household (review)'],
-    ['sheet-fixture', full, [], [{ label: 'Home', value: address }], [], [], [], '']] }] })), 'synthetic', now);
+    ['sheet-fixture', full, [], savedAddress ? [{ label: 'Home', value: address }] : [], [], [], [], '']] }] })), 'synthetic', now);
   const { contacts } = snapshot, [{ sourceKey }] = contacts;
   const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
     completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: '2026-11-24T12:00:00Z', direction: 'sent' as const,
@@ -2709,7 +2710,8 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   const namesake = 'walder@other.invalid';
   if (bystanders) gmail.observations.push({ timestamp: '2026-11-23T12:00:00Z', direction: 'sent' as const,
     from: 'owner@example.invalid', to: [namesake], cc: [] as string[] });
-  const gmailNames = bystanders ? { names: new Map([[namesake, new Map([[comparableName(full), full]])]]),
+  const headerNames = [...bystanders ? [namesake] : [], ...savedAddress ? [] : [address]];
+  const gmailNames = headerNames.length ? { names: new Map(headerNames.map(mail => [mail, new Map([[comparableName(full), full]])])),
     inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') } : null;
   const build = (file: string, peopleLinks?: PeopleLinks, directory: SavedContact[] = contacts, exactIdentitiesOnly = false) => connectionModel({
     observations: null, muse, contacts: directory, gmail, gmailNames, timeZone: 'UTC', selfLinks: readSelfLinks(file, 'synthetic'),
@@ -2810,6 +2812,21 @@ test('confirmed names keep a namesake with a different email apart and honor onl
   const held = build(rule, stale);
   assert.equal(held.sameAsUnjoined, 1, 'a rejection that no longer matches any person keeps blocking the join');
   assert.deepEqual(held.rejectedSheetLinks, [sourceKey]);
+});
+
+test('confirmed names keep apart entries whose emails conflict when the Sheet contact has no saved email', t => {
+  const { base, rule, full, sourceKey, build, review, writeLinks } = sheetNicknameFixture(t, 'Will Alder', true, false);
+  const people = (graph: ConnectionModel) => graph.nodes.map(node =>
+    [node.label, node.sheetContactKey ?? null, node.platforms.slice().sort().join('+')]).sort((a, b) => String(a).localeCompare(String(b)));
+  assert.deepEqual(people(build(rule)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'], [full, null, 'gmail'],
+    [full, sourceKey, 'groupme+instagram+messenger']], 'two different unsaved addresses are not both this person');
+
+  const draft = review(build(base), base);
+  const mailbox = draft.rows.find(row => JSON.stringify(row).includes('alder@example.invalid') && !JSON.stringify(row).includes('walder@'));
+  assert.ok(mailbox, 'Link people offers the synthetic mailbox');
+  const confirmed = writeLinks('mailbox', linkPeopleFile(draft, [{ person: mailbox.key, contact: sourceKey, kind: 'confirmed' }], now));
+  assert.deepEqual(people(build(rule, confirmed)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'],
+    [full, sourceKey, 'gmail+groupme+instagram+messenger']], 'a namesake at another address stays apart from the confirmed mailbox');
 });
 
 test('Link people confirms a short nickname across entries not pinned in the approval', t => {
