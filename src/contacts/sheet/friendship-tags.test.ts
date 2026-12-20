@@ -2007,7 +2007,7 @@ test('tag plans write explicit tags only and carry inherited tags for review wit
 test('group tag downloads plan only known Sheet rows, not chart drafts or remembered rosters', () => {
   const value = sheet(), identity = 'a'.repeat(64), group = 'b'.repeat(64);
   const groupTagging = { chartTags: [[identity, ['Neighbors']]], rules: [[group, 'Neighbors', [identity]]] };
-  const row = { contactId: 'contact-a', before: [], after: ['Neighbors'] };
+  const row = { contactId: 'contact-a', before: [] as string[], after: ['Neighbors'] };
   const plan = planFriendshipTags(changes(value, [row], { groupTagging }), encode(value));
   assert.deepEqual(plan.updates.map(update => update.contactId), ['contact-a']);
   assert.throws(() => planFriendshipTags(changes(value, [], { groupTagging }), encode(value)), /no Sheet changes/);
@@ -2038,7 +2038,7 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
     return connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
   }
   const catalogue = { friendshipTagCatalogue: [...PLACES, 'Neighbors'], friendshipTagRelationships: LINKS };
-  const options = { snapshot, graph: graph(false), observations: null, ...catalogue };
+  const options: Parameters<typeof renderTriagePage>[0] = { snapshot, graph: graph(false), observations: null, ...catalogue };
   for (const [name, html] of [['dashboard.html', renderDashboard({ ...options, suggestions: [] })],
     ['triage.html', renderTriagePage(options)], ['rebuilt.html', renderTriagePage({ ...options, graph: graph(true) })]]) {
     fs.writeFileSync(path.join(folder, name), html);
