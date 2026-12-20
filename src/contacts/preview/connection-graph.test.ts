@@ -1059,7 +1059,7 @@ doc.querySelector('#connection-name .no-name')?.textContent==='No name yet';
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
 const cy=model.nodes.find(n=>n.label==='Cy Fixture'),dee=model.nodes.find(n=>n.label==='Dee Fixture');
 const [a,b,c,d]=${JSON.stringify(['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Dee Fixture'].map(name => chartTag(name)))};
-const original=[[a,b],[a,c]];
+const original=[[a,b],['unrelated source','untouched target'],[a,c]];
 const writeCombines=combine=>{win.localStorage.setItem(KEY,JSON.stringify({hide:[],show:[],combine}));win.heartbeatRefreshChart();};
 const savedCombines=()=>JSON.parse(win.localStorage.getItem(KEY)).combine;
 const undo=doc.getElementById('connection-undo');
@@ -1223,7 +1223,9 @@ const enter=(element,value)=>{element.value=value;element.dispatchEvent(new win.
 const pick=id=>{
 const option=Array.from(finder.list.options).find(option=>option.dataset.nodeId===id);
 finder.value=option.value;finder.dispatchEvent(new win.Event('change'));return option;};
-const exact=pick(casey.id);await fill();
+const native=model.nodes.find(n=>n.platforms.includes('instagram')&&
+[n.label,n.editLabel].some(label=>label?.toLowerCase().startsWith('native')));
+const exact=pick(native.id);await fill();
 checks.exactNative=exact.label.includes('Instagram')&&
 doc.querySelector('#connection-reach-actions a[href="tel:+12025550199"]')!==null&&
 doc.querySelector('#connection-reach-actions button[aria-label="Mark reached out to Native Fixture"]')!==null&&
@@ -1235,6 +1237,8 @@ const followed=new Promise(resolve=>win.addEventListener('hashchange',resolve,{o
 win.location.hash='connection='+encodeURIComponent(casey.id);
 await followed;await fill();
 checks.followLink=search.value===''&&!!node(person.id)&&text('connection-name')===casey.label;
+enter(search,casey.label);pick(casey.id);await fill();
+checks.pickRestoresMap=search.value===''&&!!node(person.id)&&text('connection-name')===casey.label;
 const map=doc.querySelector('#connections-map .gn-map');
 const markInView=()=>{
 const box=map.getBoundingClientRect(),mark=node(casey.id).querySelector('.gn-node-shape').getBoundingClientRect();

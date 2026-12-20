@@ -494,7 +494,7 @@ return bySource;}
 function syncUndo(){
 if(undoCombine){
 const current=combineRows(edits.combine);
-if([...undoCombine].some(([from,{after}])=>JSON.stringify(current.get(from))!==JSON.stringify(after)))undoCombine=null;}
+if([...undoCombine.affected].some(([from,after])=>JSON.stringify(current.get(from))!==JSON.stringify(after)))undoCombine=null;}
 undo.hidden=!undoCombine;}
 function changeChartBusiness(node,on){
 if(!node||!refreshChartEdits())return;
@@ -508,7 +508,8 @@ search.addEventListener('input',()=>{focusId=null;filter(true);});
 function chooseSearch(){
 const matches=[...searchOptions.options].filter(option=>option.value===search.value);
 if(matches.length!==1)return false;
-search.value='';focusConnection(matches[0].dataset.nodeId);return true;}
+const id=matches[0].dataset.nodeId;
+search.value='';focusId=null;filter();focusConnection(id);return true;}
 search.addEventListener('change',chooseSearch);
 search.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&chooseSearch())event.preventDefault();});
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
@@ -522,26 +523,34 @@ const a=editTag(n),pick=editTag(T);
 const why=named(a).length>1||named(pick).length>1?'more than one person has that name':differ(n,T);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
-const before=combineRows(edits.combine);
+const original=edits.combine;
+const before=combineRows(original);
 edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
 const expected=combineRows(edits.combine);
 if(!saveCombines())return;
 const after=combineRows(edits.combine);
-undoCombine=new Map([...new Set([...before.keys(),...expected.keys()])]
+const affected=new Map([...new Set([...before.keys(),...expected.keys()])]
 .filter(from=>JSON.stringify(before.get(from))!==JSON.stringify(expected.get(from)))
-.map(from=>[from,{before:before.get(from),after:after.get(from)}]));
-if(!undoCombine.size||[...undoCombine.keys()].some(from=>JSON.stringify(expected.get(from))!==JSON.stringify(after.get(from))))undoCombine=null;
+.map(from=>[from,after.get(from)]));
+undoCombine=affected.size&&[...affected.keys()].every(from=>JSON.stringify(expected.get(from))===JSON.stringify(after.get(from)))?
+{original,affected}:null;
 syncUndo();}
 undo.addEventListener('click',()=>{
 if(!refreshChartEdits())return;
 syncUndo();if(undo.hidden)return;
-const pending=new Map(undoCombine);
-edits.combine=edits.combine.flatMap(row=>{
-const [from]=row;
-if(!undoCombine.has(from))return [row];
-const restore=pending.get(from);pending.delete(from);
-return restore?.before||[];
-}).concat([...pending.values()].flatMap(change=>change.before||[]));
+const {original,affected}=undoCombine;
+const untouched=edits.combine.filter(row=>!affected.has(row[0]));
+const anchors=new Map();
+for(let i=0;i<untouched.length;i++){
+const key=JSON.stringify(untouched[i]);if(!anchors.has(key))anchors.set(key,[]);anchors.get(key).push(i);}
+// Keep unrelated rows in their live order; restore affected rows ahead of the next surviving original row.
+const insertions=new Map();let at=untouched.length;
+for(let i=original.length-1;i>=0;i--){
+const row=original[i];
+if(!affected.has(row[0])){at=anchors.get(JSON.stringify(row))?.pop()??at;continue;}
+if(!insertions.has(at))insertions.set(at,[]);insertions.get(at).push(row);}
+edits.combine=untouched.flatMap((row,i)=>[...(insertions.get(i)||[]).reverse(),row])
+.concat((insertions.get(untouched.length)||[]).reverse());
 if(saveCombines()){undoCombine=null;syncUndo();(detail.hidden?search:detail.querySelector('#connection-clear')).focus();}});
 document.getElementById('connection-separate').addEventListener('click',()=>{const mine=new Set(selectedPerson().combined.map(x=>x[0]));
 edits.combine=edits.combine.filter(x=>!mine.has(x[0]));saveCombines();});

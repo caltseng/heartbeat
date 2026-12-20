@@ -86,6 +86,7 @@ function combineRowsBySource(rows: string[][]): Map<string, string[][]> {
 }
 
 function applyCombineEdit(current: string[][], from: string[][], to: string[][]): string[][] {
+  if (JSON.stringify(current) === JSON.stringify(from)) return to;
   const result = applyChartListEdit(current, from, to);
   if (to.length < 2) return result;
   const previous = combineRowsBySource(from);

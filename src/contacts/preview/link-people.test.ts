@@ -345,7 +345,7 @@ test('default full-name matching joins across saved sources without confusing na
   assert.ok(inferred);
   assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
   assert.equal(inferred.bulkTarget, null);
-  assert.match(f.page(output, 'dashboard.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Same person as`));
+  assert.match(f.page(output, 'dashboard.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
   assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
@@ -618,7 +618,7 @@ frame.onload=()=>{
     phase++;
     d.querySelector('[data-network-node="${nickname.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
     const link=d.getElementById('link-person');
-    check(!link.hidden&&link.textContent==='Same person as'&&
+    check(!link.hidden&&link.textContent==='Link to a saved contact'&&
       link.href===${JSON.stringify(`${reviewURL}?search=1#${nickname.id}`)},'selected chart person links to its review search');
     check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
     link.click();
