@@ -71,7 +71,7 @@ function createTriageSyncController(env: SyncEnvironment) {
     async detect(): Promise<string> {
       if (!env.token()) {
         helper = 'token';
-        env.banner('token', 'To save directly to the Sheet, start the Sheet helper and open the link it gives you.');
+        env.banner('token', 'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
         return helper;
       }
       try {

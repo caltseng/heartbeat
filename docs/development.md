@@ -73,7 +73,8 @@ npm run docs:screenshots
 ```
 
 Capture Home, Connections and the Tag views and states at 1440x900 and 390x844,
-including the mobile person sheet:
+including the mobile person sheet, below-the-fold Tag controls and simulated Sheet
+helper states. The Tag captures block network access and never use a real Sheet:
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"

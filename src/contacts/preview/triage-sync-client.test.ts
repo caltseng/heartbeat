@@ -313,7 +313,7 @@ test('a helper link keeps the Quick tag route but removes its key even if storag
   const node = { dataset: {}, addEventListener() {} };
   const window = { heartbeatTriageSyncBridge: { target: {}, subscribe() {} } };
   runInNewContext(TRIAGE_SYNC_SCRIPT, {
-    window, document: { getElementById: () => node, querySelector: () => null }, location,
+    window, document: { getElementById: () => node, querySelector: (): null => null }, location,
     history: { replaceState: (_state: unknown, _title: string, url: string) => { route = url; } },
     localStorage: { setItem() { throw new Error('Storage unavailable'); } },
     fetch: async () => ({ ok: false, status: 401 }),

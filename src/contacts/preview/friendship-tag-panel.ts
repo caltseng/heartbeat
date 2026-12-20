@@ -182,8 +182,7 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
 
 function sheetSyncBanner(): string {
   return `<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
-<p id="tag-sync-start">Start the Sheet helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
-and open the link it gives you. Until then, drafts stay in this browser.</p>
+<p id="tag-sync-start">Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
 <p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
 <button type="button" id="tag-sync-connect" class="tag-button">Connect</button>
 <button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button></p></div>`;
@@ -231,6 +230,7 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
+<div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
 <div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
 <details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
@@ -260,7 +260,6 @@ ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>
 <button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div></details>
-<div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
 <details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Sheet review commands and readback'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
