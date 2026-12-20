@@ -246,7 +246,7 @@ if(inline){status(message);
 try{initial=read();}catch{issue.textContent='Reopen this editor to read saved group drafts.';}
 render();groupUndo.focus({preventScroll:true});return;}
 notice.textContent=message;status(message);render();showUndo(summary,action);
-(list.querySelector('[data-route="'+group.route+'"] button')??view.querySelector('summary')).focus();
+(opener?.isConnected?opener:list.querySelector('[data-route="'+group.route+'"] button')??view.querySelector('summary')).focus();
 }
 function exportGroupTagging(settings,groupKey){
 const state=read().state;
@@ -309,11 +309,14 @@ catch{status('Saved member choices could not be read.');return null;}
 }
 window.heartbeatReopenGroupTagReview=(id,from)=>{
 const target=groups.find(g=>g.route===id);
-if(!target||dialog.open)return false;
-open(target,from);return dialog.open;};
-dialog.addEventListener('close',()=>{if(opener?.isConnected)opener.focus();});
+// A hidden Tag view needs the hash route to switch tabs; otherwise the modal would be invisible.
+if(!target||dialog.open||view.closest('[hidden]'))return false;
+view.open=true;open(target,from);return dialog.open;};
+// The close event is async; also restore focus right away so it never rests on the browser's fallback.
+const returnToOpener=()=>{if(opener?.isConnected)opener.focus();};
+dialog.addEventListener('close',returnToOpener);
 search.addEventListener('input',refresh);view.addEventListener('toggle',()=>{if(view.open)refresh();});
-$('tag-group-cancel').addEventListener('click',()=>dialog.close());
+$('tag-group-cancel').addEventListener('click',()=>{dialog.close();returnToOpener();});
 window.addEventListener('storage',e=>{if((e.key===scope||e.key===null)&&view.open)refresh();});
 return {route,refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,renderDrafts(list){
 try{const state=exportGroupTagging(preferences.read());
