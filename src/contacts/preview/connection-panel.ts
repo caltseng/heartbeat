@@ -121,6 +121,7 @@ if(!ns.length||!ts.length)return {};
 const picked=[...ns,...ts],keys=new Set(picked.filter(n=>!n.nameMissing).map(n=>tag(n.label)));
 const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(k=>keys.has(k))));
 let sheet=matches.filter(n=>n.sheetContactKey);
+if(new Set(sheet.map(n=>n.sheetContactKey)).size>1)sheet=sheet.filter(n=>picked.includes(n));
 // As in the model: conflicts block joins.
 const ks=sheet.map(n=>n.sheetContactKey),anchor=sheet.flatMap(n=>[...n.sheetAddressKeys??[],...n.addressKeys??[]]),
 clash=(x=[],y=[])=>['email:','phone:'].some(p=>{const l=x.filter(k=>k.startsWith(p)),r=y.filter(k=>k.startsWith(p));return l.length&&r.length&&!l.some(k=>r.includes(k));}),
