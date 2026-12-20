@@ -73,16 +73,16 @@ snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
 verify. CSV or saved People alone is outside this gate.
 Build and publish verify installed Graphiti against the lockfile's archive.
-Refresh checks the staged renderer in `connections.html` before Chromium
-(**797 px** and **320 px**) and again before publish. The receipt records the
-pinned inline script's SHA-256 (LF line endings) as `rendererDigest`.
-Publish prepares every recovery, backs up and removes obsolete optional pages,
-and copies verified photos and pages with `dashboard.html` (Home) last. No
-exports or manifests are published.
+Refresh verifies the staged `connections.html` renderer before Chromium
+(**797 px**, **320 px**) and again before publication. The receipt records
+the inline script's SHA-256 (LF line endings) as `rendererDigest`.
+Publish prepares recoveries, backs up and removes obsolete optional pages,
+and copies verified photos and pages, with `dashboard.html` (Home) last.
+Never publish exports or manifests.
 
-Old connection bookmarks redirect to `connections.html`. The sidebar says
-"Using saved Sheet" until the matching helper confirms a sync. The store view
-needs reviewed evidence for group tags and same-person links.
+Old chart bookmarks redirect to `connections.html`. The sidebar shows
+"Using saved Sheet" until the helper confirms a matching sync. Store group tags
+and same-person links require reviewed evidence.
 
 ## 3. Failure or rollback
 

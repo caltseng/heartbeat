@@ -4,11 +4,10 @@ Heartbeat shows contacts and saved message dates offline. It never sends
 messages, runs on a schedule or uploads data. Missing dates mean "unknown",
 not "no contact".
 
-The sidebar lists these pages in order, with **Activity** and **Sources** under
-**Data**. Tagging needs saved Sheet contacts. On narrow screens, use the top bar
-menu. Search with **Find anyone** or `Ctrl+K` to see a person's saved details
-and available reach-out actions without leaving the page. In Home and the
-sidebar, tagging progress counts saved tags, not drafts.
+The sidebar groups **Activity** and **Sources** under **Data**. On narrow
+screens, open the top bar menu. **Find anyone** (`Ctrl+K`) shows saved details
+and available reach-out actions on any page. Tagging needs saved Sheet
+contacts. Home and the sidebar count saved tags, not drafts.
 
 ## Pages
 
