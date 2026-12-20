@@ -2151,7 +2151,7 @@ test('group review distinguishes captured counts from missing rosters and native
   const refreshed = projectGroups({ ...native, retrievedAt: '2026-12-02T12:00:00.000Z',
     records: [{ ...record, participants: [...record.participants, { id: '100012', name: 'Later Native Fixture' }] }] });
   assert.equal(refreshed.chats.find(chat => chat.platform === 'messenger')?.groupReviewKey, key);
-  const overlap = projectGroups(native, [{ source: 'messenger', retrievedAt: now,
+  const overlap = projectGroups(native, [{ source: 'messenger', retrievedAt: now, gaps: [],
     records: [{ ...record, participants: [{ id: '100013', name: 'Separate Fixture' }], nativeEvidenceVerified: false }] }]);
   assert.deepEqual(overlap.chats.filter(chat => chat.platform === 'messenger').map(chat => chat.groupReviewKey),
     [undefined, undefined], 'an overlap alias and an unproven Muse local ID cannot own a rule');
