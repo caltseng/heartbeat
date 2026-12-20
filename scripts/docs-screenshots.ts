@@ -926,7 +926,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         JSON.stringify({base:[],tags:['Climbing gym']}));`,
       script: `const banner=document.querySelector('.edit-store-banner');
         if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||
-          banner.querySelector('button')?.textContent!=='Move them to Heartbeat'||
+          banner.querySelector('p')?.textContent!==${json('This copy is read-only. It has 1 change that isn’t in Heartbeat yet.')}||
+          banner.querySelector('button')?.textContent!=='Move to Heartbeat'||
           banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)}||!document.getElementById('saved-edits'))
           throw Error("Read-only draft recovery or saving guidance is missing");` },
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}

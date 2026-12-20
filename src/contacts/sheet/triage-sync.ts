@@ -734,7 +734,7 @@ export function main() {
       `Open triage from this link so it can save to your Sheet (the helper serves the published pages read-only):\n${link}\n` +
       `If the page opens without the key, paste this key into its Sheet sync box: ${helper.token}\n` +
       `Every change you make on these pages is saved in ${config.editStoreFile}, so all windows share it. ` +
-      'Pages opened from any other address are read-only; open one from there and choose Move them to Heartbeat to bring ' +
+      'Pages opened from any other address are read-only; open one from there and choose Move to Heartbeat to bring ' +
       'its earlier changes here.\n' +
       (helper.mode === 'single-writer' ? 'Answer gwscli approval prompts here; changes are read back after each batch. ' +
         `Prior cell values are kept in ${config.receiptFile}.\n` :
