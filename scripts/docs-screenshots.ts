@@ -376,9 +376,11 @@ function tagPolishShots(page: string): Shot[] {
     }
     if ($('quick-card').hidden) throw new Error('Quick tag did not open a fictional contact.');
   `;
-  const draft = `${quick}
+  const complete = `${quick}
     $('quick-chips').querySelector('[aria-pressed="false"]').click();
     $('quick-done').click();
+  `;
+  const draft = `${complete}
     $('quick-stop').click();
     if ($('quick-recap').hidden) throw new Error('Quick tag did not open the round recap.');
   `;
@@ -410,10 +412,34 @@ function tagPolishShots(page: string): Shot[] {
       throw new Error('Unexpected request in the fictional Sheet helper.');
     };
   `;
+  const sheetResult = (kind: 'saved' | 'conflict') => `
+    await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
+    ${draft}
+    const bridge = window.heartbeatTriageSyncBridge;
+    const pending = bridge.pending(1);
+    const contactId = pending?.body.changes[0]?.contactId;
+    if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
+    bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
+      '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
+    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+      throw new Error('Missing fictional Sheet result.');
+    }
+  `;
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json([target.spreadsheetId, target.selectedTab]);
   const scenarios: [name: string, setup: string, focus?: string, init?: string][] = [
     ['tag-quick', quick],
     ['tag-quick-actions', quick, '#quick-done'],
+    ['tag-quick-undo', `${complete}
+      if ($('quick-card').hidden || $('tag-toast').hidden) throw new Error('Missing Quick tag Undo after advancing.');
+    `, '#quick-done'],
+    ['tag-tab-focus', `
+      $('tag-all-tab').focus();
+      $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
+      await waitFor(() => document.activeElement === $('tag-quick-link'));
+      if (location.hash !== '#quick-tag' || !$('tag-quick-link').matches(':focus-visible')) {
+        throw new Error('Keyboard tab focus is not visible.');
+      }
+    `],
     ['tag-recap', `${draft}
       if ($('quick-save').disabled) throw new Error('Quick tag did not prepare a fictional draft.');
     `, '#quick-save'],
@@ -431,6 +457,10 @@ function tagPolishShots(page: string): Shot[] {
       $('tag-page').querySelector('[data-role="select"]').click();
       $('tag-batch-tags').querySelector('button').click();
       if ($('tag-batch-apply').disabled) throw new Error('Missing fictional batch preview.');
+      const chips = $('tag-batch-tags');
+      if ($('tag-batch-scroll').hidden === (chips.scrollHeight > chips.clientHeight)) {
+        throw new Error('Batch scroll hint does not match the available choices.');
+      }
       if ($('tag-batch-clear').getBoundingClientRect().bottom > $('tag-batch').getBoundingClientRect().bottom) {
         throw new Error('Batch actions are clipped.');
       }
@@ -453,6 +483,17 @@ function tagPolishShots(page: string): Shot[] {
         throw new Error('Fictional group member touch targets are too small.');
       }
     `],
+    ['tag-sheet-checking', `
+      $('tag-sheet-saving').open = true;
+      if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
+          $('tag-sync-message').textContent !== 'Checking for the Sheet helper…' ||
+          !$('tag-sync-credentials').hidden || !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
+        throw new Error('The Sheet helper status is blank or shows controls while checking.');
+      }
+    `, undefined, `
+      localStorage.setItem(${json(TRIAGE_SYNC_KEY)}, 'fictional-screenshot-helper-key');
+      window.fetch = async () => new Promise(() => {});
+    `],
     ['tag-sheet-setup', sheetStatus('token')],
     ['tag-sheet-ready', sheetStatus('ready'), undefined, helper(true)],
     ['tag-sheet-read-only', sheetStatus('read-only'), undefined, helper(false)],
@@ -462,7 +503,9 @@ function tagPolishShots(page: string): Shot[] {
       ${draft}
       if (!$('quick-save').disabled) $('quick-save').click();
       ${sheetStatus('waiting-for-approval')}
-    `, undefined, helper(true)],
+    `, '#quick-save', helper(true)],
+    ['tag-sheet-saved', sheetResult('saved'), '#quick-finish', helper(true)],
+    ['tag-sheet-conflict', sheetResult('conflict'), '#quick-conflicts', helper(true)],
     ['tag-person', `${quick}
       $('quick-look').click();
       if (!document.querySelector('.app-side .app-selection, #app-mobile-details[open] .app-selection')) {
@@ -485,20 +528,26 @@ function tagPolishShots(page: string): Shot[] {
       };
       ${setup}
       await new Promise(resolve => setTimeout(resolve, 200));
-      document.activeElement?.blur();
+      if (${json(name)} !== 'tag-tab-focus') document.activeElement?.blur();
       scrollTo(0, 0);
       const selector = ${json(focus ?? '')};
+      const toast = $('tag-toast');
+      const undo = $('tag-toast-undo').getBoundingClientRect();
+      const toastTop = ${width} < 900 && !toast.hidden ? toast.getBoundingClientRect().top : innerHeight;
+      if (!toast.hidden && (undo.top < 0 || undo.bottom > innerHeight || (${width} < 900 && undo.height < 44))) {
+        throw new Error('The timed Undo action is not reachable at ${width}px.');
+      }
       if (selector) {
         const control = document.querySelector(selector);
         if (!control?.getClientRects().length) throw new Error('Missing ' + selector);
         let rect = control.getBoundingClientRect();
         const top = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
         const minY = ${width} < 900 ? top : 0;
-        if (rect.bottom > innerHeight || rect.top < minY) {
+        if (rect.bottom > toastTop || rect.top < minY) {
           control.scrollIntoView({ block: 'center', behavior: 'instant' });
           rect = control.getBoundingClientRect();
         }
-        if (rect.top < minY || rect.bottom > innerHeight) throw new Error('Clipped ' + selector);
+        if (rect.top < minY || rect.bottom > toastTop) throw new Error('Clipped ' + selector);
       }
       if (document.documentElement.scrollWidth > innerWidth) throw new Error('Tag page overflow at ${width}px.');
     })()`

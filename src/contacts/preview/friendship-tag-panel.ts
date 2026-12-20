@@ -74,6 +74,7 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-undo-bar:has(button:disabled){display:none}
 .tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
+.tag-batch-scroll{margin:0 0 var(--space-2);font-size:var(--text-small)}
 .tag-batch select{width:auto;max-width:100%}
 .tag-batch-actions{display:inline-flex;gap:var(--space-2)}
 .tag-toast{position:fixed;bottom:12px;right:12px;z-index:3;max-width:calc(100% - 24px);padding:8px 12px;background:var(--surface);border:1px solid var(--accent-line);border-radius:var(--radius-input)}
@@ -101,7 +102,13 @@ text-align:left;border:0;background:none;padding:var(--space-1);border-radius:va
 .tag-page{grid-template-columns:minmax(0,1fr)}.tag-sticky{top:57px}
 .tag-choice.ui-chip,.tag button{min-height:44px;min-width:44px}
 .tag-batch .tag-choices{max-height:calc(2 * var(--control) + var(--space-2));overflow:auto}
-#quick-tag:not([hidden]) + .tag-toast{position:static;width:fit-content;margin-block-start:var(--space-2)}
+html:has(#quick-tag:not([hidden]) + .tag-toast:not([hidden])){
+--quick-toast-space:calc(72px + env(safe-area-inset-bottom));scroll-padding-bottom:var(--quick-toast-space)}
+main:has(#quick-tag:not([hidden]) + .tag-toast:not([hidden])){padding-bottom:var(--quick-toast-space)}
+#quick-tag:not([hidden]) + .tag-toast:not([hidden]){
+display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);max-width:none;
+inset:auto var(--space-card) calc(var(--space-2) + env(safe-area-inset-bottom))}
+#quick-tag:not([hidden]) + .tag-toast button{flex:none;margin:0}
 }
 @media(prefers-reduced-motion:reduce){.tag-choice,.tag-button,.tag-queue{transition:none}}
 ${CONTACT_METHOD_STYLE}
@@ -187,10 +194,10 @@ function sheetSyncBanner(standalone = false): string {
   const key = `<label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
 <button type="button" id="tag-sync-connect" class="tag-button">Connect</button>`;
   const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button>';
-  return `<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
-<p id="tag-sync-start">Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
+  return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
+<p id="tag-sync-start"${standalone ? ' hidden' : ''}>Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
 ${standalone ? `${retry}
-<details id="tag-sync-credentials" open><summary id="tag-sync-key-summary" hidden>Use a different helper key</summary>
+<details id="tag-sync-credentials" open hidden><summary id="tag-sync-key-summary" hidden>Use a different helper key</summary>
 <p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}
 ${retry}</p>`}</div>`;
 }
@@ -229,6 +236,7 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
 <div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
 <div id="tag-batch-tags" class="tag-choices" role="group" aria-label="Tags to add"></div>
+<p id="tag-batch-scroll" class="tag-batch-scroll muted" hidden>Scroll for more tags</p>
 <div class="tag-row">${storeBacked ? '' : '<label>Christian <select id="tag-batch-faith"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>'}
 <label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
 <span class="tag-batch-actions"><button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>

@@ -809,6 +809,11 @@ frame.onload=async()=>{
  checks.historyQuickTag=activeTab('tag-quick-link')&&name()==='Ada Fixture';
  await go(()=>win.history.forward());
  checks.historyAllTags=activeTab('tag-all-tab');
+ await go(()=>{win.location.hash='#tag-sync';});
+ await go(()=>tabKey('tag-all-tab','Home'));
+ await go(()=>win.history.back());
+ checks.historySheetReview=activeTab('tag-all-tab')&&$('tag-sync').open&&
+   doc.activeElement===$('tag-sync').querySelector('summary');
  $('tag-search').focus();
  await go(()=>click('tag-quick-link'));
  checks.quickTagNav=activePage()==='triage.html#quick-tag';

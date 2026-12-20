@@ -431,7 +431,7 @@ helperPaused()?$('tag-sync-retry'):$(credentials.open?'tag-sync-key':'tag-sync-k
 focus.focus();}
 function routeQuick(){
 const hash=location.hash.split('&',1)[0],on=hash===quickHash;
-const fromTab=hash===requestedTabHash||tabs.includes(document.activeElement);
+const fromTab=hash===requestedTabHash;
 requestedTabHash=null;
 const changed=quick.hidden===on;
 quick.hidden=!on;allTags.hidden=on;
