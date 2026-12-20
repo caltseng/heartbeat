@@ -760,8 +760,8 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.platforms, node.lastActivity]),
     [['Ada Saved', 'direct', ['messages'], '2026-11-20'], ['Ed National', 'direct', ['messages'], '2026-11-20'],
-      ['Bo Saved', 'direct', ['messages'], '2026-11-20']],
-    'only exact single-contact participants become people; a 10-digit number matches its saved +1 form');
+      ['Bo Saved', 'direct', ['messages'], '2026-11-20'], ['Ada', 'group', ['messages'], null]],
+    'only exact numbers link direct chats; a roster-only person has no individual date');
   assert.ok(observations.messages.every(row => row.messageUiId.includes('=')), 'opaque message UI IDs are accepted');
   assert.match(model.nodes[0].identityNote, /captured participant number matches exactly one saved contact/);
   assert.match(model.nodes[0].lastNote, /latest observed one-to-one text \(inferred day\)/);
@@ -770,16 +770,17 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   const graph: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved']);
+  assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved', 'Ada']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
   assert.match(html, /Saved one-to-one text activity requires an exact number or a link you confirmed/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
-  assert.deepEqual(withoutParticipants.nodes, [], 'legacy saves without participant evidence still hide one-to-one SMS');
+  assert.deepEqual(withoutParticipants.nodes.map(node => [node.label, node.kind]), [['Bo Saved', 'group'], ['Ada', 'group']],
+    'legacy saves without participant evidence show roster names but cannot link one-to-one SMS');
   const emailed = projectGoogleCSV(bytes('Name,E-mail 1 - Value,Phone 1 - Value\nAda Saved,ada@example.invalid,+12025550100\n'), 'synthetic', now);
   const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic' },
     observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: 'owner@example.invalid', to: ['ada@example.invalid'], cc: [] }] } as GmailSource;
   const joined = connectionModel({ observations, contacts: emailed.contacts, timeZone: 'UTC', gmail });
-  assert.deepEqual(joined.nodes.map(node => [node.label, node.platforms]), [['Ada Saved', ['messages', 'gmail']]],
+  assert.deepEqual(joined.nodes.filter(node => node.kind === 'direct').map(node => [node.label, node.platforms]), [['Ada Saved', ['messages', 'gmail']]],
     'texts and emails on the same exact saved contact are one person');
   const selfUnknown = textBatch(now, { start: '2026-11-13T00:00:00Z', end: now },
     [{ id: 'ada', kind: 'direct', phones: ['+12025550100'] }], [['ada', 'm0', '2026-11-20']]);

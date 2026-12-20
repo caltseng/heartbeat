@@ -191,9 +191,9 @@ numbers; choosing applies immediately with **Undo**. Sheet linking is separate.
 
 All numbers must resolve to one saved contact no other participant matches.
 Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
-Roster and Details names follow guarded full-name joins. Observed matches beat
-unique saved-name fallbacks. Owner aliases and raw numbers stay hidden.
-Coverage checks each slot. Reach out shows shared dates, never direct activity.
+Guarded full-name joins prefer observed matches over saved-name fallbacks.
+Hide owner roster aliases and numbers; retain verified non-owner Details namesakes.
+Coverage checks slots. Reach out shows shared dates, not direct activity.
 
 [Binding shape](../../src/contacts/links/messages-member-links.ts).
 

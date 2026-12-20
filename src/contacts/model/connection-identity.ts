@@ -79,7 +79,7 @@ function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionO
   const slot = ({ isSelf, displayName, phones: numbers }: {
     isSelf?: unknown; displayName?: string | null; phones: readonly string[]
   }) =>
-    isSelf === true || Boolean(name && comparableName(displayName) === name) || numbers.some(number => {
+    isSelf === true || (isSelf !== false && Boolean(name && comparableName(displayName) === name)) || numbers.some(number => {
       const saved = resolvePhone.each(number);
       return phones.has(messagesPhoneKey(number)) || Boolean(saved && contact(saved));
     });

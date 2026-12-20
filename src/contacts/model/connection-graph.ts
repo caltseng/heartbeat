@@ -345,6 +345,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
   const slots = captured?.every(row => row.isSelf !== null) ? participants.length : null;
   const rosterName = comparableName;
+  // A name-only roster label cannot distinguish the owner from a verified Details namesake.
   const ownerNames = new Set([owner.name, ...(captured ?? []).filter(owner.slot).map(row => rosterName(row.displayName))]);
   type RosterEntry = { slots: string[]; label: string; phones: readonly string[]; contact?: SavedContact };
   const details: (RosterEntry & { capturedName: boolean })[] = [], roster: RosterEntry[] = [];
@@ -352,7 +353,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
     if (!participants.includes(participant)) continue;
     const contact = linkedSlots.get(participant.key), capturedName = participant.displayName;
     const label = messagesPersonName(capturedName) ? capturedName : contact?.displayName;
-    if (!messagesPersonName(label) || ownerNames.has(rosterName(label))) continue;
+    if (!messagesPersonName(label)) continue;
     details.push({ slots: [participant.key ?? `participant:${index}`], label, phones: participant.phones, contact,
       capturedName: messagesPersonName(capturedName) });
   }

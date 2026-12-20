@@ -134,8 +134,10 @@ function groupNameSlots(roster: readonly RawRosterName[], details: readonly Pick
   owner: ReturnType<typeof messagesOwner>) {
   const isOwner = (row: Pick<RawDetailName, 'name' | 'isSelf' | 'phones'>) => owner.slot({ ...row, displayName: row.name });
   const ownerNames = new Set([owner.name, ...details.filter(isOwner).map(row => comparableName(row.name))]);
-  return [...roster, ...details.filter(row => row.isSelf !== null && !isOwner(row))]
-    .filter(row => messagesPersonName(row.name) && !ownerNames.has(comparableName(row.name))).map(row => row.slot);
+  return [
+    ...roster.filter(row => messagesPersonName(row.name) && !ownerNames.has(comparableName(row.name))),
+    ...details.filter(row => messagesPersonName(row.name) && row.isSelf !== null && !isOwner(row))
+  ].map(row => row.slot);
 }
 
 // A displayed date label's calendar day under the importer's own rules (year-less labels included); malformed input reads as none.

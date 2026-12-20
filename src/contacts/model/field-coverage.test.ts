@@ -74,8 +74,8 @@ test('GroupMe names, group names, dates and participants reach the chart; a loss
 // Mirrors a saved Google Messages incremental capture: date labels with a "·" clock suffix, with or without a year,
 // formatted phones, an outgoing attribute on every observation, and a named group with member names.
 function messagesCapture(unsaved = false, refused = false, conflicted = false,
-  { dateLabel, listLabel, namesake, edgeCases, retry, boundAliases }: {
-    dateLabel?: string; listLabel?: string; namesake?: boolean; edgeCases?: boolean; retry?: boolean; boundAliases?: boolean
+  { dateLabel, listLabel, namesake, edgeCases, retry, boundAliases, ownerNamesake }: {
+    dateLabel?: string; listLabel?: string; namesake?: boolean; edgeCases?: boolean; retry?: boolean; boundAliases?: boolean; ownerNamesake?: boolean
   } = {}) {
   const conversation = (threadUiId: string, kind: string, phones: string[], extra: Record<string, unknown> = {},
     dateLabel = 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM') => ({
@@ -135,6 +135,15 @@ function messagesCapture(unsaved = false, refused = false, conflicted = false,
         ...[['Nora Saved', 'Nora Displayed'], ['Nora Displayed', 'Nora Saved'], ['Nora Saved'], ['Nora Saved', 'Nora Saved']]
           .map((memberNames, index) =>
             named(`alias-${index}`, 'group', [['(202) 555-0123', 'Nora Displayed']], { groupName: `Alias roster ${index}`, memberNames }))
+      ] : [],
+      ...ownerNamesake ? [
+        conversation('group-10', 'group', [], { groupName: 'Owner namesake roster', memberNames: ['Alex Fixture', 'Alex Fixture'],
+          participantMetadata: [
+            { participantIndex: 0, phone: '(202) 555-0124', displayName: 'Alex Fixture', isSelf: true,
+              evidence: 'Fixture details row', selfRoleEvidence: 'Fixture owner role' },
+            { participantIndex: 1, phone: '(202) 555-0125', displayName: 'Alex Fixture', isSelf: false,
+              evidence: 'Fixture details row', selfRoleEvidence: 'Fixture non-owner role' }
+          ] })
       ] : []
     ] };
   // A later batch of the same run whose participant role evidence differs, which the merge treats as conflicting participants.
@@ -270,6 +279,37 @@ test('Messages omits a saved owner alias and reconciles Details before using uni
   const legacyChat = legacyGraph.chats.find(row => row.id === legacyGraph.textThreadChats.get('group-9'));
   assert.equal(legacyChat.label, 'Mia Fixture', 'the legacy title cannot reintroduce the owner via a raw roster phone');
   requireFieldCoverage(fieldCoverage(input({ observations: legacy, bytes, snapshot, selfLinks }), legacyGraph));
+});
+
+test('Messages keeps a non-owner Details namesake without claiming either ambiguous roster label', () => {
+  const observations = messagesCapture(false, false, false, { ownerNamesake: true });
+  const thread = observations.threads.find(row => row.threadUiId === 'group-10');
+  const key = messagesRosterKey(thread.scope, thread.sourceThreadUiId, 'participant:1');
+  for (const phone of [undefined, '+12025550125']) {
+    const { bytes, snapshot } = sameNameSheet(phone ? [['alex', 'Alex Fixture', '', phone]] : []);
+    const selfLinks = phone ? null : Object.assign(new Map<string, string>(), { ownerName: 'alex fixture' });
+    const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', selfLinks });
+    const chat = graph.chats.find(row => row.id === graph.textThreadChats.get('group-10'));
+    const [member] = graph.nodes.filter(row => chat.members.includes(row.id));
+    assert.equal(member.label, 'Alex Fixture');
+    assert.deepEqual(chat.members, [member.id]);
+    assert.equal(graph.messagesRoster.get(key).nodeId, member.id);
+    for (const slot of ['participant:0', 'member-name:0', 'member-name:1'])
+      assert.ok(!graph.messagesRoster.has(messagesRosterKey(thread.scope, thread.sourceThreadUiId, slot)));
+    const source = input({ observations, bytes, snapshot, selfLinks });
+    requireFieldCoverage(fieldCoverage(source, graph));
+    const incomplete = { ...graph, messagesRoster: new Map([...graph.messagesRoster].filter(([slot]) => slot !== key)) };
+    refuses(fieldCoverage(source, incomplete), /Google Messages person name/);
+    if (phone) {
+      const contact = snapshot.contacts[0];
+      assert.equal(member.sheetContactKey, contact.sourceKey);
+      const activity = workspaceActivity({ snapshot, observations, graph, timeZone: 'UTC', suggestions: [] });
+      const candidate = activity.reachOut.candidates.flatMap(row => row.members).find(person => person.id === contact.sourceKey);
+      assert.deepEqual(reachOutActivity(candidate, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
+        { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' } });
+      assert.deepEqual(candidate.direct, []);
+    }
+  }
 });
 
 test('Gmail addresses saved contacts name never take a Google name, so conflicting saved names are not a drop', () => {
