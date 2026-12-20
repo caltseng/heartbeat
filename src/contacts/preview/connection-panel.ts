@@ -291,7 +291,8 @@ function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
 const browseGroup=mobile.matches&&!member&&!!byId.get(selection)?.groupChat&&!openGroupDetails;
 groupDetails.hidden=!browseGroup;
-if(browseGroup)groupDetails.textContent='Group details: '+byId.get(selection).label;
+if(browseGroup){const label='Group details: '+byId.get(selection).label;
+groupDetails.querySelector('span').textContent=label;groupDetails.title=label;}
 if(browseGroup){detail.hidden=true;empty.hidden=true;
 window.heartbeatShowConnectionTags?.(null,null,false);
 window.heartbeatHideWorkspaceInspector?.(detail);return;}
@@ -837,7 +838,10 @@ a.connection-quiet{display:inline-flex;align-items:center}
 .graph-filters-menu{inset-inline:0;top:100%;max-width:100%}
 #connections-map .gn-controls{right:6px;top:6px}
 }
-#connection-group-details{margin-top:var(--space-2)}`;
+.graph-map-area{position:relative}
+#connection-group-details{position:absolute;z-index:2;inset-block-start:calc(var(--icon-button) + 16px);inset-inline-start:8px;
+max-width:calc(100% - 16px);background:var(--surface)}
+#connection-group-details span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`;
 
 function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
@@ -873,8 +877,8 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 </div></details>
 <small id="connection-count" aria-live="polite"></small></div>
 <small id="older-note" class="muted" role="status" hidden></small>
-<div class="graph-layout"><div><div id="connections-map"></div>
-<button type="button" id="connection-group-details" class="ui-button" hidden>Group details</button>
+<div class="graph-layout"><div><div class="graph-map-area"><div id="connections-map"></div>
+<button type="button" id="connection-group-details" class="ui-button" hidden><span>Group details</span></button></div>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
 <div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></details>
 ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId: 'connection-avatar', summaryId: 'connection-summary',

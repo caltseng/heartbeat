@@ -441,6 +441,9 @@ export async function main() {
           click(panel.querySelector('#connection-edit-tags'));
           const input = panel.querySelector('#connection-tag-filter');
           if (document.activeElement !== input || !panel.querySelector('.tag-choice')) throw new Error('Tag editing did not open');
+          if (innerWidth === 390 && panel.querySelector('#connection-tag-done').getBoundingClientRect().bottom > innerHeight) {
+            throw new Error('Tag editing actions are below the viewport');
+          }
         }
         if (document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth + 1) {
           throw new Error('Details overflow the viewport');
@@ -459,7 +462,11 @@ export async function main() {
         for (let i = 0; i < 60 && !groupDetails(); i++) await nextFrame();
         click(groupDetails());`, true);
       const mobileFan = interact(`chart('groups', 'Riverside Trail Club');await nextFrame();
-        if ($('#connection-group-details')?.hidden !== false || $('#app-mobile-details').open) {
+        const details = $('#connection-group-details');
+        const box = details.getBoundingClientRect();
+        if (details.hidden || box.bottom > innerHeight || !details.textContent.includes('Riverside Trail Club') ||
+          !details.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) ||
+          $('#app-mobile-details').open) {
           throw new Error('Group fan must remain available before opening details');
         }`);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {

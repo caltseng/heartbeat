@@ -145,7 +145,10 @@ border-radius:50%;background:var(--accent);color:#fff;font-size:10px;font-weight
 .ui-source-instagram{background:#a8296e}
 .ui-source-chip::before{display:none}
 .tag-person-details{margin:0 0 var(--space-2)}
-@media(max-width:899px){#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary{min-height:44px}}
+@media(max-width:899px){
+#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary{min-height:44px}
+#connection-tag-editor .tag-choices{max-height:clamp(5rem,16dvh,9rem)}
+}
 .home-section{margin-top:var(--space-section)}
 .home-grid,.home-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid)}
 .home-grid .panel+.panel{margin:0}
