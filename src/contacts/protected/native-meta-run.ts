@@ -4,7 +4,7 @@ import path from 'node:path';
 import { CollectionError, errorCode, hash, hashJSON, publish, publishText, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT } from '../sources/groupme-export.ts';
-import { GROUPME_PROFILE, NATIVE_PROFILES, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
+import { GROUPME_PROFILE, INSTAGRAM_PROFILE, NATIVE_PROFILES, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
   secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
 import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent } from '../links/native-meta-inputs.ts';
@@ -51,7 +51,7 @@ type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; l
   groupImage?: string; photoConflict?: boolean };
 export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-  directEvents?: NativeDirectEvent[]; groupName?: string; groupPhoto?: string };
+  directEvents?: NativeDirectEvent[]; groupName?: string; groupPhoto?: string; instagramUsernameKey?: string };
 
 function runError(code: string): CollectionError {
   return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
@@ -334,9 +334,13 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
       `local-${hashJSON([input.profile, input.accountId, thread]).slice(0, 32)}`;
     const listed: Member[] = others.length > MAX_PARTICIPANTS ? [] :
       others.filter(member => member.name !== null || member.nativeId !== null);
+    // An Instagram DM folder names the sole peer as <username>_<thread suffix>. Never retain the path or suffix.
+    const username = input.profile === INSTAGRAM_PROFILE && chatType === 'one_to_one' ?
+      /^inbox\/([a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?)_[0-9]+$/i.exec(thread)?.[1].toLowerCase() : null;
     const groupPhoto = chatType === 'group' && data.groupImage && !data.photoConflict ? groupPhotos?.get(data.groupImage) : undefined;
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
       reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && { directEvents: data.directEvents }),
+      ...(username && !username.includes('..') && { instagramUsernameKey: hashJSON(['instagram-dm-username', username]) }),
       ...(chatType === 'group' && data.groupName && { groupName: data.groupName }),
       ...(groupPhoto && { groupPhoto }) };
   });

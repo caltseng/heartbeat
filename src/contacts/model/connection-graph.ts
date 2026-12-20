@@ -128,6 +128,8 @@ function createConnectionContext(options: ConnectionOptions) {
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     nameGuards: new Map<string, RootNameGuard[]>(),
+    instagramUsernameKeys: new Map<string, Set<string>>(),
+    nativePeerKeys: new Map<string, string>(),
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
@@ -210,7 +212,17 @@ function collectMuseEntries(context: ConnectionContext) {
             participantIndex: position, participantName: participant.name };
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
+        const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
+        if (kind === 'one-to-one' && row.nativePeerId?.position === position) {
+          const nativeKey = participantKey(platform, row.nativePeerId.id);
+          if (nativeKey) context.nativePeerKeys.set(entryKey, `${platform}|${nativeKey}`);
+        }
+        if (username) {
+          const usernames = context.instagramUsernameKeys.get(entryKey) ?? new Set<string>();
+          usernames.add(username);
+          context.instagramUsernameKeys.set(entryKey, usernames);
+        }
         if (!key) {
           capture ??= hashJSON([platform, source.retrievedAt, source.records]);
           context.businessKeys.set(entryKey, JSON.stringify([platform, capture, index, position, participant.name]));
@@ -903,7 +915,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
   for (const row of context.gmail?.observations ?? [])
     for (const { address, name } of row.headerNames ?? []) recordGmailName(address, name);
 
-  const factsFor = () => ({ names: new Set<string>(), labels: new Set<string>(), sources: new Set<Platform>(),
+  const instagramUsername = 'instagram|folder-username';
+  const factsFor = () => ({ names: new Set<string>(), labels: new Set<string>(), platforms: new Set<Platform>(),
+    identities: new Map<string, Set<string>>(),
     addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), textNames: 0, blocked: false,
     capturedPhone: false, addressGuard: null as NameSeparation | null });
   const facts = new Map<string, ReturnType<typeof factsFor>>();
@@ -931,8 +945,19 @@ function joinUniqueFullNames(context: ConnectionContext) {
     addName(root, fact, personOf.get(root));
     if (headerEvidence?.size > 1 || header && fallback &&
       (fullNameKey(header) ?? comparableName(header)) !== (fullNameKey(fallback) ?? comparableName(fallback))) fact.blocked = true;
-    // A roster label without a phone is a slot observation, not a second reported Messages account.
-    if (entry.profile !== 'roster' || textPhones?.length) fact.sources.add(entry.platform);
+    fact.platforms.add(entry.platform);
+    const addIdentity = (namespace: string, id: string) => {
+      const ids = fact.identities.get(namespace) ?? new Set<string>();
+      ids.add(id);
+      fact.identities.set(namespace, ids);
+    };
+    // A username and a numeric ID on the same platform are not comparable.
+    const addAccount = (key: string) => addIdentity(key.slice(0, key.indexOf(':')), key);
+    if (entry.profile === 'reported' || entry.profile === 'confirmed') addAccount(entry.key);
+    const nativePeerKey = context.nativePeerKeys.get(entry.key);
+    if (nativePeerKey) addAccount(nativePeerKey);
+    for (const username of context.instagramUsernameKeys.get(entry.key) ?? [])
+      addIdentity(instagramUsername, username);
     const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey) ??
       (messages && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
     if (address) fact.addresses.add(address);
@@ -955,16 +980,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
   }
   // Older rejections store a group digest, not the individual members. A changed grouping must not silently override one.
   const rejectedContacts = new Set(context.peopleLinks?.rejections?.map(rejection => rejection.contact));
-  // Decide from all pre-rule roots before joining anything. A second display name cannot bridge two separate groups.
-  for (const [name, group] of groups) {
-    const directory = contactsByName.get(name) ?? [];
-    const contact = directory.length === 1 ? directory[0] : null;
-    const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])]);
-    if (roots.size < 2 && !directory.some(candidate => candidate.sheet && !bound.get([...roots][0])?.has(candidate))) continue;
+  const evaluate = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null) => {
     const keys = [...roots], held = keys.map(root => facts.get(root));
     const previouslyBound = new Set([...roots].flatMap(root => [...bound.get(root) ?? []]));
     const photos = new Set(held.flatMap(fact => [...fact.photos]));
-    const chatIds = new Map<string, string>(), sources = new Map<Platform, string>();
+    const chatIds = new Map<string, string>();
     const targetAddresses = new Set((contact?.addresses ?? []).flatMap(({ type, value }) => {
       const key = type === 'phone' ? capturedPhoneKey(value) ?? value.replace(/\D/g, '') :
         type === 'email' ? mailboxKey(value) : null;
@@ -993,10 +1013,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const addressGuard = (address: string): NameSeparation => address.startsWith('email:') ? 'conflicting-email' : 'conflicting-phone';
     for (const [index, fact] of held.entries()) {
       const key = keys[index];
-      for (const source of fact.sources) {
-        if (sources.has(source)) keepApart('namesake', [sources.get(source), key], [], 'bucket');
-        else sources.set(source, key);
-      }
       for (const chat of fact.chats) {
         if (chatIds.has(chat)) keepApart('namesake', [chatIds.get(chat), key], [], 'bucket');
         else chatIds.set(chat, key);
@@ -1013,15 +1029,19 @@ function joinUniqueFullNames(context: ConnectionContext) {
           keepApart(addressGuard(address), [key], [...competing]);
         }
       }
-      for (let other = 0; other < index; other++)
-        keepApart(addressConflict(fact.addresses, held[other].addresses), [key, keys[other]]);
+      for (let other = 0; other < index; other++) {
+        const peer = held[other];
+        for (const [namespace, ids] of fact.identities) {
+          const peerIds = peer.identities.get(namespace);
+          if (peerIds && ![...ids].some(id => peerIds.has(id)))
+            keepApart('namesake', [keys[other], key], [], 'bucket');
+        }
+        keepApart(addressConflict(fact.addresses, peer.addresses), [key, keys[other]]);
+      }
     }
-    if (guards.length || unsafe) {
-      for (const fact of held) for (const name of fact.labels) nameMatches.keptApart.add(name);
-      for (const row of affected) nameMatches.keptApart.add(comparableName(row.displayName));
-      if (guards.length) context.nameGuards.set(name, guards);
-      continue;
-    }
+    return { guards, unsafe, held, affected };
+  };
+  const join = (roots: Set<string>, contact: SavedContact | null, label: string) => {
     const root = [...roots].find(key => bound.has(key)) ?? [...roots][0];
     for (const key of roots) if (key !== root) {
       parent.set(key, root);
@@ -1030,13 +1050,58 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     if (contact?.sheet) context.sheetAnchors.set(root, contact.sourceKey);
     if (contact) {
-      const textNames = held.reduce((count, fact) => count + fact.textNames, 0);
+      const textNames = [...roots].reduce((count, key) => count + facts.get(key).textNames, 0);
       context.textProjection.boundByName += textNames;
       context.textProjection.unmatched -= textNames;
     }
-    personOf.set(root, contact?.displayName ?? personOf.get(root) ?? group.values().next().value);
+    personOf.set(root, contact?.displayName ?? personOf.get(root) ?? label);
     context.sameNameJoined.add(root);
-    nameMatches.autoJoined++;
+  };
+  // Decide from pre-rule roots. Safe same-platform roots and the unique cross-source target can join atomically.
+  for (const [name, group] of groups) {
+    const directory = contactsByName.get(name) ?? [];
+    const contact = directory.length === 1 ? directory[0] : null;
+    const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])]);
+    if (roots.size < 2 && !directory.some(candidate => candidate.sheet && !bound.get([...roots][0])?.has(candidate))) continue;
+    const { guards, unsafe, held, affected } = evaluate(name, roots, directory, contact);
+    if (!guards.length && !unsafe) {
+      join(roots, contact, group.values().next().value);
+      nameMatches.autoJoined++;
+      continue;
+    }
+    for (const fact of held) for (const label of fact.labels) nameMatches.keptApart.add(label);
+    for (const row of affected) nameMatches.keptApart.add(comparableName(row.displayName));
+    if (guards.length) context.nameGuards.set(name, guards);
+    // A blocked cross-source join need not leave duplicate observations of another platform apart.
+    // An existing cross-platform identity is not a candidate for this smaller join.
+    let joined = false;
+    const joinLocal = (keys: Set<string>) => {
+      if (keys.size < 2) return false;
+      const [existing] = new Set([...keys].flatMap(key => [...bound.get(key) ?? []]));
+      if (existing && directory.some(candidate => candidate !== existing)) return false;
+      const local = evaluate(name, keys, existing ? directory : [], existing ?? null);
+      if (local.guards.length || local.unsafe) return false;
+      join(keys, null, existing?.displayName ?? group.get([...keys][0]));
+      joined = true;
+      return true;
+    };
+    for (const platform of new Set(held.flatMap(fact => [...fact.platforms]))) {
+      const samePlatform = new Set([...roots].filter(key => facts.get(key).platforms.has(platform)));
+      if (samePlatform.size < 2 || [...samePlatform].some(key => facts.get(key).platforms.size !== 1)) continue;
+      if (joinLocal(samePlatform) || platform !== 'instagram') continue;
+      // A third namesake does not invalidate matching folder evidence, but every subset still passes the guards.
+      const byUsername = new Map<string, Set<string>>();
+      for (const key of samePlatform) {
+        const usernames = facts.get(key).identities.get(instagramUsername);
+        if (usernames?.size !== 1) continue;
+        const [username] = usernames;
+        const keys = byUsername.get(username) ?? new Set<string>();
+        keys.add(key);
+        byUsername.set(username, keys);
+      }
+      for (const keys of byUsername.values()) joinLocal(keys);
+    }
+    if (joined) nameMatches.autoJoined++;
   }
 }
 

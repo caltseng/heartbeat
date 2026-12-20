@@ -389,9 +389,9 @@ function sameNameSheet(rows: [id: string, name: string, email?: string, phone?: 
   return { bytes, snapshot: projectPreviewSheet(bytes, 'synthetic', now) };
 }
 
-const peer = (source: MuseSource['source'], id: string, name: string): MuseSource & GraphRecency => ({
+const peer = (source: MuseSource['source'], id: string, name: string, participantId: string | null = id): MuseSource & GraphRecency => ({
   source, retrievedAt: now, gaps: [], selfOmitted: true,
-  records: [{ chatType: 'one_to_one', reportedChatId: id, participants: [{ id, name }],
+  records: [{ chatType: 'one_to_one', reportedChatId: id, participants: [{ id: participantId, name }],
     nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-01T14:00:00.000Z' }]
 });
 
@@ -425,10 +425,49 @@ test('the duplicate gate accounts for a normalized join across Sheet, Google nam
   }
 });
 
+test('the duplicate gate counts safe ID-less native and Muse shapes as Sheet joins', () => {
+  const shapes = [
+    { id: 'six', name: 'Cedar Fixture', muse: true, messenger: 2, instagram: 2, groupme: false },
+    { id: 'three', name: 'Cove Fixture', muse: true, messenger: 1, instagram: 0, groupme: false },
+    { id: 'five', name: 'Dune Fixture', muse: false, messenger: 1, instagram: 2, groupme: true }
+  ];
+  const { bytes, snapshot } = sameNameSheet(shapes.map(({ id, name }) => [id, name, `${id}@example.invalid`]));
+  const capture = (source: 'messenger' | 'instagram', producer: 'muse' | 'native'): GraphRecency => ({
+    source, retrievedAt: now, gaps: [], selfOmitted: true,
+    records: shapes.flatMap(shape => Array.from({ length: producer === 'muse' ? Number(shape.muse) : shape[source] },
+      (_, index) => peer(source, `${producer}-${shape.id}-${index}`, shape.name, null).records[0]))
+  });
+  const graphMuse = [
+    capture('messenger', 'muse'), capture('messenger', 'native'), capture('instagram', 'native'),
+    peer('groupme', '12', shapes.find(shape => shape.groupme).name)
+  ];
+  const account = 'owner@example.invalid';
+  const gmail: GmailSource = { account, coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial',
+    basis: 'Synthetic' }, observations: shapes.map<GmailSource['observations'][number]>(({ id }) => ({
+    timestamp: '2026-11-18T10:00:00Z', direction: 'sent',
+    from: account, to: [`${id}@example.invalid`], cc: [] })) };
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse: graphMuse, gmail, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse, museCount: 1, gmail }), model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.merged, 3);
+  assert.deepEqual(report.duplicates.pairs, []);
+  assert.equal(model.nodes.length, 3);
+  for (const { id, name, messenger, instagram, muse, groupme } of shapes) {
+    const node = model.nodes.find(person => person.label === name);
+    assert.equal(node?.sheetContactKey, snapshot.contacts.find(contact => contact.displayName === name)?.sourceKey, id);
+    assert.equal(node?.chats.length, 1 + messenger + instagram + Number(muse) + Number(groupme), id);
+  }
+});
+
 test('every surviving same-name pair is recorded and a critical-field exclusion cannot waive an unexplained pair', () => {
   const { bytes, snapshot } = sameNameSheet([['ada', 'Ada Fixture']]);
-  const muse = [peer('messenger', 'muse-one', 'ADA, FIXTURE'), peer('messenger', 'native-two', 'Ada Fixture (Fixture qualifier)'),
-    peer('instagram', 'native-three', 'Ad\u00e1 Fixture')];
+  const instagram = (id: string, name: string, usernameKey: string) => {
+    const source = peer('instagram', id, name, null);
+    source.records[0].instagramUsernameKey = usernameKey.repeat(64);
+    return source;
+  };
+  const muse = [peer('messenger', 'muse-one', 'ADA, FIXTURE', null),
+    instagram('native-two', 'Ada Fixture (Fixture qualifier)', 'a'), instagram('native-three', 'Ad\u00e1 Fixture', 'b')];
   const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
   const key = snapshot.contacts[0].sourceKey;
   const source = input({ bytes, snapshot, graphMuse: muse, museCount: 1, noActivityContactKeys: new Set([key]) });
@@ -436,14 +475,54 @@ test('every surviving same-name pair is recorded and a critical-field exclusion 
   requireFieldCoverage(report);
   assert.equal(report.duplicates.pairs.length, 6, 'three chart people and one unlinked Sheet contact make six distinct pairs');
   assert.equal(report.duplicates.keptApart.namesake, 6);
-  assert.deepEqual(report.duplicates.pairs.find(pair => pair.people.every(person => person.sources.includes('sheet') ||
-    person.sources.includes('instagram')))?.evidence?.nodeIds.length, 2, 'a cross-platform pair cites the two competing Messenger roots');
+  const namesakes = model.nodes.filter(node => node.platforms.includes('instagram')).map(node => node.id);
+  assert.equal(namesakes.length, 2);
+  assert.ok(report.duplicates.pairs.every(pair => namesakes.every(id => pair.evidence?.nodeIds.includes(id))),
+    'a withheld cross-source join cites the two distinct Instagram usernames');
   assert.deepEqual(report.duplicates.sheetNoMessages.map(({ person, reason }) => [person.sources[0], reason]).sort(),
-    [['instagram', 'namesake'], ['messenger', 'namesake'], ['muse-messenger', 'namesake']]);
+    [['instagram', 'namesake'], ['instagram', 'namesake'], ['muse-messenger', 'namesake']]);
   const broken = fieldCoverage(source, { ...model, nameMatches: { ...model.nameMatches, guards: new Map() } },
     [parseCriticalFieldExclusion('messenger:personName')]);
   assert.equal(broken.status, 'failed');
   assert.throws(() => requireFieldCoverage(broken), /6 unexplained full-name pair\(s\), 3 unexplained Sheet match/);
+});
+
+test('a shared Instagram folder username does not override conflicting saved email evidence', () => {
+  const rows: [string, string, string][] = [
+    ['first', 'Pine Fixture', 'first@example.invalid'], ['second', 'Pine Fixture', 'second@example.invalid']
+  ];
+  const { bytes, snapshot } = sameNameSheet(rows);
+  const muse = rows.map(([id, , email]) => {
+    const source = peer('instagram', id, email, null);
+    source.records[0].instagramUsernameKey = 'a'.repeat(64);
+    return source;
+  });
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  assert.equal(model.nodes.length, 2);
+  assert.deepEqual(new Set(model.nodes.map(person => person.sheetContactKey)),
+    new Set(snapshot.contacts.map(contact => contact.sourceKey)));
+  assert.ok(model.nameMatches.guards.get('pine fixture')?.some(guard => guard.reason === 'conflicting-email' &&
+    model.nodes.every(person => guard.evidence.nodeIds.includes(person.id))));
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.merged, 0);
+  assert.equal(report.duplicates.keptApart.namesake, 1);
+});
+
+test('a cross-platform namesake does not block safe observations of an already linked Sheet contact', () => {
+  const email = 'lake@example.invalid', name = 'Lake Fixture';
+  const { bytes, snapshot } = sameNameSheet([['lake', name, email]]);
+  const muse = [peer('instagram', 'exact', email, null), peer('instagram', 'display', name, null),
+    peer('messenger', 'first', name, '123456'), peer('messenger', 'second', name, '234567')];
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.merged, 1);
+  assert.equal(model.nodes.length, 3);
+  const [instagram] = model.nodes.filter(person => person.platforms.includes('instagram'));
+  assert.equal(instagram.sheetContactKey, snapshot.contacts[0].sourceKey);
+  assert.equal(instagram.chats.length, 2);
+  assert.deepEqual([...model.exactContactKeysByChat.keys()], [instagram.chats[0]]);
 });
 
 test('mailbox, captured number, household and explicit separation safeguards have distinct audit reasons', () => {

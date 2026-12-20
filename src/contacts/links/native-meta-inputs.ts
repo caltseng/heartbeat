@@ -11,17 +11,18 @@ const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified',
   'timestamp_unknown', 'self_unidentified', 'other_json_unread', 'group_members_omitted']);
 
 type Platform = MuseRecency['source'] | 'groupme';
+export type NativePeerId = { position: number; id: string };
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
 export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
-    nativeLocalGroupKey?: string })[];
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
   avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
 export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'outgoing'];
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-  directEvents?: NativeDirectEvent[]; groupName?: string; groupPhoto?: string };
+  directEvents?: NativeDirectEvent[]; groupName?: string; groupPhoto?: string; instagramUsernameKey?: string };
 export interface NativeMetaInput {
   source: Platform;
   profile: keyof typeof PROFILES;
@@ -83,6 +84,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'directEvents')) keys.push('directEvents');
     if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'groupPhoto')) keys.push('groupPhoto');
     if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'groupName')) keys.push('groupName');
+    if (typeof value === 'object' && value !== null && Object.hasOwn(value, 'instagramUsernameKey')) keys.push('instagramUsernameKey');
     const chat = exact(value, keys);
     check(['group', 'one_to_one', 'unknown'].includes(chat.chatType as string) &&
       typeof chat.reportedChatId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(chat.reportedChatId) &&
@@ -98,6 +100,9 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     });
     // A one-to-one chat has exactly one non-owner participant.
     check(chat.chatType !== 'one_to_one' || participants.length === 1);
+    const instagramUsernameKey = chat.instagramUsernameKey;
+    if (keys.includes('instagramUsernameKey')) check(row.source === 'instagram' && chat.chatType === 'one_to_one' &&
+      typeof instagramUsernameKey === 'string' && /^[0-9a-f]{64}$/.test(instagramUsernameKey));
     const groupPhoto = isNativePhotoFile(chat.groupPhoto) ? chat.groupPhoto : undefined;
     if (keys.includes('groupPhoto')) {
       check(groupPhoto && chat.chatType === 'group');
@@ -125,6 +130,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     }
     return { chatType: chat.chatType as NativeChat['chatType'], reportedChatId: chat.reportedChatId as string, participants,
       reportedLatestSentAt: chat.reportedLatestSentAt as string | null, ...(directEvents && { directEvents }),
+      ...(typeof instagramUsernameKey === 'string' && { instagramUsernameKey }),
       ...(groupName && { groupName }), ...(groupPhoto && { groupPhoto }) };
   });
   const avatarPhotos = new Map<string, string>();
@@ -170,7 +176,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       const self = new Set(source.selfIds ?? []);
       return source.records.map(record => {
         const others = record.participants.filter(participant => participant.id === null || !self.has(participant.id));
-        return { record, ids: others.every(member => member.id !== null) && others.length ? sorted(others.map(m => m.id)) : null,
+        return { record, others, ids: others.every(member => member.id !== null) && others.length ? sorted(others.map(m => m.id)) : null,
           names: others.every(member => member.name !== null) && others.length ? sorted(others.map(m => m.name)) : null };
       });
     });
@@ -200,6 +206,12 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       const match = byId ?? byMembers;
       if (match) {
         if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
+        if (chat.instagramUsernameKey && match.others.length === 1) match.record.instagramUsernameKey = chat.instagramUsernameKey;
+        const nativeId = chat.chatType === 'one_to_one' ? chat.participants[0]?.id : null;
+        if (byId && nativeId && match.others.length === 1 && match.others[0].id === null) {
+          // Retain conflict evidence without changing the original Muse participant slot or review identity.
+          match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
+        }
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
         const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
         if (latest !== match.record.reportedLatestSentAt) {
@@ -209,8 +221,9 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return false;
       }
-      if (!conflictingPeer && !chat.directEvents?.length && !chat.groupPhoto &&
-        unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType)))) {
+      if (!conflictingPeer && !chat.instagramUsernameKey && !chat.directEvents?.length && !chat.groupPhoto &&
+        unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType) &&
+          (ids === null || peer.ids === ids)))) {
         counts.sameNames++;
         return false;
       }
@@ -225,6 +238,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         // Protected export folder IDs survive imports; overlap aliases below the projection boundary do not.
         ...(isGroup(chat.chatType) && /^local-[a-f0-9]{32}$/.test(chat.reportedChatId) && !peerIds.has(chat.reportedChatId) &&
           { nativeLocalGroupKey: hashJSON([input.source, input.profile, input.accountId, chat.reportedChatId]) }),
+        ...(chat.instagramUsernameKey && { instagramUsernameKey: chat.instagramUsernameKey }),
         ...(chat.directEvents && { directEvents: chat.directEvents }),
         ...(chat.groupName && { groupName: chat.groupName }),
         ...(chat.groupPhoto && { groupPhoto: input.photos?.get(chat.groupPhoto) }),

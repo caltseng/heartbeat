@@ -326,7 +326,7 @@ test('default full-name matching joins across saved sources without confusing na
       { ...record, groupName: 'Fixture Circle' } : record), ...records(names, 'messenger')] });
   const instagram = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
   const instagramPeople = records(['Harper Meadow', 'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Solo',
-    'River Meadow', 'Jordan Prairie'], 'instagram');
+    'River Meadow', 'Jordan Prairie', 'Duplicate Ridge'], 'instagram');
   for (const [index, address] of [[5, 'fixturerivermeadow+work@example.invalid'], [6, 'fixture.prairie@gmail.com']] as const) {
     const observed = instagramPeople[index];
     instagramPeople.push({ ...observed, reportedChatId: `${observed.reportedChatId}-address`,

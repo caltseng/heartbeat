@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { hash, PNG_SIGNATURE } from '../core/lib.ts';
+import { hash, hashJSON, PNG_SIGNATURE } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { tempFolder, tsx } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
@@ -401,6 +401,7 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   assert.ok(messenger.limitations.includes('other_json_unread'));
   const instagram = readNativeMetaInput(path.join(run, 'native-meta-instagram.json'), 'synthetic', NOW);
   assert.deepEqual(instagram.records, [{ chatType: 'one_to_one', reportedChatId: 'thread-ig',
+    instagramUsernameKey: hashJSON(['instagram-dm-username', 'donotkeepfolder']),
     participants: [{ name: 'Instagram Fixture', id: 'ig-peer' }], reportedLatestSentAt: new Date(millis(3)).toISOString(),
     directEvents: [[millis(3), 'incoming'], [millis(1), 'outgoing']] }]);
   assert.ok(!instagram.limitations.includes('self_unidentified'));
@@ -425,6 +426,29 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   fs.unlinkSync(path.join(run, 'unlisted.json'));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+test('Instagram direct chat folders distinguish usernames with or without native IDs', windows, async t => {
+  const entries = ['Fixture.One_10001', 'fixture.one_10002', 'fixture_two_10003', 'folder-without-handle'].map(folder => ({
+    name: `your_instagram_activity/messages/inbox/${folder}/message_1.json`,
+    data: JSON.stringify({ participants: [{ name: 'Fixture Peer', ...(folder === 'fixture_two_10003' && { id: '20003' }) }, { name: 'Owner' }],
+      title: 'Fixture Peer', messages: [{ timestamp_ms: millis(3), sender_name: 'Fixture Peer' }] })
+  }));
+  const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes: fixtureZip(entries), self: { names: ['Owner'] } }]);
+  await fixture.run();
+  const native = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW);
+  const keys = native.records.map(row => row.instagramUsernameKey).filter(Boolean);
+  assert.equal(keys.length, 3);
+  assert.equal(new Set(keys).size, 2);
+  const hashes = ['fixture.one', 'fixture_two'].map(name => hashJSON(['instagram-dm-username', name]));
+  assert.deepEqual(hashes.map(key => keys.filter(value => value === key).length), [2, 1]);
+  assert.equal(native.records.find(row => row.participants[0].id === '20003')?.instagramUsernameKey, hashes[1]);
+  for (const { name } of entries) assert.ok(!fixture.everything().includes(name.split('/')[3]), name);
+  const graph = mergeNativeMeta([], [{ ...native, records: native.records.filter(row => row.instagramUsernameKey) }]).graph;
+  const model = connectionModel({ observations: null, muse: graph, timeZone: 'UTC' });
+  assert.equal(model.nodes.length, 2);
+  assert.deepEqual(model.nodes.map(node => node.chats.length).sort(), [1, 2]);
+  assert.equal(model.nameMatches?.guards?.get('fixture peer')?.[0]?.reason, 'namesake');
 });
 
 test('secure storage matches approved names after normalization but never guesses an absent owner', windows, async t => {
@@ -809,6 +833,17 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(peerConflict.graph[0].records[0].directEvents, undefined);
   assert.equal(peerConflict.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.deepEqual(peerConflict.graph[1].records[0].directEvents, [[millis(2), 'incoming']]);
+  const idLess = { ...muse[0].records[0], participants: [{ name: 'Friend Fixture', id: null },
+    { name: 'Owner', id: 'ig-self' }] };
+  const overlapByChat = mergeNativeMeta([{ ...muse[0], records: [idLess, { ...idLess, reportedChatId: 'other-direct',
+    participants: [{ name: 'Friend Fixture', id: '20002' }, idLess.participants[1]] }] }], [{ ...native, records: [
+    { ...native.records[0], participants: [{ name: 'Friend Fixture', id: '20001' }] }
+  ] }]);
+  const distinct = connectionModel({ observations: null, muse: overlapByChat.graph });
+  assert.equal(overlapByChat.overlap.get('instagram')?.exactChatId, 1);
+  assert.equal(overlapByChat.graph[0].records[0].participants[0].id, null);
+  assert.equal(distinct.nodes.length, 2);
+  assert.equal(distinct.nameMatches?.guards?.get('friend fixture')?.[0]?.reason, 'namesake');
   const mismatch = mergeNativeMeta(muse, [{ ...native, records: [{ ...native.records[0], chatType: 'group' }] }]);
   assert.equal(mismatch.graph[0].records[0].reportedLatestSentAt, muse[0].records[0].reportedLatestSentAt);
   assert.equal(mismatch.graph[1].records[0].chatType, 'group');
