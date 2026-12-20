@@ -1,9 +1,8 @@
 # Save changes to your Sheet
 
-Tags, households and notes save to your Google Sheet through the **Sheet
-helper**. It runs quietly in the background, starts when you sign in to
-Windows and uses your signed-in `gwscli`. No window stays open. It keeps every
-page change in `heartbeat-edits.jsonl` beside its config, so all its pages
+The **Sheet helper** saves tags, households and notes to your Google Sheet. It
+runs in the background from Windows sign-in, using your signed-in `gwscli`.
+Page changes live in `heartbeat-edits.jsonl` beside its config, so its pages
 match; other copies are read-only.
 
 ## Set it up once
@@ -44,7 +43,7 @@ If it stops unexpectedly, it restarts. Its log is `sheet-helper.log` in
 - In a person's details, **Edit household** changes the household name,
   members or notes such as children's names. Saving checks the Sheet afterwards.
 - If the Sheet changed since you loaded it, the page asks before overwriting.
-- Businesses are never written. Don't sort the Sheet while saving.
+- Businesses are never written. Don't sort while saving.
 
 ## Without the helper
 

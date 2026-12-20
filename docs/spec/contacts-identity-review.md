@@ -308,7 +308,7 @@ Writes first log prior values to
 `triage-sync-receipts.jsonl`.
 
 Drafts exclude businesses. Don't sort during sync. Before **Retry
-Sheet sync**, check unverified writes against the Sheet and receipts.
+Sheet sync**, check unverified writes against receipts.
 Conflicts offer **Keep my draft** or **Use Sheet value**.
 Private config:
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.

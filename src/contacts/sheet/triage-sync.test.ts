@@ -677,7 +677,8 @@ const cookieOf = (response: { headers: http.IncomingHttpHeaders }) => String(res
 test('one pairing link signs this browser in with an HttpOnly same-site cookie; no key in the address', async t => {
   const folder = publishFolder(t);
   let clock = Date.parse(NOW);
-  const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html'), session: createHelperSession(SECRETS, () => clock) });
+  const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html'), session: createHelperSession(SECRETS, () => clock),
+    edits: openEditStore(path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl')) });
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
   const unpaired = await rawRequest(port, 'GET', '/dashboard.html', { 'sec-fetch-site': 'none', ...NAVIGATE });
@@ -713,6 +714,10 @@ test('one pairing link signs this browser in with an HttpOnly same-site cookie; 
   const self = `http://127.0.0.1:${port}`;
   assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin', ...cookie })).status, 200);
   assert.equal((await rawRequest(port, 'GET', '/v1/saves', { origin: self, ...cookie })).status, 200);
+  // The shared edit store sends an empty key header when the browser only has its cookie.
+  const edits = await rawRequest(port, 'GET', EDIT_STORE_PATH, { 'sec-fetch-site': 'same-origin', [TRIAGE_SYNC_TOKEN_HEADER]: '', ...cookie });
+  assert.equal(edits.status, 200);
+  assert.equal(JSON.parse(edits.body).kind, 'heartbeat-edits');
   assert.equal((await rawRequest(port, 'GET', '/v1/status', { 'sec-fetch-site': 'same-origin' })).status, 401, 'no cookie, no key');
   for (const headers of [{ 'sec-fetch-site': 'cross-site' }, { origin: 'https://example.invalid' }, { origin: PANEL }, {}])
     assert.ok([401, 403].includes((await rawRequest(port, 'GET', '/v1/status', { ...headers, ...cookie })).status), JSON.stringify(headers));
