@@ -78,9 +78,15 @@ interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedBy
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface MessagesProjection { dated: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
+type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
+interface NameGuard {
+  reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
+  scope: 'bucket' | 'contact' | 'pair';
+  evidence: { nodeIds: string[]; contactKeys: string[] };
+}
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
-  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string> };
+  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]> };
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
   addressNames?: Map<string, string>;
@@ -123,4 +129,5 @@ interface ConnectionOptions {
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection, ConnectionModel, ConnectionOptions };
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
+  NameSeparation, NameGuard, ConnectionModel, ConnectionOptions };
