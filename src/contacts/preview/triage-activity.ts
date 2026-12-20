@@ -6,6 +6,7 @@ import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import { friendshipTagKey } from '../model/sheet-tables.ts';
+import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean }
 interface TriageActivity extends ActivityBasis { days: number }
@@ -39,12 +40,14 @@ interface TriageGroups {
   sharedChats: [name: string, source: string][];
   byContact: Map<string, number[]>;
   collections: [tag: string, contactIds: string[]][];
+  suggestionGroups: TagSuggestionGroup[];
 }
 
 function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalogue: readonly string[]): TriageGroups {
   const people = linkedContactIds(snapshot, graph);
+  const inferred = new Set(graph.nodes.filter(node => node.inferredSheetLink).map(node => node.id));
   const sharedChats: TriageGroups['sharedChats'] = [], byContact = new Map<string, number[]>();
-  const titleIndex = new Map<string, number>();
+  const titleIndex = new Map<string, number>(), suggestionGroups: TagSuggestionGroup[] = [];
   const collections = new Map(catalogue.map(tag => [friendshipTagKey(tag), { tag, ids: new Set<string>() }]));
   const groups = graph.chats.filter(chat => chat.kind === 'group' && !chat.unresolved && chat.members.length)
     .sort((a, b) => (b.latest ?? '').localeCompare(a.latest ?? ''));
@@ -53,9 +56,11 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
     const collection = named ? collections.get(friendshipTagKey(chat.label)) : undefined;
     const hint: TriageGroups['sharedChats'][number] = [named ? chat.label.slice(0, 100) : 'Group chat', PLATFORMS[chat.platform]];
     const key = JSON.stringify(hint);
-    for (const member of chat.members) {
-      const id = people.get(member);
-      if (id === undefined) continue;
+    const linked = chat.members.map(member => ({ id: people.get(member), exact: !inferred.has(member) }));
+    const members = new Set(linked.flatMap(({ id }) => id === undefined ? [] : [id]));
+    const suggestionMembers = [...new Set(linked.flatMap(({ id, exact }) => id === undefined || !exact ? [] : [id]))];
+    if (suggestionMembers.length) suggestionGroups.push({ name: named ? chat.label : null, members: suggestionMembers });
+    for (const id of members) {
       collection?.ids.add(id);
       const refs = byContact.get(id) ?? [];
       if (refs.length >= 3) continue;
@@ -64,7 +69,7 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
       if (!refs.includes(ref)) { refs.push(ref); byContact.set(id, refs); }
     }
   }
-  return { sharedChats, byContact, collections: [...collections.values()].filter(({ ids }) => ids.size)
+  return { sharedChats, byContact, suggestionGroups, collections: [...collections.values()].filter(({ ids }) => ids.size)
     .map(({ tag, ids }) => [tag, [...ids]]) };
 }
 
