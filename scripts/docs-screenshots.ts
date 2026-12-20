@@ -213,8 +213,9 @@ export class Browser {
 }
 
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
-type Shot = { page: string; width: number; height: number; script?: string; init?: string;
-  offline?: boolean; clips: { file: string; from?: string; to?: string }[] };
+type OpenPageOptions = { offline?: boolean; init?: string };
+type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
+  clips: { file: string; from?: string; to?: string }[] };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -227,7 +228,7 @@ function cleanFolder(folder: string, failures: unknown[]) {
 }
 
 // Opens a page at a fixed viewport in the throwaway browser.
-export async function openPage(browser: Browser, url: string, width: number, height: number, offline = false, init?: string) {
+export async function openPage(browser: Browser, url: string, width: number, height: number, { offline, init }: OpenPageOptions = {}) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
@@ -245,11 +246,11 @@ export async function openPage(browser: Browser, url: string, width: number, hei
 async function capture(shots: Shot[], output: string) {
   await withBrowser(async browser => {
     for (const shot of shots) {
-      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height, shot.offline, shot.init);
+      const { targetId, sessionId } = await openPage(browser, pathToFileURL(shot.page).href, shot.width, shot.height, shot);
       if (shot.script) {
         const result = await browser.send('Runtime.evaluate', { expression: shot.script, awaitPromise: true,
           returnByValue: true }, sessionId);
-        if (result.exceptionDetails) throw new Error(`${shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
+        if (result.exceptionDetails) throw new Error(`${shot.clips[0]?.file ?? shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
       }
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
@@ -426,6 +427,7 @@ function tagPolishShots(page: string): Shot[] {
     `, '#tag-batch'],
     ['tag-group', `
       $('tag-groups').open = true;
+      await waitFor(() => $('tag-group-list').querySelector('button'));
       $('tag-group-list').querySelector('button').click();
       if (!$('tag-group-dialog').open) throw new Error('Missing fictional group review.');
     `],
