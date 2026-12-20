@@ -79,6 +79,8 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'friendship-tag-catalogue.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.json', 'friendship-tag-proposals.original.json', 'triage-sync.json', 'triage-sync-receipts.jsonl',
     'sheet-workbook.json', 'sheet-seed.synthetic.json', 'sheet-request.json', 'sheet-workbook.12345678-abcd.tmp',
     'sheet-snapshot.json', 'sheet-aliases.json', 'sheet-aliases.original.json', 'sheet-refresh.json',
+    'private-refresh.json', 'private-refresh-receipt.json', 'private-refresh-recovery.json', 'private-refresh-step.json',
+    'private-refresh-generation.json', '.heartbeat-refresh.lock', 'link-people.html',
     'heartbeat.sqlite3', 'heartbeat.sqlite3-wal', 'heartbeat.sqlite3-shm', 'heartbeat.sqlite3-journal',
     'prior.db-wal', 'heartbeat-backup-1.sqlite3', 'messenger-export.ZIP', 'heartbeat-original-pinned.json', 'heartbeat-export-pinned.json',
     'heartbeat-export-pinned.12345678-abcd.tmp', 'heartbeat-decision-recovery-1.json', 'heartbeat-dashboard-1.html',

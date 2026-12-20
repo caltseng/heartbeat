@@ -465,8 +465,10 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
   }
 }
 
-export async function runProtectedNativeMeta(requestFile: string) {
+export async function runProtectedNativeMeta(requestFile: string, expectedDigest?: string) {
   const { request, grant } = activateProtectedNativeMeta(requestFile);
+  requireValue(expectedDigest === undefined || request.requestDigest === expectedDigest,
+    'The approved protected request changed.', 'refresh_input_changed');
   return execute(request, { dataClass: 'private', grant }, () => new Date(), fetch);
 }
 

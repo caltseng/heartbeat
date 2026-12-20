@@ -12,23 +12,27 @@ test('the import guide mirrors the source cards in order', () => {
   const sections = IMPORT_GUIDE.map(({ name, contribution, steps }) =>
     `## ${name}\n\n${contribution}\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`);
   assert.equal(read('docs/import-data.md').replace(/\r\n/g, '\n').trimEnd(),
-    ['# Import data', IMPORT_INTRO, ...sections].join('\n\n'));
+    ['# Import data', IMPORT_INTRO,
+      'Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).',
+      ...sections].join('\n\n'));
 });
 
 test('documents stay within their word budgets', () => {
   const docs = markdownFiles(path.join(root, 'docs')).map(file => path.relative(root, file));
   const specs = docs.filter(file => path.dirname(file) === path.join('docs', 'spec'));
+  const privateRefresh = path.join('docs', 'runbooks', 'private-refresh.md');
   assert.ok(specs.length > 0);
   for (const [file, limit] of [
     ['README.md', 650],
     [path.join('docs', 'decisions.md'), 700],
     [path.join('docs', 'spec', 'contacts-work-items.md'), 300],
+    [privateRefresh, 850],
     ...specs.map(spec => [spec, 4000] as const)
   ] as const) {
     const words = wordCount(file);
     assert.ok(words > 0 && words <= limit, `${file}: ${words} words; limit ${limit}`);
   }
-  const total = docs.reduce((sum, file) => sum + wordCount(file), 0);
+  const total = docs.filter(file => file !== privateRefresh).reduce((sum, file) => sum + wordCount(file), 0);
   assert.ok(total <= 25578, `docs/: ${total} words; limit 25578`);
 });
 

@@ -15,8 +15,7 @@ hosting, sending, background sync or scheduler activation.
 - **Saved evidence.** Saved Google Messages, Gmail and chat-recency metadata
   (no bodies) links to people only by exact address or your review. It covers
   only what was captured; it is never complete history.
-- **Offline workspace.** `contacts:csv` (saved files) or `contacts:refresh`
-  (one approved Sheet read) writes linked pages: `dashboard.html`,
+- **Offline workspace.** `contacts:csv` or `contacts:refresh` writes linked pages: `dashboard.html`,
   People, Activity and Data sources. See the [import guide](docs/import-data.md)
   for each source's refresh steps.
 
@@ -44,7 +43,7 @@ hosting, sending, background sync or scheduler activation.
 
 Owner-approved [manual retrieval](docs/spec/contacts-manual-retrieval.md) saves
 per-run metadata; preview, tag, Wrapped and protected-run commands use saved files;
-`contacts:refresh` reads one approved Sheet. Other commands are synthetic-only
+`contacts:refresh` can read approved Sheet cells. Other commands are synthetic-only
 except approved photo capture. Keep private files outside Git per the
 [privacy boundary](docs/privacy.md).
 
@@ -56,7 +55,7 @@ except approved photo capture. Keep private files outside Git per the
 | --- | --- |
 | `contacts:retrieve-save` | [Save approved metadata](docs/spec/contacts-manual-retrieval.md) |
 | `contacts:csv` | [Offline preview](docs/spec/contacts-preview.md) |
-| `contacts:refresh` | [Sheet refresh](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh) |
+| `contacts:refresh` | [Private refresh](docs/runbooks/private-refresh.md) or [Sheet only](docs/spec/contacts-preview.md#explicit-sheet-dashboard-refresh) |
 | `contacts:sheet` | [Sheet snapshots](docs/spec/contacts-identity-review.md#sheet-backed-canonical-directory) |
 | `contacts:photos` | [Photo gallery](.agents/skills/contacts-profile-photos/SKILL.md) |
 | `contacts:photo-links` | [Photo pairings](docs/spec/contacts-preview.md#profile-photos-and-owner-links) |

@@ -1,0 +1,28 @@
+{
+  "$schema": "./private-refresh.schema.json",
+  "schemaVersion": 1,
+  "kind": "heartbeat-private-refresh",
+  "runDirectory": "run-01",
+  "sources": {
+    "sheetRequest": "approvals/sheet-request.json",
+    "manualRuns": ["exports/messages/projected.json"],
+    "groupMeParts": ["exports/groupme/00001.zip", "exports/groupme/00002.zip"],
+    "nativeMetaRequest": "approvals/native-request.json"
+  },
+  "recipe": {
+    "args": [
+      "--observations", "exports/messages/batch-01.json",
+      "--observations", "exports/messages/batch-02.json",
+      "--gmail", "exports/gmail/metadata.json",
+      "--gmail-names", "exports/gmail/display-names.json",
+      "--muse", "exports/muse/recency.json",
+      "--friendship-tag-catalogue", "reviews/tag-catalogue.json",
+      "--people-links", "reviews/people-links.json",
+      "--photos", "exports/photos/facebook-photos.json",
+      "--photo-links", "reviews/photo-decisions.json",
+      "--google-photos", "exports/photos/google-people-photos.json",
+      "--time-zone", "UTC"
+    ]
+  },
+  "publishTargets": ["views/primary", "views/secondary"]
+}

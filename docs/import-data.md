@@ -2,6 +2,8 @@
 
 Keep original exports in a private import folder outside Git. Approve each account, date range and import separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
 
+Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).
+
 ## Google Sheet
 
 Contact names, emails, phones and households; no message dates or photos.

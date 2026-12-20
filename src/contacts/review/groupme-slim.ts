@@ -339,10 +339,6 @@ export function slimGroupMeExport(inputs: readonly string[], output: string, sli
   else {
     assertZipParts(sources);
     parts = sources.map(source => ({ sha256: digest(source), bytes: fs.statSync(source).size }));
-    // An interrupted earlier run can leave an extraction behind; clear it before writing another.
-    for (const name of fs.readdirSync(path.dirname(target))) {
-      if (name.startsWith(EXTRACTION)) removeExtraction(path.join(path.dirname(target), name));
-    }
     const temporary = fs.mkdtempSync(path.join(path.dirname(target), EXTRACTION));
     try {
       extractParts(sources, temporary);

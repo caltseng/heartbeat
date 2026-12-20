@@ -85,11 +85,10 @@ outside the photo boundaries below. Preserve ambiguity, partial coverage and
 inferred-day precision. No hosting, source writes, schedules, implicit setup or
 broader processing.
 
-The [offline preview](spec/contacts-preview.md) reads only supplied or saved
-local files; `contacts:refresh` reads only approved Sheet cells via configured
-official `gwscli` with bounded owner approval each run. All originals, bundles,
-candidates, review pages, link/binding/rule files and refresh records stay
-private under the manual storage policy. Candidates never apply automatically;
+The [offline preview](spec/contacts-preview.md) uses local files. The [refresh](runbooks/private-refresh.md)
+reads approved Sheet cells via official `gwscli` with bounded owner approval each run.
+Keep originals, bundles, reviews, link/binding/rule files and refresh records
+private. Candidates never apply automatically;
 only owner-reviewed numbered or bound decisions link. The [Wrapped skill](spec/contacts-wrapped.md)
 reads only `wrapped-summary.json`, never `wrapped.json` or `wrapped.md`.
 Keep person, household and tag labels, chat IDs and free-text coverage notes

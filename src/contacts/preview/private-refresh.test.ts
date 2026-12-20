@@ -1,0 +1,287 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { findBrowser } from '../../../scripts/fixtures.ts';
+import { CollectionError, hash, REPO_ROOT } from '../core/lib.ts';
+import { handoff, period } from '../dev/demo.ts';
+import { cli, tempFolder } from '../dev/fixtures.ts';
+import { fixtureZip } from '../dev/meta-zip-fixture.ts';
+import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
+import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
+import { slimGroupMeExport } from '../review/groupme-slim.ts';
+import { checkRefreshBrowser } from './private-refresh-browser.ts';
+import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
+import { publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
+import { runPrivateRefresh } from './private-refresh.ts';
+
+const approve = async () => true;
+const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const refreshCLI = path.join(__dirname, 'refresh-dashboard.ts');
+
+function fixture(t: TestContext) {
+  const root = fs.realpathSync(tempFolder(t, 'heartbeat-refresh-fixture-'));
+  const directory = (name: string) => { const folder = path.join(root, name); fs.mkdirSync(folder); return folder; };
+  const run = directory('run'), targets = [directory('primary'), directory('secondary')];
+  const write = (name: string, value: unknown) => {
+    const file = path.join(root, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const config = { schemaVersion: 1, kind: 'heartbeat-private-refresh', runDirectory: 'run',
+    sources: { sheetRequest: 'sheet-request.json', manualRuns: ['projected.json'] },
+    recipe: { args: [] as string[] }, publishTargets: ['primary', 'secondary'] };
+  const readTime = '2026-12-01T00:00:00.000Z';
+  const fields = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+    'Source CSV rows', 'Household (review)'];
+  const values = [fields, ['fixture-contact', 'Fixture Contact', '[]', '[]', '[]', '[]', '[2]', '']];
+  const sheetFile = write('baseline.json', { schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: 'fixture-sheet', selectedTab: 'Fixture tab', retrievedAt: period.asOf, asOf: period.asOf,
+    tabs: [{ title: 'Fixture tab', values }] });
+  const original = fs.readFileSync(sheetFile);
+  const schema = Buffer.from('{"fixture":"inspected CLI schema"}');
+  write('sheet-request.json', { schemaVersion: 1, dataClass: 'private', kind: 'sheet-dashboard-refresh', sheetFile,
+    saved: {}, cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheet_id', valuesPath: ['values'] },
+    tables: [{ title: 'Fixture tab', range: 'A1:H5', fields }], budget: { maxCalls: 2, timeoutMs: 1000, maxBytes: 10000 } });
+  const metadata = { ...handoff('email', 'email'), dataClass: 'private' };
+  metadata.pages[0].identities.forEach(identity => { delete identity.displayName; });
+  const selected = Object.entries(metadata.pages[0]).flatMap(([kind, records]) =>
+    Array.isArray(records) ? records.flatMap((record: object) => Object.keys(record).map(field => `${kind}.${field}`)) : []);
+  write('projected.json', { schemaVersion: 1, dataClass: 'private', period, sources: [{
+    source: metadata.source, account: metadata.account, connector: metadata.connector,
+    fields: [...new Set(selected)], status: 'collected', operation: 'fixture-list-metadata', responseRefs: ['fixture-page'],
+    retrievedAt: period.asOf, handoff: metadata, gaps: []
+  }] });
+  const receipts = () => read(path.join(run, 'private-refresh-receipt.json'));
+  const commands: string[][] = [];
+  const readSheet = { now: () => readTime, execute: (args: string[]) => {
+    commands.push(args);
+    return args.at(-1) === '--schema' ? schema : Buffer.from(JSON.stringify({ values }));
+  } };
+  const configFile = () => write('private-refresh.json', config);
+  return { root, directory, targets, run, readSheet, commands, original, sheetFile, config, configFile, receipts, write };
+}
+
+test('schema accepts the example and conversion preserves ordered saved arguments without overwriting files', async t => {
+  const f = fixture(t), { config } = f;
+  const source = f.directory('former'), results = f.directory('converted');
+  const legacy = path.join(source, 'recipe.json'), converted = path.join(results, 'private-refresh.json');
+  const args = ['--output', 'unused', '--sheet', 'old-sheet.json', '--observations', 'first.json',
+    '--observations', 'second.json', '--time-zone', 'UTC'];
+  fs.writeFileSync(legacy, JSON.stringify({ args }));
+  const example = read(path.join(REPO_ROOT, 'docs', 'runbooks', 'private-refresh.synthetic.example.json'));
+  assert.equal(loadPrivateRefreshConfig(f.write('example.json', example)).targets.length, 2);
+  const template = f.write('template.json', config);
+  const command = ['--convert-recipe', legacy, '--template', template, '--config', converted];
+  assert.equal((await cli(refreshCLI, command)).status, 0);
+  const migrated = loadPrivateRefreshConfig(converted);
+  assert.deepEqual(migrated.recipe.observationsFile, ['first.json', 'second.json'].map(file => path.join(source, file)));
+  assert.equal(migrated.recipe.timeZone, 'UTC');
+  assert.equal(migrated.runDirectory, f.run);
+  assert.equal(migrated.sheetRequest, path.join(f.root, config.sources.sheetRequest));
+  assert.deepEqual(read(legacy), { args });
+  assert.equal((await cli(refreshCLI, command)).status, 1);
+  assert.throws(() => loadPrivateRefreshConfig(f.write('bad.json', { ...config, publishTargets: [] })), /does not match/);
+});
+
+test('no approval or an edited approved config leaves everything untouched', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve: async () => false }),
+    { code: 'refresh_approval_required' });
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve: async () => {
+    fs.appendFileSync(configFile, '\n'); return true;
+  } }), { code: 'refresh_input_changed' });
+  assert.deepEqual(fs.readdirSync(f.run), []);
+  assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+});
+
+test('approval pins the referenced Sheet request and baseline before any source call', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  for (const file of [path.join(f.root, f.config.sources.sheetRequest), f.sheetFile]) {
+    const original = fs.readFileSync(file);
+    await assert.rejects(runPrivateRefresh(configFile, 'refresh', { readSheet: f.readSheet, approve: async () => {
+      fs.appendFileSync(file, '\n'); return true;
+    } }), { code: 'refresh_input_changed' });
+    fs.writeFileSync(file, original);
+  }
+  assert.deepEqual(f.commands, []);
+  assert.deepEqual(fs.readdirSync(f.run), []);
+});
+
+test('a real critical-field gate failure stops before browser verification and publication', async t => {
+  const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
+  const participantMetadata: unknown[] = [];
+  const batch = (batchIndex: number, groupName: string | null) => ({
+    schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch',
+    runId: 'fixture-run', asOf: now, timeZone: 'UTC', batchIndex, retrievedAt: now, sourceRoute: route,
+    selectedScope: 'normal-inbox-only', sourceActionsUsed: 1, bodyExtraction: false,
+    spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
+    coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
+      sourceEndVerified: false, snapshotLocalIdsOnly: true },
+    conversations: [{ threadUiId: 'fixture-group', idKind: 'snapshot-local', sourcePath: `${route}/fixture-group`,
+      kind: 'group', groupName, displayedActivityLabel: 'Fixture label', normalInboxObserved: true,
+      spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: now, participantMetadata,
+      observations: [{ messageUiId: 'fixture-message', idKind: 'snapshot-local', bodyExtracted: false,
+        dateLabel: 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM', observedAt: now, timestampEvidence: 'Synthetic date label.' }] }]
+  });
+  // The merged chart keeps the first group metadata, but the gate sees the later raw group name.
+  const first = f.write('messages-1.json', batch(1, null));
+  const second = f.write('messages-2.json', batch(2, 'Fixture Circle'));
+  f.config.recipe.args.push('--observations', first, '--observations', second, '--time-zone', 'UTC');
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after a failed gate') }),
+  { code: 'critical_field_dropped', message: /Google Messages group chat name: 1 in source, 1 dropped before the chart/ });
+  assert.deepEqual(f.receipts().failure, { step: 'coverage', code: 'critical_field_dropped' });
+  assert.equal(f.receipts().steps.build, undefined);
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
+    assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');
+  }
+});
+
+test('a CSV-only refresh accepts the gate report without covered sources', async t => {
+  const f = fixture(t), csv = path.join(f.root, 'contacts.csv');
+  fs.writeFileSync(csv, 'First Name,Last Name,E-mail 1 - Value\r\nFixture,Contact,contact@example.com\r\n');
+  const configFile = f.write('private-refresh.json', {
+    ...f.config, sources: {}, recipe: { args: ['--input', csv] }
+  });
+  await runPrivateRefresh(configFile, 'refresh', { approve, browser: async preview => {
+    const { fieldCoverage } = read(path.join(preview, 'contact-import.json'));
+    assert.equal(fieldCoverage.status, 'passed');
+    assert.deepEqual(fieldCoverage.sources, []);
+  } });
+  assert.equal(f.receipts().status, 'published');
+  assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'dashboard.html'))));
+});
+
+test('private refresh resumes after browser failure, verifies both targets and rolls them back', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
+  const browser = async (preview: string, profile: string) => {
+    assert.equal(read(path.join(preview, 'contact-import.json')).fieldCoverage.status, 'passed');
+    assert.ok(fs.existsSync(path.join(preview, 'sources.html')));
+    assert.ok(fs.existsSync(path.join(preview, 'triage.html')));
+    if (findBrowser()) await checkRefreshBrowser(preview, profile);
+  };
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => { throw new CollectionError('fixture_browser_failure', 'Synthetic interruption.'); } }),
+  { code: 'fixture_browser_failure' });
+  assert.equal(f.receipts().failure.step, 'browser');
+  const staged = f.receipts().steps;
+  const interrupted = path.join(f.run, '.refresh-stage-sheet-fixture');
+  fs.renameSync(path.join(f.run, 'sheet'), interrupted);
+  fs.unlinkSync(path.join(interrupted, 'private-refresh-step.json'));
+  fs.writeFileSync(path.join(interrupted, 'private-refresh-step.pending'), '{"interrupted":');
+  const receiptFile = path.join(f.run, 'private-refresh-receipt.json');
+  const partial = f.receipts();
+  delete partial.steps.sheet;
+  fs.writeFileSync(receiptFile, JSON.stringify(partial));
+  assert.equal(fs.existsSync(path.join(f.run, 'manual-1', 'manual-handoff.json')), true);
+  assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [['dashboard.html'], ['dashboard.html']]);
+  await runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser });
+  assert.equal(f.commands.length, 2);
+  assert.equal(f.receipts().steps.sheet.digest, staged.sheet.digest);
+  for (const key of ['manual-1', 'build']) assert.deepEqual(f.receipts().steps[key], staged[key]);
+  assert.deepEqual(f.receipts().targets, { 1: 'published', 2: 'published' });
+  assert.equal(f.receipts().status, 'published');
+  assert.deepEqual(fs.readFileSync(f.sheetFile), f.original);
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readFileSync(path.join(target, 'dashboard.html')), fs.readFileSync(path.join(f.run, 'build', 'preview', 'dashboard.html')));
+    assert.ok(!fs.existsSync(path.join(target, 'contact-import.json')));
+  }
+  await runPrivateRefresh(configFile, 'rollback', { approve });
+  await runPrivateRefresh(configFile, 'rollback', { approve });
+  assert.equal(f.receipts().status, 'rolled-back');
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
+    assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');
+  }
+});
+
+test('GroupMe preparation and a committed protected run can resume without replaying extraction', {
+  skip: process.platform !== 'win32' && 'protected paths are Windows-only'
+}, async t => {
+  const f = fixture(t), archive = path.join(f.root, '00001.zip'), preflight = f.directory('preflight');
+  const sample = fixtureZip([
+    { name: 'profile/profile.json', data: '{"id":"11"}' },
+    { name: '1/conversation.json', data: '{"id":"1","name":"Fixture Group","members":[{"user_id":"11"},{"user_id":"12","name":"Fixture Peer"}]}' },
+    { name: '1/message.json', data: JSON.stringify([{ id: '1', created_at: 1772452800, sender_type: 'user',
+      sender_id: '12', user_id: '12', group_id: '1', system: false, name: 'Fixture Peer', text: 'Fictional content' }]) }
+  ]);
+  fs.writeFileSync(archive, sample);
+  const { report, exitCode } = slimGroupMeExport([archive], preflight);
+  assert.equal(exitCode, 0);
+  assert.ok(report.archive);
+  const outputRoot = f.directory('protected'), now = new Date(), expiresAt = new Date(now.getTime() + 86_400_000).toISOString();
+  const profile = 'groupme-export-v1', accountId = 'fixture', retrievedAt = now.toISOString();
+  const request = f.write('native-request.json', { schemaVersion: 1, kind: RUN_REQUEST_KIND, dataClass: 'private',
+    authorityExpiresAt: expiresAt, outputRoot, retention: { basis: 'Synthetic fixture', expiresAt }, allowedFields: ALLOWED_FIELDS,
+    inputs: [{ profile, accountId, archive: path.join(f.run, 'groupme', 'groupme-metadata.zip'),
+      archiveSha256: report.archive.sha256, retrievedAt, self: { nativeIds: ['11'], names: [] } }] });
+  const configFile = f.write('private-refresh.json', { ...f.config, sources: { ...f.config.sources,
+    groupMeParts: [archive], nativeMetaRequest: request } });
+  const runNative = async (file: string): Promise<never> => {
+    const parsed = parseRunRequest(fs.readFileSync(file), 'private'), [input] = parsed.inputs;
+    assert.equal(hash(fs.readFileSync(input.archive)), input.archiveSha256);
+    const committed = path.join(outputRoot, 'run'), output = 'native-meta-groupme.json';
+    fs.mkdirSync(committed);
+    // Supply a fictional committed projection at the protected boundary; never call live probes.
+    const projection = JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+      source: 'groupme', profile, profileVersion: '1', profileStatus: 'canary-passed', runId: randomUUID(),
+      requestDigest: parsed.requestDigest, archiveSha256: input.archiveSha256, accountId, retrievedAt, builtAt: retrievedAt,
+      expiresAt, retentionBasis: parsed.retention.basis, coverage: 'partial', limitations: [], gaps: ['Synthetic fixture'],
+      records: [{ chatType: 'group', reportedChatId: '1', groupName: 'Fixture Group',
+        participants: [{ id: '12', name: 'Fixture Peer' }], reportedLatestSentAt: '2026-03-02T12:00:00.000Z' }] });
+    fs.writeFileSync(path.join(committed, output), projection);
+    fs.writeFileSync(path.join(committed, 'run-receipt.json'), JSON.stringify({ schemaVersion: 1, kind: RECEIPT_KIND,
+      dataClass: 'private', status: 'committed', requestDigest: parsed.requestDigest,
+      outputs: [{ file: output, sha256: hash(projection) }] }));
+    throw new CollectionError('fixture_native_interrupted', 'Synthetic interruption after commit.');
+  };
+  const deps = { approve, readSheet: f.readSheet, runNative, browser: async () => {
+    throw new CollectionError('fixture_browser_failure', 'Synthetic pause before publication.');
+  } };
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', deps), { code: 'fixture_native_interrupted' });
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { ...deps, runNative: async () => {
+    assert.fail('Protected extraction replayed after commit');
+  } }), { code: 'fixture_browser_failure' });
+  assert.ok(f.receipts().steps.native);
+  assert.equal(f.commands.length, 2);
+  assert.deepEqual(fs.readFileSync(archive), sample);
+  assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+});
+
+test('recovery resumes interrupted publication but refuses to overwrite a later generation', t => {
+  const f = fixture(t), build = f.directory('build-fixture');
+  for (const name of ['dashboard.html', 'people.html', 'activity.html', 'sources.html']) {
+    fs.writeFileSync(path.join(build, name), 'fixture page');
+  }
+  fs.writeFileSync(path.join(f.targets[0], 'triage.html'), 'prior optional view');
+  const assets = publishableFiles(treeHashes(build));
+  const published = new Set<number>();
+  const old = { root: f.run, targets: f.targets, generation: randomUUID(), touched: (index: number) => published.has(index),
+    onTarget: (index: number) => { published.add(index); } };
+  assert.throws(() => publishRefreshTargets({ ...old, onTarget: index => {
+    assert.equal(index, 0);
+    assert.equal(fs.readFileSync(path.join(f.targets[index], 'dashboard.html'), 'utf8'), 'fixture page');
+    assert.ok(!fs.existsSync(path.join(f.targets[index], 'triage.html')));
+    throw new Error('synthetic interruption after first target');
+  } }, { build, assets }), /synthetic interruption/);
+  assert.ok(!fs.existsSync(path.join(f.targets[1], 'dashboard.html')));
+  const scratch = (target: string) => path.join(target, `.heartbeat-refresh-${old.generation}-1.tmp`);
+  fs.writeFileSync(scratch(f.targets[0]), 'interrupted private copy');
+  publishRefreshTargets(old, { build, assets });
+  assert.ok(!fs.existsSync(scratch(f.targets[0])));
+  const newer = { ...old, generation: randomUUID(), root: f.directory('new-run'), touched: () => false, onTarget: () => {} };
+  publishRefreshTargets(newer, { build, assets });
+  assert.throws(() => publishRefreshTargets(old, null), { code: 'refresh_publish_conflict' });
+  for (const target of f.targets) assert.ok(fs.existsSync(path.join(target, 'dashboard.html')));
+  publishRefreshTargets(newer, null);
+  fs.writeFileSync(scratch(f.targets[1]), 'interrupted private copy');
+  publishRefreshTargets(old, null);
+  assert.ok(!fs.existsSync(scratch(f.targets[1])));
+  assert.equal(fs.readFileSync(path.join(f.targets[0], 'triage.html'), 'utf8'), 'prior optional view');
+  assert.ok(!fs.existsSync(path.join(f.targets[0], 'dashboard.html')));
+});

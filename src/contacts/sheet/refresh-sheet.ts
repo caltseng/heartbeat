@@ -78,13 +78,22 @@ function validateRequest(value: RefreshRequest) {
   });
 }
 
-export function refreshSheet(requestFile: string, output: string, publishDashboard: PublishDashboard,
-  dependencies: { execute?: Execute; now?: () => string } = {}) {
+export function readSheetRefreshRequest(requestFile: string) {
   const requestBytes = readPrivateFile(requestFile, 1024 * 1024, 'Choose bounded non-redirected private input files.'),
     request = decodeJSON(requestBytes, 'Refresh request') as RefreshRequest;
   const tables = validateRequest(request);
-  const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.'),
-    original = projectPreviewSheet(originalBytes, 'private');
+  return { requestBytes, request, tables };
+}
+
+export function refreshSheet(requestFile: string, output: string, publishDashboard: PublishDashboard | undefined,
+  dependencies: { execute?: Execute; now?: () => string; expected?: { requestDigest: string; baselineDigest: string } } = {}) {
+  const { requestBytes, request, tables } = readSheetRefreshRequest(requestFile);
+  requireValue(!dependencies.expected || hash(requestBytes) === dependencies.expected.requestDigest,
+    'The approved Sheet request changed.', 'refresh_input_changed');
+  const originalBytes = readPrivateFile(request.sheetFile, MAX_BYTES, 'Choose bounded non-redirected private input files.');
+  requireValue(!dependencies.expected || hash(originalBytes) === dependencies.expected.baselineDigest,
+    'The approved Sheet baseline changed.', 'refresh_input_changed');
+  const original = projectPreviewSheet(originalBytes, 'private');
   const workbook = decodeJSON(originalBytes, 'Sheet snapshot');
   type Tab = SheetWorkbook['tabs'][number];
   requireValue(/^[a-zA-Z0-9_-]+$/.test(original.sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');
@@ -163,7 +172,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
     fs.writeFileSync(path.join(staging, 'sheet-snapshot.json'), freshBytes, { flag: 'wx', mode: 0o600 });
     fs.writeFileSync(path.join(staging, 'refresh-request.original.json'), requestBytes, { flag: 'wx', mode: 0o600 });
     fs.writeFileSync(path.join(staging, 'baseline-sheet.original.json'), originalBytes, { flag: 'wx', mode: 0o600 });
-    publishDashboard({ ...savedOptions, sheetFile: path.join(staging, 'sheet-snapshot.json'),
+    publishDashboard?.({ ...savedOptions, sheetFile: path.join(staging, 'sheet-snapshot.json'),
       reviewedSheetFile: path.join(staging, 'baseline-sheet.original.json') });
     publish(path.join(staging, 'sheet-refresh.json'), { schemaVersion: 1, dataClass: 'private',
       kind: 'sheet-dashboard-refresh-result', status: 'partial', startedAt, verifiedAt, completedAt: now(),
@@ -171,7 +180,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
       identityFingerprint: fresh.sheet.identityFingerprint, baselineIdentityFingerprint: original.sheet.identityFingerprint,
       identityUnchanged: original.sheet.identityFingerprint === fresh.sheet.identityFingerprint,
       fingerprintPolicy: 'sheet-identity-v1', tables, receipts, calls, budget: request.budget,
-      dashboardFile: 'build/preview/dashboard.html',
+      dashboardFile: publishDashboard ? 'build/preview/dashboard.html' : null,
       limitations: ['Only selected ranges were retrieved; directory coverage remains unknown.',
         'Separate range reads are not an atomic source snapshot; source as-of is unknown.',
         'Saved supplemental inputs retain their original bytes and retrieval times; they were not reacquired.',
@@ -180,7 +189,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
     requireValue(!fs.existsSync(bundle), 'Refresh destination already exists.', 'existing_output');
     fs.renameSync(staging, bundle);
     committed = true;
-    return { file: path.join(bundle, 'build', 'preview', 'dashboard.html'), exitCode: 2 };
+    return { file: path.join(bundle, publishDashboard ? 'build/preview/dashboard.html' : 'sheet-snapshot.json'), exitCode: 2 };
   } catch (error) {
     publish(path.join(reservation, 'sheet-refresh-failure.json'), { schemaVersion: 1, dataClass: 'private',
       kind: 'sheet-dashboard-refresh-result', status: 'failed', startedAt, completedAt: now(), calls,

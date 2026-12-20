@@ -40,6 +40,8 @@
   The owner-authorized manual V0 path is `contacts-retrieve`; follow its exact
   per-run source/field/output approval and local handoff boundary. Recurring
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
+- Use the [private refresh runbook](docs/runbooks/private-refresh.md) for an
+  approved local dashboard refresh; it grants no source or publish authority.
 - Never commit private requests, configuration, credentials or generated
   reports/maps. Keep private metadata, CLI manifests, photos and galleries out
   of PRs, CI and [agent-app artifact stores](docs/privacy.md#agent-app-artifact-stores).

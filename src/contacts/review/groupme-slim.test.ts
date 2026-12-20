@@ -127,7 +127,8 @@ test('GroupMe ZIP check and slimming select the same metadata across three full 
   assert.equal(saved().length, 9);
   for (const part of parts) assert.equal(hash(fs.readFileSync(part.file)), part.sha256);
   assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
-  assert.deepEqual(fs.readdirSync(parent), ['metadata']);
+  assert.deepEqual(fs.readdirSync(parent).sort(), ['.groupme-extract-interrupted', 'metadata']);
+  assert.equal(fs.readFileSync(path.join(parent, '.groupme-extract-interrupted', '1', 'message.json'), 'utf8'), SECRET);
   const clean = slimOutput(t);
   const cleanInputs = selected.map((entries, i) => part(`clean${i + 1}.zip`, entries).file);
   const cleanReport = slimGroupMeExport(cleanInputs, clean.output);
@@ -148,7 +149,7 @@ test('GroupMe ZIP check and slimming select the same metadata across three full 
   const inOnePart = await checkGroupMeExport([duplicate.file, ...inputs.slice(1)]);
   assert.equal(inOnePart.exitCode, 2);
   assert.ok(inOnePart.report.issues.some(({ rule }) => rule === 'native_meta_duplicate_entry'));
-  assert.deepEqual(fs.readdirSync(parent).sort(), ['again', 'metadata']);
+  assert.deepEqual(fs.readdirSync(parent).sort(), ['.groupme-extract-interrupted', 'again', 'metadata']);
   assert.deepEqual(fs.readdirSync(again), []);
 });
 
