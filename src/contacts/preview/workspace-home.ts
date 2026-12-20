@@ -6,8 +6,10 @@ import type { groupTagData } from './group-tag-panel.ts';
 import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
 import { icon, type WorkspaceChrome } from './workspace-ui.ts';
 
+const shortDay = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' });
+
 export function homePage(snapshot: ContactSnapshot, chrome: WorkspaceChrome, activity: ActivityRow[], reach: string,
-  grouping?: ReturnType<typeof groupTagData>): string {
+  grouping?: ReturnType<typeof groupTagData>, latestSavedDay = activity[0]?.day): string {
   const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const groups = (grouping?.groups ?? []).map(group => ({
     id: group.id, name: group.name, keys: group.members.flatMap(member => {
@@ -32,8 +34,9 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 <button type="button" class="ui-button">${icon('users')}Group details</button></div></div>
 <p class="ui-empty" id="home-tag-empty" hidden></p>` :
     `<p class="ui-empty">${icon('tag')}Tagging is available with a saved Sheet.</p>`}</section>
-<section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently active</h2><a href="activity.html">Activity</a></div>
-<div id="home-recent"></div><p class="ui-empty" id="home-recent-empty" hidden>${icon('clock')}No recent one-to-one activity with saved people.</p></section>
+<section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently in touch</h2><a href="activity.html">Activity</a></div>
+<p class="home-recent-description">One-to-one chats${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
+<div id="home-recent"></div><p class="ui-empty" id="home-recent-empty" hidden>${icon('clock')}No one-to-one chats with saved people yet.</p></section>
 </div>
 <section class="home-section" aria-labelledby="home-attention-heading"><h2 id="home-attention-heading">Needs a look</h2>
 <div class="home-tiles" id="home-tiles">${chrome.reviewCount ? tile('link-people.html', 'link',

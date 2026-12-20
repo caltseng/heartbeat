@@ -13,13 +13,16 @@ contacts. Home and the sidebar count saved tags, not drafts.
 
 | Page | File | What it's for |
 | --- | --- | --- |
-| Home | `dashboard.html` | Reach out, tagging progress, recently active people and what needs a look |
+| Home | `dashboard.html` | Reach out, tagging progress, **Recently in touch** and what needs a look |
 | [Connections](connections.md) | `connections.html` | See who you've been in touch with and browse more **Reach out** suggestions |
 | [People](people.md) | `people.html` | Search and sort everyone in your contacts |
 | [Tag](tag-triage.md) | `triage.html` | Choose where you know each person from |
 | [Review links](link-people.md) | `link-people.html` | Match chat people to saved contacts |
 | [Activity](activity.md) | `activity.html` | Saved one-to-one contact by month and source |
 | [Sources](data-sources.md) | `sources.html` | When each source was last updated and how to import it |
+
+**Recently in touch** shows up to five saved people from one-to-one chats.
+The subtitle uses the latest saved activity date, and **Activity** opens the full timeline.
 
 ## Common tasks
 
