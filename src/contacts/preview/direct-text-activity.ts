@@ -6,8 +6,8 @@ import type { Observations } from '../links/messages-observations.ts';
 interface DirectActivity { count: number; separateSources: boolean }
 
 // Observed direct activity per Sheet Contact ID, for ordering triage only: saved Google Messages records in one-to-one
-// conversations the graph already linked to exactly one Sheet contact (exact number or owner review). Group chats, shared
-// emails, unlinked texts, Muse recency and Gmail rows never count, and nothing is joined by name. Messages deduplicate by
+// conversations the graph already linked to exactly one Sheet contact. Group chats, shared emails, unlinked texts,
+// Muse recency and Gmail rows never count. Messages deduplicate by
 // conversation and message ID within one snapshot lineage; separate lineages (legacy and incremental sources, or separate
 // captures with snapshot-local IDs) may overlap, so only the largest single-lineage count is used, as a lower bound. Contacts without a linked direct conversation are
 // absent (unknown), not zero. Returns null when no saved Messages observations were provided.

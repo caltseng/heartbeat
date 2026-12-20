@@ -30,16 +30,16 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkReview = prepareLinkPeople(imported, graph, true);
   const suggested = linkReview?.rows.filter(row => row.choices.some(choice => !choice.blocked &&
     !linkReview.rejections.some(rejected => rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key))).length ?? 0;
-  const triageGraph = snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
+  const activityGraph = graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
     contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
-  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
+  const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, activityGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
-    graph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
+    graph, activityGraph, localPhotos: true, linkPeopleIds: linkReview?.rows.map(row => row.id), triageActivityByContact, sheetReviewReceipt,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined });
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
+  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact,
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
       friendshipTagRelationships: tagCatalogue?.relationships ?? null,
@@ -103,9 +103,14 @@ function contactImportManifest(preview: ContactPreview) {
         ...(observations.runBudget ? { runBudget: observations.runBudget } : {}),
         ...(observations.sourceProvenance ? { sourceProvenance: observations.sourceProvenance } : {}),
         ...(observations.sourceGroups ? { sourceGroups: observations.sourceGroups } : {}),
-        directTexts: { linked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'one-to-one').length,
-          unlinked: graph.chats.filter(chat => chat.platform === 'messages' && chat.kind === 'text').length,
-          rule: 'a one-to-one conversation links only when its one captured non-owner participant number resolves exactly to one named saved contact; others stay hidden' },
+        projection: graph.messagesProjection ?? null,
+        gaps: observations.gaps,
+        ...(graph.messagesProjection && (!graph.messagesProjection.dated || graph.messagesProjection.missingParticipants) ?
+          { captureLimitation: 'Missing dates or participants cannot be recovered from undated or unidentified rows. A fresh approved capture is needed to fill those gaps.' } : {}),
+        directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
+            (graph.messagesDirectIdentities?.linkedByReview ?? 0),
+          unlinked: graph.messagesProjection?.unmatched ?? 0,
+          rule: 'one-to-one conversations use exact phones or reviewed identities; guarded full-name matches group the chart only' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
           rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,

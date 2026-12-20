@@ -56,7 +56,8 @@ function requestedWindow({ asOf, asOfExclusive, timeZone, year }: WrappedOptions
 // or bounded by the saved batch's own requested window; any other inferred date is unplaceable and never ranked.
 function placedDate(message: Observation): string | null {
   if (message.inferredLocalDate === null || message.temporalPrecision !== 'day') return null;
-  return message.yearIndependentlyVerified || message.requestedWindowMembership === 'inferred-inside' ? message.inferredLocalDate : null;
+  return message.yearIndependentlyVerified || message.requestedWindowMembership === 'inferred-inside' ||
+    message.requestedWindowMembership === 'observed-date' ? message.inferredLocalDate : null;
 }
 
 function rank<T extends { label: string; id: string }>(rows: T[], value: (row: T) => number): (T & { tied: boolean })[] {
@@ -77,7 +78,7 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const directChat = (id: string | undefined, platform: string) => {
     const chat = id === undefined ? undefined : chats.get(id);
-    return chat && chat.platform === platform && chat.kind === 'one-to-one' && chat.members.length === 1 &&
+    return chat && !chat.unattributed && chat.platform === platform && chat.kind === 'one-to-one' && chat.members.length === 1 &&
       person(chat.members[0]) ? chat : undefined;
   };
   const personMonths = new Map<string, Set<string>>(), personChats = new Map<string, Set<string>>();
@@ -352,7 +353,7 @@ export function main() {
     const coverageEnd = observations?.coverage?.end ?? gmail?.coverage.end;
     const asOf = flags.get('--as-of') ?? coverageEnd ?? observations?.period.asOf;
     requireValue(typeof asOf === 'string' && Number.isFinite(Date.parse(asOf)), 'Provide --as-of when no saved activity source records one.');
-    const graph = contactSnapshotGraph(imported);
+    const graph = contactSnapshotGraph({ ...imported, exactIdentitiesOnly: true });
     const report = wrappedReport(imported, graph, { asOf: new Date(asOf).toISOString(), timeZone,
       asOfExclusive: !flags.has('--as-of') && coverageEnd != null,
       year: flags.has('--year') ? Number(flags.get('--year')) : undefined });

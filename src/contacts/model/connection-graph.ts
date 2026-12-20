@@ -2,12 +2,13 @@ import { hashJSON, requireValue } from '../core/lib.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
+import { observedActivityDay } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember } from './connection-types.ts';
 import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { phoneResolver, normalized, emailKey, mailboxKey, contactLookup, comparableName, nameParts, displayNaming } from '../core/identity.ts';
+import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, nameParts, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 import { chartTag } from './decision-keys.ts';
 
@@ -108,8 +109,10 @@ function createConnectionContext(options: ConnectionOptions) {
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, photoSources, contactForNode, ownerContacts,
     businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? [], contactFor),
-    textContactKeys: new Map<SavedContact, string>(), memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
+    textContactKeys: new Map<SavedContact, string>(), textNamePhones: new Map<string, readonly string[]>(),
+    memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
+    textProjection: { dated: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
@@ -206,6 +209,12 @@ function collectMuseEntries(context: ConnectionContext) {
 }
 
 type TextThread = NonNullable<TextObservations['threads']>[number];
+
+function capturedDirectParticipant(thread: TextThread | undefined) {
+  if (!thread?.incremental || thread.kind !== 'direct' || thread.participantsConflicted) return null;
+  const others = thread.participants?.filter(row => row.isSelf !== true);
+  return others?.length === 1 && others[0].isSelf !== null ? others[0] : null;
+}
 // A one-to-one SMS conversation names a person only through its one captured non-owner participant.
 function directTextContact(thread: TextThread | undefined, phoneContact: ReturnType<typeof phoneResolver>) {
   if (thread?.kind !== 'direct' || !thread.participants || thread.participants.some(row => row.isSelf === null)) return null;
@@ -220,8 +229,8 @@ function directTextContact(thread: TextThread | undefined, phoneContact: ReturnT
 // unchanged, the contact is the same named non-owner Sheet contact, and no exact number names someone else. Exact numbers stay
 // first: a matching number keeps its automatic link. Any other binding for the conversation fails closed.
 function reviewedDirectContact(context: ConnectionContext, thread: TextThread | undefined,
-  exact: ReturnType<typeof directTextContact>) {
-  const { memberLinks, usedMemberLinks, contacts, phoneContact, selfLinks, participantIdentities } = context;
+  exact: ReturnType<typeof directTextContact>, phoneContact: ReturnType<typeof phoneResolver>) {
+  const { memberLinks, usedMemberLinks, contacts, selfLinks, participantIdentities } = context;
   const stale = 'messages_member_link_stale', ambiguous = 'messages_member_link_ambiguous';
   const bindings = (memberLinks?.bindings ?? []).map((binding, index) => ({ binding, index })).filter(({ binding }) =>
     thread?.scope !== undefined && binding.scope === thread.scope && binding.threadUiId === thread.sourceThreadUiId);
@@ -255,8 +264,9 @@ function reviewedDirectContact(context: ConnectionContext, thread: TextThread | 
 // otherwise it stays unlinked. An owner-reviewed binding links one snapshot-scoped slot (see messages-member-links.ts) to a
 // selected Sheet contact and fails when stale (slot, pinned evidence or contact changed) or ambiguous (conflicting exact
 // numbers, or one contact on two slots of one kind). Displayed names are never matched to contacts here.
-function groupMembers(context: ConnectionContext, thread: TextThread | undefined, group: GroupThreadMetadata) {
-  const { contacts, phoneContact, memberLinks, usedMemberLinks, selfLinks } = context;
+function groupMembers(context: ConnectionContext, thread: TextThread | undefined, group: GroupThreadMetadata,
+  phoneContact: ReturnType<typeof phoneResolver>) {
+  const { contacts, memberLinks, usedMemberLinks, selfLinks } = context;
   const stale = 'messages_member_link_stale', ambiguous = 'messages_member_link_ambiguous';
   const owner = (contact: SavedContact) => selfLinks?.ownerName !== undefined && comparableName(contact.displayName) === selfLinks.ownerName;
   const participants = thread?.kind === 'group' ? thread.participants ?? null : null;
@@ -284,8 +294,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
       const participant = participants?.find(row => row.key === binding.member);
       requireValue(participant !== undefined && memberEvidenceDigest(participant.phones) === binding.evidenceDigest,
         'A reviewed Messages member binding no longer matches its captured group participant.', stale);
-      const found = phoneContact(participant.phones);
-      requireValue(found === null || found === contact,
+      requireValue(participant.phones.every(phone => [null, contact].includes(phoneContact.each(phone))),
         'A reviewed Messages member binding conflicts with exact saved-contact number evidence.', ambiguous);
     }
     reviewed.set(binding.member, contact);
@@ -311,37 +320,81 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
   const slots = participants && participants.every(row => row.isSelf !== null) ?
     participants.filter(row => row.isSelf === undefined || row.isSelf === false).length - owners : null;
-  return { linked: [...linked.values()], slots, unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
+  return { linked: [...linked.values()], reviewedSlots: new Set(reviewed.keys()), slots,
+    unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
 }
 
 function collectTextEntries(context: ConnectionContext) {
-  const { observations, chats, dayOf, contacts, contactFor, add, textContactKeys, phoneContact, groupMembers: stats } = context;
+  const { observations, chats, dayOf, contacts, contactFor, add, textContactKeys, phoneContact,
+    groupMembers: stats, textProjection, selfLinks } = context;
   const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
+  const capturedTextPhone = phoneResolver(contacts ?? [], contactFor, true);
+  const latest = new Map<string, string>();
+  const ownerName = selfLinks?.ownerName;
+  const ownerEmails = new Set((selfLinks?.ownerAddresses ?? []).map(context.contactEmailKey));
+  const ownerPhones = new Set([...declared.values()].flatMap(thread => (thread.participants ?? [])
+    .filter(row => row.isSelf === true).flatMap(row => row.phones))
+    .map(phone => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '')));
+  const isOwner = (contact: SavedContact) => comparableName(contact.displayName) === ownerName ||
+    contact.addresses.some(row => row.type === 'email' ? ownerEmails.has(context.contactEmailKey(row.value)) :
+      row.type === 'phone' && ownerPhones.has(capturedPhoneKey(row.value) ?? row.value.replace(/\D/g, '')));
+  const directName = (thread: TextThread | undefined) => {
+    if (!thread?.incremental || thread.kind !== 'direct' || thread.participantsConflicted ||
+      thread.participants?.length && !capturedDirectParticipant(thread)) return null;
+    const participantName = capturedDirectParticipant(thread)?.displayName;
+    if (thread.conversationName === null || participantName === null ||
+      thread.conversationName && participantName && comparableName(thread.conversationName) !== comparableName(participantName)) return null;
+    const label = thread.conversationName ?? participantName;
+    return label && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label) ? label : null;
+  };
+  for (const message of observations?.messages ?? []) {
+    const day = observedActivityDay(message);
+    if (day && day > (latest.get(message.threadUiId) ?? '')) latest.set(message.threadUiId, day);
+  }
   [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
-    ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])].forEach((thread, index) => {
-    const inside = observations.messages.filter(m => m.threadUiId === thread && m.requestedWindowMembership === 'inferred-inside')
-      .map(m => m.inferredLocalDate).sort();
+    ...(observations?.groupThreads?.map(row => row.threadUiId) ?? []),
+    ...[...declared.values()].filter(row => row.incremental).map(row => row.threadUiId)])].forEach((thread, index) => {
+    const evidence = declared.get(thread);
     const group = observations.groupThreads?.find(row => row.threadUiId === thread);
-    const members = group ? groupMembers(context, declared.get(thread), group) : null;
-    const shown = group ? smsGroupPresentation(group, contacts ?? [], contactFor,
-      { linked: members.linked.map(member => member.contact.displayName.trim()), slots: members.slots, ownerName: context.selfLinks?.ownerName }) : null;
-    const exact = group ? null : directTextContact(declared.get(thread), phoneContact);
-    const reviewed = group ? null : reviewedDirectContact(context, declared.get(thread), exact);
+    const resolvePhone = evidence?.incremental ? capturedTextPhone : phoneContact;
+    const members = group ? groupMembers(context, evidence, group, resolvePhone) : null;
+    const shown = group ? (evidence?.incremental && group.groupName?.trim() ?
+      { label: group.groupName.trim(), initials: groupInitials(group.groupName, []) } :
+      smsGroupPresentation(group, contacts ?? [], contactFor,
+        { linked: members.linked.map(member => member.contact.displayName.trim()), slots: members.slots, ownerName })) : null;
+    const participant = capturedDirectParticipant(evidence);
+    const capturedContact = participant ? capturedTextPhone(participant.phones) : null;
+    const exact = group ? null : capturedContact && participant && !isOwner(capturedContact)
+      ? { contact: capturedContact, phone: capturedPhoneKey(participant.phones[0]) ?? participant.phones[0] }
+      : evidence?.incremental ? null : directTextContact(evidence, phoneContact);
+    const reviewed = group ? null : reviewedDirectContact(context, evidence, exact, resolvePhone);
+    const name = directName(evidence), keyName = comparableName(name);
     const linked = exact ?? reviewed;
-    const end = declared.get(thread)?.observedThrough ?? observations.period?.end;
-    // One-to-one threads without exact participant-number evidence for one saved contact stay out of the graph, as do
-    // unresolved untitled groups. The chats remain in the model as provenance.
-    const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : linked ? 'one-to-one' : 'text',
-      members: [], label: shown?.label ?? (group ? 'Unresolved group conversation' : `Text conversation ${index + 1}`),
+    const unlinked = !linked && !(capturedContact && isOwner(capturedContact)) && keyName !== ownerName &&
+      !participant?.phones.some(phone => ownerPhones.has(capturedPhoneKey(phone) ?? phone.replace(/\D/g, ''))) &&
+      (name || participant?.phones.length);
+    const end = evidence?.observedThrough ?? observations.period?.end;
+    const latestDay = latest.get(thread) ?? null;
+    const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : linked || unlinked ? 'one-to-one' : 'text',
+      members: [], label: shown?.label ?? (group ? 'Unresolved group conversation' :
+        linked?.contact.displayName ?? name ?? `Text conversation ${index + 1}`),
       ...(group && !members.linked.length ? { membersKnown: false as const } : {}),
       ...(group ? { memberDatesUnknown: true as const } : {}),
       ...(members?.linked.length ? { unlinkedMembers: members.unlinked } : {}), ...(shown ? { initials: shown.initials } : {}),
-      ...(group && !shown ? { unresolved: true as const } : {}), latest: inside.at(-1) ?? null,
-      asOf: end ? dayOf(new Date(Date.parse(end) - 1).toISOString()) : null };
+      ...(group && !shown ? { unresolved: true as const } : {}), latest: latestDay,
+      ...(unlinked ? { unattributed: true as const } : {}),
+      asOf: end ? dayOf(evidence?.incremental ? end : new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
+    if (latestDay) textProjection.dated++;
+    if (!group && (evidence?.kind === 'direct' || chat.kind === 'text')) {
+      if (exact) textProjection.boundByPhone++;
+      else if (!reviewed) textProjection.unmatched++;
+    }
+    if (group ? !evidence?.participants?.length && !group.memberNames?.length : !evidence?.participants?.length)
+      textProjection.missingParticipants++;
     if (group?.groupName?.trim()) context.namedGroupChats.add(chat.id);
     context.textThreadChats.set(thread, chat.id);
-    const people = linked ? [{ contact: linked.contact, via: reviewed ? 'reviewedDirect' as const : 'direct' as const, phone: linked.phone }] :
+    const people = linked ? [{ contact: linked.contact, via: exact ? 'direct' as const : 'reviewedDirect' as const, phone: linked.phone }] :
       members?.linked ?? [];
     if (reviewed) context.directIdentities.linkedByReview++;
     for (const person of people) {
@@ -355,6 +408,20 @@ function collectTextEntries(context: ConnectionContext) {
         person.via === 'phone' ? 'memberPhone' : 'reviewed',
         null, null, person.phone, name);
       if (person.contact.sheet) context.sheetAnchors.set(key, person.contact.sourceKey);
+    }
+    if (unlinked) {
+      const key = `messages|${chat.id}|direct`;
+      add(key, chat.label, 'messages', chat, null, null);
+      if (name) context.textNamePhones.set(key, participant?.phones ?? []);
+    }
+    if (group && evidence?.incremental) {
+      const linkedNames = new Set(people.map(person => comparableName(person.contact.displayName)));
+      const observedNames = (group.memberNames ?? []).filter((label, slot) => {
+        const key = comparableName(label);
+        return !members.reviewedSlots.has(`member-name:${slot}`) && key !== ownerName &&
+          !linkedNames.has(key) && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label);
+      });
+      if (observedNames.length) chat.observedMemberNames = observedNames;
     }
     if (members) {
       stats.groups++;
@@ -493,8 +560,13 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       if (!allowed && detectMailboxOnly && target?.displayName === person.displayName &&
         reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, literalOwner)) return true;
       requireValue(allowed, 'A dashboard link needs a visible, non-owner Sheet contact.');
-      if (detectMailboxOnly && person.members.some(member => member.source === 'gmail' &&
-        context.gmailDirect.owner.has(member.address) && literalGmail?.correspondents.has(member.address))) return true;
+      if (detectMailboxOnly && person.members.some(member => {
+        if (member.source === 'gmail')
+          return context.gmailDirect.owner.has(member.address) && literalGmail?.correspondents.has(member.address);
+        if (member.source === 'google-contacts') return false;
+        const address = byRef.get(memberRef(member))?.name;
+        return !!address && owner.emails.has(mailboxKey(address)) && !literalOwner.emails.has(emailKey(address));
+      })) return true;
     }
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
@@ -508,6 +580,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
         }).map(entry => find(entry.key));
       }
       const entry = byRef.get(memberRef(member));
+      requireValue(!reviewed || !anchor || !entry?.name || !owner.emails.has(mailboxKey(entry.name)),
+        'A dashboard link includes one of your own entries.');
       if (member.source === 'groupme') {
         requireValue(entry, 'A confirmed GroupMe user ID no longer matches a GroupMe participant, or is your own ID.');
         return [find(entry.key)];
@@ -744,7 +818,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     for (const { address, name } of row.headerNames ?? []) recordGmailName(address, name);
 
   const factsFor = () => ({ names: new Set<string>(), sources: new Set<Platform>(),
-    addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), blocked: false });
+    addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), textNames: 0, blocked: false });
   const facts = new Map<string, ReturnType<typeof factsFor>>();
   const groups = new Map<string, Map<string, string>>();
   const addName = (root: string, fact: ReturnType<typeof factsFor>, value: string | null) => {
@@ -760,7 +834,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const root = find(entry.key), fact = facts.get(root) ?? factsFor();
     facts.set(root, fact);
     const gmail = entry.platform === 'gmail', messages = entry.platform === 'messages';
-    const fallback = entry.contactName ?? (gmail || messages ? null : entry.name);
+    const textPhones = context.textNamePhones.get(entry.key);
+    const fallback = entry.contactName ?? (textPhones ? entry.label : gmail || messages ? null : entry.name);
     const headerEvidence = gmail ? gmailLabels.get(mailboxKey(entry.name)) : null;
     const header = headerEvidence?.size === 1 ? headerEvidence.values().next().value : null;
     addName(root, fact, fallback ?? header);
@@ -768,8 +843,19 @@ function joinUniqueFullNames(context: ConnectionContext) {
     if (headerEvidence?.size > 1 || header && fallback && comparableName(header) !== comparableName(fallback)) fact.blocked = true;
     fact.sources.add(entry.platform);
     const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey) ??
-      (messages && entry.name ? `phone:${entry.name.replace(/\D/g, '')}` : null);
+      (messages && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
     if (address) fact.addresses.add(address);
+    if (textPhones) {
+      fact.textNames++;
+      for (const phone of textPhones) {
+        const key = capturedPhoneKey(phone);
+        if (key) fact.addresses.add(`phone:${key}`);
+        // A saved phone that failed exact resolution is ambiguous, not permission to link by name.
+        if (!key || contacts?.some(contact => contact.addresses.some(row => row.type === 'phone' &&
+          (capturedPhoneKey(row.value) === key || !normalized('phone', phone) && !row.value.trim().startsWith('+') &&
+            row.value.replace(/\D/g, '') === key.slice(2))))) fact.blocked = true;
+      }
+    }
     fact.chats.add(entry.chat.id);
     if (entry.photo) fact.photos.add(entry.photo.file);
     if (entry.member && context.mailboxReviewRefs.has(memberRef(entry.member))) fact.blocked = true;
@@ -788,8 +874,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const previouslyBound = new Set([...roots].flatMap(root => [...bound.get(root) ?? []]));
     const photos = new Set(held.flatMap(fact => [...fact.photos]));
     const chatIds = new Set<string>(), sources = new Set<Platform>();
-    const targetAddresses = new Set((contact?.addresses ?? []).map(({ type, value }) =>
-      observedAddress(value, mailboxKey) ?? (type === 'phone' ? `phone:${value.replace(/\D/g, '')}` : null)).filter(Boolean));
+    const targetAddresses = new Set((contact?.addresses ?? []).flatMap(({ type, value }) => {
+      const address = observedAddress(value, mailboxKey);
+      return type === 'phone' && !address ? [`phone:${value.replace(/\D/g, '')}`] : address ? [address] : [];
+    }));
     const unsafe = directory.length > 1 || [...roots].filter(root => personOf.has(root)).length > 1 ||
       previouslyBound.size > 1 || previouslyBound.size && !previouslyBound.has(contact) ||
       name === selfLinks?.ownerName || separate.has(name) || context.hiddenNames.has(name) || businessNames.has(name) ||
@@ -819,6 +907,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
       if (context.linkedPeople.has(key)) context.linkedPeople.add(root);
     }
     if (contact?.sheet) context.sheetAnchors.set(root, contact.sourceKey);
+    if (contact) {
+      const textNames = held.reduce((count, fact) => count + fact.textNames, 0);
+      context.textProjection.boundByName += textNames;
+      context.textProjection.unmatched -= textNames;
+    }
     personOf.set(root, contact?.displayName ?? personOf.get(root) ?? group.values().next().value);
     context.sameNameJoined.add(root);
     nameMatches.autoJoined++;
@@ -1074,7 +1167,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         profile === 'joined' ? 'You confirmed these entries are one person; they are joined only where you confirmed it.' :
         kind === 'text' ? 'Participants were not captured; not linked to any contact.' :
         profile === 'address' ? 'An email address you wrote to; joined with other sources only where you confirmed it.' :
-        profile === 'phone' ? 'One-to-one texts whose captured participant number matches exactly one saved contact; never linked by name.' :
+        profile === 'phone' ? 'One-to-one texts whose captured participant number matches exactly one saved contact.' :
         profile === 'memberPhone' ? 'Observed Messages group member whose captured number matches exactly one saved contact; never linked by name. Group membership is not a direct interaction.' :
         profile === 'reviewed' ? 'You reviewed this observed Messages group member as this saved contact. Group membership is not a direct interaction.' :
         profile === 'reviewedDirect' ? 'You reviewed the one participant of this direct Messages conversation, shown by name without a number, as this saved contact; Details names never link automatically.' :
@@ -1133,6 +1226,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),
     ...(context.participantIdentities ? { messagesDirectIdentities: context.directIdentities } : {}),
+    ...(context.textThreadChats.size ? { messagesProjection: context.textProjection } : {}),
     ...(gmailNames ? { gmailNames: { applied: appliedNames.size,
       conflicting: [...gmailNames.names.values()].filter(names => names.size > 1).length,
       empty: [...gmailNames.names.values()].filter(names => names.size === 0).length } } : {}),

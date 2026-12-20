@@ -41,7 +41,7 @@ interface PeopleLinks { people: { displayName: string; members: PersonMember[]; 
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
-  threads?: { threadUiId: string; kind: string; participants: { key?: string; phones: string[]; isSelf?: boolean | null;
+  threads?: { threadUiId: string; kind: string; incremental?: true; conversationName?: string | null; participants: { key?: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null;
     selfRoleEvidence?: string | null }[] | null; observedThrough?: string;
     scope?: string; sourceThreadUiId?: string; participantsConflicted?: true }[] }
 interface GraphNode {
@@ -66,11 +66,13 @@ interface GraphNode {
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
 // date. `unlinkedMembers` counts observed members not linked to a saved contact (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
-  membersKnown?: false; initials?: string; unresolved?: true; memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
+  membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
+  memberDatesUnknown?: true; unlinkedMembers?: number | null; observedMemberNames?: string[]; groupPhoto?: string }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
   ambiguous: number; reviewedBindings: number }
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
+interface MessagesProjection { dated: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string> };
@@ -85,7 +87,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;
   namedGroupChats?: ReadonlySet<string>;
-  messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities;
+  messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
   linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string }> }
 interface ConnectionOptions {
@@ -108,4 +110,4 @@ interface ConnectionOptions {
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, ConnectionModel, ConnectionOptions };
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection, ConnectionModel, ConnectionOptions };

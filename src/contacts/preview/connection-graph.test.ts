@@ -34,6 +34,28 @@ import { chartTag } from './reach-out.ts';
 const now = '2026-11-26T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic fixture image')]);
 const photoName = `profile-photo-${'a'.repeat(64)}.png`;
+const readCamera = `() => {
+  const scene=map.querySelector('[data-network-node="you"]').parentElement;
+  const {a,b,c,d,e,f}=scene.getScreenCTM(),{left,top}=scene.ownerSVGElement.getBoundingClientRect();
+  return [a,b,c,d,e-left,f-top];
+}`;
+function assertCamera(actual: number[], expected: number[], action: string) {
+  assert.ok(actual.every((value, index) => Math.abs(value - expected[index]) < 0.01),
+    `${action}: expected ${expected}, got ${actual}`);
+}
+
+const waitForMemberPreview = `await new Promise((resolve,reject)=>{
+  const deadline=performance.now()+1500;
+  function check(){
+    const button=map.querySelector('button[data-network-member]');
+    if(button?.checkVisibility({opacityProperty:true})&&
+      button.getAnimations().every(animation=>animation.playState!=='running')&&
+      button.parentElement.getAnimations().every(animation=>animation.playState!=='running'))return resolve();
+    if(performance.now()>deadline)return reject(new Error('Group member preview did not open'));
+    requestAnimationFrame(check);
+  }
+  check();
+});`;
 const muse = (selfIds?: string[]) => ({ source: 'messenger' as const, retrievedAt: now, gaps: ['Synthetic gap'], ...(selfIds ? { selfIds } : {}),
   records: [
     { chatType: 'one_to_one' as const, reportedChatId: 'direct', reportedLatestSentAt: now, nativeEvidenceVerified: false as const,
@@ -474,7 +496,7 @@ ${body}
     const captions = () => evaluate<{ count: number; names: string[]; groupInPicker: boolean }>(
       `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
 groupInPicker:[...document.querySelectorAll('option')].some(el=>el.textContent.startsWith(${JSON.stringify(title + ' — ')})) };`);
-    await evaluate("document.querySelector('#older-filter').click();map.scrollIntoView({block:'center'});");
+    await evaluate("document.querySelector('#older-filter').click();[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();map.scrollIntoView({block:'center'});");
     await frame();
     for (const [i, count] of [41, 40, 41].entries()) {
       if (i) await evaluate(`document.querySelector('[data-platform-filter][value="instagram"]').click();`);
@@ -500,7 +522,11 @@ photo.getAttribute('preserveAspectRatio')==='xMidYMid slice'&&getComputedStyle(p
     assert.equal(await evaluate(`return !node(person(${beaName}))&&!node(person(${cyName}))&&
 [...map.querySelectorAll('[data-network-edge]')].length===40;`), true);
     const anchor = await groupPoint();
+    const camera = () => evaluate<number[]>(`return (${readCamera})();`);
+    const beforePreview = await camera();
     await mouse('mouseMoved', anchor);
+    await evaluate(waitForMemberPreview);
+    assertCamera(await camera(), beforePreview, 'hovering a group');
     assert.deepEqual(await evaluate(`await Promise.all(members().flatMap(b=>[...b.querySelectorAll('img')].map(img=>img.decode())));
 return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sort(),
   painted:members().every(b=>{
@@ -522,6 +548,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sor
     await mouse('mouseMoved', target);
     assert.equal(await evaluate(`return painted(button(${beaName}))&&button(${beaName}).title.split(', ')[0];`), bea.name);
     await mouse('mousePressed', target, true); await mouse('mouseReleased', target, true);
+    assertCamera(await camera(), beforePreview, 'selecting a group member');
     assert.equal(await evaluate("return detail();"), bea.name);
     assert.equal(await evaluate(`return document.querySelector('#correspondence-heading').textContent;`), 'Latest shared-chat activity');
     await mouse('mouseMoved', { x: 0, y: 0 });
@@ -531,6 +558,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sor
     await evaluate("document.querySelector('#connection-clear').click();map.focus();");
     await key('Tab', 9);
     assert.equal(await evaluate("return document.activeElement.getAttribute('aria-expanded')==='true'&&members().length;"), 6);
+    assertCamera(await camera(), beforePreview, 'focusing a group with the keyboard');
     await key('Tab', 9);
     assert.equal(await evaluate("return members().includes(document.activeElement)&&painted(document.activeElement);"), true);
     for (const [value, code] of [['Enter', 13], [' ', 32]] as const) {
@@ -766,7 +794,8 @@ ${body}})()` }, sessionId);
         [listed, '12 members', '12 members listed', '12 members listed', '']
       ]) {
         await browser.navigate(url, sessionId);
-        await evaluate("const older=document.querySelector('#older-filter');if(!older.checked)older.click();");
+        await evaluate("const older=document.querySelector('#older-filter');if(!older.checked)older.click();" +
+          "[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();");
         assert.deepEqual(await evaluate("return labels('count');"), [count], `resting count at ${width}px`);
         assert.equal(await evaluate(`return all('option',document).some(el=>el.textContent.startsWith('Synthetic Group')&&el.textContent.includes(${JSON.stringify(accessible)}));`), true);
         assert.equal(await evaluate(`const mark=map.querySelector('[data-network-node="${group.id}"]');
@@ -804,6 +833,7 @@ return [s.stroke,s.strokeWidth,s.strokeDasharray,s.visibility,getComputedStyle(e
 const rect=map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
 return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...anchor }, sessionId);
+      await evaluate(waitForMemberPreview);
       const memberRows = `const members=all('button[data-network-member]'),photos=all('.gn-member-face img');
 const rects=members.map(b=>b.getBoundingClientRect());
 const intersects=(a,b)=>Math.hypot(a.left-b.left,a.top-b.top)<(a.width+b.width)/2-.1;
@@ -1655,7 +1685,7 @@ const placed={};
 for(const mark of marks){const id=mark.dataset.networkNode;if(id==='you')continue;
   const label=records.find(n=>n.id===id).label,[a,b]=center(mark.querySelector('.gn-node-shape'));
   placed[label]={distance:Math.hypot(a-x,b-y),thread:mark.classList.contains('gn-thread')};}
-return {placed,
+return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
   radii:[...map.querySelectorAll('circle.gn-ring')].map(el=>rect(el).width/2).sort((a,b)=>a-b),
   threadRings:map.querySelectorAll('.gn-thread-ring').length,
   checked:older.checked,count:Number(doc.getElementById('older-count').textContent),
@@ -1673,6 +1703,7 @@ return {placed,
 })()` }, sessionId);
       assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
       return result.value as { placed: Record<string, { distance: number; thread: boolean }>; radii: number[];
+        camera: number[]; focus: string;
         threadRings: number; fitted: boolean; checked: boolean; count: number; selected: string | null;
         note: string; memberNames: string[]; olderSpoke: boolean; labels: string[]; fitsPage: boolean };
     };
@@ -1705,7 +1736,7 @@ return {placed,
       assert.equal(picked.selected, 'Undated Person');
       assert.match(picked.note, /because you selected/);
       assert.equal(picked.checked, false);
-      check(await measure("doc.getElementById('connection-clear').click();"), recent, 'after clearing the temporary selection');
+      check(await measure("doc.getElementById('connection-clear').click();await Promise.resolve();" + fit), recent, 'after clearing the temporary selection and fitting');
       const searched = await measure(`search.value='Undated Person';search.dispatchEvent(new Event('input'));`);
       assert.ok(searched.placed['Undated Person'] && !searched.checked);
       assert.match(searched.note, /for this search/);
@@ -1729,7 +1760,35 @@ return {placed,
       await browser.navigate(pathToFileURL(rebuilt).href, sessionId);
       assert.equal((await measure('')).checked, false, 'the unchecked choice also survives a reload');
     }
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.navigate(url, sessionId);
+    const fitted = await measure(fit + "map.scrollIntoView({block:'center'});");
+    const zoom = "[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Zoom in').click();";
+    const zoomed = await measure(zoom);
+    const panned = await measure("map.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));");
+    assert.ok(zoomed.camera[0] > fitted.camera[0], 'the browser zoomed in');
+    assert.notEqual(panned.camera[4], zoomed.camera[4], 'the browser panned');
+    const drawnPoints = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+      return [...document.querySelectorAll('#connections-map .gn-node-shape')].flatMap(mark=>{
+        const r=mark.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+        const node=mark.closest('[data-network-node]');
+        return node.contains(document.elementFromPoint(x,y))?[{x,y,group:node.classList.contains('gn-thread')}]:[];
+      });
+    })()` }, sessionId);
+    const points = drawnPoints.result.value as { x: number; y: number; group: boolean }[];
+    assert.ok(points.filter(point => point.group).length >= 2 && points.some(point => !point.group));
+    for (const { x, y } of points) {
+      await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+      assertCamera((await measure('')).camera, panned.camera, 'moving across groups and people');
+    }
+    await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
+    const olderOn = await measure('older.click();');
+    assert.ok(olderOn.placed['Undated Person']);
+    assertCamera(olderOn.camera, panned.camera, 'showing older contacts');
+    const olderOff = await measure('older.click();');
+    assert.equal(olderOff.placed['Undated Person'], undefined);
+    assertCamera(olderOff.camera, panned.camera, 'hiding older contacts');
+    assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
     const reveal = `
 const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;
 const chartLink=label=>[...details(label).querySelectorAll('a')].find(link=>link.textContent==='View in Connections');
@@ -1744,8 +1803,15 @@ details('Undated Person').open=true;chartLink('Undated Person').click();`;
     assert.equal(reopened.checked, false);
     await measure("doc.getElementById('connection-clear').click();");
     assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();`)).count, 0);
-    assert.equal((await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();
-click(id);doc.getElementById('connection-business').click();`)).count, 2);
+    const beforeBusiness = await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();${fit}${zoom}
+      map.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));click(id);`);
+    assert.equal(beforeBusiness.selected, 'Undated Person');
+    const afterBusiness = await measure("const button=doc.getElementById('connection-business');button.focus();button.click();");
+    assert.equal(afterBusiness.count, 2);
+    assert.equal(afterBusiness.placed['Undated Person'], undefined);
+    assert.equal(afterBusiness.selected, null);
+    assert.equal(afterBusiness.focus, 'connection-search');
+    assertCamera(afterBusiness.camera, beforeBusiness.camera, 'marking the selected person as a business');
     const { result: exported } = await browser.send('Runtime.evaluate', {
       returnByValue: true, expression: `(()=>{
 const p=window.heartbeatChartPreferences;
@@ -1755,8 +1821,17 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
 })()`
     }, sessionId);
     assert.deepEqual(exported.value, { business: ['Undated Person'], omitted: 1 });
-    assert.equal((await measure("doc.getElementById('business-filter').click();")).count, 3);
-    assert.equal((await measure("click(id);doc.getElementById('connection-hide').click();")).count, 2);
+    const showBusiness = await measure("doc.getElementById('business-filter').click();");
+    assert.equal(showBusiness.count, 3);
+    assertCamera(showBusiness.camera, beforeBusiness.camera, 'showing businesses');
+    const beforeHide = await measure('click(id);');
+    assert.equal(beforeHide.selected, 'Undated Person');
+    const afterHide = await measure("const button=doc.getElementById('connection-hide');button.focus();button.click();");
+    assert.equal(afterHide.count, 2);
+    assert.equal(afterHide.placed['Undated Person'], undefined);
+    assert.equal(afterHide.selected, null);
+    assert.equal(afterHide.focus, 'connection-search');
+    assertCamera(afterHide.camera, beforeHide.camera, 'excluding the selected person from the chart');
 
     const chain = path.join(path.dirname(dashboard), 'chain.html');
     const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({

@@ -1,6 +1,7 @@
 import { escape } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
 import type { Observations } from '../links/messages-observations.ts';
+import { observedActivityDay } from '../links/messages-observations.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, Platform } from '../model/connection-types.ts';
 import type { PreviewContact } from '../model/contact-data.ts';
@@ -52,8 +53,7 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
   }
   // Some saved sources contain multiple dated observations per conversation, not just a latest date.
   for (const message of observations?.messages ?? []) {
-    if (message.requestedWindowMembership === 'inferred-inside')
-      record(chats.get(graph.textThreadChats?.get(message.threadUiId) ?? ''), message.inferredLocalDate);
+    record(chats.get(graph.textThreadChats?.get(message.threadUiId) ?? ''), observedActivityDay(message));
   }
   return [...buckets.values()].sort(latestActivityOrder);
 }
