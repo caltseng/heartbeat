@@ -83,9 +83,10 @@ const GUIDE_URL = 'https://github.com/caltseng/heartbeat/blob/main/docs/import-d
 function sourceDetails(source: FreshnessSource, builtAt: string, zone: string, note?: string): string {
   const saved = (stamp: string | null) => validTime(stamp) ?
     `${escape(formatInstant(stamp, zone))} (${ageSpan(stamp, builtAt)})` : 'retrieval date unknown';
+  const retrievalNote = note && validTime(source.retrievedAt) ? ` ${escape(note)}` : '';
   const { start, end, basis, completeness } = source.coverage;
   return `<div class="source-evidence"><small><strong>${escape(source.label)}</strong>${source.retrievals ? '' :
-    `: ${saved(source.retrievedAt)}${note ? ` ${escape(note)}` : ''}`}</small>
+    `: ${saved(source.retrievedAt)}${retrievalNote}`}</small>
 ${source.retrievals ? `<ul class="lineage">${source.retrievals.map(row =>
     `<li>${escape(row.label)}: ${saved(row.retrievedAt)}</li>`).join('')}</ul>` : ''}
 <small>Coverage starts: ${escape(start ? formatInstant(start, zone) : 'Unknown')}. Covers activity before: ${escape(end ? formatInstant(end, zone) : 'Unknown')}.</small>
