@@ -378,6 +378,7 @@ const plan=householdOffer?.where===where?householdPlan():null,focused=box.contai
 box.replaceChildren();box.hidden=!plan;if(!plan)return;
 const line=(text,className)=>{const p=document.createElement('p');p.textContent=text;if(className)p.className=className;box.append(p);return p;};
 line(plan.todo.length?'Tag household too? Add '+plan.tag+' for '+householdNames(plan.todo)+'.':
+plan.reviewed.length?'No one else in this household to tag with '+plan.tag+'.':
 'Everyone else in this household already has '+plan.tag+'.').setAttribute('role','status');
 if(plan.tagged.length)line('Already tagged, skipped: '+householdNames(plan.tagged),'muted');
 if(plan.reviewed.length)line('Done, skipped (reopen to change): '+householdNames(plan.reviewed),'muted');

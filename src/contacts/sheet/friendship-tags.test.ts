@@ -709,6 +709,11 @@ frame.onload=async()=>{
  checks.doneQueuesOnlyDone=name()==='Cy <b>Fixture</b>'&&queued()==='contact-a'&&draft('contact-c')?.join()==='Choir'&&
    $('quick-chips').querySelector('[aria-pressed="true"]')?.dataset.quickTag==='choir';
  key('Enter');checks.memberQueuesOnDone=queued()==='contact-a,contact-c';
+ await go(()=>$('quick-tag').querySelector('a[href="#friendship-tags"]').click());
+ $('tag-queue-all').click();press(pick('contact-b'),'2');
+ checks.doneSkippedNotClaimedTagged=offer('tag-household').startsWith('No one else in this household to tag with Westside.')&&
+   offer('tag-household').includes('Done, skipped (reopen to change): Ada Fixture, Cy <b>Fixture</b>')&&
+   !$('tag-household').querySelector('[data-role="household-tag"]');
  finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
