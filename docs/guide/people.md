@@ -2,6 +2,8 @@
 
 `people.html` lists everyone in your contacts, one row each.
 
+![People with a fictional person selected](../assets/screenshots/people.png)
+
 - Search names, emails and phone numbers. Filter by source or tag, press
   **Untagged** for Sheet contacts without a tag, and sort by recent contact or
   name.

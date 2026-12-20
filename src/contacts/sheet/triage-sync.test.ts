@@ -383,11 +383,11 @@ test('the fake gwscli enforces the recorded CLI grammar', () => {
     [['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--fields=sheets.properties.sheetId,sheets.properties.title'], /Invalid field/],
     [['sheets', 'batch_update_values', `--spreadsheetId=${ID}`], /unknown command/],
     [['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--range=A1:B2'], /unknown flag/],
-    [['sheets', 'get_values', '--range=A1:B2'], /required flag "spreadsheetId"/],
+    [['sheets', 'get_spreadsheet', '--ranges=A1:B2'], /required flag "spreadsheetId"/],
     [['sheets', 'update_spreadsheet', `--spreadsheetId=${ID}`, '--requests=[{"updateCells":{}}]'], /one JSON Request object/]] as const) {
     assert.throws(() => parseGwscli([...args]), message);
   }
-  assert.deepEqual(parseGwscli(['sheets', 'get_values', `--spreadsheetId=${ID}`, '--range', 'A1:I2']).flags.get('range'), ['A1:I2']);
+  assert.deepEqual(parseGwscli(['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`, '--ranges', 'A1:I2']).flags.get('ranges'), ['A1:I2']);
 });
 
 test('every gwscli invocation the helper makes passes the recorded grammar, and startup reaches a listening helper', async t => {

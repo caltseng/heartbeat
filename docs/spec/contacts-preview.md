@@ -1,8 +1,8 @@
 # Contacts offline preview
 
-`contacts:csv`, `contacts:refresh` and saved-file link review follow the
-[privacy boundary](../privacy.md) and [approved retrieval routes](contacts-manual-retrieval.md#per-source-routes).
-Development and review use synthetic fixtures.
+For `contacts:csv`, `contacts:refresh` and saved-file link review, follow the
+[privacy boundary](../privacy.md) and [approved routes](contacts-manual-retrieval.md#per-source-routes).
+Develop and review with synthetic fixtures.
 
 ## CSV preview and exits
 
@@ -10,97 +10,92 @@ Development and review use synthetic fixtures.
 npm run contacts:csv -- --input "<owner-provided-contacts.csv>" --observations "<saved-ui-metadata.json>" [--observations "<later-batch.json>"]... --output "<fresh-existing-external-directory>"
 ```
 
-Preview one saved batch before building at scale; follow the separate
-[retrieval canary](contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout).
-Atomic output and shapes: [data inventory](contacts-data-schema.md#saved-files-and-browser-state).
-Exit **2** means partial preview saved; **1** publishes nothing. No truncation,
+Preview one saved batch before scaling; follow the [retrieval canary](contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout).
+[Atomic output and shapes](contacts-data-schema.md#saved-files-and-browser-state).
+Exit **2** saves a partial preview; **1** publishes nothing. No truncation,
 overwrite, network navigation, source writes or scheduling. Shared addresses
 suggest, never merge. CSP hashes embedded script/CSS; footer dates import, not retrieval.
 
-Repeated `--observations` preserve originals and batch lineage. Receipt-bound
-legacy batches require one account and zone. Incremental account binding stays
-unknown; dedup requires matching run, as-of, observed route and selected scope.
-Otherwise keep snapshot-local IDs separate and disclose overlap. Earliest copy
-wins; differing copies become gaps. Beyond 50 files (maximum 100), require finite
-`--messages-batch-budget`, `--messages-thread-budget` and
-`--messages-observation-budget`: one incremental capture with consistent
-route/scope, counting raw files/threads/rows before dedup. Per-batch limits
-remain; budgets grant no acquisition approval. Projection and/or originals
-retain `listActivityLabel`, gaps, `requestedWindowMembership`, nullable `isSelf`
-and role evidence. Reject unknown fields. Optional `saveRecovery` allows only
-`state` (`prepared`, `sent`, `confirmed`, `durable`), optional SHA-256 `outputDigest`
-and optional nonnegative `retryIndex`. Separate `supplementalInboxIndex` permits
-only `capturedIds`/`capturedCount`. Unknown self-role creates neither non-owner
-links nor sent events. Bodies, snippets, media and verified-coverage claims fail
-with a distinct content/credential error. Incremental date/direction labels are
-literal, not chronology; recency stays unknown. Legacy and incremental namespaces
-stay separate even in combined sources; coverage stays partial/unknown.
-Legacy window selection needs one exact copy per validated candidate, unordered,
-by conversation/message ID.
+Repeated `--observations` preserve originals and lineage. Receipt-bound legacy
+batches require one account/zone. Incremental account binding stays unknown.
+Dedup needs matching run, as-of, observed route and scope; otherwise separate
+snapshot-local IDs and disclose overlap. Earliest copy wins; conflicts become gaps.
+Over 50 files (max 100), require finite `--messages-batch-budget`,
+`--messages-thread-budget` and `--messages-observation-budget` for one consistent
+incremental route/scope. Count raw files/threads/rows before dedup; keep per-batch
+limits. Budgets confer no acquisition approval. Preserve `listActivityLabel`, gaps,
+`requestedWindowMembership`, nullable `isSelf` and role evidence in projection
+and/or originals. Reject unknown fields. `saveRecovery` permits only `state`
+(`prepared`, `sent`, `confirmed`, `durable`), optional SHA-256 `outputDigest`
+and optional nonnegative `retryIndex`. `supplementalInboxIndex` allows only
+`capturedIds`/`capturedCount`. Unknown self-role yields no non-owner links or
+sent events. Bodies, snippets, media and verified-coverage claims fail with a
+distinct content/credential error. Incremental date/direction labels aren't
+chronology; recency stays unknown. Keep legacy/incremental namespaces separate;
+coverage remains partial/unknown. Legacy windows need one unordered exact copy
+per validated candidate (conversation/message ID).
 
-After the main content, **About this data** links [Data sources](../import-data.md).
-Show each source's latest known save as its single **Last updated** date,
-without internal notes. **Technical details** separates individual saves from
-coverage; requested periods prove neither retrieval nor completeness.
-CSV export time defaults unknown; invalid instants fail.
+Below the main content, **About this data** links [Data sources](../import-data.md).
+Each source shows one **Last updated** date (latest known save), without internal
+notes. **Technical details** separates saves from coverage. Requested windows
+prove neither retrieval nor completeness. CSV export time defaults unknown;
+invalid instants fail.
 
-**People** filters by source and tag, sorts by recency or name and omits
-blank households. **Activity** groups one-to-one contact by month and
-source, separately from other chats. Gmail includes known correspondents'
-replies; SQLite uses selected snapshots and the latest reviewed day.
-Details distinguish inferred Messages dates from Muse-reported timestamps.
+**People** filters by source/tag, sorts by recency/name and omits blank
+households. **Activity** groups one-to-one contact separately, by month/source.
+Gmail includes known correspondents' replies; SQLite uses selected snapshots and
+latest reviewed day. Distinguish inferred Messages dates from Muse timestamps.
 
 ## Selected Sheet identity source
 
 `--sheet` overrides `--google-people`/`--input`; invalid snapshots never fall back.
-Coverage is unknown. Keep unknown columns as data, not identity evidence. [Stable IDs](contacts-data-schema.md#how-records-connect)
-require reconfirming name-based edits.
+Coverage: unknown. Preserve unknown columns as data, not identity evidence.
+Reconfirm name-based edits against [stable IDs](contacts-data-schema.md#how-records-connect).
 
-`--sheet-aliases` requires complete, consistent reviewed legacy anchors, never
-name matches or source reads.
+`--sheet-aliases`: complete, consistent reviewed legacy anchors only; no name
+matches or source reads.
 
 ### Carrying forward Sheet identity reviews
 
-Refresh compares stable Contact IDs; `--reviewed-sheet` pins the baseline by
-fingerprint or legacy bytes. Ignore tags. Keep supported approvals; drop unsupported
-links, never match names, and stop on newly duplicated reviewed-alias addresses.
-Data sources explains changes; `contact-import.json` records affirmation. Reuse
-generated reviews, omitting empty Messages bindings. Originals stay intact.
+Compare stable Contact IDs, ignoring tags. `--reviewed-sheet` pins baseline
+fingerprint or legacy bytes. Keep supported approvals; drop unsupported links.
+Never match names; reject newly duplicated reviewed-alias addresses. Data sources
+explains changes; `contact-import.json` records affirmation. Reuse reviews without
+empty Messages bindings. Preserve originals.
 
 ## Explicit Sheet dashboard refresh
 
-Follow the [Sheet steps](../import-data.md#google-sheet).
-Approval covers account, Sheet, cells, budget and output. `gwscli` must already
-be signed in. Read schema/values only: no setup, writes, automatic retries,
-fallback or printed native output. Drift or saturation fails; narrow ranges
-are partial. Reads aren't atomic; as-of stays null. Exit **2** is partial;
-**1** publishes no build. Retry in a fresh directory. See the
-[refresh bundle and receipts](contacts-data-schema.md#saved-files-and-browser-state).
+[Sheet steps](../import-data.md#google-sheet): approve account, Sheet, cells,
+budget and output. Signed-in `gwscli` reads only pinned `get_spreadsheet` schema
+and selected grid values. No setup, writes, autoretry, fallback or printed output.
+Drift/saturation fails. Narrow ranges are partial; non-atomic reads leave as-of
+null. Exit **2**: partial; **1**: no build. Retry in a fresh directory.
+[Bundle and receipts](contacts-data-schema.md#saved-files-and-browser-state).
 
 ### Owner-operated Google connection and bounded export
 
-Use official `gwscli` with [bounded Google approval](contacts-manual-retrieval.md#per-source-routes).
-The owner handles consent; no credential access or sign-in workarounds.
-Auth setup/logout/reset need explicit confirmation. Approved exports exclude
-grid data and comments; writes need direct approval, read-back and reconciliation.
+Official `gwscli` requires [bounded approval](contacts-manual-retrieval.md#per-source-routes).
+Owner consents; no credential access or sign-in workarounds. Confirm auth
+setup/logout/reset. Exports omit grids/comments; writes require direct approval,
+read-back and reconciliation.
 
 ## Friendship tags
 
-**Quick tag** shares [triage drafts and Undo](contacts-identity-review.md#friendship-tags).
-Hints never assign tags or faith.
-Cards add portrait, contacts, group chats, related tags and Sheet status.
+**Quick tag**: [shared drafts and Undo](contacts-identity-review.md#friendship-tags).
+Hints never assign tags/faith. Cards show portraits, contacts, group chats,
+related tags and Sheet status.
 
 ## Saved People identity source and per-build review
 
 [`--google-people`](../../src/contacts/model/preview-identities.ts) reads saved
-connections, not CSV. Only unique exact emails or international phones name
-participants, never Messages IDs or group titles.
+connections, not CSV. Bind only unique exact emails or international phones.
+Never bind Messages IDs or group titles.
 
-**Link people** ranks direct activity, then observed days. GroupMe uses saved IDs.
-[Review rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
-govern drafts. Revert batches with **Undo all exact matches**. Export privately
-and rebuild with `contacts:csv --people-links <file>`. Stale evidence fails;
-exports retain earlier decisions without writing Sheets.
+**Link people** ranks direct activity, then observed days; GroupMe uses saved IDs.
+[Draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review).
+Revert batches with **Undo all exact matches**. Export privately and rebuild
+with `contacts:csv --people-links <file>`. Reject stale evidence. Preserve
+decisions; never write Sheets.
 
 `candidate-links.json` proposes unmatched sent-to addresses for review:
 
@@ -108,36 +103,36 @@ exports retain earlier decisions without writing Sheets.
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-Approvals pin source bytes. Zero observations differ from absent sources.
-`--google-photos` follows [bundle rules](contacts-sources.md#saved-google-photo-display) and
-[privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
+Approvals pin source bytes; distinguish zero observations from absent sources.
+`--google-photos`: [bundle rules](contacts-sources.md#saved-google-photo-display)
+and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 
 ## Chat recency, groups and the connections map
 
-[`--muse`](../../src/contacts/links/messages-observations.ts) accepts saved partial,
-unverified Messenger/Instagram recency, not content or corroboration. Group titles
-are display-only; multi-recipient emails aren’t groups. Fetch-and-filter exposed
-snippets/bodies: no metadata-only route is proven. The
-[owner-approved exception](../privacy.md#bounded-processor-access-exception)
+[`--muse`](../../src/contacts/links/messages-observations.ts): saved partial,
+unverified Messenger/Instagram recency only, not content or corroboration.
+Display group titles; don't treat multi-recipient email as a group.
+Fetch-and-filter exposed content; no proven metadata-only route.
+The [owner exception](../privacy.md#bounded-processor-access-exception)
 never permits saving preview content.
 
 Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
-V2 preserves operation/account/self-ID evidence, native/reported chat IDs,
+V2 keeps operation/account/self-ID evidence, native/reported chat IDs,
 snapshot/observation/capture times, exact window, nullable roles, sent/activity
-times, cursor/more-before/read counts and remaining references. Reject extras;
-save exact `muse-<source>.original.json` and manifest kind/version. Only explicit
-owner-sent time feeds recency; native participant names/IDs are private evidence,
-not automatic bindings/nodes. No per-message history is proven.
+times, cursor/more-before/read counts and remaining references. Reject extras.
+Save exact `muse-<source>.original.json` and manifest kind/version. Only explicit
+owner-sent times feed recency. Participant names/IDs remain private evidence,
+never automatic bindings/nodes. No proven per-message history.
 
-One-to-one text requires one captured non-owner whose numbers resolve to one
-contact. No name joins or content.
+One-to-one text: one captured non-owner, numbers resolving to one contact.
+No name joins or content.
 
 ### Connections presentation parity
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
 **Connections**: one date and **Sources** link. Toolbar: search,
-source counts, **Filters**, shown count. Camera controls overlay the chart.
+source counts, **Filters**, shown count. Camera controls sit above the chart so they do not cover nodes or labels.
 
 Use named, tooltipped icon buttons for zoom, fit, close, edit, delete, snooze,
 more, and contact methods. Label primary actions and actions without clear icons.
@@ -150,7 +145,7 @@ contact** when available.
 | --- | --- | --- | --- |
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people/chats by source-relative civil days in their zones: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Matching plain date labels][adapter], not ring numbers. **Show older contacts** counts filtered older/undated marks, defaults off, saves locally, and hides without rebanding. Search/selection reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
+| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover, focus or select to preview the member ring without moving the chart. | [Map tests][map-tests]. Count pill includes unlinked members (`+` minimum, `?` unknown). Named groups alone have a single-line caption. Hover, picker and details give the full count; details list all available members. Ring caps at 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility without moving marks. Preserve reviewed identities, photo bindings and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Hover/focus/selection shows one faint direct line, never for groups. Group focus dims unrelated marks and connects members. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |

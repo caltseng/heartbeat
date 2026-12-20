@@ -3,6 +3,8 @@
 Open **Review links** (`link-people.html`) to match conversations to Sheet
 contacts. Recent one-to-one activity comes first.
 
+![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
+
 - Read the question, compare the suggested contacts, or **Search your Sheet**.
   Shared group chats can explain a suggestion but never create one.
 - Choose **Same person** or **None of these**. The latter rejects the shown

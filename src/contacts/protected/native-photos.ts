@@ -108,25 +108,27 @@ $encoder.Save($out)
 `;
 
 // Windows imaging decodes in memory via stdin/stdout so photo bytes never touch temporary files.
-export const windowsDownscale: Downscale = (bytes, format) => new Promise(resolve => {
-  if (process.platform !== 'win32') return resolve(null);
-  const executable = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0',
-    'powershell.exe');
-  const child = spawn(executable, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
-    Buffer.from(DOWNSCALE_SCRIPT, 'utf16le').toString('base64')], { windowsHide: true, timeout: DOWNSCALE_TIMEOUT,
-    env: { ...process.env, HEARTBEAT_PORTRAIT_EDGE: String(PORTRAIT_EDGE), HEARTBEAT_PORTRAIT_FORMAT: format },
-    stdio: ['pipe', 'pipe', 'ignore'] });
-  const out: Buffer[] = [];
-  child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
-  child.on('error', () => resolve(null));
-  child.on('close', (code: number | null) => {
-    if (code !== 0) return resolve(null);
-    const result = Buffer.from(Buffer.concat(out).toString('ascii').trim(), 'base64');
-    resolve(result.length > 0 ? result : null);
+export function windowsDownscale(bytes: Buffer, format: 'png' | 'jpg', timeout = DOWNSCALE_TIMEOUT) {
+  return new Promise<Buffer | null>(resolve => {
+    if (process.platform !== 'win32') return resolve(null);
+    const executable = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0',
+      'powershell.exe');
+    const child = spawn(executable, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
+      Buffer.from(DOWNSCALE_SCRIPT, 'utf16le').toString('base64')], { windowsHide: true, timeout,
+      env: { ...process.env, HEARTBEAT_PORTRAIT_EDGE: String(PORTRAIT_EDGE), HEARTBEAT_PORTRAIT_FORMAT: format },
+      stdio: ['pipe', 'pipe', 'ignore'] });
+    const out: Buffer[] = [];
+    child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
+    child.on('error', () => resolve(null));
+    child.on('close', (code: number | null) => {
+      if (code !== 0) return resolve(null);
+      const result = Buffer.from(Buffer.concat(out).toString('ascii').trim(), 'base64');
+      resolve(result.length > 0 ? result : null);
+    });
+    child.stdin.on('error', () => undefined);
+    child.stdin.end(bytes.toString('base64'));
   });
-  child.stdin.on('error', () => undefined);
-  child.stdin.end(bytes.toString('base64'));
-});
+}
 
 async function portrait(bytes: Buffer, ext: 'png' | 'jpg' | 'webp', downscale: Downscale) {
   if (bytes.length <= MAX_PORTRAIT_BYTES) return { bytes, downscaled: false };

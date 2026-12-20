@@ -2,7 +2,7 @@ import { chatChronology, PLATFORMS, RINGS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
-import { connectionNetwork, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
+import { connectionNetwork, groupMemberCount, groupPortrait, mountConnections, sourceIcons } from './connection-network.ts';
 import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
@@ -26,7 +26,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
 const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
-const byId=new Map(),chats=new Map(),photos=new Map(model.photos);
+const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
 ${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
@@ -36,7 +36,7 @@ const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
 let personHistory=new WeakMap();
-const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
+const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }) => ({
   id, label: { today: 'Most recent day', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
@@ -277,9 +277,7 @@ title.textContent=chat.kind==='one-to-one'?'Direct':chat.kind==='shared-email'?'
 chat.kind==='text'?'Unlinked conversation':chat.kind!=='group'?'Chat':chat.label==='Members unknown'?'Group chat':chat.label;
 title.className='connection-chat-title';title.title=title.textContent;caption.append(title);
 if(chat.kind==='group'){
-const count=document.createElement('small'),total=chat.members.length+(chat.unlinkedMembers??0);
-count.textContent=chat.membersKnown===false||chat.unlinkedMembers===null?'Member count unknown':
-total+(total===1?' member':' members');caption.append(count);}
+const count=document.createElement('small');count.textContent=groupMemberCount(chat).wording;caption.append(count);}
 if(nameMatched){const note=document.createElement('small');note.textContent='Matched by name';caption.append(note);}
 item.append(platform,caption);
 if(day){
@@ -389,8 +387,11 @@ document.getElementById('connection-chat-section').hidden=!history.length;
 const members=document.getElementById('connection-members');members.replaceChildren();
 document.getElementById('connection-member-section').hidden=!n.groupChat;
 if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
-document.getElementById('connection-member-count').textContent=gc.membersKnown===false?'Members not linked yet':
+const count=groupMemberCount(gc);
+const roster=gc.membersKnown===false?'Members not linked yet':
 listed.length+(listed.length===1?' member listed':' members listed');
+document.getElementById('connection-member-count').textContent=gc.membersKnown!==false&&count.text===String(listed.length)
+?count.wording:count.wording+' · '+roster;
 for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='ui-row';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
@@ -538,13 +539,15 @@ if(isOlder)olderCount++;
 if(matches||n.id===focusId){
 if(!isOlder||olderEnabled||term||n.id===focusId){visible.push(view);olderShown ||= isOlder;if(chat){
 // Keep matching members visible even when the roster exceeds the ring's capacity.
-rosters.set(chat.id,{chat,members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
+rosters.set(chat.id,{chat,named:namedGroupChats.has(chat.id),
+members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
 if(matchingMembers.length)memberMatches.push(n.id);
 }}}}
 if(drawable)total++;}
 if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 drawnIds=new Set(visible.map(n=>n.id));
-const next=projectNetwork(visible,bands,edits.lines.direct,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
+const next=projectNetwork(visible,bands,edits.lines.direct,photos,
+{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons,memberCount:groupMemberCount});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
 const refit=navigate&&graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
@@ -565,7 +568,6 @@ selection=id;paint();},(groupId,id)=>{
 graph.select({kind:'node',id:groupId});member=id;paint();
 });
 const controls=host.querySelector('.gn-controls');
-host.querySelector('.gn-grid').append(controls);
 host.querySelector('.gn-info>.gn-chooser')?.remove();
 host.querySelector('.gn-band-key')?.remove();
 [...controls.querySelectorAll('button')].forEach((button,i)=>{
@@ -798,10 +800,10 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-grid>div:has(>.gn-band-overflow){position:relative}
-#connections-map .gn-controls{position:absolute;top:8px;right:8px;z-index:2;gap:4px}
-#connections-map .gn-caption:not(.gn-caption-band,.gn-caption-count)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
-#connections-map .gn-caption-count>span{width:max-content;white-space:nowrap;overflow-wrap:normal}
-#connections-map .gn-focus-view .gn-caption-count{opacity:1!important}
+#connections-map .gn-controls{justify-content:flex-end;gap:4px}
+#connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
+#connections-map .gn-caption:not(.gn-caption-band)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
+#connections-map :is(.gn-caption>span,.gn-band-overflow li){overflow-wrap:normal}
 #connections-map .gn-band-overflow{position:absolute;bottom:8px;left:8px;right:8px;width:fit-content;margin:0;padding:3px 6px;border-radius:6px;background:#fffdf9ed;pointer-events:none}
 #connections-map .gn-band-overflow:has(>li[hidden])::before{content:"More ranges";font-weight:600}
 @media(max-width:360px){
@@ -888,7 +890,6 @@ a.connection-quiet{display:inline-flex;align-items:center}
 .graph-search{flex-basis:100%;max-width:none}
 .graph-tools{position:relative;z-index:3}.graph-filters{position:static}
 .graph-filters-menu{inset-inline:0;top:100%;max-width:100%}
-#connections-map .gn-controls{right:6px;top:6px}
 }
 .graph-map-area{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
 #connection-group-details{grid-row:1;justify-self:start;min-width:0;max-width:100%}

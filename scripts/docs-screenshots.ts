@@ -1,4 +1,5 @@
-// Rebuilds the README screenshots from a wholly fictional fixture: the real `contacts:csv`
+// Rebuilds the README screenshots (Home, Connections, People, Quick tag, Review links and Sources
+// at 1440x900 plus Home at 390x844, all at 2x) from a wholly fictional fixture: the real `contacts:csv`
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
@@ -14,6 +15,7 @@ import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
+import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
@@ -222,7 +224,7 @@ export class Browser {
 }
 
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
-type OpenPageOptions = { offline?: boolean; init?: string };
+type OpenPageOptions = { offline?: boolean; init?: string; deviceScale?: number };
 type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean };
 
@@ -237,7 +239,7 @@ function cleanFolder(folder: string, failures: unknown[]) {
 }
 
 // Opens a page at a fixed viewport in the throwaway browser.
-export async function openPage(browser: Browser, url: string, width: number, height: number, { offline, init }: OpenPageOptions = {}) {
+export async function openPage(browser: Browser, url: string, width: number, height: number, { offline, init, deviceScale = 1 }: OpenPageOptions = {}) {
   const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
   await browser.send('Page.enable', {}, sessionId);
@@ -247,7 +249,7 @@ export async function openPage(browser: Browser, url: string, width: number, hei
     await browser.send('Network.setBlockedURLs', { urls: ['http://*', 'https://*', 'ws://*', 'wss://*'] }, sessionId);
   }
   if (init) await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: init }, sessionId);
-  await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: deviceScale, mobile: false }, sessionId);
   await browser.navigate(url, sessionId);
   return { targetId, sessionId };
 }
@@ -374,20 +376,6 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
   if (!stopped) throw new AggregateError(failures, `Browser teardown not confirmed; retained the throwaway profile: ${profile}: ${failures.map(String).join('; ')}`);
   cleanFolder(profile, failures);
 }
-
-// Draft two fictional contacts and open a third whose Sheet tag implies a parent.
-const TRIAGE_SCRIPT = `(async () => {
-  const wait = () => new Promise(resolve => setTimeout(resolve, 200));
-  const $ = id => document.getElementById(id);
-  const card = name => [...$('tag-page').children].find(li => li.querySelector('strong').textContent === name);
-  const tag = (name, text) => [...card(name).querySelectorAll('button[data-role="tag"]')].find(b => b.textContent === text);
-  $('tag-queue-all').click(); await wait();
-  tag('Amara Okafor', 'Riverside Choir').click(); await wait();
-  tag('Owen Brooks', 'Climbing gym').click(); await wait();
-  card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
-  $('tag-details').open = true; await wait();
-  document.activeElement?.blur(); scrollTo(0, 0); await wait();
-})()`;
 
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
@@ -1039,6 +1027,33 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     ...narrow.map(shot => shotAt(shot, 390, 844))];
 }
 
+const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
+
+function syntheticGroupConnections(dense = true) {
+  const owner = { name: 'Example Owner', id: '100001' };
+  const records: MuseRecency['records'] = [];
+  (dense ? ['30', '26', '20', '09'] : ['30']).forEach((day, ring) => {
+    const reportedLatestSentAt = `2026-11-${day}T12:00:00Z`;
+    const people = PEOPLE.slice(0, 12).map(([, name], i) => ({
+      name: `${name.split(' ')[0]} ${['Brook', 'Hill', 'Forest', 'Vale'][ring]}`,
+      id: String(200000 + ring * 12 + i)
+    }));
+    (dense ? people : people.slice(0, 2)).forEach(person => records.push({
+      chatType: 'one_to_one', reportedChatId: `direct-${person.id}`, reportedLatestSentAt,
+      nativeEvidenceVerified: false, participants: [owner, person]
+    }));
+    for (let i = 0; i < (dense ? 4 : 1); i++) records.push({
+      chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
+      groupName: ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
+        : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
+      participants: [owner, ...people.slice(i, 12 - i)]
+    });
+  });
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
+  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
+    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
+}
+
 export async function main() {
   const args = process.argv.slice(2);
   const polish = args[0] === '--connections-polish';
@@ -1065,7 +1080,7 @@ export async function main() {
     const checkConnections = `(() => {
       const warning = document.getElementById('connections-error');
       if (!warning?.hidden) throw new Error(warning?.textContent ?? 'Connections chart is missing.');
-      const controls = [...document.querySelectorAll('.gn-grid .gn-controls button')];
+      const controls = [...document.querySelectorAll('#connections-map .gn-controls button')];
       const counts = [...document.querySelectorAll('[data-platform-filter]')];
       if (!document.querySelector('.gn-map [data-network-node]') ||
         controls.length !== 3 || !controls.every(button => button.title && button.querySelector('svg')) ||
@@ -1077,6 +1092,8 @@ export async function main() {
     if (polish) {
       const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', '2026-01-15T12:00:00Z');
       fs.writeFileSync(preview('connections-empty.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).connections);
+      fs.writeFileSync(preview('connections-dense.html'), syntheticGroupConnections());
+      fs.writeFileSync(preview('connections-long-name.html'), syntheticGroupConnections(false));
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -1145,6 +1162,58 @@ export async function main() {
           $('#app-mobile-details').open) {
           throw new Error('Group fan must remain available before opening details');
         }`);
+      const denseChart = (zoom: 'fit' | 'out' | 'in') => interact(`
+        const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
+        if ($('.gn-controls').getBoundingClientRect().bottom > map.getBoundingClientRect().top) {
+          throw new Error('Zoom controls must not cover chart marks or pills');
+        }
+        const drawnGroups = data.groups.filter(node => map.querySelector('[data-network-node="' + node.id + '"]'));
+        if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
+          throw new Error('Expected 16 fictional groups across four chart rings');
+        }
+        if (${json(zoom)} === 'fit') {
+          if (innerWidth === 1440) {
+            const fitsSmallMark = drawnGroups.some(({ id }) => {
+              const pill = map.querySelector('[data-network-count-pill="' + id + '"]');
+              if (!pill || !/^\\d{2}$/.test(pill.textContent) ||
+                  !pill.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+              const mark = map.querySelector('[data-network-node="' + id + '"] .gn-node-shape').getBoundingClientRect();
+              const box = pill.getBoundingClientRect();
+              const rimRadius = box.top + box.height / 2 - (mark.top + mark.height / 2);
+              return pill.offsetWidth > 2 * rimRadius + 8;
+            });
+            if (!fitsSmallMark) throw new Error('Expected a readable two-digit pill on a small mark at desktop Fit');
+          }
+          return;
+        }
+        const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
+        const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
+        if (!shape) throw new Error('Missing fictional chart group');
+        const before = shape.getBoundingClientRect();
+        if (${json(zoom)} === 'in') {
+          map.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, cancelable: true, bubbles: true,
+            clientX: before.left + before.width / 2, clientY: before.top + before.height / 2 }));
+        } else click($('.gn-controls button[aria-label="Zoom out"]'));
+        await nextFrame();
+        const after = shape.getBoundingClientRect().width;
+        if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
+        if (innerWidth === 390 && ${json(zoom)} === 'in') {
+          const readable = [...map.querySelectorAll('[data-network-count-pill]')].some(pill => {
+            if (!pill.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
+            const box = pill.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
+          });
+          if (!readable) throw new Error('Expected an unobscured group count in the mobile zoom-in capture');
+        }
+      `);
+      const longGroupName = interact(`
+        const caption = [...document.querySelectorAll('#connections-map .gn-caption:not([hidden])>span')]
+          .find(el => el.textContent === ${json(DENSE_GROUP_NAME)});
+        if (!caption || caption.scrollWidth <= caption.clientWidth ||
+          getComputedStyle(caption).textOverflow !== 'ellipsis') {
+          throw new Error('Expected a visible single-line ellipsis for the long group name');
+        }
+      `);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
@@ -1155,6 +1224,9 @@ export async function main() {
             `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
           shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
           shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
+          ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
+            `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
+          ...(width === 1440 ? [shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`)] : []),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
@@ -1209,19 +1281,53 @@ export async function main() {
       await capture(peopleActivityShots(preview), output);
       return;
     }
-    const triage = preview('triage.html');
+    // The README set: viewport captures at 2x so text stays sharp when GitHub scales them down.
+    // Wide shots open a relevant person so the side panel is never an empty placeholder.
+    const readme = (page: string, file: string, script = '', [width, height] = [1440, 900]): Shot => ({
+      page: preview(page), width, height, deviceScale: 2, offline: true, clips: [{ file }],
+      script: `(async () => {
+        document.head.append(Object.assign(document.createElement('style'), { textContent: '*{scrollbar-width:none!important;scrollbar-gutter:auto!important}' }));
+        ${script};
+        if (document.documentElement.scrollWidth > innerWidth) throw new Error('${file} overflows the viewport');
+        if (innerWidth >= 1360 && !document.querySelector('.app-side .app-selection:not([hidden])')) {
+          throw new Error('${file} side panel did not open');
+        }
+        document.activeElement?.blur(); scrollTo(0, 0); })()`
+    });
+    const settle = `for (let i = 0; i < 4; i++) await new Promise(resolve => requestAnimationFrame(resolve));`;
+    const pick = (selector: string, name: string) => `await (async () => {
+      for (let i = 0; i < 50; i++) {
+        const match = [...document.querySelectorAll(${json(selector)})].find(row => row.textContent.includes(${json(name)}));
+        if (match) { match.click(); return; }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      throw new Error('Missing fictional person ' + ${json(name)});
+    })(); ${settle}`;
+    const find = (name: string) => `document.querySelector('[data-find]').click();
+      const query = document.getElementById('app-query'); query.value = ${json(name)};
+      query.dispatchEvent(new Event('input', { bubbles: true }));
+      ${pick('#app-results .ui-row', name)}`;
     await capture([
-      { page: connections, width: 1280, height: 900, script: checkConnections, clips: [
-        { file: 'dashboard-connections.png', to: '.graph-panel' }] },
-      { page: preview('sources.html'), width: 1280, height: 900, clips: [
-        { file: 'dashboard-sources.png', to: '#data-sources' }] },
-      { page: triage, width: 1280, height: 900, script: TRIAGE_SCRIPT, clips: [
-        { file: 'triage-cards.png', to: '#tag-page' },
-        { file: 'triage-contact.png', from: '#tag-card', to: '#tag-sync' }] }
+      readme('dashboard.html', 'home.png', pick('#home-recent .ui-row', 'Priya Natarajan')),
+      readme('connections.html', 'connections.png', `${checkConnections};
+        document.querySelector('[data-dismiss="graph-provenance"]')?.click();
+        const id = JSON.parse(document.getElementById('connections-data').textContent).nodes.find(node => node.label === 'Maya Rivera')?.id;
+        const node = [...document.querySelectorAll('[data-network-node]')].find(g => g.dataset.networkNode === id);
+        if (!node) throw new Error('Missing fictional chart person');
+        node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        ${settle}`),
+      readme('people.html', 'people.png', `
+        [...document.querySelectorAll('.contact-select')].find(row => row.textContent.includes('Amara Okafor')).click();
+        ${settle}
+        if (!document.querySelector('.app-side .app-selection #selected-addresses')) throw new Error('People details are missing');`),
+      readme('triage.html', 'quick-tag.png', `await ${QUICK_TAG_SCREENSHOT}; document.getElementById('quick-look').click(); ${settle}`),
+      readme('link-people.html', 'review-links.png', `
+        if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
+        ${find('Chidi Okafor')}`),
+      readme('sources.html', 'sources.png', find('Elena Petrova')),
+      readme('dashboard.html', 'home-narrow.png', '', [390, 844])
     ], output);
-    await capture([{ page: triage, width: 960, height: 760, script: QUICK_TAG_SCREENSHOT, clips: [
-      { file: 'quick-tag.png', from: '#quick-tag', to: '#quick-tag' }] }], output);
-  });
+  }, !polish);
   if (includeReview) await captureReview();
 }
 

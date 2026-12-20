@@ -5,6 +5,8 @@ and saves at least 14 days old light the Sources dot and appear under **Needs a
 look** on Home. Unknown dates aren't flagged as stale. Unusable imports are listed
 in the details, not counted as usable saves.
 
+![Sources with fictional dates](../assets/screenshots/sources.png)
+
 Open **How to refresh** for steps or **Technical details** for save times and
 coverage. **Sources you can add** links to the [import steps](../import-data.md).
 Rebuilding doesn't refresh a source.

@@ -138,9 +138,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
       ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.latestDay,
-      lastNote: `Latest saved direct day; source snapshot date ${snapshotDay ?? 'unknown'}.`,
+      lastNote: `Latest saved direct day. Snapshot: ${snapshotDay ?? 'unknown'}.`,
       platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
-      photo: null, identityNote: 'Reviewed direct metadata; saved history is partial.' };
+      photo: null, identityNote: 'Reviewed direct activity. History is partial.' };
     for (const row of rows) {
       const chatId = `c-${hashJSON([id, row.accountId, row.importId])}`;
       node.chats.push(chatId);

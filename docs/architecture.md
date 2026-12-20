@@ -1,9 +1,9 @@
 # Heartbeat architecture and local data flow
 
-One person runs Heartbeat on their own computer. There is no server, product
-account, schedule or background sync. Every command is started by hand and
-reads files you saved. [V0 retrieval](spec/contacts-manual-retrieval.md) needs
-separate approval; [import guards](privacy.md) always apply.
+Heartbeat runs locally for one person, with no server, product account,
+schedule or background sync. Run commands by hand on saved files.
+[V0 retrieval](spec/contacts-manual-retrieval.md) needs separate approval;
+[import guards](privacy.md) always apply.
 
 ## End-to-end data flow
 
@@ -21,20 +21,19 @@ flowchart LR
   helper -->|approved writes| sheet
 ```
 
-1. **Sheet and sources.** The Google Sheet is the source of truth for people,
-   households and tags. Other sources add dated activity metadata, never message
-   text. See the [import guide](import-data.md).
-2. **Private imports.** Exports, saved Sheet files and metadata stay unchanged
-   in private folders. `contacts:retrieve-save`, `contacts:gmail-gwscli` and
+1. **Sheet and sources.** The Sheet owns people, households and tags. Other
+   sources add dated metadata, never message text ([import guide](import-data.md)).
+2. **Private imports.** Exports, Sheet files and metadata stay unchanged in private
+   folders. `contacts:retrieve-save`, `contacts:gmail-gwscli` and
    `contacts:native-meta-run` save approved runs.
-3. **Build.** `contacts:csv` (one build) or `contacts:refresh` (validated
-   end-to-end refresh) links activity to Sheet contacts by exact address or
-   reviewed links and writes the pages and `contact-import.json`.
-4. **Gates.** Critical-field coverage, latest activity and duplicate coverage
-   must pass before anything is published ([build gates](spec/README.md#build-gates)).
-   `contacts:refresh` also checks the pages in Chromium at 797 and 320 pixels.
-5. **Publish.** Refresh copies pages to the dashboard folders, `dashboard.html`
-   last, and can roll back.
+3. **Build.** `contacts:csv` builds once; `contacts:refresh` validates end to end.
+   Both match activity to Sheet contacts by exact address or reviewed links
+   and write pages and `contact-import.json`.
+4. **Gates.** Before publishing, pass critical-field coverage, latest activity
+   and duplicate checks ([build gates](spec/README.md#build-gates)).
+   `contacts:refresh` also checks pages in Chromium at 797 and 320 pixels.
+5. **Publish.** Refresh copies pages to dashboard folders, `dashboard.html`
+   last, with rollback available.
 6. **Helper.** `contacts:triage-sync` saves every page edit in private
    `heartbeat-edits.jsonl` (other copies are read-only), writes tags to the
    Sheet through `gwscli` and returns other choices as files
@@ -112,12 +111,12 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `check` | — | `typecheck`, `check:types` and `check:private` |
 | `ci` | — | `check` then `test`; run before publishing |
 
-Entry points without a script, run with `node --import tsx <file>`:
+Run unlisted entry points with `node --import tsx <file>`:
 `scripts/gwscli-contract.ts --gwscli <gwscli.exe>` refreshes the
-[gwscli contract snapshot](spec/README.md#build-gates), and
-`scripts/browser-startup.ts` probes whether the local browser starts when
-browser checks time out ([development](development.md)). Environment variables: `HEARTBEAT_BROWSER`
-(Chromium path), `HEARTBEAT_FFMPEG` (GIFs) and `HEARTBEAT_TEST_SERIAL`.
+[gwscli contract snapshot](spec/README.md#build-gates);
+`scripts/browser-startup.ts` probes local browser startup on timeouts
+([development](development.md)). Settings: `HEARTBEAT_BROWSER` (Chromium path),
+`HEARTBEAT_FFMPEG` (GIFs), `HEARTBEAT_TEST_SERIAL`.
 
 Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata-retrieval)).
 
@@ -125,21 +124,20 @@ Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata
 
 Paths only; contents never go in Git, chat, issues or CI.
 
-- **Inputs, configs and outputs:** private folders you choose outside every Git
-  checkout and outside synced, shared or agent-app storage: saved Sheet
+- **Inputs, configs and outputs:** choose private folders outside Git
+  checkouts and synced, shared or agent-app storage: saved Sheet
   workbooks, exports, `refresh.json`, `triage-sync.json`, request files,
   `people-links.json`, reach-out decisions and every build folder.
-- **Refresh state:** the run directory holds `private-refresh-receipt.json` and
-  step files; the target holds the published pages.
+- **Refresh state:** run directory for `private-refresh-receipt.json` and step
+  files; target for published pages.
 - **Sheet helper:** `triage-sync-receipts.jsonl` and `heartbeat-edits.jsonl`
   beside its config.
 - **Browser storage:** an edit cache, helper key and view preferences.
 - **In the repository:** `.private/` and `.tmp/` are ignored;
   `.private/contacts/` holds synthetic data only.
 
-`npm run check:private` blocks known private file names and folders from being
-committed. The [data schema](spec/contacts-data-schema.md) lists every saved
-field and file.
+`npm run check:private` blocks commits with known private file names and folders.
+The [data schema](spec/contacts-data-schema.md) lists saved fields and files.
 
 ## Synthetic SQLite foundation
 

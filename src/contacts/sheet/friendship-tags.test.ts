@@ -250,6 +250,8 @@ test('private status drafts write booleans and read back exact cells; legacy fil
     friendshipTagReadback(p, hash(encode(p)), encode({ ...snapshot, retrievedAt }));
   assert.deepEqual(read(initial, old).counts, { applied: 0, pending: 1, conflict: 0 });
   assert.equal(read(initial, set).status, 'applied');
+  assert.equal(read(initial, withStatus(sheet(), ['TRUE'])).christianStatus[0].state, 'conflict',
+    'a formatted value is not native write readback');
   assert.equal(read(initial, oldUnmarked).christianStatus[0].state, 'conflict', 'a changed expected cell needs a new plan');
   assert.equal(read(initial, legacySet).christianStatus[0].state, 'conflict', 'legacy equivalent is not exact readback');
   const cleared = plan(legacySet, row('christian', 'not_christian'), 2);
@@ -265,6 +267,18 @@ test('private status drafts write booleans and read back exact cells; legacy fil
   assert.throws(() => plan(oldUnmarked, row(true, false)), /status changed/i);
   assert.throws(() => plan(old, row(false, 'unknown')), /before\/after values/);
   assert.throws(() => planFriendshipTags(changes(old, [row(false, true)]), encode(old)), /unsupported fields/);
+});
+
+test('formatted Sheet status allows unrelated tag updates but not status writes', () => {
+  const snapshot = withStatus(sheet(), ['TRUE', 'FALSE']);
+  const tagChange: Parameters<typeof changes>[1][number] = { contactId: 'contact-c', before: [], after: ['Fixture tag'] };
+  const plan = planFriendshipTags(changes(snapshot, [tagChange]), encode(snapshot));
+  assert.deepEqual(plan.updates.map(({ contactId, value }) => [contactId, value]),
+    [['contact-c', '["Fixture tag"]']]);
+  assert.equal(plan.christianStatus, undefined);
+  const statusChange = { ...tagChange, contactId: 'contact-a', christianStatus: { before: true, after: false } };
+  assert.throws(() => planFriendshipTags(changes(snapshot, [statusChange], { schemaVersion: 3 }), encode(snapshot)),
+    { code: 'friendship_tags_conflict', message: /Refresh typed Sheet values/ });
 });
 
 test('friendship_tags is optional, strict JSON-array text and never part of Sheet identity evidence', () => {

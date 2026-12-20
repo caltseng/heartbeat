@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from '../core/lib.ts';
 
 interface RefreshRequest {
@@ -13,7 +13,7 @@ interface RefreshRequest {
   kind: 'sheet-dashboard-refresh';
   sheetFile: string;
   migrateLegacyReviews?: boolean;
-  cli: { schemaDigest: string; spreadsheetFlag: 'spreadsheetId'; valuesPath: string[] };
+  cli: { schemaDigest: string; spreadsheetFlag: 'spreadsheetId' };
   tables: { title: string; range: string; fields: string[] }[];
   budget: { maxCalls: number; timeoutMs: number; maxBytes: number };
   saved: Omit<ContactImportOptions, 'input' | 'googlePeopleFile' | 'sheetFile' | 'reviewedSheetFile' | 'output' | 'contactsExportedAt'>;
@@ -22,6 +22,14 @@ interface ExecuteLimits { timeoutMs: number; maxBytes: number }
 type Execute = (args: string[], limits: ExecuteLimits) => Buffer;
 type PublishDashboard = (options: ContactImportOptions) => void;
 const MAX_BYTES = 10 * 1024 * 1024;
+const GRID_FIELDS = ['sheets.properties.title', 'sheets.data.startRow', 'sheets.data.startColumn',
+  'sheets.data.rowData.values.effectiveValue.boolValue', 'sheets.data.rowData.values.effectiveValue.stringValue',
+  'sheets.data.rowData.values.effectiveValue.numberValue', 'sheets.data.rowData.values.effectiveValue.errorValue.type',
+  'sheets.data.rowData.values.formattedValue'];
+const GRID_ERROR_TYPES = new Set(['ERROR_TYPE_UNSPECIFIED', 'ERROR', 'NULL_VALUE', 'DIVIDE_BY_ZERO', 'VALUE',
+  'REF', 'NAME', 'NUM', 'N_A', 'LOADING']);
+export const sheetReadFile = (index: number) =>
+  `get-spreadsheet-${index === 0 ? 'schema' : index}.original.json`;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
   'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile',
   'messagesIdentitiesFile', 'friendshipTagCatalogueFile', 'friendshipTagProposalsFile'];
@@ -43,12 +51,9 @@ function validateRequest(value: RefreshRequest) {
   requireValue(value.schemaVersion === 1 && value.dataClass === 'private' && value.kind === 'sheet-dashboard-refresh' &&
     (value.migrateLegacyReviews === undefined || typeof value.migrateLegacyReviews === 'boolean'), 'Invalid Sheet refresh request.');
   text(value.sheetFile, 'selected saved Sheet');
-  object(value.cli, ['schemaDigest', 'spreadsheetFlag', 'valuesPath'], 'inspected official CLI profile');
-  // gwscli 1.0.6 names the flag --spreadsheetId; it rejects --spreadsheet_id as an unknown flag.
-  requireValue(isDigest(value.cli.schemaDigest) && value.cli.spreadsheetFlag === 'spreadsheetId' &&
-    Array.isArray(value.cli.valuesPath) && value.cli.valuesPath.length >= 1 && value.cli.valuesPath.length <= 4 &&
-    value.cli.valuesPath.every(key => typeof key === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(key) &&
-      !['constructor', 'prototype', '__proto__'].includes(key)), 'Invalid inspected CLI schema/parameter profile.');
+  object(value.cli, ['schemaDigest', 'spreadsheetFlag'], 'inspected official CLI profile');
+  requireValue(isDigest(value.cli.schemaDigest) && value.cli.spreadsheetFlag === 'spreadsheetId',
+    'Pin the inspected get_spreadsheet schema and spreadsheetId flag.');
   object(value.budget, ['maxCalls', 'timeoutMs', 'maxBytes'], 'refresh budget');
   requireValue(Number.isInteger(value.budget.maxCalls) && value.budget.maxCalls >= 2 && value.budget.maxCalls <= 3 &&
     Number.isInteger(value.budget.timeoutMs) && value.budget.timeoutMs >= 1 && value.budget.timeoutMs <= 120000 &&
@@ -76,6 +81,62 @@ function validateRequest(value: RefreshRequest) {
       new Set(table.fields).size === columns, 'Select every field in the bounded rectangle explicitly.');
     return { ...table, columns, rows, qualifiedRange: `'${title.replace(/'/g, "''")}'!${table.range}` };
   });
+}
+
+function gridValues(response: unknown, table: ReturnType<typeof validateRequest>[number]): unknown[][] {
+  const check: (condition: unknown, message: string) => asserts condition = (condition, message) =>
+    requireValue(condition, message, 'sheet_response_invalid');
+  const { fields, columns, rows, title } = table;
+  object(response, ['content'], 'CLI output', check);
+  const { content } = response;
+  object(content, ['sheets'], 'Spreadsheet', check);
+  const { sheets } = content;
+  check(Array.isArray(sheets) && sheets.length === 1, 'Expected exactly one selected Sheet tab.');
+  const sheet: unknown = sheets[0];
+  object(sheet, ['properties', 'data'], 'Sheet tab', check);
+  const { properties, data } = sheet;
+  object(properties, ['title'], 'Sheet tab properties', check);
+  check(properties.title === title && Array.isArray(data) && data.length === 1, 'Returned Sheet tab or grid changed.');
+  const grid: unknown = data[0];
+  object(grid, ['startRow', 'startColumn', 'rowData'], 'Sheet grid', check);
+  const { startRow = 0, startColumn = 0, rowData } = grid;
+  check(startRow === 0 && startColumn === 0 && Array.isArray(rowData) && rowData.length <= rows,
+    'Returned Sheet grid is outside the approved range.');
+  const values = rowData.map((row: unknown, index) => {
+    object(row, ['values'], 'Sheet row', check);
+    const { values: cells = [] } = row;
+    check(Array.isArray(cells) && cells.length <= columns, 'Returned Sheet row is outside the approved range.');
+    const values = cells.map((cell: unknown, column) => {
+      object(cell, ['effectiveValue', 'formattedValue'], 'Sheet cell', check);
+      const { effectiveValue, formattedValue } = cell;
+      check(formattedValue === undefined || typeof formattedValue === 'string', 'Invalid formatted Sheet cell.');
+      if (effectiveValue === undefined) {
+        check(!formattedValue, 'A populated Sheet cell is missing its effective value.');
+        return '';
+      }
+      object(effectiveValue, ['boolValue', 'stringValue', 'numberValue', 'errorValue'], 'Effective Sheet cell', check);
+      check(Object.keys(effectiveValue).length === 1, 'Expected one effective Sheet cell value.');
+      const status = index > 0 && fields[column] === CHRISTIAN_STATUS_COLUMN;
+      if (typeof effectiveValue.boolValue === 'boolean')
+        return status ? effectiveValue.boolValue : formattedValue ?? (effectiveValue.boolValue ? 'TRUE' : 'FALSE');
+      if (typeof effectiveValue.stringValue === 'string')
+        return status ? effectiveValue.stringValue : formattedValue ?? effectiveValue.stringValue;
+      if (typeof effectiveValue.numberValue === 'number' && Number.isFinite(effectiveValue.numberValue))
+        return status ? effectiveValue.numberValue : formattedValue ?? effectiveValue.numberValue;
+      object(effectiveValue.errorValue, ['type'], 'Effective Sheet error', check);
+      check(index > 0 && !status && typeof effectiveValue.errorValue.type === 'string' &&
+        GRID_ERROR_TYPES.has(effectiveValue.errorValue.type) &&
+        typeof formattedValue === 'string' && formattedValue.length > 0, 'Unsupported effective Sheet cell value.');
+      return formattedValue;
+    });
+    while (values.at(-1) === '') values.pop();
+    return values;
+  });
+  // Grid data can contain trailing empty rows/cells. Match the old value read's trimming without dropping false.
+  while (values.at(-1)?.length === 0) values.pop();
+  check(values.length > 0 && values.length < rows && JSON.stringify(values[0]) === JSON.stringify(fields),
+    'Returned fields/range changed or reached its row limit; no dashboard was published.');
+  return values;
 }
 
 export function readSheetRefreshRequest(requestFile: string) {
@@ -114,39 +175,31 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
   const execute = dependencies.execute ?? executeGwscli, now = dependencies.now ?? (() => new Date().toISOString());
   const startedAt = now(), receipts: { file: string; digest: string; startedAt: string; completedAt: string; bytes: number }[] = [];
   let calls = 0, remainingBytes = request.budget.maxBytes, committed = false;
-  const read = (args: string[], file: string) => {
+  const read = <T>(args: string[], file: string, validate: (bytes: Buffer) => T): T => {
     requireValue(calls < request.budget.maxCalls && remainingBytes > 0, 'Refresh budget exhausted.', 'sheet_budget_exhausted');
     calls++;
     const began = now(), bytes = execute(args, { timeoutMs: request.budget.timeoutMs, maxBytes: remainingBytes });
     requireValue(Buffer.isBuffer(bytes) && bytes.length <= remainingBytes, 'Refresh byte budget exceeded.', 'sheet_budget_exhausted');
     remainingBytes -= bytes.length;
+    const completedAt = now(), result = validate(bytes);
     fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
-    receipts.push({ file, digest: hash(bytes), startedAt: began, completedAt: now(), bytes: bytes.length });
-    return bytes;
+    receipts.push({ file, digest: hash(bytes), startedAt: began, completedAt, bytes: bytes.length });
+    return result;
   };
   try {
     const savedOptions = { ...request.saved, output: build };
     // Validate all selected saved inputs and reviews before accessing the selected source.
     loadContactImport({ ...savedOptions, sheetFile: request.sheetFile });
-    const schema = read(['sheets', 'get_values', '--schema'], 'get-values-schema.original.json');
-    requireValue(hash(schema) === request.cli.schemaDigest, 'Installed CLI schema changed; inspect it before source access.', 'sheet_schema_changed');
-    const schemaValue = decodeJSON(schema, 'CLI schema');
-    requireValue(schemaValue !== null && typeof schemaValue === 'object' && !Array.isArray(schemaValue),
-      'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
+    read(['sheets', 'get_spreadsheet', '--schema'], sheetReadFile(0), schema => {
+      requireValue(hash(schema) === request.cli.schemaDigest, 'Installed CLI schema changed; inspect it before source access.', 'sheet_schema_changed');
+      const schemaValue = decodeJSON(schema, 'CLI schema');
+      requireValue(schemaValue !== null && typeof schemaValue === 'object' && !Array.isArray(schemaValue),
+        'Expected an inspected JSON CLI schema.', 'sheet_schema_changed');
+    });
     for (const [index, table] of tables.entries()) {
-      const raw = read(['sheets', 'get_values', `--spreadsheetId=${original.sheet.spreadsheetId}`,
-        `--range=${table.qualifiedRange}`], `get-values-${index + 1}.original.json`);
-      let values = decodeJSON(raw, 'CLI output');
-      for (const key of request.cli.valuesPath) {
-        requireValue(values !== null && typeof values === 'object' && Object.hasOwn(values, key),
-          'CLI output does not match the inspected values path.', 'sheet_response_invalid');
-        values = values[key];
-      }
-      requireValue(Array.isArray(values) && values.length > 0 && values.length < table.rows &&
-        values.every(row => Array.isArray(row) && row.length <= table.columns &&
-          row.every(cell => cell === null || ['string', 'number', 'boolean'].includes(typeof cell))) &&
-        JSON.stringify(values[0]) === JSON.stringify(table.fields),
-      'Returned fields/range changed or reached its row limit; no dashboard was published.', 'sheet_response_invalid');
+      const values = read(['sheets', 'get_spreadsheet', `--spreadsheetId=${original.sheet.spreadsheetId}`,
+        `--ranges=${table.qualifiedRange}`, '--includeGridData', ...GRID_FIELDS.map(field => `--fields=${field}`)],
+      sheetReadFile(index + 1), raw => gridValues(decodeJSON(raw, 'CLI output'), table));
       workbook.tabs.find((tab: Tab) => tab.title === table.title).values = values;
     }
     const verifiedAt = now();
