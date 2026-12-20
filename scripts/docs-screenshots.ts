@@ -124,7 +124,7 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
 
 const BROWSER_TIMEOUT = 10_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
-  data?: string; exceptionDetails?: unknown; result?: { value: unknown };
+  data?: string; exceptionDetails?: unknown; result?: { value: unknown }; root?: { nodeId: number }; nodeId?: number;
   currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } } };
 type Message = { id?: number; sessionId?: string; method?: string; result?: Reply; error?: unknown;
   params?: { loaderId: string; name: string } };
@@ -220,7 +220,7 @@ export class Browser {
 
 // Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
 type Shot = { page: string; width: number; height: number; script?: string; beforeLoad?: string;
-  clips: { file: string; from?: string; to?: string }[] };
+  clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -260,6 +260,7 @@ async function capture(shots: Shot[], output: string) {
           returnByValue: true }, sessionId);
         if (result.exceptionDetails) throw new Error(`${shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
       }
+      if (shot.checkControls) await checkReviewControls(browser, sessionId);
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
         const clip = region.to ? await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
@@ -277,6 +278,36 @@ async function capture(shots: Shot[], output: string) {
       await browser.send('Target.closeTarget', { targetId });
     }
   });
+}
+
+async function checkReviewControls(browser: Browser, sessionId: string) {
+  const send = (method: string, params: Record<string, unknown> = {}) => browser.send(method, params, sessionId);
+  const selector = '.link-row:has([data-confirm]:not(:disabled)) [data-confirm]:not(:disabled)';
+  const read = async (expression: string) => {
+    const result = await send('Runtime.evaluate', { expression, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(`Review controls: ${JSON.stringify(result.exceptionDetails)}`);
+    return result.result.value;
+  };
+  const confirm = `document.querySelector(${json(selector)})`;
+  await read(`${confirm}.focus()`);
+  for (const type of ['rawKeyDown', 'keyUp'])
+    await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+  if (!await read(`document.activeElement===${confirm}.parentElement.querySelector('[data-reject]')&&
+    getComputedStyle(document.activeElement).outlineWidth==='2px'`))
+    throw new Error('Review keyboard tab did not reach the rejection control with a visible focus ring');
+  await send('DOM.enable');
+  await send('CSS.enable');
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
+  const color = () => read(`getComputedStyle(${confirm}).backgroundColor`);
+  const base = await color();
+  for (const pseudo of ['hover', 'active']) {
+    await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [pseudo] });
+    await new Promise(resolve => setTimeout(resolve, 160));
+    if (await color() === base) throw new Error(`Review confirmation has no visible ${pseudo} state`);
+  }
+  await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] });
+  await read('document.activeElement.blur()');
 }
 
 // Runs `use` in a headless browser with a throwaway profile, then checks shutdown and removes the profile.
@@ -433,7 +464,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
     const data = change(JSON.parse(html.match(reviewData)[2]));
     const count = pendingLinkSuggestions(data).suggested;
-    return save(name, html.replace(reviewData, (_, opening) => `${opening}${json(data)}</script>`)
+    return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
   };
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
@@ -444,13 +475,22 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     if (!candidate) throw new Error('Missing fictional exact-match fixture');
     // An unlinked conversation and a directory entry with no saved address to contradict the name.
     const contact = data.contacts.length, name = 'Avery Dorian', initials = 'AD';
-    const exact = { ...data, contacts: [...data.contacts, { ...data.contacts[original], id: 'c-avery',
+    const exact: LinkPeopleData = { ...data, contacts: [...data.contacts, { ...data.contacts[original], id: 'c-avery',
       key: 'example-avery-contact', name, initials, addresses: [], normalized: [], businessTag: 'example-avery' }],
       boundFacts: [...data.boundFacts, []], boundObserved: [...data.boundObserved, []], boundPrevious: [...data.boundPrevious, []],
       rows: [{ ...candidate, label: name, initials, nameMissing: undefined, warnings: [],
         choices: [{ contact, evidence: ['Same normalized name'], warnings: [], blocked: false }], bulkTarget: contact }] };
     if (exactLinkBatch(exact, []).length !== 1) throw new Error('Fictional exact match is not eligible for bulk confirmation');
     return exact;
+  });
+  const reviewNamesakes = reviewWith('polish-review-namesakes', data => {
+    const original = data.contacts.findIndex(candidate => candidate.id === 'c-elena');
+    const contact: LinkPeopleData['contacts'][number] = {
+      ...data.contacts[original], photo: undefined, addresses: [], normalized: []
+    };
+    return { ...data, contacts: [...data.contacts.map((entry, i) => i === original ? contact : entry),
+      { ...contact, id: 'c-elena-example', key: 'example-elena', businessTag: 'example-elena' }],
+      boundFacts: [...data.boundFacts, []], boundObserved: [...data.boundObserved, []], boundPrevious: [...data.boundPrevious, []] };
   });
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
@@ -468,6 +508,13 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const reviewStore = save('polish-store-review-empty', storePages['link-people.html']);
   const sourcesStore = save('polish-store-source-imports', storePages['sources.html']);
   const choose = 'const row=document.querySelector(".link-row:has([data-confirm]:not(:disabled))");if(!row)throw Error("Missing review suggestion");';
+  const hideDraft = choose + `const data=JSON.parse(document.getElementById('link-people-data').textContent);
+    row.querySelector('[data-confirm]:not(:disabled)').click();
+    const tag=data.rows.find(item=>item.id===row.id).businessTag;
+    if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not exclude a fictional draft");
+    document.dispatchEvent(new Event('heartbeat-chart-identities'));
+    const hidden=document.getElementById('link-hidden-drafts');
+    if(hidden.hidden||!hidden.textContent.startsWith('1 draft is hidden'))throw Error("Missing hidden manual draft");`;
   const js = (body: string) => `(()=>{${body}})()`;
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
@@ -495,15 +542,26 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `if(!row.textContent.includes('Chidi Okafor')||row.querySelector('input[type=search]'))throw Error("Fixed pair should not offer directory search");
       row.scrollIntoView({block:"nearest"});` },
     { page: review, name: 'review-saved', script: choose + 'row.querySelector("[data-confirm]:not(:disabled)").click();' },
+    { page: review, name: 'review-hidden-draft', script: hideDraft + 'window.scrollTo(0,0);' },
+    { page: review, name: 'review-partial-export', script: hideDraft +
+      `const other=document.querySelector('.link-row [data-confirm=c-elena]:not(:disabled)');
+      if(!other)throw Error("Missing the second fictional draft");
+      other.click();
+      HTMLAnchorElement.prototype.click=function(){};
+      document.getElementById('link-export').click();
+      if(!document.getElementById('link-status').textContent.includes('1 hidden draft was left out.'))throw Error("Missing export disclosure");
+      window.scrollTo(0,0);` },
     { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' +
       'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +
       'throw Error("The separated pair should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
       click('#link-skipped summary') + 'window.scrollTo(0,0);' },
-    { page: review, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +
+    { page: reviewNamesakes, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +
       'if(!row)throw Error("Missing searchable pair");row.querySelector("details").open=true;' +
       'row.querySelector("input").value="Elena";row.querySelector("input").dispatchEvent(new Event("input"));' +
-      'if(row.querySelector("details [role=status]").textContent!=="1 matching contact.")throw Error("Missing single search result");' +
+      `const detail=row.querySelector('details'),matches=detail.querySelectorAll('li.link-side');
+      if(matches.length!==2||!matches[0].textContent.includes('Contact ID: c-elena')||
+        !matches[1].textContent.includes('Contact ID: c-elena-example'))throw Error("Missing distinguishable namesakes");` +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
     { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
       `if(document.getElementById('link-confirm-exact').disabled)throw Error("Missing exact match");` },
@@ -514,7 +572,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
       if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not save the fictional business exclusion");
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
-      if(!document.getElementById('link-status').textContent.startsWith('1 saved decision. 1 draft is hidden') ||
+      if(document.getElementById('link-status').textContent!=='1 saved decision.' ||
+        document.getElementById('link-hidden-drafts').hidden ||
         document.getElementById('link-undo-note').hidden ||
         !document.getElementById('link-undo-all').disabled)throw Error("Missing blocked undo state");` },
     { page: review, name: 'review-group', script: choose + group('row.id') +
@@ -529,11 +588,32 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,
       script: 'if(!document.getElementById("link-error"))throw Error("Missing error state");' }
   ];
-  return shots.flatMap(({ page, name, script, beforeLoad }) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+  const narrow = [
+    { page: sources, name: 'sources-mobile-menu', script: click('.app-menu') +
+      `const current=document.querySelector('#app-nav [aria-current=page]');
+      if(current.textContent.trim()!=='Sources'||current.querySelector('.ui-attention').hidden||
+        document.querySelector('.app-menu').getAttribute('aria-expanded')!=='true')throw Error("Missing Sources in mobile navigation");` },
+    { page: review, name: 'review-mobile-details', script: click('.app-mobile-search') +
+      `const input=document.getElementById('app-query');input.value='Elena';input.dispatchEvent(new Event('input'));
+      document.querySelector('#app-results button').click();
+      const sheet=document.getElementById('app-mobile-details'),close=sheet.querySelector('[data-close]');
+      if(!sheet.open||document.activeElement!==close||!close.title||!close.getAttribute('aria-label'))
+        throw Error("Mobile detail sheet did not open and focus its named close control");` }
+  ];
+  const shotAt = ({ page, name, script, beforeLoad }: typeof shots[number], width: number, height: number): Shot => ({
     page, width, height, beforeLoad: `localStorage.clear();\n${beforeLoad ?? ''}`,
-    script: js(`${script}if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");`),
-    clips: [{ file: `${name}-${width}x${height}.png` }]
-  })));
+    script: js(`${script}
+      if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");
+      if(innerWidth===390)for(const control of document.querySelectorAll(
+        'main :is(button,input,summary),.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
+        const box=control.getBoundingClientRect();
+        if(box.width&&(box.width<44||box.height<44))throw Error("Small touch target: "+(control.id||control.textContent));
+      }`),
+    clips: [{ file: `${name}-${width}x${height}.png` }],
+    checkControls: name === 'review-comparison' && width === 1440
+  });
+  return [...shots.flatMap(shot => [shotAt(shot, 1440, 900), shotAt(shot, 390, 844)]),
+    ...narrow.map(shot => shotAt(shot, 390, 844))];
 }
 
 export async function main() {

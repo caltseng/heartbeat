@@ -13,6 +13,7 @@ contacts. Recent one-to-one activity comes first.
 
 Drafts stay in this browser and never edit the Sheet. Use **Show all people**
 to undo saved decisions. Restore excluded people or contacts before undoing a batch.
+Drafts hidden by an exclusion stay in this browser and are left out of the export.
 
 ## Same person or not
 

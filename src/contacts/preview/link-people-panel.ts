@@ -24,6 +24,7 @@ function linkPeoplePanel(data: LinkPeopleData) {
 <button class="ui-button" type="button" id="link-export" disabled>Export reviewed links</button></div></div>
 <p id="link-group-scope" class="muted" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo saved decisions.</p>
 <p id="link-status" class="muted" role="status">Loading saved review…</p>
+<p id="link-hidden-drafts" class="muted" hidden></p>
 <details class="link-disclosure" id="link-exact-preview" hidden><summary>Preview exact matches</summary>
 <p id="link-exact-count"></p><ul id="link-exact-list"></ul>
 <div class="link-actions"><button class="ui-button ui-primary" type="button" id="link-confirm-exact" disabled>Confirm all exact matches</button>
@@ -43,11 +44,11 @@ const LINK_PEOPLE_STYLE = `
 .link-toolbar,.link-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .link-toolbar{justify-content:space-between;gap:var(--space-3)}
 .link-toolbar h2{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-heading);margin:0}
-.link-toolbar h2 .ui-icon{color:var(--muted)}.link-toolbar p,#link-status{margin:var(--space-1) 0 0}
+.link-toolbar h2 .ui-icon{color:var(--muted)}.link-toolbar p,#link-status,#link-hidden-drafts{margin:var(--space-1) 0 0}
 #link-group-scope,#link-undo-note{margin:var(--space-2) 0 0}
 #link-group-scope a{display:inline-flex;align-items:center;min-height:var(--control)}
-.link-tools:has(#link-exact-preview:not([hidden])) #link-status{margin-bottom:var(--space-2)}
 .link-disclosure{margin:0}.link-disclosure>summary{color:var(--accent);min-height:var(--control);align-content:center}
+#link-exact-preview{margin-top:var(--space-2)}
 .link-disclosure>summary:hover,.link-disclosure>summary:active{background:var(--sunken)}
 .link-rows{display:grid;gap:var(--space-grid)}.link-rows>.link-row{margin:0}
 .link-row:target,.link-row:focus{outline:2px solid var(--accent);outline-offset:2px}
@@ -82,12 +83,17 @@ const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
 const data=JSON.parse(document.getElementById('link-people-data').textContent);
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
+const hiddenDrafts=document.getElementById('link-hidden-drafts');
 const undo=document.getElementById('link-undo'),download=document.getElementById('link-export');
 const bulk=document.getElementById('link-confirm-exact'),undoBulk=document.getElementById('link-undo-all');
 const skippedPanel=document.getElementById('link-skipped'),skippedList=document.getElementById('link-skipped-list');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
+const nameKey=name=>name.toLocaleLowerCase(),nameCounts=new Map();
+for(const contact of data.contacts){
+  const key=nameKey(contact.name);nameCounts.set(key,(nameCounts.get(key)??0)+1);
+}
 const baseline=data.rejections;
 let saved=null,stored=[],decisions=[],canSave=true,loadedChoices;
 const skipped=new Map();
@@ -105,6 +111,7 @@ const preferences=window.heartbeatChartPreferences;
 const business=(edits,item)=>!edits||preferences.businessState(edits,item.businessTag,null).active;
 function readChoices(){try{return preferences.read();}catch{return null;}}
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
+const exportable=edits=>decisions.filter(d=>eligible(edits,d));
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
 const exactBatch=(edits,pending=stored)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
@@ -172,9 +179,8 @@ function load(edits){
     }
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
-    const count=stored.length,hidden=count-decisions.length;
+    const count=stored.length;
     status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
-    if(hidden)status.textContent+=' '+hidden+' '+(hidden===1?'draft is':'drafts are')+' hidden because the match is no longer eligible.';
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
 function save(next,persisted,message,focus){
@@ -214,6 +220,7 @@ function option(row,i){
   item.className='link-side';
   item.append(personHeading(contact.name,'Saved in Google Sheets',contact.initials,contact.photo));
   item.append(el('small',contact.addresses.length?contact.addresses.join(' · '):'No saved email or phone'));
+  if(nameCounts.get(nameKey(contact.name))>1)item.append(el('small','Contact ID: '+contact.id));
   if(!row.confirmedMatch){
     const evidence=el('p',choice.evidence.map(evidenceCopy).join(' · ')||'No saved evidence for this match.');
     evidence.className='link-evidence';item.append(evidence);
@@ -262,7 +269,11 @@ function render(edits=readChoices()){
   undo.disabled=!lastSkipped(edits)&&(!canUndo()||!lastReady);
   undoBulk.disabled=!canUndo()||!bulkReady;
   document.getElementById('link-undo-note').hidden=!canUndo()||latest===undefined||bulkReady;
-  download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
+  const availableCount=exportable(edits).length,hiddenCount=stored.length-availableCount;
+  download.disabled=!canSave||!availableCount;
+  hiddenDrafts.hidden=!canSave||!edits||!hiddenCount;
+  hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'draft is':'drafts are')+
+    ' hidden and won’t be exported. Restore excluded people or contacts to review them again.';
   const batch=shownBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length&&latest===undefined;
@@ -383,14 +394,16 @@ undo.onclick=()=>{
   else render();
 };
 download.onclick=()=>{
-  const edits=readChoices(),working=decisions.filter(d=>eligible(edits,d));
+  const edits=readChoices(),working=exportable(edits);
   if(!canSave||!working.length){render();return;}
   try{
     const file=linkPeopleFile(data,working,new Date().toISOString(),memberRef);
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
-    status.textContent='Links exported. Rebuild with the downloaded file to apply them.';
+    const omitted=stored.length-working.length;
+    status.textContent='Links exported. Rebuild with the downloaded file to apply them.'+
+      (omitted?' '+omitted+' '+(omitted===1?'hidden draft was':'hidden drafts were')+' left out.':'');
   }catch(error){status.textContent='Could not export links: '+error.message;}
 };
 function refresh(){

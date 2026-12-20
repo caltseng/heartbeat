@@ -77,7 +77,7 @@ test('combined saves show every constituent retrieval, not one newest time for a
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
   assert.match(card, /<summary>Technical details<\/summary>[^]*?<ul class="lineage">/);
   assert.ok(combined.retrievals);
-  const unavailable = { label: 'Unavailable batch', retrievedAt: null };
+  const unavailable: FreshnessSource['retrievals'][number] = { label: 'Unavailable batch', retrievedAt: null };
   assert.deepEqual(sourceProvenance({ ...combined, retrievals: [...combined.retrievals, { ...unavailable, usable: false }] })
     .retrievals, [...combined.retrievals, unavailable]);
 });
@@ -197,7 +197,9 @@ test('unavailable store imports stay in the details but do not count toward save
     history: null, sourceDigest: hash('synthetic availability'), peopleTab: 'Fixture people'
   };
   const recent = { id: 'recent-import', platform: 'messenger' as const, retrievedAt: built, status: 'partial' };
-  const unavailable = { id: 'unavailable-import', platform: 'messenger' as const, retrievedAt: null, status: 'unsupported' };
+  const unavailable: DashboardProjection['sources'][number] = {
+    id: 'unavailable-import', platform: 'messenger', retrievedAt: null, status: 'unsupported'
+  };
   const card = (sources: DashboardProjection['sources']) => renderStoreDashboard('synthetic', { ...projection, sources })
     ['sources.html'].match(/<article[^>]*id="source-messenger"[^]*?<\/article>/)[0];
   const mixed = card([recent, unavailable]);
