@@ -1042,20 +1042,20 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
 
 const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
-function denseGroupConnections() {
+function syntheticGroupConnections(dense = true) {
   const owner = { name: 'Example Owner', id: '100001' };
   const records: MuseRecency['records'] = [];
-  ['30', '26', '20', '09'].forEach((day, ring) => {
+  (dense ? ['30', '26', '20', '09'] : ['30']).forEach((day, ring) => {
     const reportedLatestSentAt = `2026-11-${day}T12:00:00Z`;
     const people = PEOPLE.slice(0, 12).map(([, name], i) => ({
       name: `${name.split(' ')[0]} ${['Brook', 'Hill', 'Forest', 'Vale'][ring]}`,
       id: String(200000 + ring * 12 + i)
     }));
-    people.forEach(person => records.push({
+    (dense ? people : people.slice(0, 2)).forEach(person => records.push({
       chatType: 'one_to_one', reportedChatId: `direct-${person.id}`, reportedLatestSentAt,
       nativeEvidenceVerified: false, participants: [owner, person]
     }));
-    for (let i = 0; i < 4; i++) records.push({
+    for (let i = 0; i < (dense ? 4 : 1); i++) records.push({
       chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
       groupName: ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
         : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
@@ -1093,7 +1093,7 @@ export async function main() {
     const checkConnections = `(() => {
       const warning = document.getElementById('connections-error');
       if (!warning?.hidden) throw new Error(warning?.textContent ?? 'Connections chart is missing.');
-      const controls = [...document.querySelectorAll('.gn-grid .gn-controls button')];
+      const controls = [...document.querySelectorAll('#connections-map .gn-controls button')];
       const counts = [...document.querySelectorAll('[data-platform-filter]')];
       if (!document.querySelector('.gn-map [data-network-node]') ||
         controls.length !== 3 || !controls.every(button => button.title && button.querySelector('svg')) ||
@@ -1105,7 +1105,8 @@ export async function main() {
     if (polish) {
       const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', '2026-01-15T12:00:00Z');
       fs.writeFileSync(preview('connections-empty.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).connections);
-      fs.writeFileSync(preview('connections-dense.html'), denseGroupConnections());
+      fs.writeFileSync(preview('connections-dense.html'), syntheticGroupConnections());
+      fs.writeFileSync(preview('connections-long-name.html'), syntheticGroupConnections(false));
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -1176,6 +1177,9 @@ export async function main() {
         }`);
       const denseChart = (zoom: 'fit' | 'out' | 'in') => interact(`
         const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
+        if ($('.gn-controls').getBoundingClientRect().bottom > map.getBoundingClientRect().top) {
+          throw new Error('Zoom controls must not cover chart marks or pills');
+        }
         const drawnGroups = data.groups.filter(node => map.querySelector('[data-network-node="' + node.id + '"]'));
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
@@ -1207,6 +1211,14 @@ export async function main() {
         const after = shape.getBoundingClientRect().width;
         if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
       `);
+      const longGroupName = interact(`
+        const caption = [...document.querySelectorAll('#connections-map .gn-caption:not([hidden])>span')]
+          .find(el => el.textContent === ${json(DENSE_GROUP_NAME)});
+        if (!caption || caption.scrollWidth <= caption.clientWidth ||
+          getComputedStyle(caption).textOverflow !== 'ellipsis') {
+          throw new Error('Expected a visible single-line ellipsis for the long group name');
+        }
+      `);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
@@ -1219,6 +1231,7 @@ export async function main() {
           shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
+          shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),

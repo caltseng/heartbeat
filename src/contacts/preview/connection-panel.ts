@@ -568,7 +568,6 @@ selection=id;paint();},(groupId,id)=>{
 graph.select({kind:'node',id:groupId});member=id;paint();
 });
 const controls=host.querySelector('.gn-controls');
-host.querySelector('.gn-grid').append(controls);
 host.querySelector('.gn-info>.gn-chooser')?.remove();
 host.querySelector('.gn-band-key')?.remove();
 [...controls.querySelectorAll('button')].forEach((button,i)=>{
@@ -801,7 +800,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-grid>div:has(>.gn-band-overflow){position:relative}
-#connections-map .gn-controls{position:absolute;top:8px;right:8px;z-index:2;gap:4px}
+#connections-map .gn-controls{justify-content:flex-end;gap:4px}
 #connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
 #connections-map .gn-caption:not(.gn-caption-band)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
 #connections-map :is(.gn-caption>span,.gn-band-overflow li){overflow-wrap:normal}
@@ -891,7 +890,6 @@ a.connection-quiet{display:inline-flex;align-items:center}
 .graph-search{flex-basis:100%;max-width:none}
 .graph-tools{position:relative;z-index:3}.graph-filters{position:static}
 .graph-filters-menu{inset-inline:0;top:100%;max-width:100%}
-#connections-map .gn-controls{right:6px;top:6px}
 }
 .graph-map-area{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space-2)}
 #connection-group-details{grid-row:1;justify-self:start;min-width:0;max-width:100%}

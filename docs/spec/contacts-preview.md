@@ -137,7 +137,7 @@ contact. No name joins or content.
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
 **Connections**: one date and **Sources** link. Toolbar: search,
-source counts, **Filters**, shown count. Camera controls overlay the chart.
+source counts, **Filters**, shown count. Camera controls sit above the chart so they do not cover nodes or labels.
 
 Use named, tooltipped icon buttons for zoom, fit, close, edit, delete, snooze,
 more, and contact methods. Label primary actions and actions without clear icons.
