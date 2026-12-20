@@ -74,7 +74,8 @@ function triageGroups(snapshot: ContactSnapshot, graph: ConnectionModel, catalog
       if (id === undefined) continue;
       collection?.ids.add(id);
       const chats = chatsByContact.get(id) ?? new Set<string>();
-      chats.add(chat.id); chatsByContact.set(id, chats);
+      // Same-named chats on one platform list once, so they also count once.
+      chats.add(named ? key : chat.id); chatsByContact.set(id, chats);
       const refs = byContact.get(id) ?? [];
       if (!named || refs.length >= SHARED_CHATS_SHOWN) continue;
       let ref = titleIndex.get(key);
