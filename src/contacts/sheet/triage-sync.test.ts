@@ -97,6 +97,30 @@ const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ sch
   lastEditedAt: null as string | null, changes, ...extra });
 const ada = { contactId: 'contact-a', before: [] as string[], after: ['Work'], christianStatus: { before: false, after: true } };
 
+test('guarded backfill checks its tag basis at preflight and after approval', async () => {
+  const tags = ['Fixture tag'];
+  const backfill = { contactId: 'contact-a', before: tags, after: tags,
+    christianStatus: { before: false, after: true, onlyIfBlank: true, expectedTags: tags } };
+  const stale = fakeSheet();
+  const [skipped] = await stale.helper.sync(body([backfill]));
+  assert.equal(skipped.state, 'conflict');
+  assert.equal(stale.writes.length, 0);
+
+  const pending: ReturnType<typeof fakeSheet> = fakeSheet({ approval: async () => {
+    pending.values[1][TAGS] = '["Other tag"]';
+    return 'allow';
+  } });
+  pending.values[1][TAGS] = JSON.stringify(tags);
+  const [changed] = await pending.helper.sync(body([backfill]));
+  assert.equal(changed.state, 'conflict');
+  assert.equal(changed.requiresReview, true);
+  assert.equal(pending.receipts[0].kind, 'triage-sync-write');
+  const [recovered] = await pending.helper.sync(body([{ ...backfill, verifyOnly: true }]));
+  assert.equal(recovered.state, 'conflict');
+  assert.equal(recovered.requiresReview, true);
+  assert.equal(pending.writes.length, 1);
+});
+
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
   const sheet = fakeSheet();
   const [result] = await sheet.helper.sync(body([ada]));

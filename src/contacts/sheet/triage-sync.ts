@@ -46,6 +46,11 @@ interface Change { contactId: string; before: string[]; after: string[]; inherit
   christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
   notBusiness?: true; verifyOnly?: true }
 
+function hasDefaultBasis(change: Change, tags: string[]): boolean {
+  const expected = change.christianStatus?.expectedTags;
+  return !expected || sameTags(tags, sameTags(change.before, change.after) ? expected : change.after);
+}
+
 const cliEnv = () => ({ ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' });
 
 function executeGwscli(executable: string, args: string[], limits: { timeoutMs: number; maxBytes: number }): Buffer {
@@ -337,7 +342,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         const tags = !sameTags(change.before, change.after), faith = change.christianStatus;
         const current = currentOf(row);
         const tagsKnown = tags && row.tagsNative, faithKnown = faith && current.christianStatusNative;
-        if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
+        if (!hasDefaultBasis(change, row.tags)) {
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current,
+            message: 'The Sheet tags no longer match the Christian default draft. Check the Sheet and helper receipt.' });
+        } else if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
           results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
             current: { ...(tagsKnown ? { tags: row.tags } : {}),
               ...(faithKnown ? { christianStatus: current.christianStatus, christianStatusNative: true } : {}) },
@@ -357,6 +365,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // Parts the Sheet already shows (for example after an earlier partial write) are dropped, never rewritten.
       const c: Change = { ...change };
       if (row.tagsNative && sameTags(row.tags, c.after)) { c.before = c.after; delete c.inheritedAfter; }
+      if (sameTags(change.before, change.after) && !hasDefaultBasis(change, row.tags)) {
+        results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true,
+          current: currentOf(row), message: 'The Sheet tags no longer match the Christian default draft.' });
+        continue;
+      }
       if (c.christianStatus && row.status === c.christianStatus.after) delete c.christianStatus;
       if (sameTags(c.before, c.after) && !c.christianStatus) {
         results.set(c.contactId, { contactId: c.contactId, state: 'saved', observedAt, message: 'Saved to Sheet.' });
@@ -463,6 +476,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         row.tagsNative && sameTags(row.tags, original.after)) &&
         (!original.christianStatus || row.status === original.christianStatus.after);
       const requiresReview = moved.has(c.contactId) || !row || !list.length ||
+        !hasDefaultBasis(original, row.tags) ||
         !applied && list.includes('applied');
       results.set(c.contactId, requiresReview || list.includes('conflict') || applied && !matches ?
         { contactId: c.contactId, state: 'conflict', ...(requiresReview ? { requiresReview: true as const } : {}),

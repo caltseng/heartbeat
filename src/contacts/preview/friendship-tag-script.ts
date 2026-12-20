@@ -599,11 +599,12 @@ undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,pr
 function saveCard(id,options){
 if(waitForReadback(id))return false;
 if(!persistDraft(id,options))return false;
-if(pendingUndo.has(id)){const {before,previous,reviewBefore,declining}=pendingUndo.get(id);pendingUndo.delete(id);
+if(pendingUndo.has(id)){const {before,previous,reviewBefore,declining}=pendingUndo.get(id);
 if(declining){
 declinedDefault.add(id);
 try{localStorage.setItem(declineKey(id),'1');}
-catch{status('Christian status was left unchecked, but the choice could not be remembered for future backfills.');}}
+catch{unsaved.add(id);status('Could not save the unchecked choice. Check browser storage and retry before choosing Done.');return false;}}
+pendingUndo.delete(id);
 recordDraftUndo(id,before,previous,reviewBefore,declining);}
 return true;
 }

@@ -138,7 +138,18 @@ checks.uncheck=!faith(a).checked&&row('Draft',a).tags.join()==='Child X';
 $('tag-faith-backfill').click();
 checks.explicitChoice=!row('Faith',b);
 checks.backfill=faith(c).checked&&win.heartbeatTriageSyncBridge.pending(10)===null;
+const setItem=win.Storage.prototype.setItem;
+win.Storage.prototype.setItem=function(name,value){
+if(name.startsWith('heartbeat.friendshipTagFaithDeclined.v1:'))throw new win.DOMException('Fixture quota failure','QuotaExceededError');
+return setItem.call(this,name,value);};
 faith(c).click();
+checks.clearFailure=!!card(c).querySelector('[data-role="retry"]')&&
+  $('tag-status').textContent.includes('Could not save the unchecked choice');
+card(c).querySelector('[data-role="done"]').click();
+checks.clearCannotFinalize=!!card(c).querySelector('[data-role="retry"]')&&win.heartbeatTriageSyncBridge.pending(10)===null;
+win.Storage.prototype.setItem=setItem;
+card(c).querySelector('[data-role="retry"]').click();
+checks.clearRetried=!card(c).querySelector('[data-role="retry"]')&&row('FaithDeclined',c)===1;
 $('tag-faith-backfill').click();
 checks.oneTime=!row('Faith',c);
 $('tag-draft-retirements').click();
@@ -149,7 +160,7 @@ card(c).querySelector('[data-role="done"]').click();
 const queued=win.heartbeatTriageSyncBridge.pending(10)?.body.changes;
 checks.onlyReviewedQueued=queued?.length===1&&queued[0].contactId===c&&
   queued[0].after.join()==='Target X,Note X,Child X'&&!queued[0].christianStatus;
-document.body.textContent=JSON.stringify(checks);
+finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
 `);
