@@ -558,20 +558,20 @@ function tagPolishShots(page: string): Shot[] {
           throw new Error('Tag group did not open the group editor on Tag.');
         }
       };
-      const returned = async step => {
+      const returned = async (step, immediate) => {
         await new Promise(resolve => setTimeout(resolve, 100));
-        if (dialog.open || document.activeElement !== link || !panel.isConnected || panel.closest('[hidden]')) {
+        if (!immediate || dialog.open || document.activeElement !== link || !panel.isConnected || panel.closest('[hidden]')) {
           throw new Error('Focus did not return to Tag group after ' + step + '.');
         }
       };
       start();
       $('tag-group-cancel').click();
-      await returned('cancelling');
+      await returned('cancelling', document.activeElement === link);
       start();
       $('tag-group-choices').querySelector('button').click();
       if ($('tag-group-apply').disabled) throw new Error('Missing eligible members in the fictional group review.');
       $('tag-group-apply').click();
-      await returned('applying');
+      await returned('applying', document.activeElement === link);
     `],
     ['tag-sheet-checking', `
       $('tag-sheet-saving').open = true;

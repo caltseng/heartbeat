@@ -3026,8 +3026,11 @@ frame.onload=async()=>{
    const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
    doc.activeElement.dispatchEvent(escape);
    checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
-   dialog.close();await settle();
-   checks.groupFocusReturns=doc.activeElement===tagGroup&&sheet.open;
+   const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+   $('tag-group-cancel').click();
+   const focusedOnCancel=doc.activeElement===tagGroup;
+   await closed;
+   checks.groupFocusReturns=focusedOnCancel&&doc.activeElement===tagGroup&&sheet.open;
    sheet.querySelector('[data-close]').click();
    $('tag-queue-all').click();
    const detailsButton='[data-selection-contact][aria-label="View details for Ada Fixture"]';
