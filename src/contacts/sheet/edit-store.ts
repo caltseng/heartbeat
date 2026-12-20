@@ -49,8 +49,12 @@ export function openEditStore(file: string) {
   writeDurably(temp, compacted.map(line => JSON.stringify(line) + '\n').join(''), 'w');
   fs.renameSync(temp, file);
 
+  // A failed append may leave a partial line, so later edits are refused until a restart replays and compacts the journal.
+  let broken = false;
   function append(lines: Line[]) {
-    writeDurably(file, lines.map(line => JSON.stringify(line) + '\n').join(''), 'a');
+    requireValue(!broken, 'The edit store needs a helper restart.', 'edit_store_failed');
+    try { writeDurably(file, lines.map(line => JSON.stringify(line) + '\n').join(''), 'a'); }
+    catch (error) { broken = true; throw error; }
   }
   function apply(key: string, value: string | null) {
     const before = entries.get(key);
