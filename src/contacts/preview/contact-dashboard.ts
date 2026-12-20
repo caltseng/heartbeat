@@ -272,7 +272,7 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
     // Unresolved SMS conversations count in the totals above but are never listed as generic entries.
     const chat = graph.chats.find(row => row.id === graph.textThreadChats?.get(id));
     return chat?.kind === 'group' && !chat.unresolved ? [`<option value="${escape(id)}">${escape(chat.label)} · ${
-      chat.members.length ? 'members partly linked' : 'unlinked'}</option>`] : [];
+      chat.members.length ? 'members listed' : 'unlinked'}</option>`] : [];
   }).join('');
   const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];

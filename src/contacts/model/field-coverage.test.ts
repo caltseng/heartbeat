@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { connectionModel } from './connection-graph.ts';
+import { messagesRosterKey } from './connection-identity.ts';
 import { fieldCoverage, parseCriticalFieldExclusion, requireFieldCoverage } from './field-coverage.ts';
 import type { CoverageField, CoverageSource, FieldCoverageInput, FieldCoverageReport } from './field-coverage.ts';
 import type { GraphChat, MuseSource } from './connection-types.ts';
@@ -73,8 +74,8 @@ test('GroupMe names, group names, dates and participants reach the chart; a loss
 // Mirrors a saved Google Messages incremental capture: date labels with a "·" clock suffix, with or without a year,
 // formatted phones, an outgoing attribute on every observation, and a named group with member names.
 function messagesCapture(unsaved = false, refused = false, conflicted = false,
-  { dateLabel, listLabel, namesake, edgeCases, retry }: {
-    dateLabel?: string; listLabel?: string; namesake?: boolean; edgeCases?: boolean; retry?: boolean
+  { dateLabel, listLabel, namesake, edgeCases, retry, boundAliases }: {
+    dateLabel?: string; listLabel?: string; namesake?: boolean; edgeCases?: boolean; retry?: boolean; boundAliases?: boolean
   } = {}) {
   const conversation = (threadUiId: string, kind: string, phones: string[], extra: Record<string, unknown> = {},
     dateLabel = 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM') => ({
@@ -127,6 +128,13 @@ function messagesCapture(unsaved = false, refused = false, conflicted = false,
           { participantIndex: 0, displayName: 'Eve Fixture', evidence: 'Fixture details row' },
           { participantIndex: 1, displayName: 'Eli Fixture', evidence: 'Fixture details row' }
         ] })
+      ] : [],
+      ...boundAliases ? [
+        named('group-9', 'group', [['(202) 555-0121', 'Owner Alias'], ['(202) 555-0122', 'Mia Fixture']],
+          { groupName: 'Owner alias roster', memberNames: ['Owner Alias', '(202) 555-0121', 'Mia Fixture'] }),
+        ...[['Nora Saved', 'Nora Displayed'], ['Nora Displayed', 'Nora Saved'], ['Nora Saved'], ['Nora Saved', 'Nora Saved']]
+          .map((memberNames, index) =>
+            named(`alias-${index}`, 'group', [['(202) 555-0123', 'Nora Displayed']], { groupName: `Alias roster ${index}`, memberNames }))
       ] : []
     ] };
   // A later batch of the same run whose participant role evidence differs, which the merge treats as conflicting participants.
@@ -232,6 +240,36 @@ test('Messages reconciles bound roster names, excludes a cross-chat owner phone 
     assert.deepEqual(graph.nodes.filter(row => retried.members.includes(row.id)).map(row => row.label).sort(), ['Eli Fixture', 'Eve Fixture']);
     requireFieldCoverage(fieldCoverage(input({ observations, bytes, snapshot }), graph));
   }
+});
+
+test('Messages omits a saved owner alias and reconciles Details before using unique saved names', () => {
+  const observations = messagesCapture(false, false, false, { boundAliases: true });
+  const { bytes, snapshot } = sameNameSheet([
+    ['owner', 'Owner Fixture', 'owner@example.invalid', '+12025550121'], ['nora', 'Nora Saved', '', '+12025550123']
+  ]);
+  const selfLinks = Object.assign(new Map<string, string>(), { ownerAddresses: ['owner@example.invalid'] });
+  const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', selfLinks });
+  const ownerChat = graph.chats.find(row => row.label === 'Owner alias roster');
+  assert.deepEqual(graph.nodes.filter(row => ownerChat.members.includes(row.id)).map(row => row.label), ['Mia Fixture']);
+  const nora = graph.nodes.find(row => row.sheetContactKey === snapshot.contacts[1].sourceKey);
+  const lookup = (index: number, slot: number) => {
+    const thread = observations.threads.find(row => row.threadUiId === `alias-${index}`);
+    return graph.messagesRoster.get(messagesRosterKey(thread.scope, thread.sourceThreadUiId, `member-name:${slot}`)).nodeId;
+  };
+  for (const index of [0, 1]) {
+    assert.equal(lookup(index, 1 - index), nora.id, 'the observed name receives the binding in either roster order');
+    assert.notEqual(lookup(index, index), nora.id, 'the competing saved-name label stays apart');
+  }
+  assert.equal(lookup(2, 0), nora.id, 'a unique saved-name fallback still binds without a matching observed name');
+  assert.equal(new Set([nora.id, lookup(3, 0), lookup(3, 1)]).size, 3, 'a saved name never chooses between roster namesakes');
+  requireFieldCoverage(fieldCoverage(input({ observations, bytes, snapshot, selfLinks }), graph));
+  const legacy: typeof observations = { ...observations, batches: [],
+    threads: observations.threads.map((row): typeof row => row.threadUiId === 'group-9' ? { ...row, incremental: undefined } : row),
+    groupThreads: observations.groupThreads.map(row => row.threadUiId === 'group-9' ? { ...row, groupName: null } : row) };
+  const legacyGraph = connectionModel({ observations: legacy, contacts: snapshot.contacts, timeZone: 'UTC', selfLinks });
+  const legacyChat = legacyGraph.chats.find(row => row.id === legacyGraph.textThreadChats.get('group-9'));
+  assert.equal(legacyChat.label, 'Mia Fixture', 'the legacy title cannot reintroduce the owner via a raw roster phone');
+  requireFieldCoverage(fieldCoverage(input({ observations: legacy, bytes, snapshot, selfLinks }), legacyGraph));
 });
 
 test('Gmail addresses saved contacts name never take a Google name, so conflicting saved names are not a drop', () => {

@@ -83,7 +83,7 @@ test('unique exact participant numbers link observed group members to saved peop
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
   assert.match(pages.people, /Messages group rosters show current members and shared group activity, not one-to-one contact/);
-  assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members partly linked<\/option>/);
+  assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
 });
 
 test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from another run stay separate', () => {

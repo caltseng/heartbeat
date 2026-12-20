@@ -1212,7 +1212,8 @@ const observed=model.groups.find(g=>g.platforms.includes('messages'));
 click(observed.id);
 checks.observed=text('connection-name')==='Messages <Fixture> Circle'&&
 text('connection-platforms').includes('Google Messages')&&
-!!node(observed.id)&&text('connection-member-count')==='Members not linked yet';
+!!node(observed.id)&&text('connection-member-count')==='1 member listed'&&
+doc.querySelector('#connection-members [data-member]').textContent.trim()==='Fixture';
 checks.observedList=!doc.getElementById('conversation-filter')&&doc.querySelector('.site-nav a[href="activity.html"]')!==null;
 click(model.nodes.find(n=>n.label==='Undated Fixture').id);await fill();
 checks.undated=text('connection-summary')==='No dated messages'&&visible('connection-unknown')&&!visible('connection-group-back');

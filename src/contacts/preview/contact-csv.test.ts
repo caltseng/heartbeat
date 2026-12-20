@@ -570,7 +570,7 @@ test('day ranges use local midnights across both daylight-saving transitions', (
   }
 });
 
-test('optional observed group metadata is bounded, group-only and display-only with legacy fallback', () => {
+test('observed group metadata is bounded and projects current members with legacy title fallback', () => {
   const input = capture();
   input.manualRun.sources[0].handoff.pages[0].threads[0].kind = 'group';
   const groups = [{ threadUiId: 'fixture-thread', groupName: '<Fixture> Circle', memberNames: ['Fixture', 'Bo', 'Cy'] }];
@@ -581,27 +581,29 @@ test('optional observed group metadata is bounded, group-only and display-only w
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
-  assert.match(html, /participants remain unlinked/);
   const graphOf = (html: string) => html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1] ?? '');
   const chart: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(chart.nodes, []);
+  assert.deepEqual(chart.nodes.map(node => [node.label, node.lastActivity]), [['Fixture', null], ['Bo', null], ['Cy', null]]);
   assert.deepEqual(chart.groups.map(group => [group.id, group.groupChat]), [['group-c1', 'c1']]);
   assert.equal(chart.chats[0].kind, 'group');
-  groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
+  assert.deepEqual(chart.chats[0].members, chart.nodes.map(node => node.id));
+  groups[0].memberNames = [];
   const titledUnresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.doesNotMatch(titledUnresolved, /Circle|<option value="fixture-thread"/, 'a title alone never shows an unresolved group');
+  assert.doesNotMatch(titledUnresolved, /Circle|<option value="fixture-thread"/, 'the legacy title alone does not show an unresolved group');
   groups[0].groupName = null;
-  const unresolved = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.doesNotMatch(unresolved, /Ada|<option value="fixture-thread"/, 'untitled groups with no saved contact stay hidden');
+  groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
+  const listed = graphOf(workspaceHTML({ snapshot, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
+  assert.match(listed, /<option value="fixture-thread">Ada, Bo and 1 other · members listed<\/option>/);
   groups[0].memberNames = ['Ada', '+1 (202) 555-0101', 'Cy'];
   const saved = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Saved,+12025550101\n'), 'synthetic', now);
   const resolved = graphOf(workspaceHTML({ snapshot: saved, observations: validateObservations(input, 'synthetic'), suggestions: [] }));
-  assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · unlinked<\/option>/);
+  assert.match(resolved, /<option value="fixture-thread">Ada Saved and 2 others · members listed<\/option>/);
   assert.match(resolved, /"label":"Ada Saved and 2 others"/);
   assert.match(resolved, /"initials":"A"/, 'the group carries its resolved member initial, not GC');
-  assert.doesNotMatch(resolved, /555|Ada,|Cy|"initials":"GC"/, 'unresolved members and raw numbers are never shown');
+  assert.match(resolved, /"label":"Cy"/, 'the observed name remains a member without a saved contact');
+  assert.doesNotMatch(resolved, /555|"initials":"GC"/, 'raw numbers are never shown');
   groups[0].memberNames = ['Ada', 'Bo', 'Cy'];
   groups[0].groupName = 'x'.repeat(201);
   assert.throws(() => validateObservations(input, 'synthetic'), /200 characters/);

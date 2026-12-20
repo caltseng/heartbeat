@@ -17,10 +17,9 @@ approvals, including newly recognized owner aliases, stay unbound until reviewed
 Refresh rechecks literal address transfers within shared mailboxes.
 
 Full-name joins fold case, accents, punctuation and parenthetical qualifiers.
-The private gate records surviving pairs, reasons, Sheet Reach out gaps
-(including Messages roster names), joins and nickname suggestions. Name-only
-links never attribute direct activity or affect Triage collections or Wrapped.
-A guarded Messages roster match can show dated shared activity in Reach out.
+The private gate records surviving pairs and reasons, Sheet Reach out gaps,
+joins and nickname suggestions. Name-only links never attribute direct
+activity or affect Triage collections or Wrapped.
 
 **Same person as** prefills search. Review inferred links individually.
 Unique nicknames, prefixes (3+ letters) and first names only suggest links.

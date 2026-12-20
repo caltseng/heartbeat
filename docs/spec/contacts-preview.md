@@ -189,22 +189,16 @@ numbers; choosing applies immediately with **Undo**. Sheet linking is separate.
 
 ### Reviewed Messages group members
 
-A captured group participant's exact-number link requires one saved contact no
-other participant matches. Owner-reviewed links are pinned to a Sheet Contact ID
-and that snapshot slot's evidence or displayed name. Stale, contradictory or
-ambiguous bindings fail the build. Otherwise, names in the roster and captured
-Details show as current members and follow the guarded full-name rule across
-sources. A matched contact can show the group's date as shared activity in
-Reach out, not as a member's own message date or a direct interaction. Raw
-numbers and owner entries stay hidden. Coverage checks each named roster and
-Details slot against the displayed members of that chat, even when the two
-lists corroborate the same person.
+All numbers must resolve to one saved contact no other participant matches.
+Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
+Roster and Details names follow guarded full-name joins. Observed matches beat
+unique saved-name fallbacks. Owner aliases and raw numbers stay hidden.
+Coverage checks each slot. Reach out shows shared dates, never direct activity.
 
-Binding shape: [`messages-member-links.ts`](../../src/contacts/links/messages-member-links.ts).
+[Binding shape](../../src/contacts/links/messages-member-links.ts).
 
-1. Build with `--sheet` and `--observations` to get
-   `messages-member-candidates.json`; no contact is proposed.
-2. Bind chosen slots:
+1. Build with `--sheet` and `--observations` for `messages-member-candidates.json`.
+2. Bind slots:
 
 ```powershell
 npm run contacts:messages-members -- --candidates "<preview>\messages-member-candidates.json" --bind "2=<Contact ID>;5=<Contact ID>" --output "<new member-links.json>"
