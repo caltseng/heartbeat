@@ -93,14 +93,14 @@ Cards add portrait, contacts, group chats, related tags and Sheet status.
 ## Saved People identity source and per-build review
 
 [`--google-people`](../../src/contacts/model/preview-identities.ts) reads saved
-connections, not CSV. Naming needs a unique exact email or international phone,
-never Messages IDs or group names. ID-only participants stay unknown.
+connections, not CSV. Only unique exact emails or international phones name
+participants, never Messages IDs or group titles.
 
-Sheet **Link people** ranks direct activity first, then observed days. GroupMe
-reviews use saved IDs. [Identity review rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
-govern individual and bulk drafts. **Undo all exact matches** reverts a batch.
-Export privately; rebuild with `contacts:csv --people-links <file>`. Stale
-evidence fails closed; exports retain earlier decisions and never write Sheets.
+**Link people** ranks direct activity, then observed days. GroupMe uses saved IDs.
+[Review rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
+govern drafts. Revert batches with **Undo all exact matches**. Export privately
+and rebuild with `contacts:csv --people-links <file>`. Stale evidence fails;
+exports retain earlier decisions without writing Sheets.
 
 `candidate-links.json` proposes unmatched sent-to addresses for review:
 
@@ -129,8 +129,8 @@ save exact `muse-<source>.original.json` and manifest kind/version. Only explici
 owner-sent time feeds recency; native participant names/IDs are private evidence,
 not automatic bindings/nodes. No per-message history is proven.
 
-Undated chats sort last. One-to-one text requires one captured non-owner with
-all numbers resolving to one contact. No name joins or content.
+One-to-one text requires one captured non-owner whose numbers resolve to one
+contact. No name joins or content.
 
 ### Connections presentation parity
 
@@ -163,11 +163,11 @@ people through **Link to a saved contact** when available.
 
 **Unspecified:** exact caption collision thresholds and fan page sizes.
 
-Details: one portrait, name, badges, tags, evidenced activity; chats newest
-first, undated last. Details-only UTC fallback; rings unchanged. Caveats start
-collapsed; group-only Back. Name-only links: navigation only. Selection
-cancels stale fills. **Same person as** searches names, sources, emails, phone
-numbers; choices apply immediately with **Undo**. Sheet linking is separate.
+Details: one portrait, name, badges, tags, activity; newest chats first,
+undated last. UTC fallback never changes rings. Caveats collapsed; Back for groups.
+Name-only links only navigate; selection cancels stale fills.
+**Same person as** searches names, sources, emails and phones. Confirm to join
+both names to a Sheet contact locally. **Undo** or **Separate again** restores entries.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -243,22 +243,26 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 
 ## People across chats and sources
 
-Nodes represent people. [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
-join unique full names by default. Same-chat namesakes and marked exceptions stay separate.
-`contacts:people-links` suggests ID-less same-name slots and addresses sharing a saved contact.
+[Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
+join unique full names barring conflicts or exceptions.
+`contacts:people-links` suggests same-name slots without IDs and shared contact addresses:
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-Save chart choices to a new rule file:
+Save a rule:
 
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Same-as applies to the chart only; no chains, owner or separated names.
-Shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
+A name rule or exported **Link people** confirmation joins both names to one Sheet
+contact across sources barring email, phone or rejection conflicts.
+Chats, dates, photos and sources follow; groups stay
+shared. Remove a rule with `--not-same`, or export **Not this person** and rebuild.
+Exact links survive. No chaining, owner names or separated names.
+See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
 ## Businesses
