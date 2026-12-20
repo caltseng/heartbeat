@@ -281,6 +281,9 @@ test('the opt-in full-name rule joins across saved sources without confusing nam
   const groupMeFile = f.save('rule-groupme.json', { ...f.groupMe, records: [...f.groupMe.records, {
     chatType: 'one_to_one', reportedChatId: '11_14', participants: [{ name: 'Harper Meadow', id: '14' }],
     reportedLatestSentAt: instant(19)
+  }, {
+    chatType: 'one_to_one', reportedChatId: '11_15', participants: [{ name: 'Multi Source', id: '15' }],
+    reportedLatestSentAt: instant(19)
   }] });
   const selfLinksFile = f.save('same-name.json', { ...JSON.parse(fs.readFileSync(f.options.selfLinksFile, 'utf8')),
     sameNamePeople: true, separateNames: ['Separated Person'] });
@@ -293,7 +296,7 @@ test('the opt-in full-name rule joins across saved sources without confusing nam
   assert.equal(named('Harper Meadow')[0].sheetContactKey, f.target('mailbox'));
   assert.deepEqual(named('Harper Meadow')[0].platforms.sort(), ['gmail', 'groupme', 'instagram', 'messenger']);
   assert.equal(named('Group Fixture')[0].sheetContactKey, f.target('group'));
-  assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['instagram', 'messenger']);
+  assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
     assert.equal(named(name).length, count, name);
@@ -310,6 +313,17 @@ test('the opt-in full-name rule joins across saved sources without confusing nam
   t.diagnostic(`Synthetic build: ${JSON.stringify(counts)}`);
   assert.equal(f.triage(output).find(contact => contact.id === 'group').activity, null,
     'name-only membership is not treated as confirmed activity for the saved contact');
+
+  const confirmed = f.output('separately-confirmed');
+  const approvals = { ...linkPeopleFile(review, [], now), people: [{
+    displayName: 'Multi Source', carriedLegacy: true, members: [{ source: 'gmail', address: 'other@example.invalid' },
+      { source: 'messenger', reportedChatId: `messenger-fixture-${names.indexOf('Multi Source')}`, participantIndex: 0, participantName: 'Multi Source' }]
+  }, {
+    displayName: 'MULTI SOURCE', carriedLegacy: true, members: [{ source: 'groupme', userId: '15' },
+      { source: 'instagram', reportedChatId: 'instagram-fixture-1', participantIndex: 0, participantName: 'Multi Source' }]
+  }] };
+  importContactCSV({ ...options, output: confirmed, peopleLinksFile: f.save('separately-confirmed.json', approvals) });
+  assert.equal(f.graph(confirmed).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
 
   const rejected = f.output('guarded-rejected');
   const file = { ...linkPeopleFile(review, [], now), rejections: [{ person: 'f'.repeat(64), contact: f.target('mailbox') }] };
@@ -339,8 +353,10 @@ test('a pre-equivalence mailbox approval is held through later exports until the
     return f.review(output);
   };
   const view = rebuild('held-mailbox', { ...original, people });
+  const reversed = rebuild('held-mailbox-reversed', { ...original, people: [...people].reverse() });
   const row = view.rows.find(row => row.label === email);
   assert.match(row.warnings.join(' '), /review this link again/i);
+  assert.ok(reversed.rows.some(other => other.key === row.key && other.warnings.some(warning => /review this link again/i.test(warning))));
   assert.equal(view.people.length, 2, 'unaffected approvals, including another spelling of the mailbox, are preserved');
   assert.equal(row.bulkTarget, null);
   assert.ok(row.choices.some(choice => choice.evidence.includes('Same Gmail mailbox')));
@@ -471,10 +487,17 @@ frame.onload=()=>{
       'distinct GroupMe participants in one chat cannot share a target');
     bulk.click();
     check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'remaining exact links are bulk drafted');
+    const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+    const drafts=JSON.parse(w.localStorage.getItem(storage));
+    drafts.push(${JSON.stringify({ person: nickname.key, contact: f.target('nickname'), kind: 'confirmed', batch: 900 })});
+    w.localStorage.setItem(storage,JSON.stringify(drafts));
     w.location.reload();
     return;
   }
   check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
+  check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'eligible bulk draft restored');
+  check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Confirmed draft:')&&
+    d.getElementById('link-status').textContent.includes('no longer eligible'),'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;
   w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);json=parts[0];}};
@@ -487,6 +510,7 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`));
   assert.deepEqual(result.file.rejections, [{ person: direct.key, contact: f.target('same-a') }]);
+  assert.ok(!result.file.people.some(person => person.displayName === 'Samantha Valley'));
   assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
     { source: 'groupme', userId: '12' });
   const links = f.save('people-links.json', result.file), next = f.output('rebuilt');

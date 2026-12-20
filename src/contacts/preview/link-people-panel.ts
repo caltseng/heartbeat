@@ -92,9 +92,22 @@ function valid(next){
 function load(){
   try{
     const value=localStorage.getItem(storage),next=JSON.parse(value??'[]');
-    if(!valid(next))throw new Error('Invalid review drafts.');
-    saved=value;decisions=next;canSave=true;return true;
-  }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';return false;}
+    if(!Array.isArray(next)||next.length>10500)throw new Error('Invalid review drafts.');
+    const current=[];
+    let batchId,allowed;
+    for(const d of next){
+      if(d?.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1){current.push(d);batchId=undefined;continue;}
+      if(d.batch!==batchId){
+        batchId=d.batch;
+        allowed=new Map(exactLinkBatch(data,current,linkConflict,addressConflict).map(match=>[match.person,match.contact]));
+      }
+      if(allowed.has(d.person)&&allowed.get(d.person)===d.contact)current.push(d);
+    }
+    if(!valid(current))throw new Error('Invalid review drafts.');
+    saved=value;decisions=current;canSave=true;
+    status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.'+
+      (current.length===next.length?'':' Some old bulk drafts are no longer eligible and were not loaded.');
+  }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';}
 }
 function save(next,message,focus){
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
@@ -211,7 +224,7 @@ download.onclick=()=>{
     status.textContent='Export prepared. Use the downloaded file with --people-links on rebuild.';
   }catch(error){status.textContent='Could not export links: '+error.message;}
 };
-if(load())status.textContent=decisions.length+' saved draft decisions. Nothing is linked by this page.';
+load();
 render();
 if(activeId)window.addEventListener('load',()=>{
   const active=document.getElementById(activeId);

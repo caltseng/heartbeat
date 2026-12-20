@@ -472,9 +472,11 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
-  for (const person of peopleLinks?.people ?? []) {
+  const people = peopleLinks?.people ?? [];
+  function joinPerson(person: typeof people[number], detectMailboxOnly = false) {
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined && person.carriedLegacy !== true;
+    if (detectMailboxOnly && (!anchor || !reviewed)) return false;
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
@@ -531,14 +533,11 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       }
       const distinctSlots = [...rootsInChat.values()].every(participants => participants.size <= 1);
       const distinctProfiles = [...profiles.values()].every(keys => keys.size <= 1);
-      if (anchor && reviewed && literalOwners && conflictingAddress && !conflictingLiteral &&
-        distinctSlots && distinctProfiles && photos.size <= 1) {
-        onMailboxConflict(person);
-        continue;
-      }
+      if (detectMailboxOnly) return conflictingAddress && !conflictingLiteral &&
+        distinctSlots && distinctProfiles && photos.size <= 1;
       if (anchor && onSheetConflict && (conflictingAddress || !distinctSlots || !distinctProfiles || photos.size > 1)) {
         onSheetConflict(person);
-        continue;
+        return false;
       }
       requireValue(!conflictingAddress, 'Exact email or phone points to a different contact.');
       requireValue(distinctSlots,
@@ -559,6 +558,13 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       context.contactAnchors.set(roots[0], contact);
       if (contact.business) context.businessAnchors.add(roots[0]);
     }
+    return false;
+  }
+  // Classify old approvals against the same evidence, before one approval can change another one's roots.
+  const held = new Set(literalOwners ? people.filter(person => joinPerson(person, true)) : []);
+  for (const person of people) {
+    if (held.has(person)) onMailboxConflict(person);
+    else joinPerson(person);
   }
   for (const card of contactCards) {
     const roots = [...new Set(card.map(find))], named = roots.filter(root => personOf.has(root)).map(root => personOf.get(root));
@@ -758,7 +764,8 @@ function joinUniqueSheetNames(context: ConnectionContext) {
     const chatIds = new Set<string>(), sources = new Set<Platform>();
     const targetAddresses = new Set((contact?.addresses ?? []).map(({ type, value }) =>
       observedAddress(value, context.contactEmailKey) ?? (type === 'phone' ? `phone:${value.replace(/\D/g, '')}` : null)).filter(Boolean));
-    const unsafe = directory.length > 1 || previouslyBound.size > 1 || previouslyBound.size && !previouslyBound.has(contact?.sourceKey) ||
+    const unsafe = directory.length > 1 || [...roots].filter(root => personOf.has(root)).length > 1 ||
+      previouslyBound.size > 1 || previouslyBound.size && !previouslyBound.has(contact?.sourceKey) ||
       name === selfLinks.ownerName || separate.has(name) || context.hiddenNames.has(name) || businessNames.has(name) ||
       contact && !reviewContactAllowed(contact, selfLinks.ownerName, context.hiddenNames, ownerMail, ownerPhones) ||
       photos.size > 1 || rejectedContacts.has(contact?.sourceKey) || held.some((fact, index) => {

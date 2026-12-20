@@ -8,41 +8,25 @@ captures synthetic notes against these IDs.
 
 ## Separate offline preview candidate review
 
-[Link people and `candidate-links.json`](contacts-preview.md#saved-people-identity-source-and-per-build-review)
-review preview identities only. They never merge canonical people, write the
-Sheet, or change this overlay's synthetic-only guard.
+[Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
+never writes Sheet or canonical identities.
 
-With a Sheet snapshot, Gmail and Googlemail addresses compare case-insensitively
-as one mailbox after ignoring local-part dots and plus suffixes. A unique mailbox
-binds like an exact address; one shared by multiple Sheet contacts does not bind
-automatically. Other domains keep their dots and plus suffixes. Comparison never
-rewrites saved or observed addresses. If this comparison contradicts an older
-approval, the affected members return to **Link people** and stay unbound
-until individually confirmed. Unrelated exports and **Not this person** do
-not clear that hold. A Sheet refresh also rechecks a previously unique literal
-address if its spelling moves to another contact within a shared mailbox.
+Unique Sheet mailboxes bind; shared mailboxes don't. Gmail and Googlemail
+compare case-insensitively without local-part dots or plus suffixes. Other
+domains and stored values are unchanged. Older contradictory links stay
+unbound pending confirmation, even after rejection or unrelated exports.
+Refresh rechecks transferred literal addresses within shared mailboxes.
 
-When the owner enables the same-name rule, the Sheet preview can join an
-exact normalized full name across sources, including Gmail, Messages contacts
-already identified by phone or review, and GroupMe users with a saved name.
-The name must be unique within each source and among Sheet contacts. Distinct
-Sheet IDs (including contacts in different households), conflicting addresses,
-different profiles or participants in the same chat, and prior decisions to
-keep people separate prevent automatic name links. Name-only links do not
-establish direct or canonical contact activity. The private build manifest's
-`identityReview` counts joined and kept-apart full-name groups, unlinked rows
-with suggestions, and members awaiting Gmail mailbox review.
+The opt-in Sheet rule joins normalized full names unique per source and Sheet,
+including Gmail, identified Messages contacts and named GroupMe users. Distinct
+confirmations, household/Sheet IDs, conflicting addresses or profiles, same-chat
+namesakes and owner separations block joins. Name-only links don't date activity.
+The private manifest's `identityReview` counts joined and kept-apart groups,
+suggestion rows and mailbox holds.
 
-In Connections **Details**, **Same person as** opens **Link people** with the
-unlinked person's search prefilled. A known nickname or a given-name prefix of
-at least three letters can suggest a unique Sheet contact when the surname
-matches. A first-name-only label can suggest a contact when it uniquely
-matches a saved full name's given name. Ambiguous namesakes are not suggested
-on either kind of evidence alone. **Nickname match** and **First-name match**
-always need individual review. **Confirm all exact matches** only handles
-remaining eligible exact full names, not short forms, names the enabled rule
-kept apart, or links held for re-review. Existing conflict checks and business
-exclusions still apply.
+In Connections **Details**, **Same person as** prefills search. Unique surname-plus-nickname or prefix
+(3+ letters), and unique first-name matches, need individual review. Bulk
+accepts only remaining safe exact names; stale bulk drafts are rechecked.
 
 ## Request and workflow
 
