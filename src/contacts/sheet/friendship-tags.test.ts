@@ -16,6 +16,7 @@ import { groupTagData } from '../preview/group-tag-panel.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
+import { WORKSPACE_SCRIPT } from '../preview/workspace-ui.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { ACCEPT_TAG_CONFIDENCE, rankTagSuggestions } from '../preview/tag-suggestions.ts';
 import type { TagSuggestionGroup } from '../preview/tag-suggestions.ts';
@@ -449,9 +450,9 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   const snapshot = project(sheet(['["</script><b>x</b>"]', '', '', '']));
   const page = renderTriagePage({ snapshot, observations: null });
   assert.match(page, /aria-labelledby="friendship-tags-title"[^]*id="friendship-tags-title">[^<]+</, 'the triage region has a visible accessible name');
-  assert.ok(page.indexOf('id="tag-page"') < page.indexOf('<nav class="site-nav"'), 'cards precede secondary navigation');
+  assert.ok(page.indexOf('<nav id="app-nav"') < page.indexOf('id="tag-page"'), 'shared navigation precedes the main content');
   assert.ok(!page.includes('</script><b>x</b>'));
-  const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT]
+  const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
   assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, Sheet helper, decision export and freshness scripts run');
   assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) &&
@@ -459,22 +460,31 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
   assert.deepEqual([...TRIAGE_SYNC_SCRIPT.matchAll(/https?:\/\/[^'"\s)]+/g)].map(match => match[0]).filter((url, index, all) => all.indexOf(url) === index),
     [TRIAGE_SYNC_ORIGIN], 'the sync script names no other network origin');
-  assert.match(page, /<nav class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html" aria-current="page">Tag triage<\/a>/);
+  assert.match(page, /<nav id="app-nav" class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html#quick-tag" aria-current="page">/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
   assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|__name/);
   assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
-  const dashboard = renderDashboard({ snapshot, observations: null, suggestions: [] });
-  assert.match(dashboard, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
-  assert.match(dashboard, /<a href="triage.html#quick-tag">Quick tag<\/a>/);
-  for (const absent of ['friendship-tag-data', 'friendship-tags-title', 'tag-page', 'tag-contact', 'tag-new', 'x</b>',
-    FRIENDSHIP_TAGS_SCRIPT.slice(0, 200), '.tag-item', pinned[1], 'id="quick-card"']) assert.ok(!dashboard.includes(absent), absent);
-  assert.ok(scriptHashes(dashboard).length > 0 && scriptHashes(dashboard).every(hash => csp(dashboard).includes(hash)) &&
-    csp(dashboard).includes("connect-src 'none'"));
+  const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [] });
+  assert.match(dashboard, /id="home-tag-start"[^>]*href="triage.html#quick-tag"/);
+  assert.match(connections, /<section class="panel" id="friendship-tags">[\s\S]*?<a href="triage.html">/);
+  for (const view of [dashboard, connections]) {
+    assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
+    for (const absent of ['friendship-tag-data', 'friendship-tags-title', 'tag-page', 'tag-contact', 'tag-new', 'x</b>',
+      FRIENDSHIP_TAGS_SCRIPT.slice(0, 200), '.tag-item', pinned[1], 'id="quick-card"']) assert.ok(!view.includes(absent), absent);
+    const hashes = scriptHashes(view), policy = csp(view);
+    assert.ok(hashes.length > 0);
+    assert.deepEqual(hashes.filter(hash => !policy.includes(hash)), [], 'every inline script is pinned');
+    assert.match(policy, /connect-src 'self';/, 'status is limited to the page origin');
+  }
   const old = renderTriagePage({ snapshot: project(sheet()), observations: null });
   assert.match(old, /"column":false/);
   const csvSnapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
   assert.equal(renderTriagePage({ snapshot: csvSnapshot, observations: null }), '');
-  assert.ok(!renderDashboard({ snapshot: csvSnapshot, observations: null, suggestions: [] }).includes('friendship-tags'));
+  const csv = renderWorkspace({ snapshot: csvSnapshot, observations: null, suggestions: [] });
+  for (const view of [csv.dashboard, csv.connections]) {
+    assert.doesNotMatch(view, /id="friendship-tags"|href="triage\.html(?:#quick-tag)?"/);
+    assert.match(csp(view), /connect-src 'none';/, 'a CSV-only preview needs no helper');
+  }
 });
 
 test('triage orders by owner-sent Gmail day, distinct recent days, shared activity, then named unknowns', () => {
@@ -1363,7 +1373,7 @@ test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps 
   assert.deepEqual(withCatalogue.contacts.map((contact: { sheet: { friendshipTags: string[] } }) => contact.sheet.friendshipTags),
     [['Work'], [], []]);
   const dashboard = fs.readFileSync(preview('with', 'dashboard.html'), 'utf8');
-  assert.ok(dashboard.includes('<a href="triage.html">') && !dashboard.includes('friendship-tag-data') && !/Alumni|Neighbors|Book club/.test(dashboard),
+  assert.ok(dashboard.includes('<a href="triage.html#quick-tag">') && !dashboard.includes('friendship-tag-data') && !/Alumni|Neighbors|Book club/.test(dashboard),
     'the generated dashboard only links to triage and carries no triage data');
   assert.deepEqual(tagData(fs.readFileSync(preview('with', 'triage.html'), 'utf8')).catalogue, LABELS);
   assert.equal(report.triageFile, 'triage.html');
@@ -1879,7 +1889,7 @@ if(phase===1){
 checks.multiple=names().length===10&&names()[0]==='Person 01'&&names()[9]==='Person 10'&&who()==='Person 01'&&
   $('tag-page-label').textContent.startsWith('Page 1 of 3')&&$('tag-page-prev').disabled&&!$('tag-page-next').disabled&&
   cardOf('Person 01').textContent.includes('Contact activity unknown')&&!$('tag-queues').querySelector('select');
-checks.link=doc.querySelector('main .site-nav a[href="dashboard.html"]')!==null;
+checks.link=doc.querySelector('.app-sidebar .site-nav a[href="dashboard.html"]')!==null;
 const sameRow=()=>role('Person 01','faith').getBoundingClientRect().top===role('Person 01','business').getBoundingClientRect().top;
 const simple=()=>!role('Person 01','select')&&batch.hidden&&batchToggle.textContent==='Tag several at once'&&
   role('Person 01','done').classList.contains('primary');

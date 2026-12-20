@@ -282,7 +282,7 @@ test('GroupMe preparation and a committed protected run can resume without repla
 
 test('recovery resumes interrupted publication but refuses to overwrite a later generation', t => {
   const f = fixture(t), build = f.directory('build-fixture');
-  for (const name of ['dashboard.html', 'people.html', 'activity.html', 'sources.html']) {
+  for (const name of ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']) {
     fs.writeFileSync(path.join(build, name), 'fixture page');
   }
   fs.writeFileSync(path.join(f.targets[0], 'triage.html'), 'prior optional view');
@@ -311,4 +311,24 @@ test('recovery resumes interrupted publication but refuses to overwrite a later 
   assert.ok(!fs.existsSync(scratch(f.targets[1])));
   assert.equal(fs.readFileSync(path.join(f.targets[0], 'triage.html'), 'utf8'), 'prior optional view');
   assert.ok(!fs.existsSync(path.join(f.targets[0], 'dashboard.html')));
+});
+
+test('new builds require Review links but can roll back an older publication without it', t => {
+  const f = fixture(t), build = f.directory('legacy-views');
+  for (const name of ['connections.html', 'people.html', 'activity.html', 'sources.html', 'dashboard.html']) {
+    fs.writeFileSync(path.join(build, name), 'fixture page');
+  }
+  const digests = treeHashes(build);
+  assert.throws(() => publishableFiles(digests), { code: 'refresh_build_incomplete' });
+  const { 'connections.html': connections, 'dashboard.html': dashboard, ...supportingPages } = digests;
+  assert.ok(connections);
+  const assets = { ...supportingPages, 'triage.html': null, 'link-people.html': null, 'dashboard.html': dashboard };
+  const target = f.targets[0], review = path.join(target, 'link-people.html');
+  fs.writeFileSync(review, 'prior review page');
+  const publication = { root: f.run, targets: [target], generation: randomUUID(), touched: () => false, onTarget: () => {} };
+  publishRefreshTargets(publication, { build, assets });
+  assert.equal(fs.existsSync(review), false);
+  publishRefreshTargets(publication, null);
+  assert.equal(fs.readFileSync(review, 'utf8'), 'prior review page');
+  assert.equal(fs.existsSync(path.join(target, 'dashboard.html')), false);
 });

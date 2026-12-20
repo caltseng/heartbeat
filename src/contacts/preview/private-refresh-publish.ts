@@ -5,10 +5,11 @@ import { CollectionError, decodeJSON, errorCode, hash, isDigest, manualOutputLoc
   requireValue } from '../core/lib.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 
-const OPTIONAL_PAGES = ['triage.html', LINK_PEOPLE_FILE];
-const REQUIRED_PAGES = ['people.html', 'activity.html', 'sources.html', 'dashboard.html'];
+const OPTIONAL_PAGES = ['triage.html'];
+const REQUIRED_PAGES = ['connections.html', 'people.html', 'activity.html', 'sources.html', LINK_PEOPLE_FILE, 'dashboard.html'];
 export const REFRESH_PAGES = [...REQUIRED_PAGES.slice(0, -1), ...OPTIONAL_PAGES, 'dashboard.html'];
-const optional = (name: string) => OPTIONAL_PAGES.includes(name);
+// Older recovery journals could record an absent Review links page.
+const mayBeAbsentInRecovery = (name: string) => OPTIONAL_PAGES.includes(name) || name === LINK_PEOPLE_FILE;
 const PHOTO = /^photos\/(?:profile|google|native)-photo-[a-f0-9]{64}\.(?:jpg|png|webp)$/;
 const isAsset = (name: string) => REFRESH_PAGES.includes(name) || PHOTO.test(name);
 const STATE_BYTES = 16 * 1024 * 1024;
@@ -114,7 +115,7 @@ function recoveryFor(target: string, directory: string, generation: string, asse
     Array.isArray(state.files) && state.files.length <= 25000 &&
     state.files.at(-1)?.name === 'dashboard.html' && new Set(state.files.map(row => row?.name)).size === state.files.length &&
     state.files.every(row => row && typeof row.name === 'string' && isAsset(row.name) &&
-      (row.before === null || isDigest(row.before)) && (isDigest(row.after) || row.after === null && optional(row.name))),
+      (row.before === null || isDigest(row.before)) && (isDigest(row.after) || row.after === null && mayBeAbsentInRecovery(row.name))),
   'Invalid publication recovery journal.', 'refresh_recovery_invalid');
   if (assets) requireValue(JSON.stringify(state.files.map(({ name, after }) => [name, after])) === JSON.stringify(Object.entries(assets)),
     'Recovery does not match the verified build.', 'refresh_recovery_invalid');

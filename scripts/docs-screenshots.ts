@@ -91,7 +91,7 @@ function messages() {
     identities: [{ id: 'owner', idKind: 'local', isSelf: true }, ...direct.map(([thread, phone]) =>
       ({ id: `${thread}-peer`, idKind: 'local', isSelf: false, addresses: [{ type: 'phone', value: phone }] }))],
     memberships: [...direct.flatMap(([thread]) => [{ threadId: thread, identityId: 'owner' }, { threadId: thread, identityId: `${thread}-peer` }]),
-      ...group.map(thread => ({ threadId: thread, identityId: 'owner' }))],
+      ...group.flatMap(thread => ['owner', 't-amara-peer', 't-jun-peer', 't-tomas-peer'].map(identityId => ({ threadId: thread, identityId })))],
     events: [] as unknown[] };
   const source = { source: 'text-messages', account: 'example-messages', connector: 'example-ui',
     fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
@@ -102,14 +102,17 @@ function messages() {
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'bounded-ui-metadata-observations',
     manualRun: { schemaVersion: 1, dataClass: DATA_CLASS, period: { preset: 'custom', timeZone: 'UTC', ...PERIOD, asOf: PERIOD.end },
       sources: [source] },
-    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[] } };
+    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[],
+      groupThreads: group.map(threadUiId => ({ threadUiId, groupName: 'Riverside Trail Club' })) } };
 }
 
 const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.com', retrievedAt: '2026-11-27T15:30:00.000Z', asOf: PERIOD.end,
   coverage: { ...PERIOD, completeness: 'partial', basis: 'Example sent-mail capture' },
-  observations: [['elena@example.com', 4], ['grace.liu@example.com', 9], ['lucia@example.net', 15], ['priya@example.com', 22],
+  observations: [...[['elena@example.com', 4], ['grace.liu@example.com', 9], ['lucia@example.net', 15], ['priya@example.com', 22],
     ['elena@example.com', 25]].map(([to, d]) => ({ timestamp: `2026-11-${String(d).padStart(2, '0')}T16:00:00Z`, direction: 'sent',
-    from: 'owner@example.com', to: [to], cc: [] as string[] })) };
+    from: 'owner@example.com', to: [to], cc: [] as string[] })),
+  { timestamp: '2026-11-23T16:00:00Z', direction: 'sent', from: 'owner@example.com', to: ['elena+books@example.com'], cc: [] as string[],
+    headerNames: [{ address: 'elena+books@example.com', name: 'Elena Petrova' }] }] };
 
 const BROWSER_TIMEOUT = 10_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
@@ -394,7 +397,7 @@ export async function main() {
   await withFictionalPreview(async preview => {
     const triage = preview('triage.html');
     await capture([
-      { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
+      { page: preview('connections.html'), width: 1280, height: 900, clips: [
         { file: 'dashboard-connections.png', to: '.graph-panel' }] },
       { page: preview('sources.html'), width: 1280, height: 900, clips: [
         { file: 'dashboard-sources.png', to: '#data-sources' }] },

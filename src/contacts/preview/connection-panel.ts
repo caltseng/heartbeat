@@ -7,6 +7,7 @@ import { businessList } from './chart-preferences.ts';
 import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
 import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
+import { icon } from './workspace-ui.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -36,18 +37,19 @@ let personHistory=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }, i) => ({
-  id, label: ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'][i],
-  detail: ['Snapshot day', '1–6 days before', '7–13 days before', '14–29 days before', '30+ days before', 'Date unknown'][i]
+  id, label: ['Latest saved day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'][i],
+  detail: ['Latest saved day', '1–6 days before', '7–13 days before', '14–29 days before', '30+ days before', 'Date unknown'][i]
 })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
 const detail=document.getElementById('connection-detail'),empty=document.getElementById('connection-empty');
 const groupBack=document.getElementById('connection-group-back');
+const mobile=matchMedia('(max-width:899px)'),groupDetails=document.getElementById('connection-group-details');
 const tagMembers=document.getElementById('connection-tag-members');
 const summary=document.getElementById('connection-summary'),content=document.getElementById('connection-content');
 const about=document.getElementById('connection-about'),personStatus=document.getElementById('connection-action-status');
 ${review ? `const link=document.getElementById('link-person'),linkablePeople=new Set(link.dataset.people.split(' '));` : ''}
-let graph,layoutKey,selection=null,member=null,selectedSources=null,lastMemberSearch='';
+let graph,layoutKey,selection=null,member=null,selectedSources=null,lastMemberSearch='',openGroupDetails=false;
 const dayFormat=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',dateStyle:'medium'});
 const shortDay=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',month:'short',day:'numeric'});
 const todayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:model.timeZone||'UTC',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -231,7 +233,12 @@ return item;
 let paintFrame=0,lastPerson=null;
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
-if(!active){lastPerson=null;detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');return;}
+const browseGroup=mobile.matches&&!member&&!!byId.get(selection)?.groupChat&&!openGroupDetails;
+groupDetails.hidden=!browseGroup;
+if(browseGroup){detail.hidden=true;empty.hidden=true;
+window.heartbeatHideWorkspaceInspector?.(detail);return;}
+if(!active){lastPerson=null;detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');
+window.heartbeatHideWorkspaceInspector?.(detail);return;}
 const n=byId.get(active),person=personData(n),history=historyFor(n);
 const changed=active!==lastPerson;
 name.textContent=n.label;groupBack.hidden=!member;
@@ -252,12 +259,14 @@ const latest=direct??group??history.find(row=>row.day);
 summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.groupChat?'Last active ':'Last seen in a group chat '):
 'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')'+
 (latest.nameMatched?' · matched by name on '+platformLabel.get(latest.chat.platform):'');
-if(changed){lastPerson=active;about.open=false;}
+if(changed){lastPerson=active;about.open=false;
+about.firstElementChild.textContent=n.groupChat?'About this group’s data':'About this person’s data';}
 const dataNote=document.getElementById('connection-data-note');
 dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
 'Dates use UTC when no local time zone was saved. ':'Dates come from saved activity. ')+(history.some(row=>row.chat.memberDatesUnknown)&&!n.groupChat?
 'A saved group roster does not tell us who was there on earlier dates.':'Group activity does not count as direct contact.');
 detail.hidden=false;empty.hidden=true;
+window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.activeElement)||document.activeElement===search);
 const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
 if(groupTagChart&&!n.groupChat&&!bizNow(n)){
@@ -294,19 +303,23 @@ document.getElementById('connection-chats').replaceChildren(...dated);
 document.getElementById('connection-undated').replaceChildren(...undated);
 document.getElementById('connection-unknown').hidden=!undated.length;
 document.getElementById('connection-chat-section').hidden=!history.length;
-const members=document.getElementById('connection-members');members.replaceChildren();members.hidden=!n.groupChat;
-const memberCount=document.getElementById('connection-member-count');memberCount.hidden=!n.groupChat;
+const members=document.getElementById('connection-members');members.replaceChildren();
+document.getElementById('connection-member-section').hidden=!n.groupChat;
 if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
-memberCount.textContent=gc.membersKnown===false?'Members not linked yet':listed.length+(listed.length===1?' member listed':' members listed');
+document.getElementById('connection-member-count').textContent=gc.membersKnown===false?'Members not linked yet':
+listed.length+(listed.length===1?' member listed':' members listed');
 for(const person of listed){
-const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='chip';button.dataset.member=person.id;button.textContent=person.label;
+const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='ui-row';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
 item.append(button);members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
+item.className='muted';
 item.textContent=gc.unlinkedMembers===null?'The total number of members is unknown.':
 gc.unlinkedMembers+(gc.unlinkedMembers===1?' other member not named':' other members not named');members.append(item);}}
 }}
-groupBack.addEventListener('click',()=>{const previous=member;member=null;paint();
+groupDetails.addEventListener('click',()=>{openGroupDetails=true;paint();});
+mobile.addEventListener('change',()=>{if(byId.get(selection)?.groupChat&&!member)paint();});
+groupBack.addEventListener('click',()=>{const previous=member;member=null;openGroupDetails=true;paint();
 const button=[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===previous);
 (button||name).focus();});
 if(groupTagChart){
@@ -395,6 +408,7 @@ const wasDrawn=drawnIds.has(target);
 if(!wasDrawn){focusId=target;filter();}
 if(drawnIds.has(target)&&graph.select({kind:'node',id:target})){
 if(group){member=id;paint();}
+else if(!groupDetails.hidden){openGroupDetails=true;paint();}
 if(reveal||!wasDrawn||group)graph.revealSelection();return true;}
 olderNote.hidden=false;olderNote.textContent='This entry is not available with the current chart filters.';
 }
@@ -437,6 +451,7 @@ if(graph){const update=graph.update(next);
 if(!update.ok){
 message.textContent='The connections chart could not update. Change a filter to try again, or use People or Activity.';
 message.hidden=false;host.hidden=true;detail.hidden=true;empty.hidden=true;
+window.heartbeatHideWorkspaceInspector?.(detail);
 if(wasInDetail)search.focus();
 throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}}
 else {graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
@@ -444,6 +459,7 @@ if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
 if(updated&&id===selection&&group&&member&&!groupMembers(chats.get(group)).some(n=>n.id===member)){
 member=null;graph.clearSelection();return;}
+if(id!==selection)openGroupDetails=false;
 if(!updated||id!==selection||!group)member=null;
 selection=id;paint();},(groupId,id)=>{
 graph.select({kind:'node',id:groupId});member=id;paint();
@@ -485,6 +501,7 @@ if(navigate&&!focusId&&memberSearch&&memberSearch!==lastMemberSearch){
 if(matchedGroup===selection)graph.clearSelection();
 graph.select({kind:'node',id:matchedGroup});
 if(!refit)graph.revealSelection();
+if(focused===search)search.focus({preventScroll:true});
 }
 lastMemberSearch=memberSearch;
 layoutKey=nextLayout;
@@ -590,7 +607,10 @@ if(state.dismissed)person.push(names[0]);else if(state.active)business.push(name
 return {hide:edits.hide.map(t=>labelOf.get(t)).filter(Boolean),show:edits.show.map(t=>labelOf.get(t)).filter(Boolean),
 business,person,unexportedBusinessChoices,
 combine:edits.combine.filter(([a,t])=>labelOf.has(a)&&labelOf.has(t)).map(([a,t])=>({name:labelOf.get(a),as:labelOf.get(t)}))};};
-document.getElementById('connection-clear').addEventListener('click',()=>{graph.clearSelection();search.focus();});
+document.getElementById('connection-clear').addEventListener('click',()=>{
+graph.clearSelection();
+if(document.activeElement===document.body||detail.contains(document.activeElement))search.focus();
+});
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
@@ -615,6 +635,12 @@ if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 window.heartbeatRefreshChart=refreshChartEdits;
+window.heartbeatOpenGraphPerson=(id,from)=>{
+ while(absorbed.has(id))id=absorbed.get(id);
+ const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
+ if(!focusConnection(id,false))return false;
+ window.heartbeatShowWorkspaceInspector?.(detail,from);return true;
+};
 if([...photos.values()].some(uri=>uri.startsWith('photos/'))){
 paintMemberPortraits();
 new MutationObserver(paintMemberPortraits).observe(host,{childList:true,subtree:true});
@@ -626,7 +652,7 @@ try{await image.decode();}catch{photos.delete(file);}})).then(()=>filter());
 const CONNECTIONS_SCRIPT = connectionsScript();
 
 const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
-.graph-panel{margin-bottom:22px}.graph-layout{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:18px}.graph-layout>*{min-width:0;overflow-wrap:anywhere}
+.graph-panel{margin-bottom:22px}.graph-layout>*{min-width:0;overflow-wrap:anywhere}
 .graph-heading{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}.graph-heading h2{margin:0}
 .connections-heading>div{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;font-size:var(--text-small)}
 .connections-heading .footer{margin:0}
@@ -653,16 +679,26 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
+#connections-map .gn-grid>div:has(>.gn-band-overflow){position:relative}
 #connections-map .gn-controls{position:absolute;top:8px;right:8px;z-index:2;gap:4px}
+#connections-map .gn-caption:not(.gn-caption-band,.gn-caption-count)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
 #connections-map .gn-band-overflow{position:absolute;bottom:8px;left:8px;right:8px;width:fit-content;margin:0;padding:3px 6px;border-radius:6px;background:#fffdf9ed;pointer-events:none}
-#connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:34px;min-height:34px;padding:0;font:inherit;font-size:var(--text-small);background:#fffdf9}
+#connections-map .gn-band-overflow:has(>li[hidden])::before{content:"More ranges";font-weight:600}
+@media(max-width:360px){
+#connections-map .gn-band-overflow{position:static;width:auto;margin-top:var(--space-1)}
+}
+#connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 .gn-controls button svg,.graph-icon-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-#connection-empty,#connection-detail{padding:12px;border:1px solid #e3ddd4;border-radius:10px}
+#connection-empty{margin-top:var(--space-3)}
 #connection-empty h3,#connection-empty p,#connection-ring-summary{margin:0 0 6px}
 #connection-ring-summary{padding-inline-start:18px;font-size:var(--text-small)}
 .connection-detail-header{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
 .connection-detail-header .connection-heading{min-width:0}.graph-icon-button{flex:none}
-#connection-members li{margin-block:4px}#connection-members button{min-height:44px}
+.connection-member-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
+#connection-member-count{margin:var(--space-1) 0 0}
+#connection-members{margin:0;padding:0;list-style:none;font-size:var(--text-small)}
+#connection-members li+li{border-top:1px solid var(--line-soft)}
+#connection-members .muted{padding:var(--space-2) 0}
 .source-icon{flex:none;vertical-align:-4px}
 #connection-detail{display:grid;align-content:start;gap:9px}
 #connection-name{margin:0}#connection-summary{margin:0}
@@ -700,7 +736,10 @@ padding:5px 0;border-bottom:1px solid #eae4db}
 .connection-chat-list :is(small,time){color:var(--muted);font-size:var(--text-caption)}
 [hidden]{display:none!important}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
-@media(max-width:900px){.graph-layout{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:899px){
+#connection-search,.graph-platform .chip,.graph-filters summary,.connection-actions :is(button,summary),#connection-reach-actions .reach-out-method-links a{min-height:44px}
+.graph-platform .chip{min-width:44px;justify-content:center}
+}
 @media(max-width:600px){
 #connections-map .gn{gap:.35rem}
 #connections-map .gn-map{height:clamp(210px,28vh,240px)}
@@ -709,7 +748,9 @@ padding:5px 0;border-bottom:1px solid #eae4db}
 #connection-search{flex-basis:100%;width:100%}
 .graph-tools{position:relative;z-index:3}.graph-filters{position:static}
 .graph-filters-menu{inset-inline:0;top:100%;max-width:100%}
-}`;
+#connections-map .gn-controls{position:static;display:flex;justify-content:flex-end}
+}
+#connection-group-details{margin-top:var(--space-2)}`;
 
 function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="dismiss" data-dismiss="${id}" aria-label="${label}" title="${label}">×</button>`;
@@ -746,13 +787,14 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <small id="connection-count" aria-live="polite"></small></div>
 <small id="older-note" class="muted" role="status" hidden></small>
 <div class="graph-layout"><div><div id="connections-map"></div>
+<button type="button" id="connection-group-details" class="ui-button" hidden>Group details</button>
 <p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
-<aside><div id="connection-empty"><h3>People by recency</h3><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></div>
-<div id="connection-detail" hidden>
+<div><details id="connection-empty" data-inline-empty><summary>People by recency</summary><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></details>
+<div id="connection-detail" data-workspace-inspector hidden>
 <button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>
 <div class="connection-detail-header"><div class="connection-heading"><span id="connection-avatar"></span><div><h2 id="connection-name" tabindex="-1"></h2>
 <div id="connection-platforms" class="connection-badges"></div><div id="connection-tags" class="connection-badges"></div></div></div>
-<button type="button" id="connection-clear" class="graph-icon-button" aria-label="Clear selection" title="Clear selection"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<button type="button" id="connection-clear" data-close class="ui-icon-button ui-ghost" aria-label="Clear selection" title="Clear selection">${icon('x')}</button></div>
 <p id="connection-summary"></p>
 <div class="connection-actions"><div id="connection-reach-actions"></div><button type="button" id="connection-business" hidden>Mark as business</button></div>
 <p id="connection-action-status" role="status"></p>
@@ -769,9 +811,10 @@ ${reviewLink}
 <ul id="connection-chats" class="connection-chat-list" aria-label="Dated chats"></ul>
 <div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
-<p id="connection-member-count" class="muted" hidden></p>
-${groupTagging ? '<a id="connection-tag-members" href="triage.html" hidden>Tag members</a>' : ''}
-<ul id="connection-members" aria-label="Listed group members" hidden></ul>
+<section id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
+<div class="connection-member-heading"><h3 id="connection-members-heading">Members</h3>
+${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.html" hidden>Tag members</a>' : ''}</div>
+<p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div></div>
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
 <details id="hidden-people" class="notice"><summary>Hidden and businesses</summary><h3>Hidden from chart (<span id="hidden-count">0</span>)</h3><ul id="hidden-list"></ul>
@@ -781,7 +824,7 @@ ${groupTagging ? '<a id="connection-tag-members" href="triage.html" hidden>Tag m
   'Chart choices are saved in this browser and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p>
 ${businessList('<p class="muted">Business choices apply to personal views. They are not written to the Sheet.</p>', true)}</details>
 ${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
-</aside></div></section>`;
+</div></div></section>`;
 }
 
 export { connectionsPanel, connectionsAbout, connectionsScript, groupOnly, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE };

@@ -2,9 +2,14 @@ import { jsonForHtml } from '../core/lib.ts';
 import { CHART_EDIT_SOURCE, LEGACY_CHART, LEGACY_DRAFT, LEGACY_REACH, LEGACY_REACH_RETURNED, LEGACY_SKIP, TRANSFER_BYTES, TRANSFER_ROWS,
   type DecisionAcknowledgements } from '../model/decision-keys.ts';
 
-export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null,
+export function decisionTransferData(workbookId: string, acknowledgements: DecisionAcknowledgements | null,
   preview?: { dataClass: 'synthetic' | 'private'; tab: string | null }) {
-  const data = `<script id="decision-transfer-data" type="application/json">${jsonForHtml({ workbookId, acknowledgements, preview })}</script>`;
+  return `<script id="decision-transfer-data" type="application/json">${jsonForHtml({ workbookId, acknowledgements, preview })}</script>`;
+}
+
+export function decisionTransferPanel(workbookId: string, acknowledgements: DecisionAcknowledgements | null,
+  preview?: Parameters<typeof decisionTransferData>[2]) {
+  const data = decisionTransferData(workbookId, acknowledgements, preview);
   if (preview && (preview.dataClass !== 'synthetic' || preview.tab === null)) return data;
   return `<details class="panel decision-transfer"><summary>Browser decision transfer</summary>
 <p>Export and import with the local CLI, then regenerate this page. A download does not save to SQLite or change the Sheet.</p>

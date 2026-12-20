@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -95,6 +95,40 @@ test('source labels do not determine icons or which families are present', () =>
   assert.match(sources, /id="source-text-messages"[^]*?Never imported[^]*?<strong>Missing<\/strong>/);
 });
 
+test('Home draws attention to failed imports and older saves without calling unknown dates stale', (t: TestContext) => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'home-source-attention-synthetic-');
+  const current = new Date().toISOString(), older = new Date(Date.now() - 20.5 * DAY).toISOString();
+  const batch = source('messages', current, { retrievals: [
+    { label: 'Older save', retrievedAt: older }, { label: 'Newer save', retrievedAt: current }
+  ] });
+  const cases = [
+    [source('unknown', null)],
+    [batch],
+    [batch, source('email', null, { usable: false })]
+  ];
+  const urls = cases.map((sources, index) => {
+    const file = path.join(folder, `home-${index}.html`);
+    fs.writeFileSync(file, workspace(sources).dashboard);
+    return pathToFileURL(file).href;
+  });
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe'),pages=${JSON.stringify(urls)};
+const expected=['','messages label has a save 20 days old','email label needs attention'];
+const checks={};let index=0;
+frame.onload=()=>{
+ const doc=frame.contentDocument,dot=doc.querySelector('.ui-attention'),tile=doc.querySelector('#home-source-tile');
+ const show=Boolean(expected[index]);
+ checks['sources-'+index]=dot.hidden===!show&&tile.hidden===!show&&
+   doc.getElementById('home-attention-empty').hidden===show&&
+   (!show||tile.querySelector('strong').textContent===expected[index]);
+ if(++index<pages.length)frame.src=pages[index];else finishBrowserCheck(checks);
+};
+frame.src=pages[0];document.body.append(frame);
+`);
+});
+
 test('every import card has actionable steps and one honest status and date', () => {
   const fromSaved = source('text-messages', '2026-11-22T12:00:00.000Z', { family: 'text-messages',
     retrievals: [{ label: 'Saved batch 1', retrievedAt: '2026-11-22T12:00:00.000Z' },
@@ -119,8 +153,8 @@ test('every import card has actionable steps and one honest status and date', ()
 
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
-  const dashboard = pages.dashboard;
-  const order = ['<header>', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
+  const dashboard = pages.connections;
+  const order = ['<header class="app-sidebar">', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   assert.match(dashboard, /class="page-title connections-heading"/);
@@ -130,14 +164,17 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.ok(!dashboard.includes(absent), absent);
   }
   for (const [name, html] of Object.entries(pages)) {
-    assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
-    assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
-    assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length, 1, name);
-    assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
-    assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, name === 'sources' ? 0 : 1, name);
-    if (name !== 'sources') assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
-    if (name !== 'dashboard') assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
+    const nav = html.match(/<nav id="app-nav"[^]*?<\/nav>/)[0];
+    assert.equal([...nav.matchAll(/aria-current="page"/g)].length, 1, name);
+    assert.deepEqual([...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
+      ['dashboard.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
+    assert.ok(!nav.includes('triage.html'), 'no triage link without a selected Sheet');
+    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
+    assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, ['dashboard', 'connections'].includes(name) ? 0 : 1, name);
+    const hasFooter = !['dashboard', 'sources'].includes(name);
+    assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, hasFooter ? 1 : 0, name);
+    if (hasFooter) assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
+    if (name !== 'dashboard' && name !== 'connections') assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
   }
   assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Import by source<\/h2>/);
   assert.match(pages.sources, /id="source-text-messages"[^]*?Last updated: Unknown/);
@@ -188,21 +225,48 @@ test('browser pages navigate locally, age retrievals against the device clock an
   const folder = tempFolder(t, 'workspace-pages-synthetic-');
   const pages = workspace(undefined, { account: 'owner@example.invalid', retrievedAt: now, coverage,
     observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['raw-peer@example.invalid'], cc: [] }] });
-  for (const [name, file] of [['dashboard', 'dashboard.html'], ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
+  for (const [name, file] of [['dashboard', 'dashboard.html'], ['connections', 'connections.html'],
+    ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
     fs.writeFileSync(path.join(folder, file), pages[name]);
   }
   const harness = path.join(folder, 'browser.html'), url = (file: string) => pathToFileURL(path.join(folder, file)).href;
   runChecks(harness, `
-const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
 const checks={};let phase=0,storage=null;
 const keys=win=>JSON.stringify(Object.keys(win.localStorage).sort().map(k=>[k,win.localStorage.getItem(k)]));
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 if(storage===null)storage=keys(win);
+if(doc.body.dataset.workspacePage==='home'){
+checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&!!doc.querySelector('#home-greeting');
+const find=doc.querySelector('.app-find');find.focus();
+doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
+const matches=doc.querySelectorAll('#app-results .ui-row');
+checks.find=doc.getElementById('app-search').open&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
+if(checks.find){
+doc.getElementById('app-search').addEventListener('close',async()=>{
+const selected=doc.querySelector('.app-side .app-selection');
+checks.selection=selected?.querySelector('h2').textContent==='Bo Fixture'&&
+  selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]')?.hidden===false;
+frame.style.width='390px';
+const detail=doc.getElementById('app-mobile-details'),search=doc.getElementById('app-search');
+await new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+checks.mobileSelection=detail.matches(':modal')&&detail.contains(selected)&&doc.activeElement.matches('[data-close]');
+doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+checks.searchOverDetails=search.matches(':modal')&&doc.activeElement===query;
+search.close();await new Promise(resolve=>search.addEventListener('close',resolve,{once:true}));
+checks.returnToDetails=detail.contains(doc.activeElement);
+detail.dispatchEvent(new win.Event('cancel',{cancelable:true}));
+checks.returnToFind=!detail.open&&doc.activeElement.matches('.app-mobile-search');
+frame.style.width='1440px';
+frame.src=${JSON.stringify(url('dashboard.html'))}+'#graph-heading';
+},{once:true});
+matches[0].click();}else{frame.src=${JSON.stringify(url('dashboard.html'))}+'#graph-heading';}return;}
 if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
-checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html';
+checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='connections.html'&&win.location.hash==='#graph-heading';
 const heading=doc.querySelector('.connections-heading');
 checks.updated=heading.querySelector('time').textContent==='Nov 26, 2026'&&doc.querySelectorAll('main time').length===1;
 checks.sourceLink=heading.querySelector('a').getAttribute('href')==='sources.html'&&!doc.querySelector('.source-summary');
@@ -211,13 +275,13 @@ const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
 const find=doc.getElementById('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
 doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const review=doc.getElementById('connection-link-review');
-checks.reviewLink=!review.hidden&&review.getAttribute('href')==='sources.html#candidate-links';
+checks.reviewLink=!!review.closest('.app-side')&&!review.hidden&&review.getAttribute('href')==='sources.html#candidate-links';
 phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));
 checks.search=doc.getElementById('contact-count').textContent==='1 contact shown';
 doc.querySelector('[data-contact]:not([hidden]) .contact-select').click();
-checks.inspect=!doc.getElementById('contact-inspector').hidden&&doc.getElementById('contact-empty').hidden&&
+checks.inspect=!!doc.querySelector('.app-side #contact-inspector:not([hidden])')&&doc.getElementById('contact-empty').hidden&&
 doc.getElementById('selected-contact').textContent==='Bo Fixture';
 phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
 if(phase===2){
@@ -258,9 +322,9 @@ test('seven sources leave the Connections chart visible and all source details r
     source('facebook-photos', now, { family: 'facebook-photos' }), source('google-photos', now, { family: 'google-photos' })
   ];
   const pages = workspace(variedSources), folder = tempFolder(t, 'source-summary-layout-synthetic-');
-  fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
+  fs.writeFileSync(path.join(folder, 'connections.html'), pages.connections);
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
-  const dashboardFile = pathToFileURL(path.join(folder, 'dashboard.html')).href;
+  const dashboardFile = pathToFileURL(path.join(folder, 'connections.html')).href;
   const sourceIds = variedSources.map(row => `source-${row.source}`);
   const inspectLayout = `
   const ids=${JSON.stringify(sourceIds)},doc=document;
@@ -333,7 +397,7 @@ test('People fits narrow and desktop viewports with long unbroken contact method
   fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions, timeZone: 'UTC' }).people);
   const harness = path.join(folder, 'browser.html');
   runChecks(harness, `
-const widths=[320,375,797,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
+const widths=[320,375,797,1280,1440],methods=${JSON.stringify(methods)},checks={};let index=0;
 const frame=document.createElement('iframe');
 const inside=(inner,outer)=>inner.left>=outer.left-0.5&&inner.right<=outer.right+0.5;
 function next(){if(index===widths.length){finishBrowserCheck(checks);return;}
@@ -357,8 +421,9 @@ const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden=
 checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;
 const heading=doc.getElementById('selected-contact');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
-const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();
-checks['layout'+width]=width>900?a.right<b.left&&a.width>b.width:b.top>=a.bottom;
+const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect(),sheet=doc.getElementById('app-mobile-details');
+checks['layout'+width]=width>=1360?!!inspector.closest('.app-side')&&!sheet.open&&a.right<b.left:
+  sheet.open&&sheet.contains(inspector)&&sheet.matches(':modal')===(width<900)&&inside(sheet.getBoundingClientRect(),view);
 index++;next();
 };
 next();document.body.append(frame);

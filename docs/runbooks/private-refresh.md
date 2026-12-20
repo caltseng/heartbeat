@@ -71,9 +71,13 @@ receipt; build once. The critical-field gate must pass and its manifest must
 verify. CSV or saved People alone has no fields covered by this gate. Chromium
 checks the offline workspace at **797 px** and **320 px**.
 Only then are recoveries prepared for every target; verified photos and pages
-are copied locally with `dashboard.html` last in each target. Obsolete optional
-pages are backed up and removed. Original exports and manifests aren't copied
-to targets. Coverage can still be partial.
+are copied locally with `dashboard.html` (Home) last in each target. The Connections
+map lives at `connections.html`; old selected-connection bookmarks route there automatically.
+The sidebar says "Using saved Sheet" unless it can verify the matching helper
+session and its last sync. The store-backed view doesn't suggest group tags
+or same-person links without reviewed group membership or link evidence.
+Obsolete optional pages are backed up and removed. Original exports and
+manifests aren't copied to targets. Coverage can still be partial.
 
 ## 3. Failure or rollback
 

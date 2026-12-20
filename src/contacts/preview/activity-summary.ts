@@ -19,6 +19,7 @@ export interface ActivityRow {
   at: string | null;
   platform: Platform;
   direct: boolean;
+  group?: boolean;
   nameMatched?: true;
 }
 
@@ -45,7 +46,7 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
       person ? nodeBusinessTag(person) : undefined, name: contact?.displayName ?? person?.label ?? chat.label,
       ...(contact && person.sheetContactKey === contact.sourceKey &&
         person.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
-      day, at, platform: chat.platform, direct: !!person };
+      day, at, platform: chat.platform, direct: !!person, ...(chat.kind === 'group' && { group: true }) };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);
     if (!prior || latestActivityOrder(row, prior) < 0) buckets.set(key, row);

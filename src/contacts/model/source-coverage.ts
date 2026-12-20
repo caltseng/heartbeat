@@ -15,6 +15,7 @@ interface FreshnessSource {
   label: string;
   retrievedAt: string | null;
   usable?: boolean;
+  hasFailedSave?: boolean;
   viaMuse?: boolean;
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
@@ -76,7 +77,7 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
 }
 
 // Family and round are presentation data, not part of the saved provenance.
-const sourceProvenance = ({ family, round, usable, viaMuse, fieldCoverage, ...source }: FreshnessSource) => source;
+const sourceProvenance = ({ family, round, usable, hasFailedSave, viaMuse, fieldCoverage, ...source }: FreshnessSource) => source;
 
 export { dashboardSources, sourceProvenance };
 export type { FreshnessSource };

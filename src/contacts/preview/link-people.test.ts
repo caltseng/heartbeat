@@ -127,7 +127,7 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
     return JSON.parse(match[1]);
   };
   const review = (dir = first) => data<LinkPeopleData>(dir, 'link-people.html', 'link-people-data');
-  const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'dashboard.html', 'connections-data');
+  const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'connections.html', 'connections-data');
   const triage = (dir = first) => data<{ contacts: { id: string; activity: TriageActivity | null }[] }>(
     dir, 'triage.html', 'friendship-tag-data').contacts;
   const reach = (dir = first) => reachOutQueue(data<ReachOutData>(dir, 'dashboard.html', 'reach-out-data'), {}, '2026-11-26', {}, 20)
@@ -357,7 +357,7 @@ test('default full-name matching joins across saved sources without confusing na
   assert.ok(inferred);
   assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
   assert.equal(inferred.bulkTarget, null);
-  assert.match(f.page(output, 'dashboard.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
+  assert.match(f.page(output, 'connections.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
   assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
@@ -668,7 +668,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const number = data.rows.find(row => row.label === phone);
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
-  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'dashboard.html')).href;
+  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'connections.html')).href;
   const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
 const frame=document.createElement('iframe');
 let phase=0;

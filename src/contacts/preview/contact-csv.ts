@@ -42,6 +42,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
+    linkPeopleCount: suggested,
     friendshipTagRelationships: tagCatalogue?.relationships,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined };
@@ -76,16 +77,17 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const { activityByContact: triageActivityByContact } = activity;
   const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
+  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
+    timeZone: timeZone ?? null, chrome: activity.chrome,
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
-  const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],
+  const pageFiles: [string, string][] = [['dashboard.html', html], ['connections.html', pages.connections], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
-  if (linkReview) pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage(snapshot, sources, linkReview,
-    sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph))]);
+  pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage({ snapshot, sources: coveredSources, data: linkReview,
+    businessData: sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph), chrome: activity.chrome })]);
   const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));
   const byFile = new Map<string, NonNullable<typeof photos>['photos'][number]>();
   for (const photo of photos?.photos ?? []) {

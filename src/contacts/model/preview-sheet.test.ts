@@ -117,9 +117,9 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   assert.equal(report.namingCoverage.perSource[0].source, 'google-sheets');
   assert.deepEqual(report.sources[0], { source: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)',
     retrievedAt: now, asOf, coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
-  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   const page = (file: string) => fs.readFileSync(path.join(preview, file), 'utf8');
-  assert.deepEqual(report.pageFiles, ['dashboard.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
+  assert.deepEqual(report.pageFiles, ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
   assert.match(page('sources.html'), /id="source-google-sheets"[^]*?Last updated <time/);
   assert.doesNotMatch(page('people.html'), /Unknown \(blank link\)/);
   assert.match(page('people.html'), /class="contact-household">Household: Explicit fixture household/);
@@ -127,10 +127,11 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   assert.match(page('sources.html'), /Selected Sheet snapshot \(offline; not live sync\)/);
   for (const file of report.pageFiles) {
     const content = page(file);
-    if (file === 'dashboard.html') assert.doesNotMatch(content, /class="source-summary"/);
+    if (file === 'dashboard.html' || file === 'connections.html') assert.doesNotMatch(content, /class="source-summary"/);
     else assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
-    assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
-    assert.equal(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`), file !== 'sources.html', file);
+    assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length ?? 0, file === 'dashboard.html' ? 0 : 1, file);
+    assert.equal(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`),
+      !['dashboard.html', 'sources.html'].includes(file), file);
   }
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.nodes.length, 2, 'distinct Sheet people retain their separate saved interactions');
@@ -296,7 +297,7 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
     assert.deepEqual(fs.readFileSync(path.join(preview, file)), fs.readFileSync(original));
   }
   assert.deepEqual(fs.readFileSync(notesFile), notes, 'canonical and curated stores are not rewritten by the preview');
-  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const confirmed = graph.nodes.find(node => node.confirmed && node.label === 'Same Fixture');
   assert.ok(confirmed);
@@ -313,7 +314,7 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   const refreshOutput = f.output('refresh');
   importContactCSV({ sheetFile: f.sheet, sheetAliasesFile: aliasesFile, gmailFile: f.gmail,
     peopleLinksFile: linksFile, museFiles: [museFile], photosFile, selfLinksFile: ruleFile, output: refreshOutput, timeZone: 'UTC' });
-  const refreshHtml = fs.readFileSync(path.join(refreshOutput, 'preview', 'dashboard.html'), 'utf8');
+  const refreshHtml = fs.readFileSync(path.join(refreshOutput, 'preview', 'connections.html'), 'utf8');
   const refreshGraph = JSON.parse(refreshHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const refreshPerson = refreshGraph.nodes.find(node => node.confirmed);
   assert.equal(refreshPerson.sheetContactKey, confirmed.sheetContactKey);

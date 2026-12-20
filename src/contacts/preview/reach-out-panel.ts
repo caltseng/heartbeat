@@ -7,13 +7,17 @@ import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, r
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL } from './triage-activity.ts';
+import { avatarTone, icon, uiIcons } from './workspace-ui.ts';
 
-function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}): string {
-  return `<section class="panel reach-out-panel" aria-labelledby="reach-out-heading">
-<div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2><button type="button" id="reach-out-undo" hidden>Undo</button></div>
-<p class="muted reach-out-caption">A few people you might like to contact.</p>
+function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, compact = false): string {
+  return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
+<div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2>${compact ?
+    '<span class="muted reach-out-caption">It has been a while</span><a href="connections.html#reach-out-heading" id="home-reach-all">See all</a>' : ''
+}<button type="button" id="reach-out-undo" hidden>Undo</button></div>
+${compact ? '' : '<p class="muted reach-out-caption">A few people you might like to contact.</p>'}
 <ul id="reach-out-list" class="reach-out-list"></ul>
-<p id="reach-out-empty" class="muted" hidden>No eligible reach-out suggestions in this saved directory.</p>
+<p id="reach-out-empty" class="ui-empty" hidden>${compact ? `${icon('users')}People to reach out to will appear here.` :
+    'No eligible reach-out suggestions in this saved directory.'}</p>
 <p id="reach-out-status" role="status" aria-live="polite"></p>
 <button type="button" id="reach-out-save" aria-describedby="reach-out-save-status" hidden>Save reach-outs</button>
 <p id="reach-out-save-status" class="muted" role="status"></p>
@@ -39,10 +43,11 @@ const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const exclusionStore=transfer||window.heartbeatReachExclusions;
 const pendingMessage=transfer||$('decision-transfer-export')?' Pending SQLite acknowledgement.':' Saved in this browser only.';
-const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
+const panel=source.closest('.reach-out-panel');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const reachOutAge=${reachOutAge.toString()};
 const initials=${initials.toString()},contactMethodIcon=${contactMethodIcon.toString()};
+const icons=${JSON.stringify(uiIcons)},avatarTone=${avatarTone.toString()};
 const sharedActivityLabel=${JSON.stringify(SHARED_ACTIVITY_LABEL)},noActivity='No messages found in loaded data';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const reachOutActivity=${reachOutActivity.toString()};
@@ -57,12 +62,14 @@ let state=Object.create(null),exclusions={},exclusionsReadable=true,signature=''
 const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const list=$('reach-out-list'),saveButton=$('reach-out-save'),saveStatus=$('reach-out-save-status');
+const compact=panel.classList.contains('home-reach'),seeAll=$('home-reach-all');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 ${storeBacked ? '' : 'let savedRecord=JSON.stringify(record(embedded)),recordConfirmed=!!data.savedDecisions;'}
 function status(message){$('reach-out-status').textContent=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
-const byConnection=new Map();
+const byConnection=new Map(),byPerson=new Map();
 for(const candidate of data.candidates)for(const member of candidate.members){
+byPerson.set(member.id,byPerson.has(member.id)?null:{candidate,member});
 if(member.connectionId)byConnection.set(member.connectionId,
 member.connectionActions&&!byConnection.has(member.connectionId)?{candidate,member}:null);}
 window.heartbeatConnectionPerson=ids=>{
@@ -108,7 +115,7 @@ decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeC
 function updateSaveStatus(){
 if(saving)return;
 const pending=JSON.stringify(record(state))!==savedRecord;
-saveButton.hidden=!data.recordScope;
+saveButton.hidden=!data.recordScope||(compact&&!pending);
 saveStatus.textContent=!readable?'Browser reach-out storage could not be fully read. The local record was not changed.':
 pending?'Saved in this browser. Use Save reach-outs to keep a local copy.':
 recordConfirmed?'Saved to Heartbeat (local decision file).':'';
@@ -153,7 +160,7 @@ return journalChange(exclusionStore,['reach-exclusion',id],active?'exclude':'res
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action,name=label){const el=text('button',label);el.type='button';el.setAttribute('aria-label',name);el.addEventListener('click',action);return el;}
 function portrait(member){
-const el=text('span',initials(member.name),'reach-out-portrait'),src=photos.get(member.photo);
+const el=text('span',initials(member.name),compact?'ui-avatar ui-tone-'+avatarTone(member.name):'reach-out-portrait'),src=photos.get(member.photo);
 if(src){const img=document.createElement('img');img.alt='';img.hidden=true;
 img.addEventListener('load',()=>{img.hidden=false;},{once:true});img.src=src;el.append(img);}
 return el;}
@@ -191,7 +198,8 @@ const detail=alternatives.length>1?destination(method):'';
 const short=detail?shortDestination(method):'';
 const visible=short&&alternatives.some(other=>other!==method&&shortDestination(other)===short)?detail:short;
 const a=text('a','');a.href=method.href;
-a.append(contactMethodIcon(method.label));
+if(compact){a.classList.add('ui-icon-button');a.innerHTML=icons[method.label==='Email'?'mail':method.label==='Text'?'msg':'phone'];}
+else a.append(contactMethodIcon(method.label));
 if(showMethodLabel)a.append(text('span',method.label));
 if(visible)a.append(text('span',visible));
 const name=method.label+' '+(shared?'(shared household method)':label)+(detail?' ('+detail+')':'');
@@ -209,11 +217,11 @@ animation.finished.then(finish,finish);
 function decisionRender(card,celebrate,message,restoring=false,report=status){
 for(const effect of effects)effect.cancel();
 panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.remove());
-if(report!==status){render(true);report(message);return;}
+if(report!==status){render();report(message);return;}
 const old=[...list.children],before=new Map(old.map(el=>[el.dataset.reachOutId,el.getBoundingClientRect()]));
 const oldBox=list.getBoundingClientRect(),acted=card&&old.find(el=>el.dataset.reachOutId===card);
 const actedIndex=old.indexOf(acted);
-render(actedIndex!==-1||restoring&&!!card);
+render();
 const current=[...list.children],keys=new Set(current.map(el=>el.dataset.reachOutId));
 const replacement=current.find(el=>!before.has(el.dataset.reachOutId));
 const target=(restoring&&current.find(el=>el.dataset.reachOutId===card))||replacement||current[actedIndex]||current.at(-1)||$('reach-out-heading');
@@ -255,12 +263,12 @@ const item=text('li',' '+kind+(saved.label?' ('+saved.label+')':'')+': '+saved.v
 item.prepend(contactMethodIcon(method.label));list.append(item);}}
 parent.append(list.children.length?list:text('p','No saved phone or email.'));}
 let refreshConnectionActions=null;
-window.heartbeatRenderConnectionActions=(member,element,report)=>{
+function renderPersonActions(link,element,report){
 refreshConnectionActions=null;
-const link=byConnection.get(member?.connectionId);
-if(!link||link.member!==member)return;
+if(!link)return false;
+const {member}=link;
 const allowed=()=>exclusionsReadable&&visibleReachOutMembers(link.candidate,exclusions).includes(member);
-const actions=text('div','','connection-actions');
+const actions=text('div','',compact?'home-person-actions':'connection-actions');
 const id=reachOutExclusionId(member,data.storeBacked),excluded=()=>id&&excludedIds.has(id);
 const apply=(action,value,message)=>{
 load();readExclusions();
@@ -271,41 +279,60 @@ change(member.legacyPersonId??link.candidate.id,value,message,link.candidate.id,
 const done=button('Mark reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
 'Marked reached out. Suggestions are paused for one month.');},'Mark reached out to '+member.name);
 const check=text('span','\\u2713 ');check.setAttribute('aria-hidden','true');done.prepend(check);
-actions.append(done);
 const snooze=document.createElement('details'),summary=text('summary','Snooze');
 snooze.className='connection-snooze';snooze.append(summary);
+const methods=text('div','','connection-methods');
+const tools=compact?text('div','','home-person-tools'):actions;
+if(compact){
+done.className='ui-button';check.innerHTML=icons.check;
+summary.className='ui-icon-button';summary.innerHTML=icons.clock;
+summary.title='Snooze';summary.setAttribute('aria-label','Snooze '+member.name);
+actions.append(methods,tools,done);
+}else actions.append(done);
 for(const [value,label] of [['week','1 week'],['month','1 month'],['quarter','3 months']]){
-snooze.append(button(label,()=>{const on=day();
+const option=button(label,()=>{const on=day();
 if(apply('snooze',{kind:'snoozed',on,until:snoozeUntil(on,value)},'Snoozed for '+label+'.')){
-snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label));}
-actions.append(snooze);
+snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label);
+if(compact)option.className='ui-button ui-ghost';snooze.append(option);}
+tools.append(snooze);
 const toggle=id&&exclusionStore?button('',()=>{
 readExclusions();
 if(!allowed()||!decisionExclusionsReadable){
 report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return;}
 exclude(id,!excluded(),link.candidate.id,report);
 }):null;
-if(toggle)actions.append(toggle);
-const methods=text('div','','connection-methods');
+const more=compact&&toggle?document.createElement('details'):null;
+if(more){
+const trigger=text('summary','','ui-icon-button');trigger.innerHTML=icons.more;
+trigger.title='More actions';trigger.setAttribute('aria-label','More actions for '+member.name);
+toggle.className='ui-button ui-ghost';more.append(trigger,toggle);tools.append(more);
+}else if(toggle)tools.append(toggle);
 refreshConnectionActions=()=>{
 const available=allowed()&&decisionExclusionsReadable,active=excluded();
 methods.replaceChildren();
 const safe=available&&!active?safeReachOutMethods(member.methods,blockedMethods):[];
-if(safe.length)methodGroup(methods,member.name,safe,{showLabel:false,showMethodLabel:true});
+if(safe.length)methodGroup(methods,member.name,safe,{showLabel:false,showMethodLabel:!compact});
 done.hidden=snooze.hidden=!available||!!active;
 if(toggle){
 toggle.hidden=!available;toggle.textContent=active?'Restore':'Exclude';
-toggle.setAttribute('aria-label',active?'Restore '+member.name+' to reach-out suggestions':'Exclude '+member.name+' from reach-out suggestions');}
+toggle.setAttribute('aria-label',active?'Restore '+member.name+' to reach-out suggestions':'Exclude '+member.name+' from reach-out suggestions');
+if(more)more.hidden=!available;}
 };
-refreshConnectionActions();element.append(methods,actions);
+refreshConnectionActions();if(compact)element.append(actions);else element.append(methods,actions);return true;
+}
+window.heartbeatRenderConnectionActions=(member,element,report)=>{
+const link=byConnection.get(member?.connectionId);
+renderPersonActions(link?.member===member?link:null,element,report);
 };
+if(compact)window.heartbeatRenderWorkspaceActions=(item,element,report)=>
+renderPersonActions(byPerson.get(data.storeBacked?item.id:item.key),element,report);
 function detailsFor(row){
 const details=text('details','','reach-out-details'),summary=text('summary','Details');
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
 for(const member of row.members){
 details.append(text('strong',member.name));savedMethods(details,member.methods);
 if(member.connectionId){const link=text('a','View in Connections');
-link.href='#connection='+encodeURIComponent(member.connectionId);link.dataset.reachOutConnection='';details.append(link);}
+link.href=(compact?'connections.html':'')+'#connection='+encodeURIComponent(member.connectionId);link.dataset.reachOutConnection='';details.append(link);}
 if(member.tags.length)details.append(text('p','Saved tags: '+member.tags.join(', ')+'.'));
 }
 if(row.household?.methods.length){
@@ -331,7 +358,7 @@ decisionRender(row.id,false,member.name+(choice.active?' marked not a business.'
 if(row.members.length>1)action.textContent=label+': '+member.name;
 action.dataset.reachOutBusiness='';return action;}
 let excludedIds=new Set(),blockedMethods=new Set(),decisionExclusionsReadable=true;
-function render(keepPosition=false){const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
+function render(){const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
 byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 let exclusionHeads=[],reachReadable=exclusionsReadable;
 decisionExclusionsReadable=true;
@@ -344,15 +371,25 @@ const active=(transfer?transfer.all():[]).filter(op=>['person','household'].incl
 const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
 const paused=new Set(active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
 .flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3]));
-const rows=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime()}):[];list.replaceChildren();
-if(panel&&chart&&!keepPosition){
-if(rows.some(row=>row.category!=='directory')){if(panel.nextElementSibling!==chart)chart.before(panel);}
-else if(chart.nextElementSibling!==panel)chart.after(panel);}
+const expanded=!compact&&location.hash==='#reach-out-heading';
+const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),
+...(compact||expanded?{limit:Infinity}:{})}):[];
+const rows=compact?queue.slice(0,3):queue;list.replaceChildren();
+if(seeAll)seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
 const heading=text('div','','reach-out-card-heading'),portraits=text('div','','reach-out-portraits'),title=text('div','','reach-out-card-title');
 portraits.setAttribute('aria-hidden','true');portraits.append(...row.members.slice(0,2).map(portrait));
 title.append(text('h3',row.label));
+if(compact){
+  const open=button(row.label,()=>{
+    if(household){const details=li.querySelector('.home-reach-more');details.open=true;details.querySelector('summary').focus();}
+    else if(!window.heartbeatOpenWorkspacePerson?.(row.members[0].id,open)){
+      const details=li.querySelector('.home-reach-more');details.open=true;details.querySelector('summary').focus();}
+  },'Details for '+row.label);
+  open.title=row.label;open.className='ui-ellipsis';title.firstElementChild.replaceChildren(open);
+  portraits.className=household?'ui-couple':'home-reach-portrait';
+}
 heading.append(portraits,title);li.append(heading);
 const dates=household?text('ul','','reach-out-ages'):null;
 if(dates)li.append(dates);
@@ -365,8 +402,11 @@ const {latest,shared}=reachOutActivity(member,data,today,utcToday,viewedAt.getTi
 const reason=latest?((latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform):
 shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
 const age=text('span',reason,'reach-out-age');
+if(compact){age.textContent=reason.replace(/^Last contacted /,'').replace(' via ',' · ');
+  if(household)age.textContent=latest?'Individual contact dates':'Household';}
 age.title=reason;
-if(dates){const perPerson=text('li','','reach-out-person-age');perPerson.append(text('strong',member.name),age);dates.append(perPerson);}
+if(dates&&!compact){const perPerson=text('li','','reach-out-person-age');perPerson.append(text('strong',member.name),age);dates.append(perPerson);}
+else if(compact&&household){if(!title.querySelector('.reach-out-age'))title.append(age);}
 else title.append(age);
 evidence.append(correspondence(member,latest,shared,household));}
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
@@ -390,6 +430,7 @@ const done=button('Mark reached out',()=>{const on=day();apply('reached_out',{ki
 'Marked reached out by you; paused for one month. No source event or meaningful connection was recorded.');});
 done.dataset.reachOutDone='';done.setAttribute('aria-label','Mark reached out to '+row.label);
 const check=text('span','\\u2713');check.setAttribute('aria-hidden','true');done.prepend(check);
+if(compact){check.innerHTML=icons.check;done.classList.add('ui-button');}
 const snooze=document.createElement('div');snooze.className='reach-out-snooze';
 const pauseButtons=[['week','1 week','1w'],['month','1 month','1m'],['quarter','3 months','3m']].map(([value,label,short])=>{
 const name='Snooze '+row.label+' for '+label+' ('+short+')';
@@ -398,7 +439,11 @@ apply('snooze',{kind:'snoozed',on,until},'Snoozed for '+label+'.');},name);
 later.title=name;
 later.dataset.reachOutSnooze=value;return later;});
 snooze.setAttribute('role','group');snooze.setAttribute('aria-label','Snooze');
-snooze.append(text('small','Snooze','snooze-label'),...pauseButtons);
+const snoozeLabel=text('small','','snooze-label');
+if(household&&!compact)snoozeLabel.innerHTML=icons.clock;
+snoozeLabel.append(text('span','Snooze'));
+snoozeLabel.title='Snooze';
+snooze.append(snoozeLabel,...pauseButtons);
 const controls=text('div','','reach-out-controls'+(household?' reach-out-household-controls':''));
 // Keep member actions in tab order while the layout groups Exclude with Snooze.
 controls.append(snooze);
@@ -409,17 +454,32 @@ const remove=button(row.members.length>1?'Exclude '+member.name:'Exclude',
 ()=>exclude(id,true,row.id),row.members.length>1?'Exclude '+member.name+' from reach-out':'Exclude from reach-out: '+member.name);
 remove.dataset.reachOutExclude=id;controls.append(remove);}
 if(transfer&&row.household){
-const updateButtons=()=>{done.disabled=!selected.size;for(const later of pauseButtons)later.disabled=done.disabled;};
+const updateButtons=()=>{done.disabled=!selected.size;for(const later of pauseButtons)later.disabled=done.disabled;
+if(compact){done.lastChild.textContent=selected.size===2?'Mark both reached out':selected.size>2?'Mark group reached out':'Mark reached out';
+done.setAttribute('aria-label',selected.size?'Mark reached out to '+row.members.filter(member=>selected.has(member.id)).map(member=>member.name).join(', '):'Choose who to mark reached out');}};
 updateButtons();
 const scope=document.createElement('fieldset');scope.append(text('legend','Apply mark or snooze to'));
 for(const member of row.members){const label=text('label',' '+member.name),input=document.createElement('input');input.type='checkbox';
+input.checked=selected.has(member.id);
 input.addEventListener('change',()=>{if(input.checked)selected.add(member.id);else selected.delete(member.id);
 updateButtons();});label.prepend(input);scope.append(label);}
-actions.append(scope);}
+if(compact)controls.prepend(scope);else actions.append(scope);}
 contactActions.append(done);actions.append(contactActions);
 const disclosures=text('div','','reach-out-disclosures');
 disclosures.append(evidence,detailsFor(row));controls.append(disclosures);
-li.append(actions,controls);list.append(li);}
+if(compact){
+ const extra=document.createElement('details'), trigger=document.createElement('summary');
+ extra.className='home-reach-more';trigger.className='ui-icon-button ui-ghost';trigger.innerHTML=icons.more;
+ trigger.title='More actions';trigger.setAttribute('aria-label','More actions for '+row.label);extra.append(trigger,controls);
+ const pause=document.createElement('details'), pauseTrigger=document.createElement('summary');
+ pause.className='home-reach-pause';pauseTrigger.className='ui-icon-button ui-ghost';pauseTrigger.innerHTML=icons.clock;
+ pauseTrigger.title='Snooze';pauseTrigger.setAttribute('aria-label','Snooze '+row.label);pause.append(pauseTrigger,snooze);
+ const tools=text('div','','home-reach-tools');
+ for(const child of [...contactActions.children])if(child!==done)tools.append(child);
+ tools.append(pause,extra);li.append(tools,done);
+ if(household&&!transfer){done.lastChild.textContent=row.members.length===2?'Mark both reached out':'Mark group reached out';}
+}else li.append(actions,controls);
+list.append(li);}
 $('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
 const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
@@ -461,10 +521,57 @@ document.addEventListener('heartbeat-chart-identities',()=>{if(readExclusions())
 window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:')){load();readExclusions();render();}
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});
+window.addEventListener('hashchange',()=>{if(!compact)render();});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
 })();`;
 
 const REACH_OUT_SCRIPT = reachOutScript(false), STORE_REACH_OUT_SCRIPT = reachOutScript(true);
+
+const HOME_REACH_STYLE = `
+.home-reach{margin-bottom:0;padding:0;overflow-wrap:anywhere}
+.app-methods .home-person-actions{width:100%;display:flex;gap:var(--space-2);align-items:start;flex-wrap:wrap}
+.home-person-actions>button{width:100%;justify-content:center}
+.home-person-tools{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);margin-inline-start:auto}
+.home-person-tools details{margin:0}.home-person-tools details>summary{list-style:none}
+.home-person-tools details[open]{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.app-methods .connection-methods a:has(span){width:auto;padding-inline:var(--space-2)}
+.app-methods .connection-methods:empty{display:none}
+.home-reach .reach-out-heading{justify-content:flex-start;gap:var(--space-2);min-height:0;margin-bottom:var(--space-3)}
+.home-reach .reach-out-caption{margin:0}.home-reach .reach-out-heading a{margin-left:auto;white-space:nowrap}
+.home-reach .reach-out-list{grid-template-columns:repeat(3,minmax(0,1fr))}
+.home-reach .reach-out-item,.home-reach .reach-out-exiting{display:flex;flex-direction:column;gap:var(--space-3);min-height:192px}
+.home-reach .reach-out-card-heading{gap:var(--space-3)}.home-reach-portrait .ui-avatar{--avatar-size:44px}
+.home-reach .reach-out-card-title{flex:1}.home-reach .reach-out-card-title h3{font-size:var(--text-body)}
+.home-reach .reach-out-card-title button{display:block;width:100%;padding:0;background:transparent;border:0;min-height:20px;
+font-weight:700;color:var(--text);font-size:inherit;text-align:left;line-height:1.3}
+.home-reach .reach-out-card-title button:hover{text-decoration:underline}
+.home-reach .reach-out-age{display:block;overflow:hidden;color:var(--muted)}
+.home-reach .reach-out-ages:empty,.home-reach .reach-out-decisions,.home-reach p:empty{display:none}
+.home-reach .reach-out-method-links a,.home-reach-tools summary{width:var(--icon-button);min-height:var(--icon-button);padding:0}
+.home-reach .reach-out-method-links a:has(span){width:auto;padding-inline:6px}
+.home-reach .reach-out-method-links small{margin-block:auto}
+.home-reach-tools{display:flex;flex-wrap:wrap;align-items:flex-start;gap:var(--space-1)}
+.home-reach-tools>div{flex:1;min-width:0}.home-reach-tools>details:last-child{margin-left:auto}
+.home-reach-tools details[open]{flex:1 0 100%}.home-reach-tools summary{list-style:none}
+.home-reach-tools .reach-out-controls{display:flex;flex-direction:column;padding:var(--space-2) 0}
+.home-reach-tools .reach-out-controls fieldset{min-width:0;border:0;padding:0;margin:0}
+.home-reach-tools .reach-out-controls input{width:auto;min-height:0}
+.home-reach-tools .reach-out-disclosures{display:flex;flex-direction:column}
+.home-reach-tools .reach-out-disclosures summary{display:list-item;width:auto}
+.home-reach .reach-out-item>[data-reach-out-done]{margin-top:auto;justify-content:center;min-height:var(--control);
+width:100%;padding:0 var(--space-1);color:var(--accent);background:var(--accent-soft);border-color:var(--accent-line);
+font-size:var(--text-small);border-radius:var(--radius-button)}
+.home-reach .reach-out-item>[data-reach-out-done]:not(:disabled):hover{color:var(--accent);background:var(--sunken)}
+.home-reach .reach-out-item>[data-reach-out-done]>span{display:flex}
+@media(max-width:899px){
+.home-reach{margin-top:var(--space-card)}
+.home-reach .reach-out-list{grid-template-columns:minmax(0,1fr)}
+.home-reach .reach-out-item{min-height:0}
+.home-reach .reach-out-card-title button,.home-reach .reach-out-controls button,.home-reach .reach-out-controls summary{min-height:44px}
+.home-reach .reach-out-heading{margin-bottom:var(--space-1)}
+.home-reach .reach-out-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
+}
+`;
 
 const REACH_OUT_STYLE = `.reach-out-panel{position:relative;margin-bottom:20px;overflow-wrap:anywhere}
 .reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}.reach-out-heading h2{margin:0}
@@ -535,6 +642,10 @@ min-width:32px;max-width:100%;text-align:left;border-color:transparent;backgroun
 .reach-out-saved-methods{margin:4px 0;padding-inline-start:20px;overflow-wrap:anywhere}
 .reach-out-snooze{display:flex;align-items:center;min-width:0}
 .snooze-label{margin-right:2px;font-size:var(--text-caption)}
+.snooze-label svg{display:none}
+@media(min-width:900px){
+.snooze-label:has(svg)>span{display:none}.snooze-label svg{display:block}
+}
 .reach-out-snooze button{min-width:32px;border-radius:0}
 .reach-out-snooze button:first-of-type{border-radius:8px 0 0 8px}
 .reach-out-snooze button:last-of-type{border-radius:0 8px 8px 0}
@@ -547,7 +658,8 @@ min-width:32px;max-width:100%;text-align:left;border-color:transparent;backgroun
 #reach-out-status,#reach-out-save-status{font-size:var(--text-small);margin:8px 0}
 #reach-out-status:empty,#reach-out-save-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(max-width:600px){.reach-out-panel{padding:12px}}
-@media(max-width:420px){main.connections-main:has(>.reach-out-panel){padding-inline:6px}.reach-out-panel{padding-inline:4px}
-.reach-out-card-title h3{font-size:var(--text-heading)}}`;
+@media(max-width:420px){.reach-out-panel{padding-inline:4px}
+.reach-out-card-title h3{font-size:var(--text-heading)}}
+@media(max-width:360px){.reach-out-panel{margin-inline:-10px}}`;
 
-export { reachOutPanel, reachOutAbout, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE };
+export { reachOutPanel, reachOutAbout, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE, HOME_REACH_STYLE };

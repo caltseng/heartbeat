@@ -248,7 +248,8 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   const published = publishStoreDashboard(f.location, period, retention, 'a');
   const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
   assert.ok(html.includes(scriptHash(DECISION_TRANSFER_SCRIPT)));
-  assert.match(html, /connect-src 'none'/);
+  assert.match(html, /connect-src 'self'/);
+  assert.match(html, /data-workspace-page="home"[^]*id="home-greeting"/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   const [household] = queue.candidates;
   assert.equal(reachOutQueue(queue, {}, '2026-04-08')[0].review.a, 'Not suggested');
@@ -262,7 +263,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
-    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 5);
+    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 7);
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
@@ -289,7 +290,7 @@ test('a Facebook Accounts Center archive reaches the published Messenger filter 
     [['a', 'messenger', imported.id, 1]]);
   assert.ok(projection.sources.some(row => row.id === imported.id && row.profile === 'facebook-accounts-center-v1'));
   const published = publishStoreDashboard(f.location, window, retention, 'a');
-  const html = fs.readFileSync(published.entry, 'utf8');
+  const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
   assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="chip">[^<]*<svg[^>]*><use href="#badge-messenger"/);
@@ -360,7 +361,8 @@ test('exported WhatsApp and native Instagram stay distinct through the published
     ['group', '2026-03-21T19:00:00.000Z'], ['text', '2026-03-20T19:00:00.000Z']
   ]);
   const published = publishStoreDashboard(f.location, window, retention, 'a');
-  const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
+  const folder = path.dirname(published.entry), connections = path.join(folder, 'connections.html');
+  const html = fs.readFileSync(connections, 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   const people = model.nodes.filter(row => row.kind === 'direct');
   assert.equal(new Set(people.map(row => row.label)).size, 1);
@@ -404,7 +406,7 @@ checks.combined=!!node(wa)&&!!node(mixed)&&!node(other);
 checks.lineChoiceUnchanged=doc.querySelector('[data-line-filter][value="direct"]').checked;
 finishBrowserCheck(checks);
 };
-frame.src=${JSON.stringify(pathToFileURL(published.entry).href)};document.body.append(frame);`);
+frame.src=${JSON.stringify(pathToFileURL(connections).href)};document.body.append(frame);`);
   migrate('independent-overlap', [waSource('direct', 0, 'Different synthetic export bytes', '-overlap')]);
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
@@ -429,7 +431,7 @@ test('reviewed GroupMe DMs chart as their own platform while group activity stay
       members: [{ slot: 'owner', nativeId: '10', selfAccountId: 'gm' }, { slot: 'peer', nativeId: '20', personId: 'a' }] }] });
   assert.deepEqual(f.projection().direct.map(row => [row.personId, row.platform, row.days]), [['a', 'groupme', 1]]);
   const published = publishStoreDashboard(f.location, window, retention);
-  const html = fs.readFileSync(published.entry, 'utf8');
+  const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
   assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
@@ -448,7 +450,7 @@ test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bo
       lastDay: day, latestDay: day, days: 1, medianGap: null, observedAt: time, latestObservedAt: time, coverage: 'partial' as const };
   });
   const pages = renderStoreDashboard('synthetic', { ...projection, people, direct });
-  const html = pages['dashboard.html'];
+  const html = pages['connections.html'];
   const graph: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   const expected = [...direct].sort((a, b) => b.latestDay.localeCompare(a.latestDay) || a.personId.localeCompare(b.personId))
     .slice(0, 120).map(row => dashboardChartKey(row.personId));
@@ -645,9 +647,11 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   assert.deepEqual(JSON.parse(pending.bridge.get(target).value), expected);
   importDecisionTransfer({ ...f.location, input: f.save('chart-edit.json', JSON.stringify(f.transfer({}, [op]))) });
   const published = publishStoreDashboard(f.location, window, retention);
-  const html = fs.readFileSync(published.entry, 'utf8');
+  const folder = path.dirname(published.entry), html = fs.readFileSync(path.join(folder, 'connections.html'), 'utf8');
   const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
   assert.deepEqual(acknowledgements.chart, expected);
+  for (const page of ['dashboard.html', 'sources.html', 'link-people.html'])
+    assert.deepEqual(pageData(fs.readFileSync(path.join(folder, page), 'utf8'), 'decision-transfer-data').acknowledgements.chart, expected);
   const regenerated = browser(acknowledgements, storage);
   assert.match(regenerated.status.textContent, /No unacknowledged/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
@@ -743,7 +747,7 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE scope_id=?')
     .run(cutoff, expired.generation));
   assert.throws(() => f.projection(), { code: 'store_retention_required' });
-  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, 5);
+  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, 7);
   assert.equal(fs.existsSync(expired.entry), false);
   assert.equal(fs.existsSync(independent.entry), true);
 

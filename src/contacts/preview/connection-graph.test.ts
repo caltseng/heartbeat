@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
+import { hash, scriptHash, PNG_SIGNATURE } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
@@ -252,16 +252,17 @@ checks.noRingStrip=!doc.querySelector('.gn-band-key')&&
   css(doc.querySelector('.gn-band-overflow')).position==='absolute';
 checks.summary=doc.querySelector('#connection-ring-summary li')!==null&&!doc.getElementById('hidden-people').open;
 for(const width of [320,375,797,1280]){frame.style.width=width+'px';
-const fg=css(doc.body).color,family=css(doc.body).fontFamily,buttons=[...doc.querySelectorAll('button')];
-checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','#connection-same'].every(s=>size(s)==='13px')&&
+const fg=css(doc.body).color,family=css(doc.body).fontFamily;
+checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','#connection-same'].every(s=>size(s)==='12.5px')&&
   ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
-checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='15px'&&css(h).fontWeight==='700')&&size('h2')==='18px'&&size('h1')==='32px'&&
-  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='13px')&&size('body')==='15px';
-checks['buttons'+width]=buttons.filter(b=>!b.disabled&&!b.matches('.dismiss,.connection-quiet')).every(b=>css(b).color===fg);
+checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='16px'&&css(h).fontWeight==='700')&&size('h2')==='20px'&&size('h1')==='24px'&&
+  [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='12.5px')&&size('body')==='14px';
+checks['buttons'+width]=zoom.every(b=>css(b).color===fg);
 const box=map.getBoundingClientRect();
 checks['mapControls'+width]=zoom.length===3&&zoom.every(el=>{
-  const r=el.getBoundingClientRect();return r.height>=32&&r.height<=36&&el.title===el.getAttribute('aria-label')&&
-  r.top>=box.top&&r.top<box.top+16&&r.right<=box.right&&r.left>box.left+box.width/2;});
+  const r=el.getBoundingClientRect(),size=width<900?44:34;return r.height===size&&r.width===size&&el.title===el.getAttribute('aria-label')&&
+  r.right<=box.right&&r.left>=box.left&&(width<=420?r.top>=box.bottom:
+  r.top>=box.top&&r.top<box.top+16&&r.left>box.left+box.width/2);});
 menu.open=true;
 checks['fits'+width]=doc.documentElement.scrollWidth<=width&&toolbar.scrollWidth<=toolbar.clientWidth&&
   menu.querySelector('.graph-filters-menu').getBoundingClientRect().right<=width;
@@ -419,10 +420,18 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
     await scrollMap(); await frame();
     const finger = await point();
+    const touchTarget = await evaluate(`(() => {
+      const target=document.elementFromPoint(${finger.x},${finger.y});
+      return { node:target?.closest('[data-network-node]')?.dataset.networkNode,
+        target:target?.outerHTML.slice(0,180), focused:document.activeElement.id,
+        open:[...document.querySelectorAll('dialog[open]')].map(dialog=>dialog.id) };
+    })()`);
     await browser.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] }, sessionId);
     await browser.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }, sessionId);
     await frame();
-    assert.equal(await detail(), '<b>Ada</b> Fixture', 'touch selection opens the same details without writing a decision');
+    assert.equal(await detail(), '<b>Ada</b> Fixture',
+      `touch selection opens the same details without writing a decision: ${JSON.stringify(touchTarget)}`);
+    assert.equal(await evaluate("document.getElementById('app-mobile-details').matches(':modal')"), true);
     assert.deepEqual(await evaluate(`({
 external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
 failures, fits:document.documentElement.scrollWidth<=innerWidth, saved:localStorage.getItem('heartbeat.chartEdits.v1')
@@ -585,8 +594,9 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sor
     assert.equal(await evaluate(`return !map.querySelector('[aria-label="Next member page"]')&&!!button(${beaName});`), true);
     await evaluate(`const input=document.querySelector('#connection-search');input.focus();input.value=${beaName};
 input.dispatchEvent(new Event('input',{bubbles:true}));`);
-    assert.equal(await evaluate(`return document.activeElement.id==='connection-search'&&
-node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!node(person(${beaName}));`), true);
+    assert.deepEqual(await evaluate(`return { focus:document.activeElement.id,
+selected:node(group).classList.contains('gn-selected'), member:painted(button(${beaName})),
+direct:!!node(person(${beaName})) };`), { focus: 'connection-search', selected: true, member: true, direct: false });
     await evaluate("document.querySelector('#connection-clear').click();");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
@@ -598,7 +608,10 @@ node(group).classList.contains('gn-selected')&&painted(button(${beaName}))&&!nod
       await frame();
     };
     await tap(await groupPoint());
+    await evaluate(waitForMemberPreview);
     assert.equal(await evaluate("return members().length===6&&members().every(painted);"), true);
+    assert.equal(await evaluate(`return !document.querySelector('#connection-group-details').hidden&&
+!document.querySelector('#app-mobile-details').open;`), true, 'the group fan remains interactive with details available');
     await tap(await point(`button(${cyName})`));
     assert.equal(await evaluate("return detail();"), other.name);
     assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
@@ -615,7 +628,7 @@ test('Fit paints all occupied recency labels without collisions on sparse and de
   const folder = tempFolder(t, 'connections-band-labels-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
   const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
-  const labels = ['Snapshot day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
+  const labels = ['Latest saved day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
   const failures: string[] = [];
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 824);
@@ -663,7 +676,9 @@ const mapBox=clipBox(map),hostBox=clipBox(host);
 const inside=(r,b)=>r.left>=b.left-.5&&r.right<=b.right+.5&&r.top>=b.top-.5&&r.bottom<=b.bottom+.5;
 const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
 const expected=${JSON.stringify(expected)},painted=[],captions=[],legendEntries=[],diagnostics=[];
-const legendNames=new Map(expected.map((name,i)=>['Ring '+(i+1)+': '+name,name]));
+const overflow=host.querySelector('.gn-band-overflow'), overflowBox=overflow.getBoundingClientRect();
+const splitLabels=visible(overflow)&&[...overflow.children].some(el=>el.hidden);
+const legendNames=new Map(expected.map((name,i)=>[(i+1)+'. '+name,name]));
 for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
   const text=el.textContent.trim(),legend=el.matches('.gn-band-overflow li');
   (legend?legendEntries:captions).push(text);
@@ -674,7 +689,7 @@ for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
   const status=legend&&!name?'wrong ring key':!visible(el)?'hidden':fontSize<10?'small font':
     !rects.length?'no text geometry':!legend&&(content.scrollWidth>content.clientWidth||
     content.scrollHeight>content.clientHeight)?'caption text overflows':
-    !rects.every(r=>inside(r,mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
+    !rects.every(r=>inside(r,legend&&${width}<=360?overflowBox:mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
     'outside map clip':'painted';
   diagnostics.push({text,legend,status,...(status==='painted'||status==='hidden'?{}:{fontSize,rects,mapBox,hostBox})});
   if(status==='painted')painted.push({name,rects,legend});
@@ -685,6 +700,8 @@ const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-
 return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
   groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
   captions,legendEntries,diagnostics,
+  partialLegendExplained:!splitLabels||getComputedStyle(overflow,'::before').content==='"More ranges"',
+  legendBelowMap:${width}>360||!visible(overflow)||overflowBox.top>=mapBox.bottom,
   collisions:painted.filter(({rects,legend},i)=>rects.some(rect=>!legend&&obstructions.some(r=>overlaps(r,rect))||
     painted.slice(i+1).some(label=>label.rects.some(r=>overlaps(r,rect))))).map(label=>label.name) };
 })()`
@@ -693,11 +710,13 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
           const { diagnostics, ...observed } = result.value as {
             checked: boolean; peers: number; groups: number; names: string[];
             captions: string[]; legendEntries: string[]; collisions: string[]; diagnostics: unknown;
+            partialLegendExplained: boolean; legendBelowMap: boolean;
           };
           try {
             assert.deepEqual(observed, {
               checked: showOlder, peers: visibleCount(peerCount), groups: visibleCount(groupCount), names: [...expected].sort(),
-              captions: expected, legendEntries: expected.map((name, i) => `Ring ${i + 1}: ${name}`), collisions: []
+              captions: expected, legendEntries: expected.map((name, i) => `${i + 1}. ${name}`), collisions: [],
+              partialLegendExplained: true, legendBelowMap: true
             });
           } catch (error) {
             if (!(error instanceof assert.AssertionError)) throw error;
@@ -1182,10 +1201,10 @@ test('browser shows compact person details across combine, hide and business cho
       ['casey', 'left', 'right'].map<GmailRow>(label => ({ timestamp: now, direction: 'sent', from: 'owner@example.invalid',
         to: [label + '@example.invalid'], cc: [] })) } });
   assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
-  fs.writeFileSync(dashboard, workspace.dashboard);
+  fs.writeFileSync(dashboard, workspace.connections);
   const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
     participants: [{ name: 'Unzoned Fixture', id: 'ig-unzoned' }] }] };
-  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [unzonedSource] }).dashboard);
+  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [unzonedSource] }).connections);
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 1000);
     const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
@@ -1539,6 +1558,9 @@ const click=el=>el.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.ownerExcluded=model.nodes.every(n=>n.label!=='Owner Fixture')&&expected.length===3;
 click(node(group.id));
 checks.click=JSON.stringify(revealed())===JSON.stringify(expected);
+checks.groupDetails=!doc.getElementById('connection-member-section').hidden&&
+doc.querySelector('#connection-member-section h3').textContent==='Members'&&
+doc.querySelector('#connection-about summary').textContent==='About this group’s data';
 checks.detail=[...doc.querySelectorAll('#connection-members button')].map(b=>b.textContent).sort().join('|')===
 expected.map(id=>model.nodes.find(n=>n.id===id).label).sort().join('|');
 checks.count=doc.getElementById('connection-member-count').textContent==='3 members listed';
@@ -1575,18 +1597,13 @@ test('profile keys use exact native Facebook references and never derive identit
   }
 });
 
-test('dashboard embeds the approved wordmark without a companion asset or network dependency', () => {
+test('Connections uses the shared sidebar and inline Heartbeat mark without a companion asset', () => {
   const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [] });
-  const header = html.match(/<header>(.*?)<\/header>/s)?.[1];
+  const header = html.match(/<header class="app-sidebar">(.*?)<\/header>/s)?.[1];
   assert.ok(header);
-  const logo = header.match(/<img class="wordmark" src="data:image\/png;base64,([A-Za-z0-9+/=]+)" width="486" height="90" alt="([^"]+)">/);
-  assert.ok(logo, 'the header contains an accessible, embedded PNG with the approved aspect ratio');
-  assert.deepEqual(Buffer.from(logo[1], 'base64'),
-    fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', 'heartbeat-wordmark.png')));
-  assert.equal(logo[2], 'Heartbeat — ping-and-reply H logo and wordmark');
-  assert.ok(!header.includes('<span class="dot">'), 'the old text wordmark is removed');
-  assert.match(header, /Private · offline · read-only/);
+  assert.match(header, /<a class="app-brand" href="dashboard.html"><svg[^>]* aria-hidden="true">[^]*?<\/svg>Heartbeat<\/a>/);
+  assert.match(header, /href="connections.html" aria-current="page"/);
   assert.match(html, /img-src 'self' data:; connect-src 'none'/);
 });
 
@@ -1628,7 +1645,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 6, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer and freshness are pinned');
+  assert.equal(hashes.length, 7, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
   assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' '), hashes);
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
@@ -2037,7 +2054,7 @@ search.dispatchEvent(new Event('change'));`);
     assert.ok(previous && previous.url === rebuiltUrl);
     await browser.navigate(url, sessionId);
     assert.equal((await measure('older.click();')).checked, false);
-    const rebuiltAgain = html.replace('<body>', '<body data-rebuilt="again">');
+    const rebuiltAgain = html.replace('<body ', '<body data-rebuilt="again" ');
     assert.notEqual(rebuiltAgain, html);
     fs.writeFileSync(rebuilt, rebuiltAgain);
     await browser.send('Page.navigateToHistoryEntry', { entryId: previous.id }, sessionId);
@@ -2245,7 +2262,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const expected = [newest.saved.profiles[0], oldest.saved.profiles[1], newest.saved.profiles[1]];
   assert.deepEqual(fs.readdirSync(path.join(preview, 'photos')).sort(), expected.map(photo => photo.file).sort());
   for (const photo of expected) assert.equal(hash(fs.readFileSync(path.join(preview, 'photos', photo.file))), photo.digest);
-  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   const data: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.photos.map(([file]) => file).sort(), expected.map(photo => photo.file).sort(),

@@ -117,6 +117,19 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     onMemberActivate({ group, member }) { onMember(group.id, member.id); }
   });
   if (view.ok === false) throw new Error(`Connections graph could not mount: ${JSON.stringify(view.diagnostics)}`);
+  const legend = host.querySelector('.gn-band-overflow');
+  if (legend) {
+    legend.setAttribute('aria-label', 'Activity ranges not labeled on the map, from the center outward');
+    const labelRanges = () => {
+      for (const entry of legend.children) {
+        const label = entry.textContent.replace(/^Ring (\d+): /, '$1. ');
+        if (label !== entry.textContent) entry.textContent = label;
+      }
+    };
+    // Graphiti replaces the fallback list when the visible rings change.
+    new MutationObserver(labelRanges).observe(legend, { childList: true });
+    labelRanges();
+  }
   return view.value;
 }
 

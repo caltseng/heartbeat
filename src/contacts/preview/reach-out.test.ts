@@ -354,7 +354,7 @@ test('browser reach-out cards display linked shared activity without changing th
   assert.match(pages.people, /Latest known one-to-one activity: 2026-11-14[^"]+Instagram/);
   assert.match(pages.people, /Shared activity \(not one-to-one\): 2026-11-13[^"]+Gmail/);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, pages.dashboard.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+  fs.writeFileSync(file, pages.connections.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
     .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');
@@ -411,10 +411,10 @@ const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc
 const rows=()=>[...list.children],ids=()=>rows().map(row=>row.dataset.reachOutId);
 const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.namespace));
 const panel=doc.querySelector('.reach-out-panel'),chart=doc.querySelector('.graph-panel');
-const above=()=>panel.nextElementSibling===chart,below=()=>chart.nextElementSibling===panel;
+const below=()=>chart.nextElementSibling===panel;
 if(phase===0){
 checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
-checks.nonemptyAboveGraph=above();
+checks.graphRemainsFirst=below();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<356);
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
 const business=id=>rowFor(id).querySelector('[data-reach-out-business]');
@@ -523,7 +523,7 @@ win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}
 checks.allHiddenAfterGraph=rows().length===0&&below();
 win.localStorage.removeItem('heartbeat.chartEdits.v1');
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
-checks.unhiddenAboveGraph=rows().length>0&&above();
+checks.unhiddenAfterGraph=rows().length>0&&below();
 for(const candidate of data.candidates)win.localStorage.setItem(data.namespace+candidate.id,
 JSON.stringify({kind:'snoozed',on:'2026-12-18',until:'2026-12-25'}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:data.namespace+data.candidates[0].id}));
@@ -533,7 +533,7 @@ if(phase===3){
 checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
 [...doc.getElementById('reach-out-decisions').querySelectorAll('button')]
 .find(button=>/<Fixture & Friend>|Renamed Fixture/.test(button.getAttribute('aria-label'))).click();
-checks.returnAboveGraph=rows().length===1&&above();
+checks.returnAfterGraph=rows().length===1&&below();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
 if(phase===4){
 checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
@@ -652,11 +652,12 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
         const viewport=document.documentElement.clientWidth;
         return {width:window.innerWidth, columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,
           noScroll:document.documentElement.scrollWidth<=viewport&&list.scrollWidth<=list.clientWidth,
-          inBounds:cards.every(card=>within({left:0,right:viewport},r(card))&&
-            [...card.querySelectorAll('h3, button, select, summary, a')].filter(el=>r(el).height)
-            .every(el=>within(r(card),r(el))&&el.scrollWidth<=el.clientWidth+1&&(el.matches('h3')||r(el).height>=32)))};
+          outOfBounds:cards.flatMap(card=>[card,...card.querySelectorAll('h3, button, select, summary, a')]
+            .filter(el=>r(el).height&&(!within(el===card?{left:0,right:viewport}:r(card),r(el))||
+              el.scrollWidth>el.clientWidth+1||(!el.matches('h3')&&r(el).height<32)))
+            .map(el=>el.getAttribute('aria-label')||el.textContent.trim().slice(0,40)))};
       })()`);
-      const expected = { width, columns, cards: 3, noScroll: true, inBounds: true };
+      const expected = { width, columns, cards: 3, noScroll: true, outOfBounds: [] as string[] };
       assert.deepEqual(await layout(), expected, `${width}px collapsed`);
       const compact = await evaluate<{ heights: number[]; methodsOnOneRow: boolean; markOnMethodRow: boolean;
         snoozeWithExclude: boolean; alignedCards: boolean; singleLineFooter: boolean; names: string[] }>(`(() => {
@@ -761,7 +762,7 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
       orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
-  })['dashboard.html'];
+  })['connections.html'];
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
   fs.writeFileSync(file, html.replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
     .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
