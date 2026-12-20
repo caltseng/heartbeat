@@ -211,11 +211,17 @@ test('activity buckets use the saved time zone and the directory retains named, 
       nativeEvidenceVerified: false, participants: [{ name: 'Owner', id: '10001' }, { name: 'cy@example.invalid', id: '10002' }] }] }];
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, muse, timeZone: 'America/Los_Angeles' });
   const summary = pages.activity.split('<details class="panel about-data">')[0];
-  assert.match(summary, /<h2>December 2026<\/h2>[^]*1 other conversation with dated activity \(not direct contact\)/);
-  assert.match(summary, /<summary>November 2026<\/summary>[^]*<h3>Gmail<\/h3>[^]*Zed Fixture[^]*>Nov 30, 2026, 6:30 PM PST<\/time>/);
-  assert.match(summary, /<h3>Messenger<\/h3>[^]*Cy Fixture/);
-  assert.match(summary, /<summary>October 2026<\/summary>[^]*<strong>Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"[^]*1 other conversation/);
-  assert.doesNotMatch(summary, /<strong>Ada Fixture/);
+  const days = [...summary.matchAll(/data-activity-day="([^"]+)"/g)].map(match => match[1]);
+  assert.deepEqual(days, ['2026-12-01', '2026-11-30', '2026-11-29', '2026-10-20', '2026-10-15']);
+  const day = (value: string) => summary.split(`data-activity-day="${value}"`)[1].split('data-activity-day=')[0];
+  assert.match(day('2026-12-01'), /1 other conversation with dated activity \(not direct contact\)<\/span><small>Gmail<\/small>/);
+  assert.doesNotMatch(day('2026-12-01'), /data-person=/);
+  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
+  assert.match(day('2026-11-29'), /Cy Fixture<\/strong><small>Messenger · Direct chat<\/small>/);
+  assert.match(day('2026-10-20'), /1 other conversation/);
+  assert.match(day('2026-10-15'), /<strong title="Zed Fixture">Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"/);
+  assert.doesNotMatch(summary, /<strong[^>]*>Ada Fixture/);
+  assert.match(summary, /data-activity-filter="gmail" aria-pressed="false">Gmail<\/button>[^]*data-activity-filter="messenger"/);
   assert.equal(pages.people.match(/<li data-contact /g)?.length, 603);
   assert.match(pages.people, /<li data-contact data-business-tag="[^"]+" data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
   assert.match(pages.people, /data-name="Cy Fixture">(?:(?!<\/li>)[^])*<\/time> · Messenger/);
@@ -282,8 +288,9 @@ if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));
 checks.search=doc.getElementById('contact-count').textContent==='1 contact shown';
 doc.querySelector('[data-contact]:not([hidden]) .contact-select').click();
-checks.inspect=!!doc.querySelector('.app-side #contact-inspector:not([hidden])')&&doc.getElementById('contact-empty').hidden&&
-doc.getElementById('selected-contact').textContent==='Bo Fixture';
+const selected=doc.querySelector('.app-side .app-selection');
+checks.inspect=!!selected&&selected.querySelector('h2').textContent==='Bo Fixture'&&!!selected.querySelector('#selected-addresses')&&
+doc.querySelector('[data-contact][aria-current="true"]')?.dataset.name==='Bo Fixture';
 phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
 if(phase===2){
 checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElementById('inside-count').textContent==='0';
@@ -642,7 +649,7 @@ checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').text
 rows[0].querySelector('.contact-select').click();
 doc.querySelectorAll('details').forEach(details=>{details.open=true;});
 checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
-const aside=doc.querySelector('.workspace>.panel'),inspector=doc.getElementById('contact-inspector'),addresses=doc.getElementById('selected-addresses');
+const aside=doc.querySelector('.workspace>.panel'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
@@ -651,7 +658,7 @@ checks['methods'+width]=methods.every(method=>addresses.textContent.includes(met
 inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
 const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden="true"]')];
 checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;
-const heading=doc.getElementById('selected-contact');
+const heading=inspector.querySelector('h2');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
 const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect(),sheet=doc.getElementById('app-mobile-details');
 checks['layout'+width]=width>=1360?!!inspector.closest('.app-side')&&!sheet.open&&a.right<b.left:

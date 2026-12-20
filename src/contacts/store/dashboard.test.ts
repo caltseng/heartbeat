@@ -259,7 +259,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   'Usual-contact review');
   assert.match(fs.readFileSync(path.join(folder, 'people.html'), 'utf8'), /Shared household methods/);
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
-  assert.match(activity, /<summary>February 2026<\/summary>[^]*<strong>Synthetic A<\/strong>[^]*datetime="2026-02-28"/);
+  assert.match(activity, /data-activity-day="2026-02-28"><h2><time datetime="2026-02-28">[^]*?<strong title="Synthetic A">Synthetic A<\/strong>/);
   assert.match(activity, /at least 24 direct day/);
   assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);

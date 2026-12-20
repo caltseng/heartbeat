@@ -31,26 +31,25 @@ import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, 
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
-import { businessList, businessTransfer, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
-import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE } from './activity-summary.ts';
+import { businessList, businessTransfer, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
+import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELINE_SCRIPT } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { workspaceChrome, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
+import { pageHeading, workspaceChrome, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `.intro{margin-bottom:24px}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:22px}
 .metric{font-size:34px;font-weight:750;letter-spacing:-1px}.label{font-size:var(--text-caption);text-transform:uppercase;letter-spacing:1px;color:var(--muted)}.workspace{display:grid;grid-template-columns:360px minmax(0,1fr);gap:22px;overflow-wrap:anywhere}.workspace>*{min-width:0}
-.contact-list{padding:0;list-style:none;margin:16px -8px 0;max-height:590px;overflow:auto}
-.contact-select{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;border-radius:10px;background:transparent;padding:12px 8px;color:inherit}.contact-select:hover{background:#f4f0e9}.contact-select span:nth-child(2){min-width:0;flex:1}.contact-select small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--text-caption)}.avatar{display:grid;place-items:center;background:#f0e6dc;color:#735746;width:38px;height:38px;border-radius:50%;flex-shrink:0;font-weight:bold}.chevron{color:#a09b91}
+.avatar{display:grid;place-items:center;background:#f0e6dc;color:#735746;width:38px;height:38px;border-radius:50%;flex-shrink:0;font-weight:bold}
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:10px;color:#777b73}.directions{display:flex;gap:28px;padding-top:15px;border-top:1px solid #ede7dd;margin-top:12px}.directions strong{font-size:22px;display:block}.notice{padding:14px 16px;background:#f4eee3;border-radius:10px;color:#6a5a40}.source-row{display:flex;align-items:center;justify-content:space-between;padding:13px 0;border-bottom:1px solid #eee8de}.source-state{font-size:var(--text-caption);border-radius:20px;background:#f1eee7;padding:5px 9px}.footer{font-size:var(--text-small);margin:24px 0;color:var(--muted)}
 .source-id{font-size:var(--text-caption);overflow-wrap:anywhere}
 .cards.three{grid-template-columns:repeat(3,1fr)}.card small{font-size:var(--text-small)}.limits{padding-left:20px;font-size:var(--text-small)}.limits li{margin:6px 0}
 .not-included{margin:16px 0 0}.source-summary{margin:16px 0 0;color:var(--muted);font-size:var(--text-small)}.footer{margin:8px 0 0}
 .about-data{margin-top:20px;padding:10px 14px;overflow-wrap:anywhere}.about-data>summary{padding:4px 0}.about-data p:last-child{margin-bottom:8px}
 .source-row{gap:10px;overflow-wrap:anywhere}.source-state{flex-shrink:0;max-width:45%}
-@media(max-width:899px){.cards.three{grid-template-columns:1fr}.workspace{grid-template-columns:minmax(0,1fr)}.contact-list{max-height:330px}.toolbar{flex-wrap:wrap}}`;
+@media(max-width:899px){.cards.three{grid-template-columns:1fr}.workspace{grid-template-columns:minmax(0,1fr)}.toolbar{flex-wrap:wrap}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
 import { connectionPhotoURLs, contactPhotoFor } from './connection-network.ts';
@@ -113,12 +112,14 @@ interface PageShell {
   chrome?: WorkspaceChrome;
   reachActions?: ReachOutData;
   legacyConnectionAnchors?: string[];
+  // Page title and subtitle shown beside Find anyone; pages without one put their title in the body.
+  heading?: string;
   // Tag editors also support connecting from a file to the fixed loopback Sheet helper.
   connect?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '',
-  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors }: PageShell): string {
+  chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
   const connections = page === 'connections';
   const all = [...scripts, ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []),
@@ -127,7 +128,7 @@ function pageShell({ page, title, snapshot, sources, style, body, about, timeZon
   const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
   const connectionsHeader = connections ? `<div class="page-title connections-heading"><h1 id="graph-heading">Your connections</h1><div>${updated}<a href="sources.html">Data sources</a></div></div>` : '';
-  const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` : '';
+  const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` : customHeading ?? '';
   const css = `${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
@@ -280,6 +281,7 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
     directIndex.activityContactsByChat.has(chat.id));
   const linkedGroups = graph.chats.some(chat => chat.platform === 'messages' && chat.kind === 'group' && chat.members.length);
   const people = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, reachActions: reachOut,
+    heading: pageHeading('People', 'Everyone you keep in touch with, newest contact first.'),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
@@ -292,8 +294,7 @@ ${observations ? `<p>${linkedTexts ?
       'No link to a saved contact was captured for one-to-one text conversations.' :
       'No verified participant-number link was captured for one-to-one text conversations.')}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
-    body: `<div class="page-title"><h1>People</h1></div>
-${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
+    body: `${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
     triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
     addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
@@ -314,11 +315,12 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
 <small>Latest sent as returned: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
   }));
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reachOut,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, ACTIVITY_SCRIPT],
+    heading: pageHeading('Activity', 'Saved contact with people, day by day.'),
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ACTIVITY_SCRIPT],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({
       observations: observations ? { period: observations.period, messages: observations.messages } : null, days })}</script>`,
-    body: `<div class="page-title"><h1>Activity</h1></div>${activitySummary(activityData, zone)}`,
-    about: `<p>This page shows saved activity, not your full history. Only one-to-one activity is shown as contact with someone. Group, shared email and unlinked threads are listed separately. Only activity with a usable date appears in a month.</p>
+    body: activitySummary(activityData, zone, { photoFor }),
+    about: `<p>This page shows saved activity, not your full history. Only one-to-one activity is shown as contact with someone. Group, shared email and unlinked threads are listed separately. Only activity with a usable date appears on a day.</p>
 <p>${ownerZone ? `Times use ${escape(zone)}.` : 'Times use UTC because no local time zone was saved.'} When only a calendar day was saved, no time is shown. Some sources only provide the latest activity in a conversation.</p>
 <h3>Google Messages capture</h3>
 <section class="cards three" aria-label="Capture overview">

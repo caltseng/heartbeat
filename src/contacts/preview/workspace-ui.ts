@@ -99,6 +99,8 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 }
 
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const pageHeading = (title: string, subtitle: string) =>
+  `<div class="page-title page-heading"><h1>${title}</h1><p class="muted">${subtitle}</p></div>`;
 export const workspaceDetails = () => `<aside class="app-side" aria-label="Selection">
 <div class="app-side-empty">${icon('users')}<p>Select someone to see their details.</p></div>
 </aside><dialog class="app-dialog" id="app-search" aria-labelledby="app-search-title">
@@ -111,7 +113,7 @@ export const workspaceDetails = () => `<aside class="app-side" aria-label="Selec
 <template id="app-selection"><div class="app-selection">
 <div class="app-dialog-heading"><span class="ui-avatar ui-avatar-large" aria-hidden="true"></span><div><h2 tabindex="-1"></h2><p class="muted app-last-talk"></p></div>
 <button type="button" class="ui-icon-button ui-ghost" data-close aria-label="Close details" title="Close">${icon('x')}</button></div>
-<div class="app-methods"></div><p class="app-action-status muted" role="status"></p><div class="app-tags"></div><div class="app-platforms"></div><div class="app-chats"></div>
+<div class="app-methods"></div><p class="app-action-status muted" role="status"></p><div class="app-tags"></div><div class="app-platforms"></div><div class="app-chats"></div><div class="app-extra"></div>
 <p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p></div></template>`;
 
 export function workspaceData(chrome: WorkspaceChrome, sources: FreshnessSource[], timeZone: string, snapshot: ContactSnapshot,
@@ -180,6 +182,7 @@ function dismissInspector(){
  if(previous?.matches('.app-selection'))previous.remove();else if(previous)cache.append(previous);
  if(sheet.open)sheet.close();reveal($('.app-side-empty'),true);
  document.body.classList.remove('app-has-selection');
+ if(previous)document.dispatchEvent(new CustomEvent('heartbeat-selection',{detail:null}));
 }
 function closeSelection(){
  const from=inspectorReturn;inspectorReturn=null;dismissInspector();
@@ -234,7 +237,10 @@ if(item.chats?.length){
  platforms.append(chips);const chats=section('.app-chats','Chats');
  for(const chat of item.chats){const line=el('div','','ui-row');line.append(el('span',chat.label??'Direct'),el('small',date.format(new Date(chat.day))));chats.append(line);}
 }
-showInspector(view,from);selection=item;}
+// Pages may add their own details to the shared panel, such as saved contact methods on People.
+window.heartbeatWorkspaceDetails?.(item,view.querySelector('.app-extra'));
+showInspector(view,from);selection=item;
+document.dispatchEvent(new CustomEvent('heartbeat-selection',{detail:item}));}
 wide.addEventListener('change',()=>{if(inspector)mountInspector(inspector);});
 narrow.addEventListener('change',()=>{
  if(!wide.matches&&inspector&&sheet.open){sheet.close();mountInspector(inspector);}

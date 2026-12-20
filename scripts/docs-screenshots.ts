@@ -2,7 +2,7 @@
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
-//   npm run docs:screenshots -- --connections-polish --output <directory>
+//   npm run docs:screenshots -- --connections-polish --output <directory>   (Home, Connections, People and Activity states)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,8 +10,10 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
+import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
+import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
@@ -361,6 +363,39 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   document.activeElement?.blur();
 })()`;
 
+// People and Activity states for UI review. Empty pages come from a fictional one-row directory with its contact removed.
+function peopleActivityShots(preview: (name: string) => string): Shot[] {
+  const folder = path.dirname(preview('people.html'));
+  const empty = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nNobody Fixture,nobody@example.invalid\n'), 'synthetic', RETRIEVED);
+  const pages = renderWorkspace({ snapshot: { ...empty, contacts: [] }, observations: null, suggestions: [], timeZone: 'UTC' });
+  fs.writeFileSync(path.join(folder, 'people-empty.html'), pages.people);
+  fs.writeFileSync(path.join(folder, 'activity-empty.html'), pages.activity);
+  const expect = (check: string, message: string) => `if (!(${check})) throw new Error(${json(message)});`;
+  const states: [file: string, page: string, script?: string][] = [
+    ['people', 'people.html'],
+    ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
+      ${expect(`document.querySelector('.app-selection #selected-addresses') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel')}`],
+    ['people-no-results', 'people.html', `const search = document.getElementById('contact-search'); search.value = 'zzzz';
+      search.dispatchEvent(new Event('input')); ${expect(`!document.getElementById('contact-no-results').hidden`, 'No-results state did not show')}`],
+    ['people-untagged', 'people.html', `document.getElementById('contact-untagged').click();
+      ${expect(`document.querySelectorAll('[data-contact]:not([hidden])').length > 0 && [...document.querySelectorAll('[data-contact]:not([hidden])')].every(row => !row.querySelector('[data-contact-tag]'))`, 'Untagged filter did not apply')}`],
+    ['people-error', 'people.html', `window.heartbeatChartPreferences.read = () => { throw new Error('Synthetic unreadable choices'); };
+      document.dispatchEvent(new Event('heartbeat-chart-identities'));
+      ${expect(`!document.getElementById('person-business-status').hidden`, 'Error state did not show')}`],
+    ['people-empty', 'people-empty.html', expect(`document.querySelector('.people-directory .ui-empty-state')`, 'Empty People state is missing')],
+    ['activity', 'activity.html', expect(`document.querySelector('.activity-days [data-person]')`, 'Activity has no selectable people')],
+    ['activity-filtered', 'activity.html', `const filter = document.querySelectorAll('.activity-filters [data-activity-filter]')[1]; filter.click();
+      ${expect(`filter.getAttribute('aria-pressed') === 'true' && [...document.querySelectorAll('.activity-entry:not([hidden])')].every(entry => entry.dataset.activitySource === filter.dataset.activityFilter)`, 'Source filter did not apply')}`],
+    ['activity-selected', 'activity.html', `const person = document.querySelector('.activity-days [data-person]'); person.click();
+      ${expect(`document.querySelector('.app-selection h2') && person.getAttribute('aria-current') === 'true'`, 'Activity selection did not open the shared panel')}`],
+    ['activity-empty', 'activity-empty.html', expect(`document.querySelector('.activity-summary .ui-empty-state')`, 'Empty Activity state is missing')]
+  ];
+  return states.flatMap(([file, page, script]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+    page: path.join(folder, page), width, height, clips: [{ file: `${file}-${width}x${height}.png` }],
+    script: `(() => { ${script ?? ''}; document.activeElement?.blur(); })()`
+  })));
+}
+
 export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
   const failures: unknown[] = [];
@@ -438,6 +473,7 @@ export async function main() {
         })()`
       });
       await capture(shots, output);
+      await capture(peopleActivityShots(preview), output);
       return;
     }
     const triage = preview('triage.html');
