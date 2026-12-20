@@ -6,7 +6,7 @@ import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.t
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
 import { validateGroupName } from '../model/connection-identity.ts';
-import { normalized } from '../core/identity.ts';
+import { comparableName, normalized } from '../core/identity.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
 interface Observation {
@@ -33,7 +33,7 @@ interface ObservedThread {
   threadUiId: string;
   idKind: 'provider' | 'local';
   kind: 'direct' | 'group' | 'broadcast' | 'unknown';
-  participants: { key: string; phones: string[]; displayName?: string; isSelf?: boolean | null; selfRoleEvidence?: string | null }[] | null;
+  participants: { key: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null; selfRoleEvidence?: string | null }[] | null;
   listActivityLabel?: string | null;
   incremental?: true;
   conversationName?: string | null;
@@ -737,24 +737,32 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       requireValue(existing.idKind === thread.idKind && existing.kind === thread.kind,
         'A conversation is declared inconsistently across saved batches.');
       if (batch.period.end > existing.observedThrough) existing.observedThrough = batch.period.end;
-      const same = (a: ObservedThread['participants'], b: ObservedThread['participants']) =>
-        isDeepStrictEqual(a?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(), displayName: p.displayName,
-          isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence })).sort((x, y) =>
-          JSON.stringify(x).localeCompare(JSON.stringify(y))),
-        b?.map(p => ({ phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(), displayName: p.displayName,
-          isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence })).sort((x, y) =>
-          JSON.stringify(x).localeCompare(JSON.stringify(y))));
+      const signature = (p: NonNullable<ObservedThread['participants']>[number]) => JSON.stringify({
+        phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
+        isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence
+      });
+      const signatures = (rows: ObservedThread['participants']) => rows?.map(signature).sort();
       if (existing.participants === null && thread.participants !== null && !conflicted.has(id)) {
         existing.participants = thread.participants;
-      } else if (thread.participants !== null && !same(existing.participants, thread.participants)) {
+      } else if (thread.participants !== null &&
+        !isDeepStrictEqual(signatures(existing.participants), signatures(thread.participants))) {
         // Different captured participants make the conversation's identity evidence ambiguous, so it stays unlinked.
         existing.participants = null; existing.participantsConflicted = true; conflicted.add(id); conflicting++;
+      } else if (existing.participants && thread.participants) {
+        const incoming = thread.participants;
+        existing.participants = existing.participants.map(participant => {
+          const names = incoming.filter(row => signature(row) === signature(participant)).map(row => row.displayName);
+          const name = participant.displayName ?? names.find(value => typeof value === 'string');
+          const conflict = participant.displayName === null ||
+            names.some(value => value === null || value !== undefined && comparableName(value) !== comparableName(name));
+          return { ...participant, displayName: conflict ? null : name };
+        });
       }
       if (thread.listActivityLabel !== undefined && existing.listActivityLabel !== thread.listActivityLabel) {
         existing.listActivityLabel = thread.listActivityLabel;
       }
       if (thread.conversationName && existing.conversationName !== null) {
-        existing.conversationName = existing.conversationName && existing.conversationName !== thread.conversationName
+        existing.conversationName = existing.conversationName && comparableName(existing.conversationName) !== comparableName(thread.conversationName)
           ? null : thread.conversationName;
       }
       if (thread.gaps?.length) existing.gaps = [...new Set([...(existing.gaps ?? []), ...thread.gaps])];

@@ -41,7 +41,7 @@ interface PeopleLinks { people: { displayName: string; members: PersonMember[]; 
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
-  threads?: { threadUiId: string; kind: string; incremental?: true; conversationName?: string | null; participants: { key?: string; phones: string[]; displayName?: string; isSelf?: boolean | null;
+  threads?: { threadUiId: string; kind: string; incremental?: true; conversationName?: string | null; participants: { key?: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null;
     selfRoleEvidence?: string | null }[] | null; observedThrough?: string;
     scope?: string; sourceThreadUiId?: string; participantsConflicted?: true }[] }
 interface GraphNode {

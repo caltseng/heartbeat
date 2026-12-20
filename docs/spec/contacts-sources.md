@@ -156,7 +156,8 @@ are not message dates.
 Direct conversations match a unique saved number first, including formatted
 North American numbers corroborated by an exact `+1` Sheet address. The
 owner-enabled same-name rule may then bind a unique captured `conversationName`
-or participant display name to a unique Sheet contact. Conflicting phone
+or participant display name to a unique Sheet contact. Conflicting names disable
+name matching without discarding consistent phone evidence. Conflicting phone
 evidence, excluded names and duplicate names do not bind. Unmatched participants
 remain conversation-local; no number or name is synthesized for missing slots.
 An approved future capture can save the optional direct `conversationName`

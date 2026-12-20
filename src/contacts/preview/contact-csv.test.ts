@@ -21,6 +21,8 @@ import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import type { connectionData } from './connection-network.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
+import { memberEvidenceDigest } from '../links/messages-member-links.ts';
+import type { SavedContact } from '../core/identity.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
 
@@ -968,7 +970,7 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
   const observations = mergeObservationBatches([{ ...batch, inputDigest: 'fixture' }]);
   assert.deepEqual(observations.messages.slice(0, 2).map(row => [row.inferredLocalDate, row.observedLocalClock, row.isOutgoing]),
     [['2026-12-02', '09:41', true], ['2026-12-04', '21:41', false]]);
-  const contact = (displayName: string, phone: string, sourceKey: string) =>
+  const contact = (displayName: string, phone: string, sourceKey: string): SavedContact =>
     ({ displayName, addresses: [{ type: 'phone', value: phone }], sourceKey, sheet: { householdId: null } });
   const contacts = [contact('Ada Fixture', '+12025550100', 'ada'), contact('Bo Fixture', '+12025550101', 'bo')];
   const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: Array<string>() });
@@ -985,6 +987,24 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
   assert.equal(withoutRule.messagesProjection.boundByName, 0);
   const ambiguous = connectionModel({ observations, selfLinks, contacts: [...contacts, contact('Bo Fixture', '+12025550102', 'other')] });
   assert.equal(ambiguous.messagesProjection.boundByName, 0, 'namesakes stay separate');
+  const conflictingNames = { ...observations, threads: observations.threads.map(thread => thread.threadUiId === 'name'
+    ? { ...thread, participants: [{ key: 'participant:0', phones: Array<string>(), displayName: 'Cy Fixture' }] } : thread) };
+  assert.equal(connectionModel({ observations: conflictingNames, contacts, selfLinks }).messagesProjection.boundByName, 0);
+
+  const next = structuredClone(input);
+  next.batchIndex = 2;
+  next.conversations = [next.conversations[0]];
+  Object.assign(next.conversations[0].participantMetadata[0], { displayName: 'Ada Fixture' });
+  const merged = mergeObservationBatches([{ ...batch, inputDigest: 'fixture' },
+    { ...validateIncrementalBatch(next, 'private'), inputDigest: 'fixture-next' }]);
+  assert.equal(connectionModel({ observations: merged, contacts, selfLinks }).messagesProjection.boundByPhone, 1);
+
+  const groupThread = observations.threads.find(thread => thread.threadUiId === 'group');
+  assert.throws(() => connectionModel({ observations, contacts, selfLinks, memberLinks: {
+    sheetNamespace: 'fixture', confirmedAt: asOf,
+    bindings: [{ scope: groupThread.scope, threadUiId: 'group', member: 'participant:0',
+      evidenceDigest: memberEvidenceDigest(['(202) 555-0100']), contactId: 'bo', contactSourceKey: 'bo', contactName: 'Bo Fixture' }]
+  } }), /conflicts with exact saved-contact number evidence/);
 });
 
 test('incremental provenance keeps nullable roles and source scope without promoting unknown participants', t => {

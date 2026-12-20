@@ -8,7 +8,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, Messages
 import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { phoneResolver, normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
+import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 import { chartTag } from './decision-keys.ts';
 
@@ -207,28 +207,6 @@ function collectMuseEntries(context: ConnectionContext) {
 
 type TextThread = NonNullable<TextObservations['threads']>[number];
 
-function capturedTextPhone(phones: string[], context: ConnectionContext): SavedContact | null {
-  const { contacts, phoneContact, contactFor } = context;
-  const matches = phones.map(phone => {
-    const literal = phoneContact.each(phone);
-    // This display format is North American; only use +1 when an exact Sheet address corroborates it.
-    const key = capturedPhoneKey(phone);
-    if (!key || normalized('phone', phone)) return literal;
-    const digits = key.slice(2);
-    const intl = contactFor('phone', key);
-    const sheet = intl?.sheet ? intl : null;
-    const national = contacts?.filter(contact => contact.addresses.some(address =>
-      address.type === 'phone' && !address.value.trim().startsWith('+') && address.value.replace(/\D/g, '') === digits)) ?? [];
-    return sheet && (national.length === 0 || national.length === 1 && national[0] === sheet) ? sheet : sheet ? null : literal;
-  });
-  const contact = matches[0];
-  return contact?.displayName?.trim() && matches.every(match => match === contact) ? contact : null;
-}
-
-function capturedPhoneKey(phone: string) {
-  return normalized('phone', phone) ?? (/^\(\d{3}\)\s*\d{3}-\d{4}$/.test(phone) ? `+1${phone.replace(/\D/g, '')}` : null);
-}
-
 function capturedDirectParticipant(thread: TextThread | undefined) {
   if (!thread?.incremental || thread.kind !== 'direct' || thread.participantsConflicted) return null;
   const others = thread.participants?.filter(row => row.isSelf !== true);
@@ -248,8 +226,8 @@ function directTextContact(thread: TextThread | undefined, phoneContact: ReturnT
 // unchanged, the contact is the same named non-owner Sheet contact, and no exact number names someone else. Exact numbers stay
 // first: a matching number keeps its automatic link. Any other binding for the conversation fails closed.
 function reviewedDirectContact(context: ConnectionContext, thread: TextThread | undefined,
-  exact: ReturnType<typeof directTextContact>) {
-  const { memberLinks, usedMemberLinks, contacts, phoneContact, selfLinks, participantIdentities } = context;
+  exact: ReturnType<typeof directTextContact>, phoneContact: ReturnType<typeof phoneResolver>) {
+  const { memberLinks, usedMemberLinks, contacts, selfLinks, participantIdentities } = context;
   const stale = 'messages_member_link_stale', ambiguous = 'messages_member_link_ambiguous';
   const bindings = (memberLinks?.bindings ?? []).map((binding, index) => ({ binding, index })).filter(({ binding }) =>
     thread?.scope !== undefined && binding.scope === thread.scope && binding.threadUiId === thread.sourceThreadUiId);
@@ -283,8 +261,9 @@ function reviewedDirectContact(context: ConnectionContext, thread: TextThread | 
 // otherwise it stays unlinked. An owner-reviewed binding links one snapshot-scoped slot (see messages-member-links.ts) to a
 // selected Sheet contact and fails when stale (slot, pinned evidence or contact changed) or ambiguous (conflicting exact
 // numbers, or one contact on two slots of one kind). Displayed names are never matched to contacts here.
-function groupMembers(context: ConnectionContext, thread: TextThread | undefined, group: GroupThreadMetadata) {
-  const { contacts, phoneContact, memberLinks, usedMemberLinks, selfLinks } = context;
+function groupMembers(context: ConnectionContext, thread: TextThread | undefined, group: GroupThreadMetadata,
+  phoneContact: ReturnType<typeof phoneResolver>) {
+  const { contacts, memberLinks, usedMemberLinks, selfLinks } = context;
   const stale = 'messages_member_link_stale', ambiguous = 'messages_member_link_ambiguous';
   const owner = (contact: SavedContact) => selfLinks?.ownerName !== undefined && comparableName(contact.displayName) === selfLinks.ownerName;
   const participants = thread?.kind === 'group' ? thread.participants ?? null : null;
@@ -292,7 +271,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   let owners = 0;
   for (const participant of participants ?? []) {
     if (participant.isSelf === true || participant.isSelf === null) continue;
-    const contact = thread?.incremental ? capturedTextPhone(participant.phones, context) : phoneContact(participant.phones);
+    const contact = phoneContact(participant.phones);
     if (contact && owner(contact)) owners++;
     else if (contact) exact.set(participant.key, contact);
   }
@@ -312,8 +291,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
       const participant = participants?.find(row => row.key === binding.member);
       requireValue(participant !== undefined && memberEvidenceDigest(participant.phones) === binding.evidenceDigest,
         'A reviewed Messages member binding no longer matches its captured group participant.', stale);
-      const found = phoneContact(participant.phones);
-      requireValue(found === null || found === contact,
+      requireValue(participant.phones.every(phone => [null, contact].includes(phoneContact.each(phone))),
         'A reviewed Messages member binding conflicts with exact saved-contact number evidence.', ambiguous);
     }
     reviewed.set(binding.member, contact);
@@ -346,6 +324,7 @@ function collectTextEntries(context: ConnectionContext) {
   const { observations, chats, dayOf, contacts, contactFor, add, textContactKeys, phoneContact,
     groupMembers: stats, textProjection, selfLinks } = context;
   const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
+  const capturedTextPhone = phoneResolver(contacts ?? [], contactFor, true);
   const latest = new Map<string, string>(), directNames = new Map<string, number>();
   const ownerName = selfLinks?.ownerName, ownerEmails = new Set((selfLinks?.ownerAddresses ?? []).map(emailKey));
   const ownerPhones = new Set([...declared.values()].flatMap(thread => (thread.participants ?? [])
@@ -357,7 +336,10 @@ function collectTextEntries(context: ConnectionContext) {
   const directName = (thread: TextThread | undefined) => {
     if (!thread?.incremental || thread.kind !== 'direct' || thread.participantsConflicted ||
       thread.participants?.length && !capturedDirectParticipant(thread)) return null;
-    const label = thread.conversationName ?? capturedDirectParticipant(thread)?.displayName;
+    const participantName = capturedDirectParticipant(thread)?.displayName;
+    if (thread.conversationName === null || participantName === null ||
+      thread.conversationName && participantName && comparableName(thread.conversationName) !== comparableName(participantName)) return null;
+    const label = thread.conversationName ?? participantName;
     return label && !/^[\d\s()+.-]+$/.test(label) && !emailKey(label) ? label : null;
   };
   for (const thread of declared.values()) {
@@ -373,17 +355,18 @@ function collectTextEntries(context: ConnectionContext) {
     ...[...declared.values()].filter(row => row.incremental).map(row => row.threadUiId)])].forEach((thread, index) => {
     const evidence = declared.get(thread);
     const group = observations.groupThreads?.find(row => row.threadUiId === thread);
-    const members = group ? groupMembers(context, evidence, group) : null;
+    const resolvePhone = evidence?.incremental ? capturedTextPhone : phoneContact;
+    const members = group ? groupMembers(context, evidence, group, resolvePhone) : null;
     const shown = group ? (evidence?.incremental && group.groupName?.trim() ?
       { label: group.groupName.trim(), initials: groupInitials(group.groupName, []) } :
       smsGroupPresentation(group, contacts ?? [], contactFor,
         { linked: members.linked.map(member => member.contact.displayName.trim()), slots: members.slots, ownerName })) : null;
     const participant = capturedDirectParticipant(evidence);
-    const capturedContact = participant ? capturedTextPhone(participant.phones, context) : null;
+    const capturedContact = participant ? capturedTextPhone(participant.phones) : null;
     const exact = group ? null : capturedContact && participant && !isOwner(capturedContact)
       ? { contact: capturedContact, phone: capturedPhoneKey(participant.phones[0]) ?? participant.phones[0] }
       : evidence?.incremental ? null : directTextContact(evidence, phoneContact);
-    const reviewed = group ? null : reviewedDirectContact(context, evidence, exact);
+    const reviewed = group ? null : reviewedDirectContact(context, evidence, exact, resolvePhone);
     const name = directName(evidence), keyName = comparableName(name);
     const namedContacts = !exact && !reviewed && selfLinks?.sameNamePeople && keyName && keyName !== ownerName &&
       !selfLinks.separateNames?.includes(keyName) && !context.hiddenNames.has(keyName) && directNames.get(keyName) === 1
