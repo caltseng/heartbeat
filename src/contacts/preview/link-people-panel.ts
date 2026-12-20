@@ -22,7 +22,7 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 .link-row:target,.link-row:focus{outline:2px solid #9c3f2f}.link-warning{color:#824330}`,
     body: `<div class="link-people"><div class="page-title"><h1>Link people</h1>
 <p>People with recent one-to-one activity come first, followed by other dated activity. Shared activity is not one-to-one contact.</p>
-<p id="link-group-scope" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a><span id="link-group-undo-note" hidden> to undo a batch that includes other people.</span></p></div>
+<p id="link-group-scope" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo link decisions.</p></div>
 <section class="panel"><h2>Local link drafts</h2>
 <p>Confirm saves a draft in this browser. Export to a private folder and rebuild with the same saved inputs, replacing any previous people-links flag with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. This never writes the live Sheet.</p>
 <p id="link-exact-count"></p>
@@ -53,7 +53,6 @@ const baseline=data.rejections;
 let saved=null,decisions=[],canSave=true;
 let activeId,groupMembers;
 const inScope=row=>!groupMembers.size||groupMembers.has(row.id);
-const inScopeDecision=d=>inScope(rowByKey.get(d.person));
 function readScope(){
   activeId=location.hash.slice(1);
   groupMembers=new Set(new URLSearchParams(activeId).getAll('member'));
@@ -136,9 +135,8 @@ function save(next,message,focus){
   }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
   render();status.textContent=message;document.getElementById(focus)?.focus();
 }
-const latestBatch=(include=()=>true)=>decisions.findLast(d=>d.batch!==undefined&&include(d))?.batch;
-const lastVisible=()=>decisions.findLast(inScopeDecision);
-const canUndoBatch=batch=>batch!==undefined&&decisions.every(d=>d.batch!==batch||inScopeDecision(d));
+const canUndo=()=>canSave&&!groupMembers.size;
+const latestBatch=()=>decisions.findLast(d=>d.batch!==undefined)?.batch;
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
   const name=el('div');name.className='avatar-heading';name.append(profileBadge(contact.initials,contact.photo),el('strong',contact.name));
@@ -164,8 +162,7 @@ function render(){
   const working=workingRows(edits).filter(inScope);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
-  const last=lastVisible(),lastBatch=latestBatch(inScopeDecision);
-  undo.disabled=!canSave||!last||(last.batch!==undefined&&!canUndoBatch(last.batch));
+  undo.disabled=!canUndo()||!decisions.length;
   download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
   const batch=shownBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
@@ -173,8 +170,7 @@ function render(){
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
     el('li',rowByKey.get(d.person).label+' → '+data.contacts[contactByKey.get(d.contact)].name)));
   bulk.disabled=!canSave||!batch.length;
-  undoBulk.disabled=!canSave||!canUndoBatch(lastBatch);
-  document.getElementById('link-group-undo-note').hidden=lastBatch===undefined||canUndoBatch(lastBatch);
+  undoBulk.disabled=!canUndo()||latestBatch()===undefined;
   rows.replaceChildren();
   if(!working.length)rows.append(el('p',edits?(groupMembers.size?'No members in this group can be linked from the saved data.':
     'No eligible unlinked chart people with dated activity in this snapshot.'):
@@ -223,13 +219,14 @@ bulk.onclick=()=>{
   save(next,batch.length+' exact matches saved as drafts.',undoBulk.id);
 };
 function undoBatch(batch){
-  if(canUndoBatch(batch))save(decisions.filter(d=>d.batch!==batch),'Exact-match batch undone.',bulk.id);
+  save(decisions.filter(d=>d.batch!==batch),'Exact-match batch undone.',bulk.id);
 }
-undoBulk.onclick=()=>{const batch=latestBatch(inScopeDecision);if(batch!==undefined)undoBatch(batch);};
+undoBulk.onclick=()=>{const batch=latestBatch();if(canUndo()&&batch!==undefined)undoBatch(batch);};
 undo.onclick=()=>{
-  const last=lastVisible();
+  if(!canUndo())return;
+  const last=decisions.at(-1);
   if(last?.batch!==undefined)undoBatch(last.batch);
-  else if(last)save(decisions.filter(d=>d!==last),'Last decision undone.',rowByKey.get(last.person).id);
+  else if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);
 };
 download.onclick=()=>{
   const edits=readChoices(),working=decisions.filter(d=>eligible(edits,d));

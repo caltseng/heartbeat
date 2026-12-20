@@ -282,55 +282,62 @@ document.body.append(frame);`));
   assert.deepEqual(result, { resumed: true, exportable: true });
 });
 
-test('group link review undo preserves hidden individual and exact-match decisions', t => {
+test('group link review leaves Undo to the full list, even when reload filters a saved batch member', t => {
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t), data = f.review();
   const picks = [['Group Fixture', 'group'], ['GroupMe Direct', 'groupme-direct']];
   const rows = picks.map(([label, contact]) => ({ ...data.rows.find(row => row.label === label),
     bulkTarget: data.contacts.findIndex(card => card.id === contact) }));
-  const page = path.join(f.first, 'preview', 'scoped-link-people.html');
+  const page = path.join(f.first, 'preview', 'link-people.html');
   fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify({ ...data, rows }) + end));
   const result = JSON.parse(read(path.join(f.folder, 'scoped-undo.html'), `
 const frame=document.createElement('iframe');
-frame.onload=async()=>{
+const [member,other]=${JSON.stringify(rows.map(row => row.id))};
+const otherTag=${JSON.stringify(rows[1].businessTag)};
+const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+const url=${JSON.stringify(pathToFileURL(page).href)};
+const scoped=url+'?group#member='+encodeURIComponent(member);
+let phase=0,batch,single;
+const checks={};
+frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument,$=id=>d.getElementById(id);
-  const [member,other]=${JSON.stringify(rows.map(row => row.id))};
-  const scope=hash=>new Promise(resolve=>{w.addEventListener('hashchange',resolve,{once:true});w.location.hash=hash;});
-  const confirmed=id=>$(id).textContent.includes('Confirmed draft:');
-  const undo=$('link-undo'),undoBulk=$('link-undo-all'),bulk=$('link-confirm-exact');
-  bulk.click();
-  const batchConfirmed=confirmed(member)&&confirmed(other);
-  await scope('member='+member);
-  const mixedBatchBlocked=undo.disabled&&undoBulk.disabled&&!$('link-group-undo-note').hidden;
+  const confirmed=id=>$(id)?.textContent.includes('Confirmed draft:');
+  const undo=$('link-undo'),undoBulk=$('link-undo-all');
+  if(phase===0){
+    $('link-confirm-exact').click();
+    checks.globalBatchSaved=confirmed(member)&&confirmed(other);
+    batch=w.localStorage.getItem(storage);
+    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(true);
+    phase++;frame.src=scoped;return;
+  }
+  if(phase===1){
+    checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&$('link-status').textContent.includes('no longer eligible');
+    checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&$('link-group-scope').textContent.includes('Show all people to undo');
+    undo.click();undoBulk.click();
+    checks.scopedBatchIntact=w.localStorage.getItem(storage)===batch;
+    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(false);
+    phase++;$('link-group-scope').querySelector('a').click();return;
+  }
+  if(phase===2){
+    checks.batchVisibleAgain=confirmed(member)&&confirmed(other);
+    undoBulk.click();
+    checks.globalBatchUndo=!confirmed(member)&&!confirmed(other);
+    $(other).querySelector('[data-confirm="groupme-direct"]').click();
+    single=w.localStorage.getItem(storage);
+    phase++;frame.src=scoped;return;
+  }
   undo.click();undoBulk.click();
-  await scope('');
-  const mixedBatchPreserved=confirmed(member)&&confirmed(other);
-  undoBulk.click();
-  const globalBatchUndone=!confirmed(member)&&!confirmed(other);
-  await scope('member='+member);
-  bulk.click();
-  const groupBatchConfirmed=confirmed(member)&&!undoBulk.disabled;
-  undoBulk.click();
-  const groupBatchUndone=!confirmed(member)&&undo.disabled&&undoBulk.disabled;
-  await scope('');
-  $(member).querySelector('[data-confirm="group"]').click();
-  $(other).querySelector('[data-confirm="groupme-direct"]').click();
-  const bothConfirmed=confirmed(member)&&confirmed(other);
-  await scope('member='+member);
-  undo.click();
-  const scopedLastUndone=!confirmed(member)&&undo.disabled;
-  await scope('');
-  finishBrowserCheck({batchConfirmed,mixedBatchBlocked,mixedBatchPreserved,globalBatchUndone,groupBatchConfirmed,
-    groupBatchUndone,bothConfirmed,scopedLastUndone,hiddenLastPreserved:confirmed(other)});
+  checks.hiddenSingleIntact=undo.disabled&&undoBulk.disabled&&JSON.parse(single).length===1&&
+    w.localStorage.getItem(storage)===single;
+  finishBrowserCheck(checks);
 };
-frame.src=${JSON.stringify(pathToFileURL(page).href)};
+frame.src=url;
 document.body.append(frame);`));
-  assert.deepEqual(result, { batchConfirmed: true, mixedBatchBlocked: true, mixedBatchPreserved: true,
-    globalBatchUndone: true, groupBatchConfirmed: true, groupBatchUndone: true, bothConfirmed: true,
-    scopedLastUndone: true, hiddenLastPreserved: true });
+  assert.deepEqual(result, { globalBatchSaved: true, batchFilteredOnReload: true, scopedBatchUndoDisabled: true,
+    scopedBatchIntact: true, batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true });
 });
 
 test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
