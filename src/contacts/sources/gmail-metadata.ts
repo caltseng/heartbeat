@@ -36,6 +36,7 @@ interface GmailSource {
   nativeProvenance?: GmailNativeProvenance;
   originalBytes?: Buffer;
   inputDigest?: string;
+  gwscliSeedDigest?: string;
 }
 interface GmailNames {
   names: Map<string, Map<string, string>>;
