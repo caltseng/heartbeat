@@ -8,7 +8,7 @@ import { CollectionError, hash, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { handoff, period } from '../dev/demo.ts';
 import { cli, tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
-import { gwscliOutput, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
+import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
 import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
@@ -41,9 +41,9 @@ function fixture(t: TestContext) {
     spreadsheetId: 'fixture-sheet', selectedTab: 'Fixture tab', retrievedAt: period.asOf, asOf: period.asOf,
     tabs: [{ title: 'Fixture tab', values }] });
   const original = fs.readFileSync(sheetFile);
-  const schema = gwscliSchema('sheets', 'get_values');
+  const schema = gwscliSchema('sheets', 'get_spreadsheet');
   write('sheet-request.json', { schemaVersion: 1, dataClass: 'private', kind: 'sheet-dashboard-refresh', sheetFile,
-    saved: {}, cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId', valuesPath: ['values'] },
+    saved: {}, cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId' },
     tables: [{ title: 'Fixture tab', range: 'A1:H5', fields }], budget: { maxCalls: 2, timeoutMs: 1000, maxBytes: 10000 } });
   const metadata = { ...handoff('email', 'email'), dataClass: 'private' };
   metadata.pages[0].identities.forEach(identity => { delete identity.displayName; });
@@ -59,7 +59,7 @@ function fixture(t: TestContext) {
   const readSheet = { now: () => readTime, execute: (args: string[]) => {
     commands.push(args);
     const call = parseGwscli(args);
-    return call.flags.has('schema') ? schema : gwscliOutput('sheets', 'get_values', { values, range: call.flags.get('range')[0] });
+    return call.flags.has('schema') ? schema : fakeSheetGrid('Fixture tab', values);
   } };
   const configFile = () => write('private-refresh.json', config);
   return { root, directory, targets, run, readSheet, commands, original, sheetFile, config, configFile, receipts, write };

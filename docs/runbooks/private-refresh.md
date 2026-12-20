@@ -28,6 +28,14 @@ to `node_modules\graphiti` and start a new build. Do not overlay an installation
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
+For a new Sheet read, set `cli.spreadsheetFlag` to `spreadsheetId` and pin the
+SHA-256 of the exact stdout bytes from `gwscli sheets get_spreadsheet --schema`
+as `cli.schemaDigest`. Remove `cli.valuesPath` from older live-read requests.
+The refresh reads typed cells from the selected ranges and retains each original
+grid response in the private bundle. An already saved workbook with `TRUE` or
+`FALSE` in `christian_status` can use `--sheet` in `recipe.args` instead of
+`sources.sheetRequest`; this avoids a new Sheet read.
+
 Use `sources.manualRuns` to validate and save handoffs, not replace batches.
 List batches, catalogue, reviewed people-links and permitted photo manifests/links
 in `recipe.args` ([flags](../spec/contacts-preview.md)). Keep photos beside

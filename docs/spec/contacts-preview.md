@@ -71,7 +71,8 @@ generated reviews, omitting empty Messages bindings. Originals stay intact.
 
 Follow the [Sheet steps](../import-data.md#google-sheet).
 Approval covers account, Sheet, cells, budget and output. `gwscli` must already
-be signed in. Read schema/values only: no setup, writes, automatic retries,
+be signed in. Read the pinned `get_spreadsheet` schema and selected grid values
+only: no setup, writes, automatic retries,
 fallback or printed native output. Drift or saturation fails; narrow ranges
 are partial. Reads aren't atomic; as-of stays null. Exit **2** is partial;
 **1** publishes no build. Retry in a fresh directory. See the

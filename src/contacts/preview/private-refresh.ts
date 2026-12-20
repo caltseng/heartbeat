@@ -10,7 +10,7 @@ import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-r
 import { parseRunRequest, PROTECTED_PROFILES } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
-import { readSheetRefreshRequest, refreshSheet } from '../sheet/refresh-sheet.ts';
+import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
@@ -245,8 +245,8 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
             receipt.baselineInputDigest === baselineDigest && files['baseline-sheet.original.json'] === baselineDigest &&
             isDigest(receipt.inputDigest) && receipt.inputDigest === files['sheet-snapshot.json'] &&
             Array.isArray(receipt.receipts) && receipt.receipts.length === sheetInput.tables.length + 1 &&
-            receipt.receipts.every(({ file, digest }, index) => file === (index === 0 ?
-              'get-values-schema.original.json' : `get-values-${index}.original.json`) && isDigest(digest) && files[file] === digest),
+            receipt.receipts.every((entry, index) => entry?.file === sheetReadFile(index) &&
+              isDigest(entry.digest) && files[entry.file] === entry.digest),
           'The committed Sheet bundle does not match its receipt or approval.', 'refresh_sheet_receipt_mismatch');
           return;
         }

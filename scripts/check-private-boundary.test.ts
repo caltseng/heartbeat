@@ -87,6 +87,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'heartbeat-export-pinned.12345678-abcd.tmp', 'heartbeat-decision-recovery-1.json', 'heartbeat-dashboard-1.html',
     'sheet-refresh-failure.json', 'baseline-sheet.original.json', 'reviewed-sheet.original.json',
     'refresh-request.original.json', 'get-values-schema.original.json', 'get-values-1.original.json', 'get-values-2.original.json',
+    'get-spreadsheet-schema.original.json', 'get-spreadsheet-1.original.json', 'get-spreadsheet-2.original.json',
     'messages.original.json', 'messages-2.original.json', 'muse-messenger.original.json', 'muse-instagram.original.json',
     'dashboard.html', 'dashboard.html.12345678-abcd.tmp', 'connections.html', 'connections.html.12345678-abcd.tmp',
     'link-people.html.12345678-abcd.tmp', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'source.private.json',

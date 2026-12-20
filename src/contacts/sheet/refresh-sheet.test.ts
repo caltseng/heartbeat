@@ -6,14 +6,14 @@ import childProcess from 'node:child_process';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from '../model/preview-sheet.ts';
-import { FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus } from '../model/sheet-tables.ts';
 import { refreshSheet } from './refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
-import { gwscliOutput, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
+import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
 
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
@@ -21,7 +21,7 @@ const refreshCLI = path.join(__dirname, '..', 'preview', 'refresh-dashboard.ts')
 const oldTime = '2026-11-25T10:00:00.000Z', newTime = '2026-12-01T10:00:00.000Z';
 const fields = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'Future field'];
-const schema = gwscliSchema('sheets', 'get_values');
+const schema = gwscliSchema('sheets', 'get_spreadsheet');
 function workbook() {
   return { schemaVersion: 1, dataClass: 'private' as const, kind: 'google-sheets-contacts',
     spreadsheetId: 'synthetic-sheet', selectedTab: 'Selected fixture', retrievedAt: oldTime, asOf: oldTime,
@@ -50,7 +50,7 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
   const peopleLinksFile = save('review.json', peopleLinks);
   const request = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-dashboard-refresh', sheetFile,
     migrateLegacyReviews: true,
-    cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId', valuesPath: ['values'] },
+    cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId' },
     tables: [{ title: 'Selected fixture', range: 'A1:I10', fields },
       { title: HOUSEHOLDS_TAB, range: 'A1:B10', fields: ['household_id', 'label'] }],
     budget: { maxCalls: 3, timeoutMs: 1000, maxBytes: 100000 },
@@ -62,9 +62,9 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
     reads.push(args);
     const call = parseGwscli(args);
     if (call.flags.has('schema')) return schema;
-    const range = call.flags.get('range')[0], table = workbook().tabs.find(tab => range.startsWith(`'${tab.title}'!`));
+    const range = call.flags.get('ranges')[0], table = workbook().tabs.find(tab => range.startsWith(`'${tab.title}'!`));
     assert.ok(table);
-    return gwscliOutput('sheets', 'get_values', { values: table.values, range });
+    return fakeSheetGrid(table.title, table.values);
   };
   return { root, save, sheetFile, gmailFile, peopleLinksFile, peopleLinks, request, requestFile, output, reads, execute };
 }
@@ -161,8 +161,11 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   const result = refreshSheet(f.requestFile(), out, importContactCSV, { execute: f.execute, now: () => newTime });
   assert.equal(result.exitCode, 2);
   assert.equal(f.reads.length, 3);
-  assert.deepEqual(f.reads[0], ['sheets', 'get_values', '--schema']);
-  assert.deepEqual(f.reads[1], ['sheets', 'get_values', '--spreadsheetId=synthetic-sheet', "--range='Selected fixture'!A1:I10"]);
+  assert.deepEqual(f.reads[0], ['sheets', 'get_spreadsheet', '--schema']);
+  assert.deepEqual(f.reads[1], ['sheets', 'get_spreadsheet', '--spreadsheetId=synthetic-sheet', "--ranges='Selected fixture'!A1:I10",
+    '--includeGridData', '--fields=sheets.properties.title', '--fields=sheets.data.startRow',
+    '--fields=sheets.data.startColumn', '--fields=sheets.data.rowData.values.effectiveValue',
+    '--fields=sheets.data.rowData.values.formattedValue']);
   const bundle = path.join(out, 'refresh', 'bundle'), preview = path.dirname(result.file);
   const report = read(path.join(bundle, 'sheet-refresh.json'));
   assert.equal(report.status, 'partial'); assert.equal(report.identityUnchanged, true);
@@ -197,8 +200,50 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.deepEqual(fs.readFileSync(result.file), oldBytes);
 });
 
+test('refresh saves native checkbox values and byte-exact grid evidence without dropping false', t => {
+  const f = fixture(t), { title, values: [header, a, b] } = workbook().tabs[0];
+  f.request.tables[0].fields = [...header, CHRISTIAN_STATUS_COLUMN];
+  f.request.tables[0].range = 'A1:J5';
+  const expected = [f.request.tables[0].fields, [...a.slice(0, 8), '0012', true], [...b, false], ['contact-c', ...b.slice(1)]];
+  const response = JSON.parse(fakeSheetGrid(title, [...expected, []]).toString());
+  const rows = response.content.sheets[0].data[0].rowData;
+  rows[1].values[8].effectiveValue = { numberValue: 12 };
+  rows[1].values[9].formattedValue = 'localized display';
+  rows[2].values[9].formattedValue = 'localized display';
+  rows[3].values.push({});
+  const raw = Buffer.from(` ${JSON.stringify(response)}\r\n`);
+  const result = refreshSheet(f.requestFile(), f.output(), undefined, { now: () => newTime, execute: args =>
+    args.some(arg => arg.startsWith("--ranges='Selected fixture'!")) ? raw : f.execute(args) });
+  const bundle = path.dirname(result.file);
+  const snapshot = read(result.file);
+  assert.deepEqual(snapshot.tabs[0].values, expected);
+  assert.deepEqual(projectPreviewSheet(fs.readFileSync(result.file), 'private').contacts.map(contact => [
+    contact.sheet.christianStatus, contact.sheet.christianStatusNative, contact.sheet.christianStatusBlank
+  ]), [[true, true, false], [false, true, false], [false, false, true]]);
+  assert.deepEqual(fs.readFileSync(path.join(bundle, 'get-spreadsheet-1.original.json')), raw);
+  assert.deepEqual(fs.readFileSync(path.join(bundle, 'get-spreadsheet-schema.original.json')), schema);
+  const receipts: { file: string; digest: string }[] = read(path.join(bundle, 'sheet-refresh.json')).receipts;
+  assert.deepEqual(receipts.map(({ file, digest }) => [file, digest]), [
+    ['get-spreadsheet-schema.original.json', hash(schema)], ['get-spreadsheet-1.original.json', hash(raw)],
+    ['get-spreadsheet-2.original.json', hash(fakeSheetGrid(HOUSEHOLDS_TAB, workbook().tabs[1].values))]
+  ]);
+});
+
+test('saved Sheet workbooks accept exact formatted checkboxes without treating them as native', () => {
+  const saved = workbook(), [header, a, b] = saved.tabs[0].values;
+  saved.tabs[0].values = [[...header, CHRISTIAN_STATUS_COLUMN], [...a, 'TRUE'], [...b, 'FALSE']];
+  assert.deepEqual(project(saved).contacts.map(contact => [
+    contact.sheet.christianStatus, contact.sheet.christianStatusNative, contact.sheet.christianStatusBlank
+  ]), [[true, false, false], [false, false, false]]);
+  for (const [cell, expected] of [['', false], [null, false], [undefined, false], ['christian', true],
+    ['not_christian', false], ['not_sure', false]] as const) assert.equal(parseChristianStatus(cell), expected);
+  for (const cell of ['true', 'False', 'TRUE ', 'unexpected', 1, {}]) {
+    assert.throws(() => parseChristianStatus(cell), { code: 'invalid_sheet', message: /christian_status.*TRUE, FALSE/ });
+  }
+});
+
 test('refresh fails closed for schema, budgets, missing inputs and exhausted ranges without rewriting prior output', t => {
-  for (const scenario of ['schema', 'budget', 'row-limit', 'fields', 'missing', 'read-error']) {
+  for (const scenario of ['schema', 'budget', 'row-limit', 'fields', 'offset', 'typed-cell', 'missing', 'read-error']) {
     const f = fixture(t), out = f.output();
     if (scenario === 'missing') f.request.saved.gmailFile = path.join(f.root, 'does-not-exist.json');
     if (scenario === 'budget') f.request.budget.maxBytes = 1;
@@ -210,8 +255,11 @@ test('refresh fails closed for schema, budgets, missing inputs and exhausted ran
       const bytes = f.execute(args);
       if (args.at(-1) === '--schema') return bytes;
       const response = JSON.parse(bytes.toString());
-      if (scenario === 'fields') response.values[0][0] = 'Unexpected private field';
-      if (scenario === 'row-limit') while (response.values.length < 10) response.values.push(response.values[1]);
+      const grid = response.content.sheets[0].data[0];
+      if (scenario === 'fields') grid.rowData[0].values[0] = { effectiveValue: { stringValue: 'Unexpected private field' } };
+      if (scenario === 'row-limit') while (grid.rowData.length < 10) grid.rowData.push(grid.rowData[1]);
+      if (scenario === 'offset') grid.startColumn = 1;
+      if (scenario === 'typed-cell') grid.rowData[1].values[1] = { effectiveValue: { boolValue: 'TRUE' } };
       return encode(response);
     };
     const original = fs.readFileSync(f.sheetFile), links = fs.readFileSync(f.peopleLinksFile);
@@ -311,9 +359,9 @@ test('bounded refresh passes the baseline to the rebuild even without the legacy
   f.request.migrateLegacyReviews = false;
   const result = refreshSheet(f.requestFile(), f.output(), importContactCSV, { now: () => newTime, execute: args => {
     const bytes = f.execute(args);
-    if (!args.at(-1).startsWith("--range='Selected fixture'")) return bytes;
+    if (!args.some(arg => arg.startsWith("--ranges='Selected fixture'"))) return bytes;
     const response = JSON.parse(bytes.toString());
-    response.values[1][3] = '[]';
+    response.content.sheets[0].data[0].rowData[1].values[3] = { effectiveValue: { stringValue: '[]' } };
     return encode(response);
   } });
   const receipt = read(path.join(path.dirname(result.file), 'contact-import.json')).automaticSheetReview;
@@ -406,7 +454,7 @@ test('actual refresh CLI sanitizes transport failures and never performs auth/se
   assert.match(result.stderr, /sheet_read_failed/);
   assert.doesNotMatch(result.stdout + result.stderr, /private (failure|data|warning)|example.invalid|synthetic-sheet/);
   assert.equal(native.mock.callCount(), 1);
-  assert.deepEqual(native.mock.calls[0].arguments[1], ['sheets', 'get_values', '--schema']);
+  assert.deepEqual(native.mock.calls[0].arguments[1], ['sheets', 'get_spreadsheet', '--schema']);
 });
 
 test('actual refresh CLI uses budgeted native calls, publishes partial output and rejects warning-shaped success', async t => {
