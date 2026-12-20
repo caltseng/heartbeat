@@ -31,7 +31,7 @@ jobs:
       - name: Capture fictional screenshots and GIFs
         shell: pwsh
         run: |
-          $env:HEARTBEAT_BROWSER = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          $env:HEARTBEAT_BROWSER = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
           $env:HEARTBEAT_FFMPEG = (Get-Command ffmpeg).Source
           npm run docs:screenshots -- --output "$env:RUNNER_TEMP\heartbeat-fictional-assets\screenshots"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
