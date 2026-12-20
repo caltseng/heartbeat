@@ -152,7 +152,8 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
 
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
   const photos = connectionPhotoURLs(model, localPhotos);
-  return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked };
+  return { nodes: model.nodes, groups: model.groups, chats: model.chats, timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 
 export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap<string, string>, group: GraphNode, key: string) {

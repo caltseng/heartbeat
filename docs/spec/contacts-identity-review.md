@@ -10,29 +10,27 @@ No live acquisition, aggregation, rendering or note editing.
 [Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
 never writes Sheet or canonical identities.
 
-Unique Sheet mailboxes bind. Gmail and Googlemail ignore case, dots and plus
-suffixes in the local part; other domains and stored values are unchanged.
-Refresh rechecks shared-mailbox transfers. Contradicted approvals, including
-owner aliases, stay unbound pending review.
+Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
+plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
+shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
 
-Full-name joins fold case, accents, punctuation and parentheticals. ID-less
-entries can join within and across platforms, including Muse/native copies.
-Distinct platform IDs or usernames, chat co-occurrence, competing Sheet IDs,
-address or household conflicts, and owner exceptions block attribution.
-Exact chat overlaps retain IDs; Instagram folder usernames are hashed.
+Full names fold case, accents, punctuation and parentheticals, even for ID-less
+entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
+IDs, address or household conflicts, and owner exceptions block joins. Exact
+chat overlaps retain IDs; Instagram folder usernames are hashed.
 
-Unique, conflict-free Sheet matches show saved activity as “matched by name.”
-Groups, including current rosters, show shared activity, not personal dates. Gmail
-Triage prefers owner-sent dates; thread recency alone adds no interaction day.
-**Not this person** or separation reverses inference, not exact links. Wrapped
-and tag collections are unchanged.
+Confirmed other names join one Sheet contact across sources unless email,
+phone or rejection conflicts.
+Group rosters stay shared. **Not this person** and rebuilding reverse
+name links; exact links survive. Inferred links say “matched by name.” Gmail
+Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
 
-The private gate audits surviving pairs, separations, Reach out gaps (including
-Messages rosters), joins and nickname suggestions. Missing eligible name
-activity fails; `identityReview.gainedActivity` counts newly dated Sheet contacts.
+The private gate checks pairs, separations, Reach out gaps (including Messages
+rosters), joins and nicknames. Missing eligible name activity fails;
+`identityReview.gainedActivity` counts newly dated Sheet contacts.
 
-**Same person as** prefills search. Review inferred links individually; nicknames,
-3+ letter prefixes and first names only suggest. Bulk rechecks safe exact drafts.
+**Same person as** prefills search. Nicknames, first names and short prefixes
+only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ## Request and workflow
 

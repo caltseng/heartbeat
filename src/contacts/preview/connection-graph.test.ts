@@ -14,9 +14,10 @@ import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } fro
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
-import type { ConnectionModel, GraphChat, GraphNode, PeopleLinks } from '../model/connection-types.ts';
+import type { ConnectionModel, GraphChat, GraphNode, MuseSource, PeopleLinks } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { comparableName } from '../core/identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
@@ -28,7 +29,8 @@ import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { chartTag } from './reach-out.ts';
+import { chartTag, indexDirectContacts } from './reach-out.ts';
+import { linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -2722,6 +2724,258 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
     selfLinks: Object.assign(readSelfLinks(rule, 'private'), { sameNamePeople: true, separateNames: [] }) });
   assert.deepEqual([ruled.nodes.filter(n => /mike/i.test(n.label)).length, ruled.nodes.filter(n => /ada/i.test(n.label)).length], [1, 2],
     'explicit aliases still join, but the old flag does not override namesake guards');
+});
+
+// `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
+// Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
+function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true) {
+  const folder = tempFolder(t, 'same-as-sheet-synthetic-');
+  const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
+  const full = 'William Alder', address = 'alder@example.invalid';
+  saveOwnerNameRule('owner fixture', base, { now, dataClass: 'synthetic' });
+  updateNameRule(base, rule, { sameAs: [`${nickname}=${full}`] }, 'synthetic', now);
+  updateNameRule(rule, removed, { notSame: [nickname] }, 'synthetic', now);
+  const bytes = syntheticPortrait([40, 100, 150]);
+  const avatar = { file: photoName, digest: hash(bytes), bytes, key: 'fixture-avatar' };
+  const social = (source: MuseSource['source'], name: string, id: string | null, chatType = 'one_to_one'): MuseSource => ({
+    source, retrievedAt: now, records: [{ chatType, reportedChatId: `${source}-fixture`,
+      participants: [{ name, id }], reportedLatestSentAt: '2026-11-25T12:00:00Z' }]
+  });
+  const muse = [social('instagram', nickname, null), social('messenger', nickname, null), {
+    ...social('groupme', full, '17', 'group'), avatarPhotos: new Map([['17', avatar]])
+  }];
+  muse[2].records[0].groupName = 'Synthetic book club';
+  if (bystanders) muse[1].records.push({ chatType: 'one_to_one', reportedChatId: 'messenger-bystander',
+    participants: [{ name: 'Bill Alder', id: null }], reportedLatestSentAt: '2026-11-22T12:00:00Z' });
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['sheet-fixture', full, [], savedAddress ? [{ label: 'Home', value: address }] : [], [], [], [], '']] }] })), 'synthetic', now);
+  const { contacts } = snapshot, [{ sourceKey }] = contacts;
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: '2026-11-24T12:00:00Z', direction: 'sent' as const,
+    from: 'owner@example.invalid', to: [address], cc: [] as string[] }] };
+  const namesake = 'walder@other.invalid';
+  if (bystanders) gmail.observations.push({ timestamp: '2026-11-23T12:00:00Z', direction: 'sent' as const,
+    from: 'owner@example.invalid', to: [namesake], cc: [] as string[] });
+  const headerNames = [...bystanders ? [namesake] : [], ...savedAddress ? [] : [address]];
+  const gmailNames = headerNames.length ? { names: new Map(headerNames.map(mail => [mail, new Map([[comparableName(full), full]])])),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') } : null;
+  const build = (file: string, peopleLinks?: PeopleLinks, directory: SavedContact[] = contacts, exactIdentitiesOnly = false) => connectionModel({
+    observations: null, muse, contacts: directory, gmail, gmailNames, timeZone: 'UTC', selfLinks: readSelfLinks(file, 'synthetic'),
+    peopleLinks, collectLinkEvidence: true, exactIdentitiesOnly
+  });
+  const review = (graph: ConnectionModel, file: string, peopleLinks?: PeopleLinks) => prepareLinkPeople({
+    snapshot, peopleLinks, selfLinks: readSelfLinks(file, 'synthetic'), observations: null, gmail, gmailNames, googlePhotos: null,
+    linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) },
+    mailboxReviewRefs: new Set()
+  }, graph);
+  return { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review, writeLinks: (name: string, value: ReturnType<typeof linkPeopleFile>) => {
+    const file = path.join(folder, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return readPeopleLinks(file, 'synthetic');
+  } };
+}
+
+test('confirming a Sheet nickname joins every source without turning group activity into direct activity', t => {
+  const { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review } = sheetNicknameFixture(t);
+  const before = build(base);
+  assert.deepEqual(before.nodes.map(node => node.platforms.sort()), [['instagram', 'messenger'], ['gmail', 'groupme']]);
+  const joined = (graph: ConnectionModel) => {
+    assert.equal(graph.nodes.length, 1);
+    const [person] = graph.nodes;
+    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.photo, person.lastActivity],
+      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], photoName, '2026-11-25']);
+    assert.deepEqual(person.chats, graph.chats.map(chat => chat.id));
+    assert.ok(graph.chats.every(chat => chat.members.length === 1 && chat.members[0] === person.id));
+    assert.equal(graph.groups.length, 1);
+    assert.equal(graph.chats.find(chat => chat.platform === 'groupme').kind, 'group');
+    const { contactsByChat } = indexDirectContacts(snapshot, graph, null);
+    assert.deepEqual([...contactsByChat].map(([id, contact]) => [graph.chats.find(chat => chat.id === id).platform, contact.sourceKey]).sort(),
+      ['gmail', 'instagram', 'messenger'].map(source => [source, sourceKey]));
+  };
+  const ruled = build(rule);
+  joined(ruled);
+  assert.deepEqual(build(removed).nodes, build(base).nodes, 'removing the rule restores the original joins');
+  assert.deepEqual(build(rule, undefined, undefined, true).nodes, build(base, undefined, undefined, true).nodes,
+    'the exact-only identity graph ignores name rules');
+
+  const writeLinks = (name: string, value: ReturnType<typeof linkPeopleFile>) => {
+    const file = path.join(folder, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return readPeopleLinks(file, 'synthetic');
+  };
+  const draft = review(before, base), candidate = draft.rows.find(row => row.label === nickname);
+  assert.ok(candidate.choices.some(choice => !choice.blocked && draft.contacts[choice.contact].key === sourceKey));
+  assert.equal(pendingLinkSuggestions(draft).suggested, 2);
+  const links = writeLinks('reviewed', linkPeopleFile(draft, [{ person: candidate.key, contact: sourceKey, kind: 'confirmed' }], now));
+  const reviewed = build(base, links);
+  joined(reviewed);
+  const reopened = review(reviewed, base, links), row = reopened.rows.find(row => row.label === full);
+  assert.equal(row.confirmedMatch, 'review');
+  assert.ok(row.choices.some(choice => !choice.blocked), 'the confirmed link still has a separation choice');
+  assert.equal(pendingLinkSuggestions(reopened).suggested, 0, 'a confirmed link can be separated but is not pending');
+  const rejected = writeLinks('separated', linkPeopleFile(reopened, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
+  assert.deepEqual(rejected.people, []);
+  const apart = build(rule, rejected);
+  assert.equal(apart.sameAsUnjoined, 1);
+  assert.deepEqual(apart.nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms), [['gmail']]);
+  assert.ok(apart.nodes.some(node => node.label === nickname && node.platforms.length === 2));
+  assert.deepEqual(build(base, rejected).nodes, apart.nodes, 'the saved rejection also prevents the nickname rule from rejoining the sources');
+  const ruleReview = review(ruled, rule), ruleRow = ruleReview.rows.find(row => row.label === full);
+  assert.equal(ruleRow.confirmedMatch, 'rule');
+  const rejectedRule = writeLinks('rejected-rule', linkPeopleFile(ruleReview,
+    [{ person: ruleRow.key, contact: sourceKey, kind: 'rejected' }], now));
+  assert.deepEqual(build(rule, rejectedRule).nodes, apart.nodes, 'a rule can be rejected without a prior manual link');
+
+  const { contacts } = snapshot;
+  const otherContact: SavedContact = { ...contacts[0], displayName: nickname, sourceKey: 'another-fixture', addresses: [] };
+  const distinct = build(rule, undefined, [...contacts, otherContact]);
+  assert.equal(distinct.sameAsUnjoined, 1);
+  assert.deepEqual(distinct.nodes.map(node => node.sheetContactKey).sort(), ['another-fixture', sourceKey].sort());
+});
+
+test('confirmed names keep a namesake with a different email apart and honor only rejections of the joined people', t => {
+  const { base, rule, full, sourceKey, build, review, writeLinks } = sheetNicknameFixture(t, 'Will Alder', true);
+  const people = (graph: ConnectionModel) => graph.nodes.map(node =>
+    [node.label, node.sheetContactKey ?? null, node.platforms.slice().sort().join('+')]).sort((a, b) => String(a).localeCompare(String(b)));
+  const ruled = build(rule);
+  const expected = [['Bill Alder', null, 'messenger'], [full, null, 'gmail'],
+    [full, sourceKey, 'gmail+groupme+instagram+messenger']];
+  assert.deepEqual(people(ruled), expected, 'the namesake at another address is not absorbed');
+  assert.equal(ruled.sameAsUnjoined, 0);
+  const sheetNode = ruled.nodes.find(node => node.sheetContactKey === sourceKey);
+  const namesake = ruled.nodes.find(node => node.label === full && !node.sheetContactKey);
+  assert.equal(sheetNode.sheetAddressKeys.length, 1);
+  assert.ok(namesake.addressKeys.length === 1 && namesake.addressKeys[0] !== sheetNode.sheetAddressKeys[0] &&
+    namesake.addressKeys[0].startsWith('email:'), 'the browser can see the conflict without raw addresses');
+
+  const draft = review(build(base), base), bystander = draft.rows.find(row => row.label === 'Bill Alder');
+  const rejected = writeLinks('bystander', linkPeopleFile(draft, [{ person: bystander.key, contact: sourceKey, kind: 'rejected' }], now));
+  const withRejection = build(rule, rejected);
+  assert.deepEqual(people(withRejection), expected, 'rejecting another person does not block the confirmed names');
+  assert.equal(withRejection.sameAsUnjoined, 0);
+  assert.deepEqual(withRejection.nodes.find(node => node.label === 'Bill Alder').rejectedSheetLinks, [sourceKey]);
+  assert.deepEqual(withRejection.rejectedSheetLinks, []);
+
+  const stale = writeLinks('stale', { ...linkPeopleFile(draft, [], now), rejections: [{ person: 'f'.repeat(64), contact: sourceKey }] });
+  const held = build(rule, stale);
+  assert.equal(held.sameAsUnjoined, 1, 'a rejection that no longer matches any person keeps blocking the join');
+  assert.deepEqual(held.rejectedSheetLinks, [sourceKey]);
+});
+
+test('confirmed names keep apart entries whose emails conflict when the Sheet contact has no saved email', t => {
+  const { folder, base, rule, full, sourceKey, build, review, writeLinks } = sheetNicknameFixture(t, 'Will Alder', true, false);
+  const people = (graph: ConnectionModel) => graph.nodes.map(node =>
+    [node.label, node.sheetContactKey ?? null, node.platforms.slice().sort().join('+')]).sort((a, b) => String(a).localeCompare(String(b)));
+  assert.deepEqual(people(build(rule)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'], [full, null, 'gmail'],
+    [full, sourceKey, 'groupme+instagram+messenger']], 'two different unsaved addresses are not both this person');
+
+  const draft = review(build(base), base);
+  const mailbox = draft.rows.find(row => JSON.stringify(row).includes('alder@example.invalid') && !JSON.stringify(row).includes('walder@'));
+  assert.ok(mailbox, 'Link people offers the synthetic mailbox');
+  const confirmed = writeLinks('mailbox', linkPeopleFile(draft, [{ person: mailbox.key, contact: sourceKey, kind: 'confirmed' }], now));
+  assert.deepEqual(people(build(rule, confirmed)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'],
+    [full, sourceKey, 'gmail+groupme+instagram+messenger']], 'a namesake at another address stays apart from the confirmed mailbox');
+
+  const addressRule = path.join(folder, 'address-rule.json');
+  updateNameRule(base, addressRule, { sameAs: [`Will Alder=${full}`, `alder@example.invalid=${full}`] }, 'synthetic', now);
+  assert.deepEqual(people(build(addressRule)), [['Bill Alder', null, 'messenger'], [full, null, 'gmail'],
+    [full, sourceKey, 'gmail+groupme+instagram+messenger']], 'a namesake at another address stays apart from an address named in the rule');
+});
+
+test('Link people confirms a short nickname across entries not pinned in the approval', t => {
+  const { folder, base, nickname, sourceKey, build, review } = sheetNicknameFixture(t, 'Will');
+  const before = build(base);
+  const draft = review(before, base), candidates = draft.rows.filter(row => row.label === nickname);
+  assert.equal(candidates.length, 2);
+  const file = path.join(folder, 'reviewed.json');
+  fs.writeFileSync(file, JSON.stringify(linkPeopleFile(draft,
+    [{ person: candidates[0].key, contact: sourceKey, kind: 'confirmed' }], now)));
+  const links = readPeopleLinks(file, 'synthetic');
+  const [person] = links.people;
+  assert.equal(person.members.length, 2, 'the approval pins just the Sheet contact and the selected source');
+  assert.deepEqual(build(base, links).nodes.map(node => [node.sheetContactKey, node.platforms.slice().sort()]),
+    [[sourceKey, ['gmail', 'groupme', 'instagram', 'messenger']]]);
+});
+
+test('Connections joins all copies of a confirmed Sheet nickname and separates them again', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const { folder, base, full, nickname, sourceKey, snapshot, build, review, writeLinks } = sheetNicknameFixture(t, 'Will', true);
+  const draft = review(build(base), base), bystander = draft.rows.find(row => row.label === 'Bill Alder');
+  const links = writeLinks('bystander', linkPeopleFile(draft, [{ person: bystander.key, contact: sourceKey, kind: 'rejected' }], now));
+  const graph = build(base, links), anchor = graph.nodes.find(node => node.sheetContactKey === sourceKey);
+  const aliases = graph.nodes.filter(node => node.label === nickname);
+  assert.equal(aliases.length, 2, 'a short name alone does not join two source entries');
+  const apart = graph.nodes.filter(node => node.label === 'Bill Alder').concat(graph.nodes.filter(node =>
+    node.label === full && !node.sheetContactKey && node.platforms.join() === 'gmail')).map(node => node.id);
+  assert.equal(apart.length, 2);
+  const page = path.join(folder, 'connections.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(page, renderDashboard({ graph, snapshot, observations: null, suggestions: [] }));
+  // Synthetic digests: two "Will" entries on different phones are namesakes, not the confirmed person.
+  const conflicted = path.join(folder, 'conflicted.html');
+  fs.writeFileSync(conflicted, renderDashboard({ graph: { ...graph, nodes: graph.nodes.map(node => node.label !== nickname ? node :
+    { ...node, addressKeys: [`phone:${node.id === aliases[0].id ? 'a' : 'b'}`.padEnd(22, '0')] }) }, snapshot, observations: null, suggestions: [] }));
+  // A second synthetic Sheet contact with the same full name must not block the owner's own pick.
+  const twin = path.join(folder, 'twin.html');
+  fs.writeFileSync(twin, renderDashboard({ graph: { ...graph, nodes: [...graph.nodes, { ...anchor, id: 'twin-synthetic', sheetContactKey: 'sheet:twin-synthetic', editKey: 'twin-synthetic' },
+    { ...graph.nodes.find(node => node.id === apart[1]), id: 'loose-synthetic', addressKeys: undefined }] }, snapshot, observations: null, suggestions: [] }));
+  // A same-named Sheet contact with no activity has no node, so the model flags the shared name for the browser.
+  const shared = build(base, links, [...snapshot.contacts, { ...snapshot.contacts[0], sourceKey: 'sheet-twin-synthetic', addresses: [] }]);
+  const sharedAnchor = shared.nodes.find(node => node.sheetContactKey === sourceKey);
+  assert.equal(sharedAnchor.sharedName, true);
+  assert.equal(anchor.sharedName, undefined);
+  const nodeless = path.join(folder, 'nodeless.html');
+  fs.writeFileSync(nodeless, renderDashboard({ graph: { ...graph, nodes: [...graph.nodes.map(node => node === anchor ? { ...node, sharedName: true as const } : node),
+    { ...graph.nodes.find(node => node.id === apart[1]), id: 'loose-synthetic', addressKeys: undefined }] }, snapshot, observations: null, suggestions: [] }));
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
+const anchor=${JSON.stringify(anchor.id)},aliasIds=${JSON.stringify(aliases.map(node => node.id))},apart=${JSON.stringify(apart)};
+const checks={};
+const pick=doc=>{const win=frame.contentWindow,node=id=>doc.querySelector('[data-network-node="'+id+'"]');
+node(anchor).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+doc.getElementById('connection-person-tools').open=true;
+const same=doc.getElementById('connection-same');same.value=${JSON.stringify(nickname)};
+same.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+aliasIds[0]+'"]').click();
+return node;};
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,node=pick(doc);
+const click=id=>node(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const joined=[anchor,...aliasIds].filter(id=>node(id));
+checks.onePerson=joined.length===1&&doc.getElementById('connection-name').textContent.includes(${JSON.stringify(anchor.label)});
+checks.groupUnchanged=!!doc.querySelector('.gn-thread[data-network-node]');
+checks.othersApart=apart.every(id=>node(id));
+click(joined[0]);
+doc.getElementById('connection-separate').click();
+checks.separate=[anchor,...aliasIds].every(id=>node(id));
+const [bill,namesake]=apart;click(namesake);
+doc.getElementById('connection-person-tools').open=true;
+const same=doc.getElementById('connection-same');same.value='Bill Alder';same.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+bill+'"]').click();
+checks.namesakeCombinesWithoutSheet=[bill,namesake].filter(id=>node(id)).length===1&&!!node(anchor);
+frame.onload=()=>{
+const node=pick(frame.contentDocument);
+checks.conflictingNamesakesApart=[anchor,...aliasIds].every(id=>node(id));
+frame.onload=()=>{
+const node=pick(frame.contentDocument);
+checks.twinSheetApart=[anchor,...aliasIds].filter(id=>node(id)).length===1&&!!node('twin-synthetic')&&!!node('loose-synthetic');
+frame.onload=()=>{
+// The saved pick replays on load: the confirmed entries join, the unpicked namesake stays apart.
+const d=frame.contentDocument,node=id=>d.querySelector('[data-network-node="'+id+'"]');
+checks.nodelessTwinApart=[anchor,...aliasIds].filter(id=>node(id)).length===1&&!!node('loose-synthetic');
+document.getElementById('result').textContent=JSON.stringify(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(nodeless).href)};
+};
+frame.src=${JSON.stringify(pathToFileURL(twin).href)};
+};
+frame.src=${JSON.stringify(pathToFileURL(conflicted).href)};
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);`);
 });
 
 test('businesses come from Google Contacts first, then the name rule, and unnamed automated addresses are businesses', t => {
