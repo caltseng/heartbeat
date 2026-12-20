@@ -225,7 +225,7 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
 - **Groups** shows platform, observed count and activity. **Tag members** here
   or in Connections reviews exceptions before one undoable apply, excluding you,
   businesses, existing tags, unidentified members and unfinished reviews.
-  Stable groups offer newcomer tags without auto-applying. Save or undo exceptions.
+  Stable groups offer each newcomer tag separately, never automatically. Save or undo exceptions.
 - **Done** (D or Quick tag Enter/Space) finalizes choices and allows reopening.
   **Skip** defers. Undo restores the card, not Sheet cells.
 - Suggestions explain linked chat names, tagged peers, household tags, exact email

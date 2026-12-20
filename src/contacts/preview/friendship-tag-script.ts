@@ -1015,16 +1015,18 @@ else if(queue==='done'||queue==='businesses')queue=businessChoice(u.id).active?'
 else if(!held.tops.has(u.id)&&held.tops.has(u.replacedBy))held.tops.set(u.id,held.tops.get(u.replacedBy));
 }
 else if(u.kind==='batch'){
-const failed=[];
-for(const a of [...u.actions].reverse())if(!canEdit(a.id)||!restoreDraft(a))failed.unshift(a);
 let groupRestored=!u.restoreGroup;
 if(u.restoreGroup){try{groupRestored=u.restoreGroup();}catch{groupRestored=false;}}
-if(failed.length||!groupRestored)undo.splice(index,0,{...u,actions:failed,
-restoreGroup:groupRestored?null:u.restoreGroup,chartCount:groupRestored?0:u.chartCount});
-status(groupRestored&&u.restoreGroup&&!u.actions.length&&!u.chartCount?'Group review undone.':
-(u.actions.length-failed.length+(groupRestored?(u.chartCount??0):0))+
-' batch choice(s) undone.'+(failed.length?' '+failed.length+' not undone. '+statusMessage:'')+
-(groupRestored?'':' Chart tags or remembered groups could not be undone; check for changes in another page.'));}
+if(!groupRestored){
+undo.splice(index,0,u);
+status('No changes undone. Undo newer group changes first, or check for changes in another page.');
+}else{
+const failed=[];
+for(const a of [...u.actions].reverse())if(!canEdit(a.id)||!restoreDraft(a))failed.unshift(a);
+if(failed.length)undo.splice(index,0,{...u,actions:failed,restoreGroup:null,chartCount:0});
+status(u.restoreGroup&&!u.actions.length&&!u.chartCount?'Group review undone.':
+(u.actions.length-failed.length+(u.chartCount??0))+
+' batch choice(s) undone.'+(failed.length?' '+failed.length+' not undone. '+statusMessage:''));}}
 else if(u.kind==='business'){
 const before=viewOrder(businessIds()),restored=[],failed=[];
 let waiting=0;

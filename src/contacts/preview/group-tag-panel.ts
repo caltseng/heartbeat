@@ -65,9 +65,11 @@ export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {
 <ul id="tag-group-list" aria-label="Group chats"></ul><p id="tag-group-status" role="status"></p>
 <dialog id="tag-group-dialog" aria-labelledby="tag-group-title">
 <h3 id="tag-group-title"></h3><p id="tag-group-context" class="muted"></p>
+<p id="tag-group-suggestion" hidden></p>
+<div id="tag-group-picker">
 <label><span class="label">Find or add a tag</span><input type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
 <button type="button" id="tag-group-add" class="tag-button" hidden>Add new tag</button>
-<div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div>
+<div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div></div>
 <p id="tag-group-selection" aria-live="polite"></p>
 <ul id="tag-group-members" aria-label="Review group members"></ul><p id="tag-group-issue" role="status"></p>
 <div class="tag-actions"><button type="button" id="tag-group-apply" class="tag-button primary" disabled>Apply</button>

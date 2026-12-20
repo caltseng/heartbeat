@@ -38,19 +38,20 @@ const baseReason=m=>!m.id?'Identity not available':m.owner?'You':isBusiness(m,ed
 deferred(m)?'Finish or resolve the individual review first':'';
 const reviewRows=()=>[...members.querySelectorAll('input:not(:disabled)')].map(box=>{
 const index=Number(box.dataset.memberIndex);return {box,index,member:group.members[index]};});
-const exceptions=rows=>rule&&chosen.has(tagKey(rule.tag))?rows.filter(({member,index})=>
+const exceptions=rows=>rule?rows.filter(({member,index})=>
 manual.get(index)===false&&newcomer(member,rule)).map(({member})=>member):[];
 const reviewable=g=>!g.members.every(m=>!m.id||m.owner);
 const available=()=>new Map([...tagChoices,...initial.state.rules.flatMap(([,tag])=>
 tagChoices.has(tagKey(tag))?[]:[[tagKey(tag),tag]]),...manual]);
 function commitCustom(){
+if(rule)return;
 const tag=find.value.trim().replace(/\\s+/g,' ');
 if(!validTag(tag))return;
 const key=tagKey(tag);if(!available().has(key))manual.set(key,tag);
 chosen.set(key,available().get(key));find.value='';drawChoices();drawMembers();find.focus();}
 function drawChoices(focus){
+choices.replaceChildren();if(rule)return;
 const term=tagKey(find.value.trim()),options=available(),inherited=inheritedByKey([...chosen.values()]);
-choices.replaceChildren();
 for(const [key,tag] of options){
 if(!chosen.has(key)&&!key.includes(term))continue;
 const button=editButton(tag,()=>{
@@ -88,9 +89,13 @@ try{initial=read();edits=preferences.read();}
 catch{notice.textContent='Saved group drafts or business choices could not be read. No tags changed.';return;}
 group=g;rule=suggestion;opener=from;chartTags=new Map(initial.state.chartTags);chosen=new Map();manual=new Map();
 if(suggestion)chosen.set(tagKey(suggestion.tag),suggestion.tag);
+$('tag-group-picker').hidden=!!suggestion;
+const detail=$('tag-group-suggestion');detail.hidden=!suggestion;
+detail.textContent=suggestion?'Tag for new members: '+suggestion.tag:'';
 $('tag-group-title').textContent=g.name;$('tag-group-context').textContent=label(g)+
 (g.key?'':'. New-member suggestions are unavailable without a stable group ID.');
-find.value='';issue.textContent='';drawChoices();drawMembers();dialog.showModal();find.focus();}
+find.value='';issue.textContent='';drawChoices();drawMembers();dialog.showModal();
+if(!suggestion)find.focus();}
 function refresh(){
 if(!view.open||dialog.open)return;
 let state,settings;

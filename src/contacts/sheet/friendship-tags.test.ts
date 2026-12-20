@@ -2358,7 +2358,7 @@ frame.onload=async()=>{
  const draft=()=>win.heartbeatFriendshipTagChanges(),dialog=$('tag-group-dialog');
  const groupRow=name=>[...$('tag-group-list').children].find(li=>li.querySelector('strong')?.textContent===name);
  const circle=()=>groupRow('Fixture Circle');
- const offer=()=>[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: Community A');
+ const offer=(tag='Community A')=>[...circle().querySelectorAll('button')].find(b=>b.textContent==='Review new members: '+tag);
  const choice=text=>[...$('tag-group-choices').children].find(b=>b.textContent===text);
  const member=text=>[...$('tag-group-members').querySelectorAll('label')].find(el=>el.textContent.startsWith(text))?.firstElementChild;
  const settle=()=>new Promise(resolve=>win.setTimeout(resolve,10));
@@ -2407,10 +2407,21 @@ frame.onload=async()=>{
    checks.undone=draft().changes.length===0&&!draft().groupTagging&&$('tag-undo').disabled;
    select();
    search.value='';search.dispatchEvent(new win.Event('input'));
-   groupRow('Partial Circle').querySelector('button').click();
-   choice('Neighbors').click();
-   checks.captureOnlySelected=member('River Fixture').checked;
-   $('tag-group-apply').click();
+   const tagPartial=()=>{groupRow('Partial Circle').querySelector('button').click();
+     choice('Neighbors').click();
+     checks.captureOnlySelected=member('River Fixture').checked;
+     $('tag-group-apply').click();};
+   tagPartial();
+   $('tag-queue-all').click();
+   const undoAda=()=>doc.querySelector('#tag-page [data-contact-id="contact-a"] [data-role="undo"]').click();
+   const both=JSON.stringify(draft().groupTagging);
+   undoAda();
+   checks.blockedOlderUndoKeepsBothStores=sameRows(draft().changes)&&JSON.stringify(draft().groupTagging)===both&&
+     $('tag-status').textContent.includes('No changes undone');
+   $('tag-undo').click();
+   undoAda();
+   checks.groupUndoesInOrder=draft().changes.length===0&&!draft().groupTagging;
+   select();tagPartial();
    let blob;
    win.URL.createObjectURL=value=>{blob=value;return 'blob:fixture';};
    win.HTMLAnchorElement.prototype.click=function(){};
@@ -2453,6 +2464,10 @@ frame.onload=async()=>{
  apply.click();
  checks.onlyExceptionsSaved=!dialog.open&&!offer()&&draft().groupTagging.chartTags.length===2&&
    !draft().changes.some(row=>row.contactId==='contact-later');
+ offer('Neighbors').click();
+ checks.newcomerReviewKeepsOtherTagExceptions=$('tag-group-picker')?.hidden&&
+   $('tag-group-suggestion').textContent.includes('Neighbors')&&!choice('Community A');
+ $('tag-group-cancel').click();await settle();
  $('tag-undo').click();
  checks.exceptionsUndo=!!offer();
  offer().click();
