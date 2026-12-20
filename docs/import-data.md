@@ -2,7 +2,7 @@
 
 Keep original exports in a private import folder outside Git. Approve each account, date range and import separately. Use an existing empty private folder for each new preview. Some exports contain message text even with media off.
 
-For a repeatable multi-source build and verified publication, follow the [private refresh runbook](runbooks/private-refresh.md).
+Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).
 
 ## Google Sheet
 
@@ -11,6 +11,7 @@ Contact names, emails, phones and households; no message dates or photos.
 1. In Google Sheets, open the approved workbook and confirm the People tab and rows to read.
 2. Save the approved refresh request in your private import folder.
 3. Refresh with `npm run contacts:refresh -- --request "<approved-refresh.json>" --output "<fresh-private-dir>"`.
+4. To save tags, run `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` and open its link. Move drafts with Prepare Sheet changes, then Load saved Sheet changes.
 
 ## Gmail
 

@@ -1,6 +1,6 @@
-import { text, requireValue } from '../core/lib.ts';
+import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
-import { normalized, emailKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
+import { normalized, emailKey, mailboxKey, comparableName, contactLookup, displayNaming } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { GroupThreadMetadata, PersonMember, Platform } from './connection-types.ts';
 
@@ -10,19 +10,20 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
   member.reportedChatId === null ?
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
+const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
 
-function observedAddress(name: string | null): string | null {
+function observedAddress(name: string | null, keyOfEmail = emailKey): string | null {
   if (!name) return null;
-  const email = emailKey(name);
+  const email = keyOfEmail(name);
   if (email) return `email:${email}`;
   const phone = normalized('phone', name);
   return phone ? `phone:${phone}` : null;
 }
 
-function exactAddressOwners(contacts: readonly SavedContact[]) {
+function exactAddressOwners(contacts: readonly SavedContact[], keyOfEmail = emailKey) {
   const owners = new Map<string, Set<string>>();
   for (const contact of contacts) for (const { type, value } of contact.addresses) {
-    const key = observedAddress(value);
+    const key = observedAddress(value, keyOfEmail);
     if (!key?.startsWith(`${type}:`) || !contact.sourceKey) continue;
     const keys = owners.get(key) ?? new Set<string>();
     keys.add(contact.sourceKey);
@@ -32,22 +33,26 @@ function exactAddressOwners(contacts: readonly SavedContact[]) {
 }
 
 function reviewContactAllowed(contact: SavedContact, ownerName: string | undefined, hiddenNames: ReadonlySet<string>,
-  ownerMail: ReadonlySet<string>, ownerPhones: ReadonlySet<string>): boolean {
+  { emails, phones, keyOfEmail = mailboxKey }: { emails: ReadonlySet<string>; phones: ReadonlySet<string>; keyOfEmail?: typeof emailKey }): boolean {
   const name = comparableName(contact.displayName);
   return Boolean(contact.sheet) && displayNaming(contact.displayName) === 'named' && name !== ownerName &&
-    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? ownerMail.has(emailKey(value)) :
-      type === 'phone' && ownerPhones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
+    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? emails.has(keyOfEmail(value)) :
+      type === 'phone' && phones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
 }
 
 const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);
-// Guesses only: role mailboxes (orders@, noreply@ …) and bulk-mail sending subdomains usually belong to organizations.
-const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?)([._+-].*)?$/;
+// Role mailboxes (orders@, noreply@ …), bulk-mail sending subdomains and hosted bulk senders belong to organizations; an
+// address no saved contact names is classified a business by these and excluded until the owner marks it a person.
+const ROLE_MAILBOX = /^(no-?reply|do-?not-?reply|donotreply|info|support|help|hello|team|sales|billing|orders?|receipts?|notifications?|news|newsletters?|marketing|admin|contact|service|customer-?service|accounts?|updates|mail|mailer|jobs|careers|office|events|reservations?|bookings?|feedback|press|shop|store|front-?desk|reception|appointments?|scheduling|general|registrar|webmaster|postmaster|alerts?|membership|donations?|giving|invoices?|payments?|bounces?|shipping|shipments?|deliver(y|ies)|tracking|auto-?confirm|confirm(ation)?s?|digest|promos?|promotions?|offers?|deals|rewards|statements?|security|verify|verification|subscriptions?|unsubscribe|community|hr|recruiting|automated|robot|daemon)([._+-].*)?$/;
 // The prefix must be a subdomain of an organization's domain (mail.shop.example), not a consumer provider (mail.com) or a school.
-const BULK_DOMAIN = /^(e|em|email|mail|mailer|news|reply|notifications?|mg|mkt|marketing|info|bounce)\d*\.[^.]+\.[^.]+/;
+const BULK_DOMAIN = /^(e|em|email|mail|mailer|news|reply|notifications?|mg|mkt|marketing|info|bounce|send|sender|txn|transactional)\d*\.[^.]+\.[^.]+/;
+// Hosted bulk-sending services; mail from their domains is sent for an organization, not by a person.
+const BULK_SENDER = /(^|\.)(amazonses\.com|sendgrid\.net|mcsv\.net|mcdlv\.net|rsgsv\.net|mailchimpapp\.net|mandrillapp\.com|sparkpostmail\.com|mktomail\.com|exacttarget\.com|messagegears\.net|cmail\d*\.com|createsend\.com|klaviyomail\.com|sailthru\.com|postmarkapp\.com|mailgun\.org|facebookmail\.com)$/;
 const SCHOOL_DOMAIN = /\.(edu|edu\.[a-z]{2}|ac\.[a-z]{2})$/;
 const automatedAddress = (address: string) => {
   const [local, domain = ''] = address.toLowerCase().split('@');
-  return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || /noreply|newsletter|mailer-daemon/.test(local);
+  return ROLE_MAILBOX.test(local) || (BULK_DOMAIN.test(domain) && !SCHOOL_DOMAIN.test(domain)) || BULK_SENDER.test(domain) ||
+    /noreply|no-reply|newsletter|mailer-daemon|notification|auto-?confirm/.test(local);
 };
 function groupChatLabel(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   if (groupName?.trim()) return groupName.trim();
@@ -149,5 +154,5 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
   return { owner, correspondents, hiddenAddresses: hidden.size, threads: [...threads.values()] };
 }
 
-export { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

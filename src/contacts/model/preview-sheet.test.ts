@@ -128,7 +128,7 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   for (const file of report.pageFiles) {
     const content = page(file);
     assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
-    assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
+    assert.equal(content.match(/<details class="panel about-data"><summary>About this data<\/summary>/g)?.length, 1, file);
     assert.equal(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`), file !== 'sources.html', file);
   }
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -174,6 +174,34 @@ test('reviewed Sheet anchors without current address evidence retain stable iden
   const anchored = graph.nodes.find(node => node.confirmed);
   assert.equal(anchored.sheetContactKey, contacts[0].sourceKey);
   assert.equal(anchored.editKey, contacts[0].sourceKey);
+});
+
+test('exact phone contacts can join a matching source name, but different household contacts stay separate', () => {
+  const contacts = project().contacts;
+  contacts[0].displayName = 'Synthetic Person';
+  contacts[0].addresses.push({ type: 'phone', value: '+12025550100' });
+  const selfLinks = Object.assign(new Map<string, string>(), { sameNamePeople: true, separateNames: [] });
+  const observations = {
+    period: { end: now, timeZone: 'UTC' },
+    threads: [{ threadUiId: 'direct', kind: 'direct', participants: [{ phones: ['+12025550100'] }] }],
+    messages: [{ threadUiId: 'direct', inferredLocalDate: '2026-11-25', requestedWindowMembership: 'inferred-inside' }]
+  };
+  const muse = [{ source: 'messenger' as const, retrievedAt: now, records: [
+    { chatType: 'direct', reportedChatId: 'named', participants: [{ id: '10', name: 'Synthetic Person' }], reportedLatestSentAt: asOf }
+  ] }];
+  const build = () => connectionModel({ observations, contacts, muse, selfLinks });
+  const joined = build().nodes;
+  assert.equal(joined.length, 1);
+  assert.equal(joined[0].sheetContactKey, contacts[0].sourceKey);
+  assert.deepEqual(joined[0].platforms.sort(), ['messages', 'messenger']);
+  contacts[1].displayName = contacts[0].displayName;
+  contacts[1].addresses.push({ type: 'phone', value: '+12025550101' });
+  muse[0].records.push({ chatType: 'direct', reportedChatId: 'other', participants: [{ id: '11', name: '+12025550101' }],
+    reportedLatestSentAt: asOf });
+  const separate = build().nodes;
+  assert.equal(separate.length, 3);
+  assert.deepEqual(separate.map(node => node.sheetContactKey).filter(Boolean).sort(),
+    [contacts[0].sourceKey, contacts[1].sourceKey].sort());
 });
 
 test('GroupMe people links bind only an exact reviewed user ID to a Sheet contact, across its DM and groups', () => {

@@ -1,5 +1,5 @@
 import { array, object, text, instant, parseEmailSentTime, requireValue, readPrivateJSON } from '../core/lib.ts';
-import { emailKey, comparableName } from '../core/identity.ts';
+import { emailKey, comparableName, displayNaming } from '../core/identity.ts';
 
 interface GmailNativeHeader { name: string; value: string }
 interface GmailNativeExclusion { messageId: string; threadId: string | null; reason: string }
@@ -32,12 +32,22 @@ interface GmailSource {
 }
 interface GmailNames {
   names: Map<string, Map<string, string>>;
+  // Version 2 files: the owner's Google Contacts and Other contacts names, kept apart from the legacy header capture.
+  contacts?: Map<string, Map<string, string>>;
+  otherContacts?: Map<string, Map<string, string>>;
+  gaps?: string[];
   originalBytes: Buffer;
   inputDigest: string;
 }
 
+const NAME_SOURCES = ['contacts', 'other-contacts'] as const;
+const NAME_CONNECTORS = ['gwscli-people-search-contacts-v1', 'google-people-connector-v1'];
+
 function readGmailNames(file: string, dataClass: string): GmailNames {
   const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass);
+  if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    (value as Record<string, unknown>).schemaVersion === 2) return readContactNames(value as Record<string, unknown>,
+    originalBytes, inputDigest, dataClass);
   object(value, ['schemaVersion', 'dataClass', 'kind', 'connector', 'window', 'retrievedAt', 'completeness', 'gaps', 'entries'],
     'Gmail display names');
   requireValue(value.schemaVersion === 1 && value.kind === 'gmail-display-names' &&
@@ -62,6 +72,91 @@ function readGmailNames(file: string, dataClass: string): GmailNames {
     names.set(address, found);
   }
   return { names, originalBytes, inputDigest };
+}
+
+// Names the owner's Google Contacts and Other contacts give an address, saved by the official gwscli or a Google connector.
+function readContactNames(value: Record<string, unknown>, originalBytes: Buffer, inputDigest: string, dataClass: string): GmailNames {
+  object(value, ['schemaVersion', 'dataClass', 'kind', 'connector', 'retrievedAt', 'gaps', 'entries'], 'Google contact names');
+  requireValue(value.dataClass === dataClass && value.kind === 'gmail-address-names' &&
+    NAME_CONNECTORS.includes(value.connector as string), 'Invalid saved Google contact names.');
+  instant(value.retrievedAt, 'Google contact names retrieval time');
+  const gaps = array(value.gaps, 'Google contact name gaps');
+  requireValue(gaps.length <= 100 && gaps.every(gap => typeof gap === 'string' && gap.length <= 500),
+    'Google contact name gaps exceed their bounds.');
+  const rows = array(value.entries, 'Google contact name entries');
+  requireValue(rows.length <= 20000, 'Google contact names exceed the bounded run.');
+  const names = new Map<string, Map<string, string>>();
+  const bySource = { contacts: new Map<string, Map<string, string>>(), 'other-contacts': new Map<string, Map<string, string>>() };
+  for (const row of rows) {
+    object(row, ['address', 'source', 'name'], 'Google contact name entry');
+    const address = emailKey(text(row.address, 'Google contact name address'));
+    requireValue(address !== null, 'Google contact name entries need plain email addresses.');
+    requireValue(NAME_SOURCES.includes(row.source as typeof NAME_SOURCES[number]), 'Google contact name source must be contacts or other-contacts.');
+    requireValue(row.name === null || typeof row.name === 'string' && row.name.length <= 200,
+      'Google contact names must be text of at most 200 characters or null.');
+    const all = names.get(address) ?? new Map<string, string>();
+    names.set(address, all);
+    const label = typeof row.name === 'string' ? row.name.trim() : '', name = comparableName(label);
+    if (name === null) continue;
+    const source = bySource[row.source as typeof NAME_SOURCES[number]];
+    source.set(address, (source.get(address) ?? new Map()).set(name, label));
+    if (!all.has(name)) all.set(name, label);
+  }
+  return { names, contacts: bySource.contacts, otherContacts: bySource['other-contacts'], gaps: gaps as string[],
+    originalBytes, inputDigest };
+}
+
+// A display name is a person's name only when it is not an address, a phone number or the address's own local part.
+function humanName(raw: string | null | undefined, address: string): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.normalize('NFKC').replace(/\s+/g, ' ').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
+  if (!name || name.length > 200 || /[\u0000-\u001f\u007f@]/.test(name) || /=\?[^?]+\?[bq]\?/i.test(name)) return null;
+  if (displayNaming(name) !== 'named' || /^[+\d\s().-]+$/.test(name)) return null;
+  const squash = (value: string) => value.toLocaleLowerCase('en-US').replace(/[^\p{L}\p{N}]+/gu, '');
+  const local = address.split('@')[0] ?? '';
+  // A single token that spells the local part (adafixture, a.fixture, a_fixture+tag) is the address, not a name; spaced names stay.
+  if (!squash(name) || !/\s/.test(name) && (squash(name) === squash(local) || squash(name) === squash(local.split('+')[0]))) return null;
+  return name;
+}
+
+type AddressNameSource = 'contacts' | 'headers' | 'saved-headers' | 'other-contacts';
+// One name per address: the owner's Google Contacts name, else the latest human header name, else the saved legacy header
+// capture, else Other contacts. A source with several different names for an address gives none.
+function gmailAddressNames(gmail: GmailSource | null | undefined, saved: GmailNames | null | undefined) {
+  const result = new Map<string, { name: string; source: AddressNameSource }>();
+  const unique = (labels: Map<string, string> | undefined, address: string) => {
+    const human = new Map<string, string>();
+    for (const label of labels?.values() ?? []) {
+      const name = humanName(label, address);
+      if (name !== null) human.set(comparableName(name) ?? name, name);
+    }
+    return human.size === 1 ? [...human.values()][0] : null;
+  };
+  const latest = new Map<string, { name: string; at: string }>();
+  // Only native v2 rows: their names come from the saved From/To/Cc headers. Legacy DTO header names stay review evidence.
+  for (const row of gmail?.observations ?? []) {
+    if (!row.nativeHeaders) continue;
+    const at = row.timestamp ?? (row.internalDate ? new Date(Number(row.internalDate)).toISOString() : '');
+    for (const { address, name } of row.headerNames ?? []) {
+      const key = emailKey(address), label = key === null ? null : humanName(name, key);
+      if (key === null || label === null) continue;
+      const previous = latest.get(key);
+      if (!previous || at >= previous.at) latest.set(key, { name: label, at });
+    }
+  }
+  const addresses = new Set([...latest.keys(), ...saved?.names.keys() ?? [], ...saved?.contacts?.keys() ?? [],
+    ...saved?.otherContacts?.keys() ?? []]);
+  for (const address of addresses) {
+    const contact = unique(saved?.contacts?.get(address), address);
+    const header = latest.get(address)?.name ?? null;
+    const legacy = saved?.contacts ? null : unique(saved?.names.get(address), address);
+    const other = unique(saved?.otherContacts?.get(address), address);
+    const found: [string | null, AddressNameSource][] = [[contact, 'contacts'], [header, 'headers'], [legacy, 'saved-headers'],
+      [other, 'other-contacts']];
+    const [name, source] = found.find(([name]) => name !== null) ?? [null, 'headers'];
+    if (name !== null) result.set(address, { name, source });
+  }
+  return result;
 }
 
 const NATIVE_HEADERS = ['From', 'To', 'Cc', 'Bcc', 'Date', 'List-Id', 'Precedence', 'Auto-Submitted'];
@@ -122,17 +217,20 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   let duplicateProviderIdsCollapsed = 0;
   const hasValue = (field: unknown) =>
     field !== undefined && field !== null && (!Array.isArray(field) || field.length > 0);
-  const parseMailboxes = (headerValue: string): string[] => {
+  const parseMailboxes = (headerValue: string): string[] =>
+    [...new Set(parseMailboxEntries(headerValue).map(entry => entry.address))];
+  const parseMailboxEntries = (headerValue: string): { address: string; name: string | null }[] => {
     requireValue(!/[\r\n\x00]/.test(headerValue), 'Gmail header values must not contain control characters.');
-    const addresses: string[] = [];
+    const addresses: { address: string; name: string | null }[] = [];
     let part = '', quoted = false, escaped = false, angle = false;
     const emit = () => {
       const item = part.trim();
       part = '';
       if (!item) return;
-      const match = /^(?:(?:"(?:[^"\\]|\\.)*"|[^"<>:;]+)\s*)?<([^<>]+)>$/.exec(item);
-      const address = emailKey(match ? match[1].trim() : item);
-      if (address !== null) addresses.push(address);
+      const match = /^(?:("(?:[^"\\]|\\.)*")|([^"<>:;]+))?\s*<([^<>]+)>$/.exec(item);
+      const address = emailKey(match ? match[3].trim() : item);
+      const phrase = match?.[1] ? match[1].slice(1, -1).replace(/\\(.)/g, '$1') : match?.[2] ?? null;
+      if (address !== null) addresses.push({ address, name: phrase });
     };
     for (const char of headerValue) {
       if (escaped) { part += char; escaped = false; continue; }
@@ -147,7 +245,19 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     }
     requireValue(!quoted && !escaped && !angle, 'Malformed Gmail mailbox header.');
     emit();
-    return [...new Set(addresses)];
+    return addresses;
+  };
+  // Every display name the From/To/Cc headers give an address, kept with that address in the saved evidence.
+  const mailboxNames = (headers: GmailNativeHeader[]) => {
+    const found = new Map<string, { address: string; name: string }>();
+    for (const header of headers) {
+      if (!['from', 'to', 'cc'].includes(header.name.toLowerCase())) continue;
+      for (const { address, name } of parseMailboxEntries(header.value)) {
+        const label = name?.trim();
+        if (label) found.set(`${address}\0${label}`, { address, name: label });
+      }
+    }
+    return [...found.values()];
   };
   for (const candidate of messages) {
     object(candidate, ['message', 'direction', 'directionEvidence'], 'native Gmail message candidate');
@@ -202,6 +312,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     const from = senders.length === 1 ? senders[0] : null;
     const to = [...new Set(headerValues('to').flatMap(parseMailboxes))];
     const cc = [...new Set(headerValues('cc').flatMap(parseMailboxes))];
+    const headerNames = mailboxNames(nativeHeaders);
     const dateHeaders = headerValues('date');
     requireValue(dateHeaders.length <= 1, 'Multiple Gmail Date headers are unsupported.');
     let timestamp: string | null = null;
@@ -222,7 +333,7 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       ...(selected.has('historyId') ? { providerHistoryId: historyId } : {}),
       ...(selected.has('internalDate') ? { internalDate } : {}),
       ...(selected.has('labelIds') ? { labelIds } : {}),
-      ...(selected.has('payload.headers') ? { nativeHeaders } : {}),
+      ...(selected.has('payload.headers') ? { nativeHeaders, ...(headerNames.length ? { headerNames } : {}) } : {}),
       directionEvidence: directionEvidence === null ? [] : [directionEvidence] };
     const previous = observations.get(id);
     if (!previous) { observations.set(id, row); continue; }
@@ -265,6 +376,8 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
         .flatMap(header => parseMailboxes(header.value)))];
       previous.cc = [...new Set((previous.nativeHeaders ?? []).filter(header => header.name.toLowerCase() === 'cc')
         .flatMap(header => parseMailboxes(header.value)))];
+      const mergedNames = mailboxNames(previous.nativeHeaders ?? []);
+      if (mergedNames.length) previous.headerNames = mergedNames; else delete previous.headerNames;
     }
   }
   if ([...observations.values()].some(row => row.timestamp === null)) {
@@ -337,5 +450,5 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-export { readGmailMetadata, readGmailNames };
-export type { GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };
+export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName };
+export type { AddressNameSource, GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

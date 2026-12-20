@@ -7,6 +7,7 @@ import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { META_ZIP_LIMITS, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import { checkGroupMeExport, slimGroupMeExport } from './groupme-slim.ts';
+import { slimGroupMeFile } from '../sources/groupme-export.ts';
 
 const SECRET = 'SYNTHETIC-GROUPME-SLIM-BODY';
 const message = (id: string, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: 1772452800,
@@ -27,7 +28,10 @@ const files: [string, unknown][] = [
   ['11_12/message.json', [message('3', '11', { recipient_id: '12', conversation_id: '11+12' })]]
 ];
 const counts = { files: 7, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1,
-  droppedAvatarUrls: 1, normalizedNames: 0, ownerKnown: true };
+  droppedAvatarUrls: 1, normalizedNames: 0, ownerKnown: true, fieldCoverage: { status: 'passed', dropped: [] as string[], fields: {
+    personName: { raw: 3, slim: 3, total: 4, lost: 0 }, groupName: { raw: 1, slim: 1, total: 2, lost: 0 },
+    chatDate: { raw: 3, slim: 3, total: 3, lost: 0 }, chatParticipants: { raw: 3, slim: 3, total: 3, lost: 0 },
+    personPhoto: { raw: 2, slim: 2, total: 4, lost: 0 } } } };
 
 function slimOutput(t: TestContext) {
   const parent = tempFolder(t, 'heartbeat-groupme-slim-'), output = path.join(parent, 'metadata');
@@ -43,6 +47,9 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
     fs.mkdirSync(path.dirname(path.join(input, name)), { recursive: true });
     fs.writeFileSync(path.join(input, name), JSON.stringify(value));
   }
+  const check = await checkGroupMeExport([input]);
+  assert.equal(check.exitCode, 0);
+  assert.deepEqual(check.report.skippedEntries, { likes: 1, profile: 1 });
   const originals = files.map(([name]) => [name, fs.readFileSync(path.join(input, name))] as const);
   const { report, exitCode } = slimGroupMeExport([input], output);
   assert.equal(exitCode, 0);
@@ -79,7 +86,7 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
   assert.throws(() => slimGroupMeExport([input], nested), { code: 'unsafe_output' });
 });
 
-test('downloaded ZIP parts are slimmed in one step with digests, no leftover extraction and no overlap', t => {
+test('GroupMe ZIP check and slimming select the same metadata across three full export parts', async t => {
   const folder = tempFolder(t, 'heartbeat-groupme-parts-'), { parent, output, saved } = slimOutput(t);
   const part = (name: string, entries: [string, unknown][]) => {
     const bytes = fixtureZip(entries.map(([entry, value]) =>
@@ -87,27 +94,76 @@ test('downloaded ZIP parts are slimmed in one step with digests, no leftover ext
     fs.writeFileSync(path.join(folder, name), bytes);
     return { file: path.join(folder, name), sha256: hash(bytes), bytes: bytes.length };
   };
-  const one = part('00001.zip', [...files.slice(0, 5), ['1/gallery/photo.jpeg', SECRET]]);
-  const two = part('00002.zip', files.slice(5));
-  const three = part('00003.zip', [['2/gallery/manifest.json', [SECRET]], ['2/gallery/clip.mp4', SECRET]]);
+  const selected = [[files[0], ...files.slice(2, 4)], files.slice(5, 7), files.slice(7)];
+  const extras: [string, unknown][][] = [
+    [files[1], files[4], ...[
+      'profile/avatar.640x480.a1b2.jpeg', 'profile/phone_number_changes.json',
+      'profile/user_directory_verifications.json', 'device/device.json', 'device/installation.json',
+      'device/push_registration.json', '1/likes/for_me.json', '1/likes/everyone.json',
+      '1/poll.json', '1/calendar.json', '1/gallery/manifest.json',
+      '1/gallery/1_640x480.jpeg.original', '1/gallery/2_640x480.jpg.original'
+    ].map((name): [string, unknown] => [name, SECRET]),
+    ['1/gallery/1_640x480.jpeg.original', SECRET.repeat(2)], ['1/gallery/2_640x480.jpg.original', SECRET.repeat(3)]],
+    ['2/gallery/3_640x480.png.original', '2/gallery/4_640x480.gif.original', '2/gallery/5_640x480.a1b2.gif',
+      '2/gallery/6_640x480.original.mp4', 'other.bin'].map((name): [string, unknown] => [name, SECRET]),
+    [['11_12/gallery/manifest.json', SECRET]]
+  ];
+  const parts = selected.map((entries, i) => part(`0000${i + 1}.zip`, [...entries, ...extras[i]]));
+  const inputs = parts.map(({ file }) => file);
+  const check = await checkGroupMeExport(inputs);
+  assert.equal(check.exitCode, 0);
+  assert.deepEqual(check.report.skippedEntries,
+    { galleryMedia: 8, galleryManifest: 2, likes: 3, poll: 1, calendar: 1, profile: 4, device: 3, other: 1 });
+  assert.deepEqual(check.report.issues.map(({ rule }) => rule), ['groupme_avatar_url']);
+  assert.doesNotMatch(JSON.stringify(check.report), new RegExp(SECRET));
   fs.mkdirSync(path.join(parent, '.groupme-extract-interrupted', '1'), { recursive: true });
   fs.writeFileSync(path.join(parent, '.groupme-extract-interrupted', '1', 'message.json'), SECRET);
-  const { report, exitCode } = slimGroupMeExport([one.file, two.file, three.file], output);
+  const { report, exitCode } = slimGroupMeExport(inputs, output);
   assert.equal(exitCode, 0);
   const { archive, ...rest } = report;
   assert.deepEqual(rest, { schemaVersion: 1, profile: 'groupme-export-v1',
-    parts: [one, two, three].map(({ sha256, bytes }) => ({ sha256, bytes })), ...counts });
+    parts: parts.map(({ sha256, bytes }) => ({ sha256, bytes })), ...counts });
   assert.equal(archive?.sha256, hash(fs.readFileSync(path.join(output, 'groupme-metadata.zip'))));
   assert.equal(saved().length, 9);
-  for (const part of [one, two, three]) assert.equal(hash(fs.readFileSync(part.file)), part.sha256);
+  for (const part of parts) assert.equal(hash(fs.readFileSync(part.file)), part.sha256);
   assert.doesNotMatch(saved().map(name => fs.readFileSync(path.join(output, name), 'utf8')).join(''), new RegExp(SECRET));
   assert.deepEqual(fs.readdirSync(parent), ['metadata']);
+  const clean = slimOutput(t);
+  const cleanInputs = selected.map((entries, i) => part(`clean${i + 1}.zip`, entries).file);
+  const cleanReport = slimGroupMeExport(cleanInputs, clean.output);
+  assert.equal(cleanReport.exitCode, 0);
+  assert.deepEqual(cleanReport.report.archive, archive);
+  assert.deepEqual(clean.saved(), saved());
+  for (const name of saved().filter(name => name !== 'groupme-slim-report.json')) {
+    assert.deepEqual(fs.readFileSync(path.join(clean.output, name)), fs.readFileSync(path.join(output, name)));
+  }
   const again = path.join(parent, 'again');
   fs.mkdirSync(again);
-  const overlap = part('00004.zip', [files[3]]);
-  assert.throws(() => slimGroupMeExport([one.file, overlap.file], again), { code: 'groupme_part_overlap' });
+  const overlap = part('00004.zip', [files[2]]);
+  assert.throws(() => slimGroupMeExport([...inputs, overlap.file], again), { code: 'groupme_part_overlap' });
+  const acrossParts = await checkGroupMeExport([...inputs, overlap.file]);
+  assert.equal(acrossParts.exitCode, 2);
+  assert.ok(acrossParts.report.issues.some(({ field, rule }) => field === 'conversation' && rule === 'groupme_part_overlap'));
+  const duplicate = part('duplicate.zip', [...selected[0], files[2]]);
+  const inOnePart = await checkGroupMeExport([duplicate.file, ...inputs.slice(1)]);
+  assert.equal(inOnePart.exitCode, 2);
+  assert.ok(inOnePart.report.issues.some(({ rule }) => rule === 'native_meta_duplicate_entry'));
   assert.deepEqual(fs.readdirSync(parent).sort(), ['again', 'metadata']);
   assert.deepEqual(fs.readdirSync(again), []);
+});
+
+test('GroupMe check ignores invalid ZIP headers on skipped entries, not on selected entries', async t => {
+  const input = path.join(tempFolder(t, 'heartbeat-groupme-entry-check-'), 'export.zip');
+  const profile = { name: files[0][0], data: JSON.stringify(files[0][1]) };
+  const invalidEntry = { flags: 0x801, mode: 0o120777, size: 99, data: SECRET };
+  fs.writeFileSync(input, fixtureZip([profile, { ...invalidEntry, name: '1/gallery/odd?.gif' }]));
+  const skipped = await checkGroupMeExport([input]);
+  assert.equal(skipped.exitCode, 0);
+  assert.deepEqual(skipped.report.skippedEntries, { galleryMedia: 1 });
+  fs.writeFileSync(input, fixtureZip([profile, { ...invalidEntry, name: '1/message.json' }]));
+  const selected = await checkGroupMeExport([input]);
+  assert.equal(selected.exitCode, 2);
+  assert.ok(selected.report.issues.some(({ rule }) => rule === 'native_meta_unsafe_entry'));
 });
 
 test('GroupMe check counts independent errors in the same row and in later ZIP parts without writing', async t => {
@@ -149,4 +205,28 @@ test('GroupMe check counts independent errors in the same row and in later ZIP p
   });
   assert.doesNotMatch(JSON.stringify(report), new RegExp(SECRET));
   assert.deepEqual(fs.readdirSync(folder).sort(), ['00001.zip', '00002.zip']);
+});
+
+test('a slim copy that drops GroupMe group or member names fails the critical-field check without an archive', t => {
+  const input = tempFolder(t, 'heartbeat-groupme-lossy-');
+  for (const [name, value] of files) {
+    fs.mkdirSync(path.dirname(path.join(input, name)), { recursive: true });
+    fs.writeFileSync(path.join(input, name), JSON.stringify(value));
+  }
+  // The first GroupMe fix kept only user IDs: every member name and the group name were lost.
+  const idsOnly = (...args: Parameters<typeof slimGroupMeFile>) => {
+    const [name] = args, slim = slimGroupMeFile(...args) as Record<string, unknown>;
+    if (!name.endsWith('conversation.json') || !Array.isArray(slim.members)) return slim;
+    const rest = { ...slim };
+    delete rest.name;
+    return { ...rest, members: (slim.members as Record<string, unknown>[]).map(({ user_id }) => ({ user_id })) };
+  };
+  const { output, saved } = slimOutput(t);
+  const { report, exitCode } = slimGroupMeExport([input], output, idsOnly as typeof slimGroupMeFile);
+  assert.equal(exitCode, 2);
+  assert.equal(report.importCheck, 'critical_field_dropped');
+  assert.equal(report.archive, null);
+  assert.deepEqual(report.fieldCoverage.dropped, ['personName', 'groupName']);
+  assert.deepEqual(report.fieldCoverage.fields.personName, { raw: 3, slim: 1, total: 4, lost: 2 });
+  assert.equal(saved().includes('groupme-metadata.zip'), false);
 });

@@ -13,7 +13,7 @@ test('the import guide mirrors the source cards in order', () => {
     `## ${name}\n\n${contribution}\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`);
   assert.equal(read('docs/import-data.md').replace(/\r\n/g, '\n').trimEnd(),
     ['# Import data', IMPORT_INTRO,
-      'For a repeatable multi-source build and verified publication, follow the [private refresh runbook](runbooks/private-refresh.md).',
+      'Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).',
       ...sections].join('\n\n'));
 });
 
@@ -34,6 +34,19 @@ test('documents stay within their word budgets', () => {
   }
   const total = docs.filter(file => file !== privateRefresh).reduce((sum, file) => sum + wordCount(file), 0);
   assert.ok(total <= 25578, `docs/: ${total} words; limit 25578`);
+});
+
+test('Copilot instructions point to the Owner rules and preserve the critical fields', () => {
+  const ownerRules = read('AGENTS.md').split(/^#{1,2}[ \t]+/m).slice(1)
+    .find(section => /^Owner rules[ \t]*\r?\n/.test(section));
+  assert.ok(ownerRules, 'AGENTS.md: missing Owner rules heading');
+  const criticalFields = ownerRules.split(/\r?\n/).find(line => line.startsWith('- **Critical fields:** '));
+  assert.ok(criticalFields, 'AGENTS.md: missing Critical fields rule');
+  for (const field of ['person names', 'group chat names', 'dates', 'participants', 'direction', 'photos']) {
+    assert.match(criticalFields, new RegExp(`\\b${field}\\b`), `AGENTS.md: critical fields missing ${field}`);
+  }
+  assert.match(read(path.join('.github', 'copilot-instructions.md')), /\]\(\.\.\/AGENTS\.md#owner-rules\)/,
+    'Copilot instructions must link to the Owner rules');
 });
 
 test('skills stay short checklists that link to their specs', () => {
@@ -80,7 +93,7 @@ function headingIds(text: string): Set<string> {
 }
 
 test('repository Markdown links resolve to local files and heading anchors', () => {
-  const files = ['README.md', 'AGENTS.md'].map(file => path.join(root, file))
+  const files = ['README.md', 'AGENTS.md', path.join('.github', 'copilot-instructions.md')].map(file => path.join(root, file))
     .concat(markdownFiles(path.join(root, 'docs')), markdownFiles(path.join(root, '.agents')));
   const broken: string[] = [];
   for (const file of files) {

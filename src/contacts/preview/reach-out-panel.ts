@@ -2,7 +2,7 @@ import { jsonForHtml } from '../core/lib.ts';
 import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
-import { reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, visibleReachOutMembers,
+import { reachOutQueue, latestReachOut, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
@@ -45,7 +45,6 @@ const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const exclusionStore=transfer||window.heartbeatReachExclusions;
 const pendingMessage=transfer||$('decision-transfer-export')?' Pending SQLite acknowledgement.':' Saved in this browser only.';
-if(data.storeBacked&&!transfer){$('reach-out-status').textContent='Browser decision transfer is unavailable; no decisions can be saved.';return;}
 const panel=source.closest('.reach-out-panel'),chart=document.querySelector('.graph-panel')||$('connections-empty');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()},isReachOutDecision=${isReachOutDecision.toString()};
 const reachOutAge=${reachOutAge.toString()};
@@ -54,6 +53,7 @@ const sharedActivityLabel=${JSON.stringify(SHARED_ACTIVITY_LABEL)},noActivity='N
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
+const reachOutBlockedMethods=${reachOutBlockedMethods.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
 const day=(inZone=zone,date=new Date())=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:inZone,year:'numeric',month:'2-digit',day:'2-digit'})
@@ -66,6 +66,15 @@ const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 ${storeBacked ? '' : 'let savedRecord=JSON.stringify(record(embedded)),recordConfirmed=!!data.savedDecisions;'}
 function status(message){$('reach-out-status').textContent=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
+const byConnection=new Map();
+for(const candidate of data.candidates)for(const member of candidate.members){
+if(member.connectionId)byConnection.set(member.connectionId,
+member.connectionActions&&!byConnection.has(member.connectionId)?{candidate,member}:null);}
+window.heartbeatConnectionPerson=ids=>{
+const links=ids.filter(id=>byConnection.has(id)).map(id=>byConnection.get(id));
+return links.length===1?links[0]?.member:null;
+};
+if(data.storeBacked&&!transfer){$('reach-out-status').textContent='Browser decision transfer is unavailable; no decisions can be saved.';return;}
 const tagCounts=new Map();
 for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
 tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
@@ -88,9 +97,9 @@ preferences.businessState(v,filter.tag,filter.business).active).map(filter=>filt
 catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
 const nextSignature=JSON.stringify([exclusionsReadable,next,[...(next.activeBusinessTags??[])]]),changed=signature!==nextSignature;
 exclusions=next;signature=nextSignature;return changed;}
-function store(id,value){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
+function store(id,value,report=status){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
 else localStorage.removeItem(data.namespace+id);}
-catch(e){status('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
+catch(e){report('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}
 ${storeBacked ? `function updateSaveStatus(){
 const {saved,pending,readable}=transfer.reachOutSaveState();
@@ -133,19 +142,19 @@ saveStatus.textContent=(error?.name==='AbortError'?'Save canceled.':'Could not w
 }finally{saving=false;saveButton.removeAttribute('aria-disabled');}
 updateSaveStatus();
 });`}
-function change(id,value,message,card){const before=state[id]||null;if(!store(id,value))return;
-undo={id,before,card};decisionRender(card,value?.kind==='reached-out',message);}
-function journalChange(bridge,target,action,value,on,message,card){
+function change(id,value,message,card,report=status){const before=state[id]||null;if(!store(id,value,report))return false;
+undo={id,before,card};decisionRender(card,value?.kind==='reached-out',message,false,report);return true;}
+function journalChange(bridge,target,action,value,on,message,card,report=status){
 const previous=bridge.get(target),before=previous?.value??null;
 if(!bridge.save(target,action,value,on,zone,previous?.id??null)){
-status('This browser could not save that decision. Suggestions and saved decisions were not changed.');return;}
+report('This browser could not save that decision. Suggestions and saved decisions were not changed.');return false;}
 undo={bridge,target,before,beforeZone:previous?.zone??null,after:bridge.get(target)?.id,card};
-decisionRender(card,action==='reached_out',message+pendingMessage);}
-function transferChange(target,action,value,message,card){
-journalChange(transfer,target,action,value?JSON.stringify(value):null,value?.on??day(),message,card);}
-function exclude(id,active,card){
-journalChange(exclusionStore,['reach-exclusion',id],active?'exclude':'restore',active?'1':null,day(),active?
-'Excluded from reach-out suggestions.':'Restored eligibility for reach-out suggestions.',card);}
+decisionRender(card,action==='reached_out',message+pendingMessage,false,report);return true;}
+function transferChange(target,action,value,message,card,report){
+return journalChange(transfer,target,action,value?JSON.stringify(value):null,value?.on??day(),message,card,report);}
+function exclude(id,active,card,report){
+return journalChange(exclusionStore,['reach-exclusion',id],active?'exclude':'restore',active?'1':null,day(),active?
+'Excluded from reach-out suggestions.':'Restored eligibility for reach-out suggestions.',card,report);}
 function text(tag,value,className){const el=document.createElement(tag);el.textContent=value;if(className)el.className=className;return el;}
 function button(label,action,name=label){const el=text('button',label);el.type='button';el.setAttribute('aria-label',name);el.addEventListener('click',action);return el;}
 function portrait(member){
@@ -170,7 +179,7 @@ observedTime(latest.at,formatInstant(latest.at,timeZone,true)),text('span',')'))
 else if(!hasTime)label.append(text('span',' (day only)'));
 label.append(text('span',' via '+latest.platform));
 return label;}
-function methodGroup(parent,label,methods,{shared=false,showLabel=true}={}){
+function methodGroup(parent,label,methods,{shared=false,showLabel=true,showMethodLabel=false}={}){
 const group=text('div','','reach-out-method-links');
 if(showLabel)parent.append(text('strong',label));
 parent.append(group);
@@ -188,6 +197,7 @@ const short=detail?shortDestination(method):'';
 const visible=short&&alternatives.some(other=>other!==method&&shortDestination(other)===short)?detail:short;
 const a=text('a','');a.href=method.href;
 a.append(contactMethodIcon(method.label));
+if(showMethodLabel)a.append(text('span',method.label));
 if(visible)a.append(text('span',visible));
 const name=method.label+' '+(shared?'(shared household method)':label)+(detail?' ('+detail+')':'');
 a.setAttribute('aria-label',name+(visible&&!name.includes(visible)?' '+visible:''));
@@ -201,9 +211,10 @@ effects.push(animation);
 const finish=()=>{effects=effects.filter(effect=>effect!==animation);clean?.();};
 animation.finished.then(finish,finish);
 }
-function decisionRender(card,celebrate,message,restoring=false){
+function decisionRender(card,celebrate,message,restoring=false,report=status){
 for(const effect of effects)effect.cancel();
 panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.remove());
+if(report!==status){render(true);report(message);return;}
 const old=[...list.children],before=new Map(old.map(el=>[el.dataset.reachOutId,el.getBoundingClientRect()]));
 const oldBox=list.getBoundingClientRect(),acted=card&&old.find(el=>el.dataset.reachOutId===card);
 const actedIndex=old.indexOf(acted);
@@ -248,6 +259,51 @@ for(const saved of method.saved??[]){
 const item=text('li',' '+kind+(saved.label?' ('+saved.label+')':'')+': '+saved.value);
 item.prepend(contactMethodIcon(method.label));list.append(item);}}
 parent.append(list.children.length?list:text('p','No saved phone or email.'));}
+let refreshConnectionActions=null;
+window.heartbeatRenderConnectionActions=(member,element,report)=>{
+refreshConnectionActions=null;
+const link=byConnection.get(member?.connectionId);
+if(!link||link.member!==member)return;
+const allowed=()=>exclusionsReadable&&visibleReachOutMembers(link.candidate,exclusions).includes(member);
+const actions=text('div','','connection-actions');
+const id=reachOutExclusionId(member,data.storeBacked),excluded=()=>id&&excludedIds.has(id);
+const apply=(action,value,message)=>{
+load();readExclusions();
+if(!readable||!allowed()||excluded()){
+report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return false;}
+return transfer?transferChange(['person',member.id],action,value,message,link.candidate.id,report):
+change(member.legacyPersonId??link.candidate.id,value,message,link.candidate.id,report);};
+const done=button('Mark reached out',()=>{const on=day();apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
+'Marked reached out. Suggestions are paused for one month.');},'Mark reached out to '+member.name);
+const check=text('span','\\u2713 ');check.setAttribute('aria-hidden','true');done.prepend(check);
+actions.append(done);
+const snooze=document.createElement('details'),summary=text('summary','Snooze');
+snooze.className='connection-snooze';snooze.append(summary);
+for(const [value,label] of [['week','1 week'],['month','1 month'],['quarter','3 months']]){
+snooze.append(button(label,()=>{const on=day();
+if(apply('snooze',{kind:'snoozed',on,until:snoozeUntil(on,value)},'Snoozed for '+label+'.')){
+snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label));}
+actions.append(snooze);
+const toggle=id&&exclusionStore?button('',()=>{
+readExclusions();
+if(!allowed()||!decisionExclusionsReadable){
+report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return;}
+exclude(id,!excluded(),link.candidate.id,report);
+}):null;
+if(toggle)actions.append(toggle);
+const methods=text('div','','connection-methods');
+refreshConnectionActions=()=>{
+const available=allowed()&&decisionExclusionsReadable,active=excluded();
+methods.replaceChildren();
+const safe=available&&!active?safeReachOutMethods(member.methods,blockedMethods):[];
+if(safe.length)methodGroup(methods,member.name,safe,{showLabel:false,showMethodLabel:true});
+done.hidden=snooze.hidden=!available||!!active;
+if(toggle){
+toggle.hidden=!available;toggle.textContent=active?'Restore':'Exclude';
+toggle.setAttribute('aria-label',active?'Restore '+member.name+' to reach-out suggestions':'Exclude '+member.name+' from reach-out suggestions');}
+};
+refreshConnectionActions();element.append(methods,actions);
+};
 function detailsFor(row){
 const details=text('details','','reach-out-details'),summary=text('summary','Details');
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
@@ -279,12 +335,15 @@ decisionRender(row.id,false,member.name+(choice.active?' marked not a business.'
 },label+': '+member.name);
 if(row.members.length>1)action.textContent=label+': '+member.name;
 action.dataset.reachOutBusiness='';return action;}
+let excludedIds=new Set(),blockedMethods=new Set(),decisionExclusionsReadable=true;
 function render(keepPosition=false){const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
 byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 let exclusionHeads=[],reachReadable=exclusionsReadable;
+decisionExclusionsReadable=true;
 try{exclusionHeads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');}
-catch(e){reachReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
-const excluded=new Set(exclusionHeads.map(op=>op.target[1]));
+catch(e){decisionExclusionsReadable=reachReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
+const excluded=excludedIds=new Set(exclusionHeads.map(op=>op.target[1]));
+blockedMethods=reachOutBlockedMethods(data,excludedIds);
 const active=(transfer?transfer.all():[]).filter(op=>['person','household'].includes(op.target[0])&&op.value!==null)
 .map(op=>({target:op.target,zone:op.zone,state:JSON.parse(op.value)}));
 const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
@@ -397,7 +456,8 @@ const li=document.createElement('li');li.append(text('span',label+': '+(decision
 '; '+(decision.until>today?'returns ':'pause ended ')+formatDay(decision.until)+'. '));
 const clear=button('Return to queue',()=>change(candidate.id,null,'Decision removed. Suggestions still follow the saved evidence.'));
 clear.setAttribute('aria-label','Undo decision for '+label);li.append(clear);decisions.append(li);}
-$('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';updateSaveStatus();}
+$('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';updateSaveStatus();
+refreshConnectionActions?.();}
 $('reach-out-undo').addEventListener('click',()=>{if(!undo)return;const previous=undo;
 if(previous.restoreBusiness){
 if(!previous.restoreBusiness()){status('This browser could not save Undo. The business choice was not changed.');return;}
@@ -412,9 +472,6 @@ document.addEventListener('heartbeat-chart-identities',()=>{if(readExclusions())
 window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:')){load();readExclusions();render();}
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',()=>{load();readExclusions();render();});
-// Chart handlers write their existing state synchronously. Observe it afterward without changing the graph program.
-for(const type of ['click','change'])document.addEventListener(type,event=>{
-if(event.composedPath().some(el=>el instanceof Element&&el.classList.contains('graph-panel')))queueMicrotask(()=>{if(readExclusions())render();});});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
 })();`;
 

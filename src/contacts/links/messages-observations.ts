@@ -291,7 +291,7 @@ function messageCaptureScopeParts(runId: string, asOf: string, sourceRoute: stri
     ? [runId, asOf]
     : [runId, asOf, sourceRoute, selectedScope];
 }
-export { isValidMessagesSourceRoute, messageCaptureScopeParts };
+export { explicitMessageDay, isValidMessagesSourceRoute, messageCaptureScopeParts };
 const HISTORY_COVERAGE = ['currently-rendered-only', 'partial-bounded-loaded-dom-and-history-scrolling'];
 const PROHIBITED_PROVENANCE_KEY = /body|snippet|message.?text|content|token|cookie|password|credential|secret|authorization|attachment|html|header/i;
 
@@ -311,17 +311,42 @@ function nullableSelfRole(value: unknown, message: string): boolean | null {
   return null;
 }
 
-// Validates the incremental Google Messages UI-metadata batch. Date and clock labels stay literal UI evidence: nothing is
-// parsed into calendar days, years or chronology, so every message keeps unknown temporal precision and window membership.
-function explicitMessageDay(label: string | null, observedAt: string, timeZone: string): string | null {
-  const match = /^(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+([A-Za-z]+)\s+(\d{1,2}),?\s+(\d{4})$/i.exec(label?.split('\u00b7', 1)[0].trim() ?? '');
-  if (!match) return null;
-  if (!/^(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|Jun(e)?|Jul(y)?|Aug(ust)?|Sep(t(ember)?)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)$/i.test(match[2])) return null;
-  const day = new Date(`${match[2]} ${match[3]}, ${match[4]} 00:00:00 UTC`);
-  if (!Number.isFinite(+day) || day.getUTCDate() !== Number(match[3]) ||
-      day.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }).toLowerCase() !== match[1].toLowerCase()) return null;
-  const iso = day.toISOString().slice(0, 10);
-  return iso <= localDateTime(observedAt, timeZone).date ? iso : null;
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = /^(Jan(uary)?|Feb(ruary)?|Mar(ch)?|Apr(il)?|May|Jun(e)?|Jul(y)?|Aug(ust)?|Sep(t(ember)?)?|Oct(ober)?|Nov(ember)?|Dec(ember)?)$/i;
+const isoDay = (time: number) => new Date(time).toISOString().slice(0, 10);
+
+// Resolves one displayed Google Messages date label to its local calendar day. A year-bearing label must not be after the
+// observation. Labels without a year resolve against the observation's local day in the capture time zone: `Mon D` is the
+// latest such date on or before it, a weekday is the most recent such weekday on or before it, and a time alone is that day.
+function explicitMessageDay(label: string | null, observedAt: string, timeZone: string): { day: string; yearless: boolean } | null {
+  const head = label?.split('\u00b7', 1)[0].trim() ?? '';
+  const observed = localDateTime(observedAt, timeZone).date;
+  const observedTime = Date.parse(`${observed}T00:00:00Z`);
+  const weekdayOf = (time: number) => WEEKDAYS[new Date(time).getUTCDay()];
+  const dated = /^(?:(Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday),?\s+)?([A-Za-z]+)\s+(\d{1,2})(?:,?\s+(\d{4}))?$/i.exec(head);
+  if (dated) {
+    if (!MONTHS.test(dated[2])) return null;
+    const month = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+      .indexOf(dated[2].slice(0, 3).toLowerCase()), date = Number(dated[3]);
+    const valid = (year: number) => {
+      const time = Date.UTC(year, month, date);
+      return new Date(time).getUTCDate() === date ? time : null;
+    };
+    let time: number | null = null;
+    if (dated[4]) time = valid(Number(dated[4]));
+    else for (let year = Number(observed.slice(0, 4)); year > Number(observed.slice(0, 4)) - 8 && time === null; year--) {
+      const candidate = valid(year);
+      if (candidate !== null && candidate <= observedTime) time = candidate;
+    }
+    if (time === null || time > observedTime || dated[1] && weekdayOf(time) !== dated[1].toLowerCase()) return null;
+    return { day: isoDay(time), yearless: !dated[4] };
+  }
+  const weekday = WEEKDAYS.indexOf(head.toLowerCase());
+  if (weekday !== -1) {
+    const back = (new Date(observedTime).getUTCDay() - weekday + 7) % 7;
+    return { day: isoDay(observedTime - back * 86_400_000), yearless: true };
+  }
+  return explicitMessageClock(head) ? { day: observed, yearless: true } : null;
 }
 
 function explicitMessageClock(label: string | null): string | undefined {
@@ -490,16 +515,19 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
           clockLabel: label('clockLabel'), clockAccessibilityLabel: label('clockAccessibilityLabel'),
           outgoingAttribute: label('outgoingAttribute'),
           observedAt: utc(row.observedAt, 'message observedAt'), timestampEvidence: bounded(row.timestampEvidence, 'timestampEvidence', 500) };
-      const accessibleDay = explicitMessageDay(uiLabels.dateAccessibilityLabel, uiLabels.observedAt, timeZone);
-      const displayedDay = explicitMessageDay(uiLabels.dateLabel, uiLabels.observedAt, timeZone);
-      const day = accessibleDay && displayedDay && accessibleDay !== displayedDay ? null : accessibleDay ?? displayedDay;
-      const inlineClock = (value: string | null) => value?.split('\u00b7')[1]?.trim() ?? null;
+      const accessible = explicitMessageDay(uiLabels.dateAccessibilityLabel, uiLabels.observedAt, timeZone);
+      const displayed = explicitMessageDay(uiLabels.dateLabel, uiLabels.observedAt, timeZone);
+      const resolved = accessible && displayed && accessible.day !== displayed.day ? null : accessible ?? displayed;
+      const day = resolved?.day ?? null;
+      const inlineClock = (value: string | null) => value?.includes('\u00b7') ? value.split('\u00b7')[1].trim() :
+        explicitMessageClock(value) ? value : null;
       const clocks = new Set([uiLabels.clockAccessibilityLabel, uiLabels.clockLabel, inlineClock(uiLabels.dateAccessibilityLabel),
         inlineClock(uiLabels.dateLabel)].map(explicitMessageClock).filter(Boolean));
       const clock = day && clocks.size === 1 ? [...clocks][0] : undefined;
       return { messageUiId, threadUiId, coreUiIdMatches: false, isOutgoing: uiLabels.outgoingAttribute === 'true' ? true :
         uiLabels.outgoingAttribute === 'false' ? false : null, isRcs: null, inferredLocalDate: day,
-        dateBasis: day ? 'Explicit calendar date displayed on the message' : null,
+        dateBasis: !resolved ? null : resolved.yearless ? 'Displayed date without a year, resolved on or before the observation time' :
+          'Explicit calendar date displayed on the message',
         temporalPrecision: day ? 'day' : 'unknown', possibleInstantRange: null, yearIndependentlyVerified: false,
         ...(clock ? { observedLocalClock: clock } : {}), requestedWindowMembership: day ? 'observed-date' : 'unknown', uiLabels };
     });

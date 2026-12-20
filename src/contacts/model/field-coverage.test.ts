@@ -1,0 +1,237 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { connectionModel } from './connection-graph.ts';
+import { fieldCoverage, parseCriticalFieldExclusion, requireFieldCoverage } from './field-coverage.ts';
+import type { CoverageField, CoverageSource, FieldCoverageInput, FieldCoverageReport } from './field-coverage.ts';
+import type { ConnectionModel, GraphChat, GraphNode } from './connection-types.ts';
+import { projectPreviewSheet } from './preview-sheet.ts';
+import { mergeObservationBatches, validateIncrementalBatch } from '../links/messages-observations.ts';
+import type { GmailNames, GmailSource } from '../sources/gmail-metadata.ts';
+import type { GraphRecency } from '../links/native-meta-inputs.ts';
+
+const now = '2026-12-02T18:00:00.000Z';
+const png = Buffer.from('89504e470d0a1a0a', 'hex');
+const input = (overrides: Partial<FieldCoverageInput>): FieldCoverageInput => ({ snapshot: { source: 'google-contacts', contacts: [] },
+  observations: null, graphMuse: [], museCount: 0, gmail: null, gmailNames: null, selfLinks: null, ...overrides });
+const field = (report: FieldCoverageReport, source: CoverageSource, name: CoverageField) =>
+  report.sources.find(row => row.source === source).fields[name];
+const dropped = (report: FieldCoverageReport) => report.sources.flatMap(row =>
+  Object.entries(row.fields).filter(([, count]) => count.status === 'failed').map(([name]) => `${row.source}:${name}`));
+const refuses = (report: FieldCoverageReport, message: RegExp) => assert.throws(() => requireFieldCoverage(report),
+  (error: Error & { code?: string }) => error.code === 'critical_field_dropped' && message.test(error.message));
+
+// Mirrors a GroupMe export after slimming: a named group, member names or nicknames, an owner entry and an http avatar
+// that the native run downloaded into a local photo.
+const groupme: GraphRecency = { source: 'groupme', selfIds: ['11'], retrievedAt: now, gaps: [],
+  avatarPhotos: new Map([['12', { key: '12', file: 'native-photo-fixture.png', bytes: png, digest: 'fixture' }]]),
+  records: [
+    { chatType: 'group', reportedChatId: 'circle', groupName: 'Fixture Circle', reportedLatestSentAt: now, nativeEvidenceVerified: false,
+      participants: [{ id: '11', name: 'Owner Fixture' }, { id: '12', name: 'Ada Fixture' }, { id: '13', name: 'Bo Nickname' }] },
+    { chatType: 'one_to_one', reportedChatId: '11+12', reportedLatestSentAt: now, nativeEvidenceVerified: false,
+      participants: [{ id: '11', name: 'Owner Fixture' }, { id: '12', name: 'Ada Fixture' }] }
+  ] };
+
+test('GroupMe names, group names, dates and participants reach the chart; a lossy projection is refused by source and field', () => {
+  const model = connectionModel({ observations: null, timeZone: 'UTC', contacts: [], muse: [groupme] });
+  const source = input({ graphMuse: [groupme] });
+  const report = fieldCoverage(source, model);
+  assert.equal(report.status, 'passed');
+  assert.deepEqual(report.criticalFields, ['personName', 'groupName', 'chatDate', 'chatParticipants']);
+  assert.deepEqual(report.sources.map(row => [row.source, row.card]), [['groupme', 'native-meta-groupme']]);
+  assert.deepEqual(Object.fromEntries(Object.entries(report.sources[0].fields).map(([name, count]) =>
+    [name, [count.raw.present, count.raw.total, count.lost, count.status]])), {
+    personName: [2, 2, 0, 'passed'], groupName: [1, 1, 0, 'passed'], chatDate: [2, 2, 0, 'passed'],
+    chatParticipants: [2, 2, 0, 'passed'], personPhoto: [1, 2, field(report, 'groupme', 'personPhoto').lost, 'reported']
+  }, 'the owner is never counted as a person and both chats count');
+  assert.doesNotThrow(() => requireFieldCoverage(report));
+
+  const ids = { ...model, nodes: model.nodes.map(node => ({ ...node, label: 'Participant (ID only)', naming: 'unknown' as const })) };
+  const unnamed = fieldCoverage(source, ids);
+  assert.deepEqual(dropped(unnamed), ['groupme:personName']);
+  refuses(unnamed, /GroupMe person name: 2 in source, 2 dropped before the chart/);
+  const unlabelled = fieldCoverage(source, { ...model,
+    chats: model.chats.map(chat => chat.kind === 'group' ? { ...chat, label: 'Unresolved group conversation' } : chat) });
+  assert.deepEqual(dropped(unlabelled), ['groupme:groupName']);
+  refuses(unlabelled, /GroupMe group chat name: 1 in source, 1 dropped/);
+  const missing = fieldCoverage(source, { ...model, chats: [] });
+  assert.deepEqual(dropped(missing), ['groupme:groupName', 'groupme:chatDate', 'groupme:chatParticipants'],
+    'a chat missing from the chart loses every field it carried');
+
+  const excluded = fieldCoverage(source, ids, [parseCriticalFieldExclusion('groupme:personName')]);
+  assert.equal(excluded.status, 'passed');
+  assert.equal(field(excluded, 'groupme', 'personName').status, 'excluded');
+  assert.deepEqual(excluded.exclusions, [{ source: 'groupme', field: 'personName' }]);
+  const photoless = fieldCoverage(source, { ...model, nodes: model.nodes.map(node => ({ ...node, photo: null as string | null })) });
+  assert.equal(photoless.status, 'passed', 'photos are reported, never blocking');
+  assert.equal(field(photoless, 'groupme', 'personPhoto').chart.present, 0);
+});
+
+// Mirrors a saved Google Messages incremental capture: date labels with a "·" clock suffix, with or without a year,
+// formatted phones, an outgoing attribute on every observation, and a named group with member names.
+function messagesCapture(unsaved = false, refused = false, conflicted = false) {
+  const conversation = (threadUiId: string, kind: string, phones: string[], extra: Record<string, unknown> = {},
+    dateLabel = 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM') => ({
+    threadUiId, idKind: 'snapshot-local', sourcePath: `/web/u/0/conversations/${threadUiId}`, kind, groupName: null as string | null,
+    displayedActivityLabel: 'Fixture label', normalInboxObserved: true, spamStatus: 'no-explicit-flag-observed-otherwise-unknown',
+    observedAt: now, historyCoverage: 'currently-rendered-only',
+    participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone, evidence: 'Fixture details row',
+      isSelf: false, selfRoleEvidence: 'Fixture explicitly labels this participant as non-owner' })),
+    observations: [{ messageUiId: `${threadUiId}-m1`, idKind: 'snapshot-local', dateLabel,
+      clockLabel: '9:41 AM', outgoingAttribute: 'fixture-outgoing', observedAt: now, timestampEvidence: 'Fixture label only',
+      transport: null as string | null, bodyExtracted: false, unreadAttribute: 'fixture-unread' }],
+    ...extra });
+  const named = (threadUiId: string, kind: string, people: string[][], extra: Record<string, unknown>, dateLabel?: string) => {
+    const row = conversation(threadUiId, kind, people.map(([phone]) => phone), extra, dateLabel);
+    row.participantMetadata.forEach((participant, index) => Object.assign(participant, { displayName: people[index][1] }));
+    return row;
+  };
+  const raw = { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId: 'run-a',
+    asOf: now, timeZone: 'UTC', batchIndex: 1, retrievedAt: now, sourceRoute: '/web/u/0/conversations',
+    selectedScope: 'normal-inbox-only', sourceActionsUsed: 4, stop: null as string | null, bodyExtraction: false,
+    spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
+    coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
+      sourceEndVerified: false, snapshotLocalIdsOnly: true },
+    conversations: [
+      conversation('direct-1', 'direct', ['(202) 555-0100'], {}, 'Wednesday, Dec 2 \u00b7 9:41 AM'),
+      conversation('group-1', 'group', ['(202) 555-0101', '+1 202-555-0102'],
+        { groupName: 'Fixture Circle', memberNames: ['Ada Fixture', 'Bo Fixture'] }, 'Tuesday \u00b7 9:41 AM'),
+      // Groups of unsaved numbers, whose member names may be the numbers themselves, and a named unlinked member.
+      ...unsaved ? [conversation('group-2', 'group', ['(202) 555-0103', '(202) 555-0104'],
+        { memberNames: ['(202) 555-0103', '(202) 555-0104'] }), conversation('group-3', 'group', ['(202) 555-0103']),
+      conversation('group-4', 'group', ['(202) 555-0105'], { groupName: 'Second Circle', memberNames: ['Cy Fixture'] })] : [],
+      // Names the projection deliberately never shows: group participants' Details names and a direct conversation whose
+      // participant name disagrees with its conversation name. A direct conversation whose names agree is titled by them.
+      ...refused ? [named('group-5', 'group', [['(202) 555-0106', 'Ed Details'], ['(202) 555-0107', 'Flo Details']], { memberNames: ['Ed'] }),
+        named('direct-2', 'direct', [['(202) 555-0108', 'Gus Fixture']], { conversationName: 'Hal Fixture' }),
+        named('direct-3', 'direct', [['(202) 555-0109', 'Ivy Fixture']], { conversationName: 'Ivy Fixture' }, '9:41 AM')] : []
+    ] };
+  // A later batch of the same run whose participant role evidence differs, which the merge treats as conflicting participants.
+  const later = { ...raw, batchIndex: 2, conversations: [named('direct-3', 'direct', [['(202) 555-0109', 'Ivy Fixture']],
+    { conversationName: 'Ivy Fixture' }, '9:41 AM')] };
+  later.conversations[0].participantMetadata[0].selfRoleEvidence = 'Fixture role evidence worded differently';
+  later.conversations[0].observations[0].messageUiId = 'direct-3-m2';
+  return mergeObservationBatches([raw, ...conflicted ? [later] : []].map(batch => ({ ...validateIncrementalBatch(batch, 'private'),
+    inputDigest: `fixture-${batch.batchIndex}`, originalBytes: Buffer.from(JSON.stringify(batch)) })));
+}
+
+test('Google Messages date labels, phones and group names are counted from the original capture bytes', () => {
+  const observations = messagesCapture();
+  const node = (id: string): GraphNode => ({ id, label: id, naming: 'named', platforms: ['messages'], photo: null } as GraphNode);
+  const chat = (thread: { threadUiId: string; kind: string }): GraphChat => ({ id: `chat-${thread.threadUiId}`, platform: 'messages',
+    kind: thread.kind === 'group' ? 'group' : 'text', label: thread.kind === 'group' ? 'Fixture Circle' : 'Ada Fixture',
+    latest: '2026-12-02', asOf: now, members: thread.kind === 'group' ? ['ada', 'bo'] : ['ada'] });
+  const model = { nodes: [node('ada'), node('bo')], groups: [], chats: observations.threads.map(chat), linkedPhotos: [],
+    selfIdentified: false, selfHidden: 0, asOf: now,
+    textThreadChats: new Map(observations.threads.map(thread => [thread.threadUiId, `chat-${thread.threadUiId}`])) } as ConnectionModel;
+  const source = input({ observations });
+  const report = fieldCoverage(source, model);
+  assert.equal(report.status, 'passed');
+  const row = report.sources.find(entry => entry.source === 'google-messages');
+  assert.equal(row.card, 'text-messages');
+  assert.deepEqual(Object.fromEntries(Object.entries(row.fields).map(([name, count]) => [name, [count.raw.present, count.lost]])),
+    { personName: [2, 0], groupName: [1, 0], chatDate: [2, 0], chatParticipants: [2, 0], personPhoto: [0, 0] });
+
+  const undated = fieldCoverage(source, { ...model, chats: model.chats.map(entry => ({ ...entry, latest: null as string | null })) });
+  assert.deepEqual(dropped(undated), ['google-messages:chatDate']);
+  refuses(undated, /Google Messages chat date: 2 in source, 2 dropped before the chart/);
+  const empty = fieldCoverage(source, { ...model, chats: model.chats.map(entry => ({ ...entry, members: [] as string[], observedMemberNames: undefined as string[] | undefined, unlinkedMembers: 0 })) });
+  assert.deepEqual(dropped(empty), ['google-messages:personName', 'google-messages:chatParticipants']);
+  const unresolved = fieldCoverage(source, { ...model,
+    chats: model.chats.map(entry => entry.kind === 'group' ? { ...entry, label: 'Unresolved group conversation' } : entry) });
+  assert.deepEqual(dropped(unresolved), ['google-messages:groupName']);
+  const nameless = fieldCoverage(source, { ...model, nodes: model.nodes.map(entry => ({ ...entry, naming: 'raw-address' as const })) });
+  assert.deepEqual(dropped(nameless), ['google-messages:personName']);
+  assert.equal(fieldCoverage(source, { ...model, chats: model.chats.map(entry => ({ ...entry, latest: null as string | null })) },
+    [{ source: 'google-messages', field: 'chatDate' }]).status, 'passed', 'only the owner exclusion waives a dropped field');
+});
+
+test('the real Messages projection passes unsaved-number groups and unlinked names, and fails when it hides them', () => {
+  const observations = messagesCapture(true), source = input({ observations });
+  const model = connectionModel({ observations, contacts: [], timeZone: 'UTC' });
+  const report = fieldCoverage(source, model);
+  assert.equal(report.status, 'passed', 'participants shown only as a count or as display names still reach the chart');
+  assert.deepEqual([field(report, 'google-messages', 'personName').raw.present, field(report, 'google-messages', 'chatParticipants').raw.present],
+    [3, 5], 'phone numbers shown as member names are never counted as names');
+  const hidden = fieldCoverage(source, { ...model, chats: model.chats.map(chat => ({ ...chat,
+    observedMemberNames: undefined as string[] | undefined, unlinkedMembers: undefined as number | undefined })) });
+  assert.deepEqual(dropped(hidden), ['google-messages:personName', 'google-messages:chatParticipants']);
+  refuses(hidden, /Google Messages person name: 3 in source, 3 dropped/);
+});
+
+test('names the Messages projection deliberately withholds are not counted as dropped; year-less dates count', () => {
+  const observations = messagesCapture(false, true), source = input({ observations });
+  const model = connectionModel({ observations, contacts: [], timeZone: 'UTC' });
+  const report = fieldCoverage(source, model);
+  assert.deepEqual(dropped(report), []);
+  assert.deepEqual([field(report, 'google-messages', 'personName').raw.present, field(report, 'google-messages', 'chatDate').raw.present],
+    [4, 5], 'group member names and the agreeing direct name count; Details and conflicting names do not; every label dates');
+  const untitled = fieldCoverage(source, { ...model, chats: model.chats.map(chat => chat.kind === 'group' ? chat :
+    { ...chat, label: 'Text conversation 9' }) });
+  refuses(untitled, /Google Messages person name: 4 in source, 1 dropped/);
+
+  const conflicting = messagesCapture(false, true, true);
+  const merged = fieldCoverage(input({ observations: conflicting }), connectionModel({ observations: conflicting, contacts: [], timeZone: 'UTC' }));
+  assert.deepEqual(dropped(merged), [], 'batches that disagree on participants leave the conversation without them, as the merge does');
+  assert.deepEqual([field(merged, 'google-messages', 'personName').raw.present,
+    field(merged, 'google-messages', 'chatParticipants').raw.present], [3, 4]);
+});
+
+test('Gmail addresses saved contacts name never take a Google name, so conflicting saved names are not a drop', () => {
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial',
+    basis: 'Synthetic' }, observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: 'owner@example.invalid',
+    to: ['family@example.invalid'], cc: [] }] } as GmailSource;
+  const names = new Map([['family@example.invalid', new Map([['family fixture', 'Family Fixture']])]]);
+  const gmailNames = { names, contacts: names, originalBytes: Buffer.alloc(0) } as GmailNames;
+  const google = fieldCoverage(input({ gmail, gmailNames }), connectionModel({ observations: null, timeZone: 'UTC', contacts: [], gmail, gmailNames }));
+  assert.deepEqual([field(google, 'gmail', 'personName').raw.present, field(google, 'gmail', 'personName').lost], [1, 0]);
+
+  const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+    'Source CSV rows', 'Household (review)'];
+  const values = [headers, ...[['fixture-a', 'Ada Fixture'], ['fixture-b', 'Bo Fixture']].map(([id, name], index) =>
+    [id, name, '[]', JSON.stringify([{ label: 'Home', value: 'family@example.invalid' }]), '[]', '[]', `[${index + 2}]`, ''])];
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-sheet-namespace', selectedTab: 'Selected fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Selected fixture', values }] }));
+  const snapshot = projectPreviewSheet(bytes, 'synthetic', now);
+  const model = connectionModel({ observations: null, timeZone: 'UTC', contacts: snapshot.contacts, gmail, gmailNames });
+  const shared = fieldCoverage(input({ snapshot, bytes, gmail, gmailNames }), model);
+  assert.equal(shared.status, 'passed', 'a mailbox saved under two names keeps neither name nor a Google name');
+  assert.deepEqual([field(shared, 'gmail', 'personName').raw.present, field(shared, 'gmail', 'personName').lost], [0, 0]);
+});
+test('Gmail thread dates and correspondents and Sheet names are checked against the chart', () => {
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial',
+    basis: 'Synthetic' }, observations: [{ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: 'owner@example.invalid',
+    to: ['ada@example.invalid'], cc: [] }] } as GmailSource;
+  const mailModel = connectionModel({ observations: null, timeZone: 'UTC', contacts: [], gmail });
+  const mail = input({ gmail });
+  const report = fieldCoverage(mail, mailModel);
+  assert.equal(report.status, 'passed');
+  assert.deepEqual([field(report, 'gmail', 'chatDate').raw.present, field(report, 'gmail', 'chatParticipants').raw.present], [1, 1]);
+  const undated = fieldCoverage(mail, { ...mailModel, chats: mailModel.chats.map(chat => ({ ...chat, latest: null as string | null })) });
+  assert.deepEqual(dropped(undated), ['gmail:chatDate']);
+  refuses(undated, /Gmail chat date: 1 in source, 1 dropped/);
+
+  const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+    'Source CSV rows', 'Household (review)'];
+  const values = [headers, ...[['fixture-a', 'Ada Fixture'], ['fixture-b', 'Bo Fixture'], ['fixture-c', '']].map(
+    ([id, name], index) => [id, name, '[]', '[]', '[]', '[]', `[${index + 2}]`, ''])];
+  const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-sheet-namespace', selectedTab: 'Selected fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Selected fixture', values }] }));
+  const snapshot = projectPreviewSheet(bytes, 'synthetic', now);
+  const sheetModel = connectionModel({ observations: null, timeZone: 'UTC', contacts: snapshot.contacts });
+  const sheet = fieldCoverage(input({ snapshot, bytes }), sheetModel);
+  assert.equal(sheet.status, 'passed');
+  assert.deepEqual([field(sheet, 'sheet', 'personName').raw.present, field(sheet, 'sheet', 'personName').raw.total], [2, 3]);
+  const blanked = { ...snapshot, contacts: snapshot.contacts.map((contact, index) => index === 0 ? { ...contact, displayName: '' } : contact) };
+  const lost = fieldCoverage(input({ snapshot: blanked, bytes }), sheetModel);
+  assert.deepEqual(dropped(lost), ['sheet:personName']);
+  refuses(lost, /Selected Sheet person name: 2 in source, 1 dropped/);
+});
+
+test('owner exclusions name one known source and critical field', () => {
+  assert.deepEqual(parseCriticalFieldExclusion('google-messages:chatDate'), { source: 'google-messages', field: 'chatDate' });
+  for (const value of ['groupme:personPhoto', 'unknown:chatDate', 'groupme', 'groupme:personName:extra']) {
+    assert.throws(() => parseCriticalFieldExclusion(value), /<source>:<field>/, value);
+  }
+});

@@ -353,7 +353,7 @@ export function main() {
     const coverageEnd = observations?.coverage?.end ?? gmail?.coverage.end;
     const asOf = flags.get('--as-of') ?? coverageEnd ?? observations?.period.asOf;
     requireValue(typeof asOf === 'string' && Number.isFinite(Date.parse(asOf)), 'Provide --as-of when no saved activity source records one.');
-    const graph = contactSnapshotGraph(imported);
+    const graph = contactSnapshotGraph({ ...imported, exactIdentitiesOnly: true });
     const report = wrappedReport(imported, graph, { asOf: new Date(asOf).toISOString(), timeZone,
       asOfExclusive: !flags.has('--as-of') && coverageEnd != null,
       year: flags.has('--year') ? Number(flags.get('--year')) : undefined });

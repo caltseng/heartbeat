@@ -98,9 +98,9 @@ test('no approval or an edited approved config leaves everything untouched', asy
 
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
   const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
-  const messages = f.write('messages-batch.json', {
+  const batch = (batchIndex: number, dateLabel: string) => ({
     schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch',
-    runId: 'fixture-run', asOf: now, timeZone: 'UTC', batchIndex: 1, retrievedAt: now, sourceRoute: route,
+    runId: 'fixture-run', asOf: now, timeZone: 'UTC', batchIndex, retrievedAt: now, sourceRoute: route,
     selectedScope: 'normal-inbox-only', sourceActionsUsed: 1, bodyExtraction: false,
     spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
@@ -109,10 +109,12 @@ test('a real critical-field gate failure stops before browser verification and p
       kind: 'direct', groupName: null, displayedActivityLabel: null, normalInboxObserved: true,
       spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: now, participantMetadata: [],
       observations: [{ messageUiId: 'fixture-message', idKind: 'snapshot-local', bodyExtracted: false,
-        dateLabel: 'Dec 1, 2026', dateAccessibilityLabel: 'Dec 2, 2026', observedAt: now,
-        timestampEvidence: 'Conflicting display and accessibility dates in synthetic capture.' }] }]
+        dateLabel, observedAt: now, timestampEvidence: 'Synthetic date label.' }] }]
   });
-  f.config.recipe.args.push('--observations', messages, '--time-zone', 'UTC');
+  // The earliest saved copy is undated, but the real gate sees the valid date in the later raw batch.
+  const first = f.write('messages-1.json', batch(1, '9:41 AM'));
+  const second = f.write('messages-2.json', batch(2, 'Dec 1, 2026'));
+  f.config.recipe.args.push('--observations', first, '--observations', second, '--time-zone', 'UTC');
   for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
   await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
     browser: async () => assert.fail('Browser verification ran after a failed gate') }),

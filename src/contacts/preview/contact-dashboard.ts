@@ -70,6 +70,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   sources?: FreshnessSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
+  activityGraph?: ConnectionModel;
   reachOutRecord?: { value: unknown };
   linkPeopleIds?: string[];
   sheetReviewReceipt?: SheetReviewReceipt;
@@ -110,8 +111,9 @@ interface PageShell {
   pins?: string[];
   data?: string;
   storeBacked?: boolean;
-  // Only triage.html may connect, and only to the fixed loopback Sheet helper; every other page keeps connect-src 'none'.
-  connect?: typeof TRIAGE_SYNC_ORIGIN;
+  // Only triage.html may connect: to the fixed loopback Sheet helper, or to its own origin when that helper serves it.
+  // Every other page keeps connect-src 'none'.
+  connect?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, pins = [], data = '', storeBacked = false,
@@ -145,13 +147,15 @@ ${page === 'sources' ? '' : `<p class="footer">Last updated <time datetime="${es
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
 }
 
-// Builds every workspace page from one graph and one source list so the pages never disagree.
+// Chart-only identity guesses never supply per-contact activity.
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], timeZone = null, selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
+  const activityGraph = options.activityGraph ?? (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length ?
+    contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const photoFor = (key: string) => photoURLs.get(graph.contactPhotos?.get(key));
   coverage ??= namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -159,8 +163,11 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({ ...page, snapshot, sources, timeZone: zone });
-  const directIndex = indexDirectContacts(snapshot, graph, observations);
-  const activityData = activityRows(graph, directIndex.activityContactsByChat, zone, observations);
+  const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
+  const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
+  const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
+    nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
+  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
   const observedDays = (observations?.messages ?? []).flatMap(message =>
@@ -186,13 +193,14 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
-  const reviewLink = reviewIds.length ? `<p><a id="link-person" href="${LINK_PEOPLE_FILE}" data-people="${escape(reviewIds.join(' '))}" hidden>Link this person to a Sheet contact</a></p>` : '';
+  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Same person as</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const businessData = sheetBusinessData(business, graph);
-  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord, directIndex, business });
-  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, gmail);
+  const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
+    directIndex, chartIndex, business });
+  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedActivity = Object.fromEntries(snapshot.contacts.flatMap(contact => {
     const activity = activityByContact.get(contact.id);
     return activity?.group ? [[contact.sourceKey, { day: activity.day, source: activity.source }] as const] : [];
@@ -236,11 +244,13 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
-    'One-to-one text conversations link by exact saved number, a link you confirmed, or your enabled same-name rule; otherwise they stay unattributed to saved contacts.' :
+    'Saved one-to-one text activity requires an exact number or a link you confirmed.' :
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
-${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, { triageActivityByContact: snapshot.sheet ? activityByContact : undefined, photoFor })}
+${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
+    triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
+    addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
@@ -323,7 +333,7 @@ function renderLinkPeoplePage(snapshot: ContactSnapshot, sources: FreshnessSourc
 function renderTriagePage(options: TriageOptions): string {
   const { snapshot, observations } = options;
   if (!snapshot.sheet) return '';
-  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts, selfLinks: options.selfLinks,
+  const graph = options.graph ?? connectionModel({ observations, gmail: options.gmail, contacts: snapshot.contacts, selfLinks: options.selfLinks, exactIdentitiesOnly: true,
     timeZone: options.timeZone ?? observations?.period.timeZone ?? null });
   const catalogue = projectFriendshipTagCatalogue(options.friendshipTagCatalogue ?? null, options.friendshipTagRelationships ?? null,
     snapshot.dataClass);
@@ -332,7 +342,7 @@ function renderTriagePage(options: TriageOptions): string {
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
-    business });
+    business, addressNames: graph.addressNames });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
@@ -340,7 +350,7 @@ function renderTriagePage(options: TriageOptions): string {
     timeZone: options.timeZone ?? graph.timeZone,
     about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
-    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: TRIAGE_SYNC_ORIGIN,
+    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business),
     scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }

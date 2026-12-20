@@ -124,7 +124,7 @@ test('the graph is the Connections hero; capture counts, sources and people live
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   assert.match(dashboard, /<div class="page-title"><h1>Connections<\/h1><\/div>/);
-  assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
+  assert.match(dashboard, /<details class="panel about-data"><summary>About this data<\/summary>[^]*Reading the chart/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
   }
@@ -132,7 +132,7 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
     assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
     assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length, 1, name);
+    assert.equal(html.match(/<details class="panel about-data"><summary>About this data<\/summary>/g)?.length, 1, name);
     assert.equal(html.match(/<p class="source-summary">/g)?.length, 1, name);
     if (name !== 'sources') assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
     assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
@@ -209,7 +209,7 @@ const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
 const find=doc.getElementById('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
 doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const review=doc.getElementById('connection-link-review');
-checks.reviewLink=!review.hidden&&review.querySelector('a').getAttribute('href')==='sources.html#candidate-links';
+checks.reviewLink=!review.hidden&&review.getAttribute('href')==='sources.html#candidate-links';
 phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));

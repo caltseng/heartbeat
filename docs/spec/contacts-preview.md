@@ -2,7 +2,7 @@
 
 `contacts:csv`, `contacts:refresh` and saved-file link review follow the
 [privacy boundary](../privacy.md) and [approved retrieval routes](contacts-manual-retrieval.md#per-source-routes).
-Development and review use synthetic fixtures. See the [private refresh runbook](../runbooks/private-refresh.md) for verified multi-target publishing.
+Development and review use synthetic fixtures.
 
 ## CSV preview and exits
 
@@ -38,9 +38,10 @@ stay separate even in combined sources; coverage stays partial/unknown.
 Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
-**About this data** follows the main content. [Data sources](../import-data.md)
-shows the latest saved date; expand **Technical details** for separate saves
-and coverage. Requested periods prove neither retrieval nor completeness.
+After the main content, **About this data** links [Data sources](../import-data.md).
+Show each source's latest known save as its single **Last updated** date,
+without internal notes. **Technical details** separates individual saves from
+coverage; requested periods prove neither retrieval nor completeness.
 CSV export time defaults unknown; invalid instants fail.
 
 **People** filters by source and tag, sorts by recency or name and omits
@@ -94,25 +95,20 @@ Hints never assign tags or faith. Approve Sheet batches in the helper terminal.
 connections, not CSV. Naming needs a unique exact email or international phone,
 never Messages IDs or group names. ID-only participants stay unknown.
 
-With a Sheet snapshot, **Link people** is available in triage, People and Connections.
-Direct activity ranks first; observed days break ties. GroupMe binds saved IDs.
+Sheet **Link people** ranks direct activity first, then observed days. GroupMe
+reviews use saved IDs. [Identity review rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
+govern individual and bulk drafts. **Undo all exact matches** reverts a batch.
+Export privately; rebuild with `contacts:csv --people-links <file>`. Stale
+evidence fails closed; exports retain earlier decisions and never write Sheets.
 
-**Confirm all exact matches** previews links and count: unique normalized Sheet full name,
-no source namesake, address conflict or rejection. **Undo all exact matches** reverts the batch.
-Individual confirm, reject, Sheet search and undo still work. **Export reviewed links** preserves
-earlier decisions. Keep exports private; rebuild via `contacts:csv --people-links <file>`.
-Changed evidence fails closed. Updated views neither write Sheets nor promote shared activity.
-
-`candidate-links.json` lists unmatched sent-to addresses. Headers, local parts
-and domains suggest candidates, not names or links.
+`candidate-links.json` proposes unmatched sent-to addresses for review:
 
 ```powershell
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-Approvals pin contact/Gmail bytes; conflicts fail. Empty inputs show zero
-**observed** people; absent sources don't. `--google-photos` follows the
-[saved-bundle rules](contacts-sources.md#saved-google-photo-display) and
+Approvals pin source bytes. Zero observations differ from absent sources.
+`--google-photos` follows [bundle rules](contacts-sources.md#saved-google-photo-display) and
 [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 
 ## Chat recency, groups and the connections map
@@ -133,26 +129,33 @@ owner-sent time feeds recency; native participant names/IDs are private evidence
 not automatic bindings/nodes. No per-message history is proven.
 
 Undated chats sort last. One-to-one text requires one captured non-owner with
-all numbers resolving to one contact. No guessed country codes, name joins or content.
+all numbers resolving to one contact. No name joins or content.
 
 ### Connections presentation parity
 
-The [pre-browser spec][before-spec] and [static panel][before-layout] predate
-[browser adoption][adoption], not Graphiti. Status is against [audited main][main].
+Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands use gutter labels or a numbered fallback legend. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. **Data as of** shows snapshot dates and ages. Viewer time affects only the notice. |
-| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
-| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [tests][before-rings] | Center owner. Band people and conversations by evidenced civil days before each source snapshot, using saved zones where needed: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Bands][adapter] use gutter labels or numbered legend. **Show older contacts** saves visibility locally (default off), counting older/undated marks within source, business and hidden filters. Search and selection temporarily reveal them without changing bands or preferences. Group focus ignores member recency. **Data as of** uses viewer time for snapshot ages. |
+| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Tests][map-tests]. Saved group photo or up to four photo/initial tiles; exclude owner, prefer non-household members. |
+| CP-03 | [Counts][before-roster], [fan][before-fan] | Pause over, focus or select a group to preview its connected member ring without moving the chart. | [Tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Ring caps at 40 with accessible overflow; details list all available members. |
+| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Tests][map-tests]. Labels include names, chat type or source, and dates, not internal IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility; line toggles don't change nodes. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. Solid direct, dashed unlinked, dotted group; membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Group focus dims unrelated marks, hides unrelated spokes, and mutes direct strokes to members without emphasizing their arrows. |
-| CP-06 | [Pan][before-pan], [choices][before-filters] | Fit every eligible mark onscreen on request, including narrow views. Preserve pointer/touch/keyboard navigation. In-place edits and the older-contacts toggle leave zoom and pan alone, even when a ring disappears. If the selected person is removed, clear the inspector without moving the chart. Search and source filters can fit their changed results. | **Implemented** for [tested inputs][map-tests] and [saved choices][filters]. Retain [offline/hash-CSP][identity]. |
+| CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
 
 **Unspecified:** exact caption collision thresholds and fan page sizes.
+
+Details show one portrait, name, badges, tags and direct, evidenced group or
+undated activity. Chats sort newest first, undated last. Without a saved zone,
+details use UTC days; rings don't change. Caveats start collapsed. Back appears
+only from a group. Name-only links allow navigation, not saved methods or
+reach-out actions. New selections cancel stale fills. Pickers match name, source,
+email or phone fragments regardless of case, accents or phone formatting. Named mailboxes show addresses. **Same person as**
+opens Sheet link review; **Combine with chart person** is reversible and chart-only.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -214,10 +217,8 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-Chart, cards, Details, People and Link people use one portrait per merged person:
-Sheet/Google Contacts first, then GroupMe, then other saved platform photos.
-Different platform pictures intentionally collapse to one. Missing photos use
-initials. Group fallbacks are numbered, even without a roster.
+Merged people show one portrait: Sheet/Google Contacts, then GroupMe, then
+other saved photos. Fallbacks are initials or numbered group badges.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -226,39 +227,36 @@ npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Pairing drift fails. Later rounds preserve earlier saves. `contacts:self-links`
+Pairing drift fails; later rounds preserve approvals. `contacts:self-links`
 hides approved owner slots or exact owner-name matches.
 See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
 
-Nodes are people, not chats. `contacts:people-links` proposes same-name ID-less
-slots across chats and Gmail addresses bridged by one uniquely named contact; a
-name twice in one chat is two people.
+Nodes represent people. [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
+join unique full names by default. Same-chat namesakes and marked exceptions stay separate.
+`contacts:people-links` suggests ID-less same-name slots and addresses sharing a saved contact.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-`--same-name-people on` respects distinct names, same-chat participants, profiles,
-confirmed people and conflicting reviewed photo pairings.
-Chart hide/combine choices stay local until saved to a new rule file:
+Save chart choices to a new rule file:
 
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Same-as rows join a chat name or Gmail address to a person even with the
-same-name rule off; rows cannot chain, name the owner or use a separated name.
-People-link and rule-file shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
+Same-as applies to the chart only; no chains, owner or separated names.
+Shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
 ## Businesses
 
-Source classifications, business rules, and confirmed choices
-exclude businesses by default from triage, reach-out, Link people, People,
-Activity person summaries, and Sheet-sync drafts. Drafts and skips are kept
-locally. **Not a business** in **Businesses** restores eligibility.
+Exclude businesses everywhere using source classifications, business rules and
+confirmed choices. Connections' **Show businesses** toggle is an implementation
+gap, not an exception. Drafts and skips stay local. **Not a business** in
+**Businesses** corrects classification and restores eligibility.
 
 **Probably businesses** explains suggestions. Confirm individually or in bulk;
 unconfirmed suggestions never exclude anyone.
@@ -312,11 +310,11 @@ pending preview exclusions from their preview.
 
 ## Gmail people and header names
 
-`--gmail` shows recipients of messages the owner sent, minus owner addresses;
-received-only addresses are counted, not shown. One non-owner address is
-one-to-one. Addresses take a contact name only when unique. `--gmail-names`
-labels an otherwise unnamed address with one consistent header name; Contacts
-names win and header names never join people or infer businesses.
+`--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
+Unnamed addresses take their [Google name](contacts-sources.md#gmail-names) after
+Contacts names, for the [guarded full-name rule](contacts-identity-review.md)
+only; otherwise pages mark the address **No name yet**. Unnamed role or bulk
+senders are `automated` businesses.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

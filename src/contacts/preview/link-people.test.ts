@@ -11,13 +11,14 @@ import type { GraphNode } from '../model/connection-types.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
+import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
 const owner = 'owner@example.invalid';
 const phone = '+12025550100';
 
-function fixture(t: TestContext, sharedEmail = false) {
+function fixture(t: TestContext, sharedEmail = false, identityVariants = false) {
   const folder = tempFolder(t, 'link-people-synthetic-');
   const save = (name: string, value: unknown) => {
     const file = path.join(folder, name);
@@ -37,10 +38,21 @@ function fixture(t: TestContext, sharedEmail = false) {
         ['groupme-shared', 'GroupMe Shared', 'groupme-shared@example.invalid', null],
         ['owner', 'Owner Fixture', owner, null],
         ['number-a', 'Number One', null, phone],
-        ['number-b', 'Number Two', null, phone]
-      ].map(([id, name, email, number]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
-        number ? [{ label: 'Phone', value: number }] : [], [], [], ''])]
-    }] });
+        ['number-b', 'Number Two', null, phone],
+        ...(identityVariants ? [
+          ['mailbox', 'Harper Meadow', 'Fixture.Harper.Meadow@gmail.com', null],
+          ['nongmail', 'River Meadow', 'fixture.river.meadow@example.invalid', null],
+          ['mailbox-a', 'Jordan Prairie', 'fixture.prairie@gmail.com', null, 'a'],
+          ['mailbox-b', 'Casey Prairie', 'fixtureprairie+home@googlemail.com', null, 'b'],
+          ['nickname', 'Samantha Valley', null, null],
+          ['short-form', 'William Canyon', null, null],
+          ['namesake', 'Alexander Summit', null, null],
+          ['ambiguous-a', 'Christina Orchard', null, null, 'a'],
+          ['ambiguous-b', 'Christopher Orchard', null, null, 'b']
+        ] : [])
+      ].map(([id, name, email, number, household]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [],
+        number ? [{ label: 'Phone', value: number }] : [], [], [], household ?? ''])]
+    }, ...(identityVariants ? [{ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['a', 'Fixture A'], ['b', 'Fixture B']] }] : [])] });
   const send = (day: number, address: string, name?: string): GmailRow => ({
     timestamp: instant(day), direction: 'sent', from: owner, to: [address], cc: [],
     ...(name ? { headerNames: [{ address, name }] } : {})
@@ -52,12 +64,24 @@ function fixture(t: TestContext, sharedEmail = false) {
     coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
     observations: [send(20, 'older@example.invalid'), send(21, 'same.fixture@example.invalid', 'Same Fixture'),
       send(23, 'same.fixture@example.invalid', 'Same Fixture'), reply(22), reply(22), reply(24), reply(25, 'received.only@example.invalid'),
-      ...[21, 22, 24].map(day => send(day, 'other@example.invalid'))] });
+      ...[21, 22, 24].map(day => send(day, 'other@example.invalid')),
+      ...(identityVariants ? [
+        send(20, 'FIXTUREHARPERMEADOW+work@GOOGLEMAIL.COM'), send(21, 'fixtureharpermeadow@gmail.com'),
+        send(19, 'fixturerivermeadow+work@example.invalid', 'River Meadow'),
+        send(20, 'fixture.prairie@gmail.com', 'Jordan Prairie')
+      ] : [])] });
   const slot = (name: string): MuseRecency['records'][number]['participants'][number] => ({ id: null, name });
   const records: MuseRecency['records'] = [{
     chatType: 'group', reportedChatId: null, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
     participants: [slot('Group Fixture'), slot('Same Fixture'), slot('Same Fixture'), slot(phone), slot(owner), slot('Owner Fixture')]
   }];
+  if (identityVariants) records.push(
+    ...['Sam Valley', 'Bill Canyon', 'Chris Orchard'].map((name, index) => ({
+      chatType: 'one_to_one' as const, reportedChatId: `fictional-chat-${index}`, reportedLatestSentAt: instant(18),
+      nativeEvidenceVerified: false as const, participants: [slot(name)]
+    })),
+    { chatType: 'group', reportedChatId: 'fictional-namesakes', reportedLatestSentAt: instant(18),
+      nativeEvidenceVerified: false, participants: [slot('Alex Summit'), slot('Alex Summit')] });
   const muse = { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
     retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
     records
@@ -84,7 +108,8 @@ function fixture(t: TestContext, sharedEmail = false) {
   };
   nativeMetaFiles.push(save('groupme.json', groupMe));
   const selfLinksFile = save('self.json', { kind: 'owner-name-rule', schemaVersion: 1, dataClass: 'private',
-    ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner] });
+    ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner],
+    separateNames: ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared'] });
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
   const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
   const first = output('first');
@@ -185,6 +210,11 @@ test('saved review ranks observed days and evidence without joining namesakes or
 
 test('bulk exact matches exclude namesakes, address conflicts, and previously rejected people', t => {
   const f = fixture(t), review = f.review();
+  assert.deepEqual(exactLinkBatch(review, []), [], 'the default rule resolves safe names and excludes explicit separations');
+  for (const label of ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared']) {
+    const row = review.rows.find(row => row.label === label);
+    row.bulkTarget = review.contacts.findIndex(contact => contact.name === label);
+  }
   const rows = (decisions = [] as ReturnType<typeof exactLinkBatch>) => exactLinkBatch(review, decisions)
     .map(d => review.rows.find(row => row.key === d.person).label).sort();
   assert.deepEqual(rows(), ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared']);
@@ -211,10 +241,364 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     linkConflict, addressConflict, eligible), []);
 });
 
+test('bulk drafts survive reload with a competing row marked as a business', (t: TestContext) => {
+  const read = browserResult(t);
+  if (!read) return;
+  const f = fixture(t), data = f.review();
+  const group = data.rows.find(row => row.label === 'Group Fixture');
+  const other = data.rows.find(row => row.members[0].source === 'instagram');
+  const bulkTarget = data.contacts.findIndex(contact => contact.id === 'group');
+  const review = { ...data, draftScope: `${data.draftScope}-business`, rows: [
+    { ...group, bulkTarget, observed: ['phone:+12025550101'] },
+    { ...other, bulkTarget, observed: ['phone:+12025550102'] }
+  ] };
+  const page = path.join(f.first, 'preview', 'business-link-people.html');
+  fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
+    /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
+    (_match, start: string, end: string) => start + JSON.stringify(review) + end));
+  const result: { resumed: boolean; exportable: boolean } = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
+const frame=document.createElement('iframe');
+let reloading=false;
+frame.onload=()=>{
+  const w=frame.contentWindow,d=frame.contentDocument;
+  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:');
+  if(reloading){finishBrowserCheck({resumed:confirmed(),exportable:!d.getElementById('link-export').disabled});return;}
+  const bulk=d.getElementById('link-confirm-exact');
+  if(!bulk.disabled)throw new Error('Conflicting candidates must prevent bulk confirmation');
+  w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(other.businessTag)},null).change(true);
+  d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
+  bulk.click();
+  if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
+  reloading=true;w.location.reload();
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};
+document.body.append(frame);`));
+  assert.deepEqual(result, { resumed: true, exportable: true });
+});
+
+test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
+  const f = fixture(t, false, true), review = f.review(), graph = f.graph();
+  const row = (label: string) => review.rows.find(row => row.label === label);
+  const choice = (label: string, id: string) => row(label)?.choices.find(c => review.contacts[c.contact].id === id);
+  const mailbox = graph.nodes.filter(node => node.sheetContactKey === f.target('mailbox'));
+  assert.deepEqual(mailbox.map(node => node.label), ['Harper Meadow']);
+  assert.equal(mailbox[0].chats.length, 2, 'observed mailbox variants share one Sheet person');
+  assert.ok(!review.rows.some(row => row.id === mailbox[0].id), 'equivalent addresses need no review');
+  assert.equal(f.triage().find(contact => contact.id === 'mailbox').activity?.day, '2026-11-21');
+  const otherDomain = row('fixturerivermeadow+work@example.invalid');
+  assert.ok(otherDomain);
+  assert.deepEqual(otherDomain.exactTargets, []);
+  assert.match(choice(otherDomain.label, 'nongmail').warnings.join(' '), /Observed and saved email or phone differ/);
+  const sharedMailbox = row('fixture.prairie@gmail.com');
+  assert.ok(sharedMailbox, 'even a literal address match stays unbound when two households list the mailbox');
+  assert.equal(sharedMailbox.exactTargets[0].length, 2);
+  assert.ok(choice(sharedMailbox.label, 'mailbox-b').evidence.includes('Exact email or phone is shared by multiple contacts'));
+  assert.deepEqual(choice(sharedMailbox.label, 'mailbox-b').warnings, []);
+  for (const [label, id] of [['Sam Valley', 'nickname'], ['Bill Canyon', 'short-form']]) {
+    assert.deepEqual(choice(label, id)?.evidence, ['Nickname match']);
+    assert.equal(row(label).bulkTarget, null);
+    assert.ok(!exactLinkBatch(review, []).some(decision => decision.person === row(label).key));
+    assert.equal(graph.nodes.find(node => node.id === row(label).id).sheetContactKey, undefined);
+  }
+  const namesakes = review.rows.filter(row => row.label === 'Alex Summit');
+  assert.equal(namesakes.length, 2);
+  assert.ok(namesakes.every(person => !person.choices.length));
+  assert.deepEqual(row('Chris Orchard').choices, [], 'two plausible short forms stay in manual search');
+});
+
+test('default full-name matching joins across saved sources without confusing namesakes or guesses', (t: TestContext) => {
+  const f = fixture(t, false, true);
+  const names = ['Harper Meadow', 'Samantha', 'River Meadow', 'Jordan Prairie', 'Same Fixture',
+    'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Duplicate Ridge', 'Solo'];
+  const records = (labels: string[], source: string) => labels.map((name, index) => ({
+    chatType: 'one_to_one', reportedChatId: `${source}-fixture-${index}`, reportedLatestSentAt: instant(24),
+    ...(source === 'messenger' ? { nativeEvidenceVerified: false } : {}),
+    participants: [{ id: source === 'instagram' ? `fixture-${index}` : null, name }]
+  }));
+  const museFile = f.save('rule-muse.json', { ...f.muse, records: [
+    ...f.muse.records.map(record => record.chatType === 'group' && record.reportedChatId === null ?
+      { ...record, groupName: 'Fixture Circle' } : record), ...records(names, 'messenger')] });
+  const instagram = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
+  const instagramFile = f.save('rule-instagram.json', { ...instagram, records: records(
+    ['Harper Meadow', 'Multi Source', 'Separated Person', 'Duplicate Ridge', 'Solo'], 'instagram') });
+  const groupMeFile = f.save('rule-groupme.json', { ...f.groupMe, records: [...f.groupMe.records, {
+    chatType: 'one_to_one', reportedChatId: '11_14', participants: [{ name: 'Harper Meadow', id: '14' }],
+    reportedLatestSentAt: instant(19)
+  }, {
+    chatType: 'one_to_one', reportedChatId: '11_15', participants: [{ name: 'Multi Source', id: '15' }],
+    reportedLatestSentAt: instant(19)
+  }] });
+  const selfLinksFile = f.save('same-name.json', { ...JSON.parse(fs.readFileSync(f.options.selfLinksFile, 'utf8')),
+    separateNames: ['Separated Person'] });
+  const output = f.output('guarded');
+  const options = { ...f.options, museFiles: [museFile], nativeMetaFiles: [instagramFile, groupMeFile], selfLinksFile,
+    friendshipTagCatalogueFile: f.save('catalogue.json', { schemaVersion: 1, dataClass: 'private', kind: 'friendship-tag-catalogue',
+      tags: ['Fixture Circle'] }) };
+  importContactCSV({ ...options, output });
+  const { nodes } = f.graph(output), review = f.review(output);
+  const named = (name: string) => nodes.filter(node => node.label === name);
+  assert.equal(named('Harper Meadow').length, 1);
+  assert.equal(named('Harper Meadow')[0].sheetContactKey, f.target('mailbox'));
+  assert.deepEqual(named('Harper Meadow')[0].platforms.sort(), ['gmail', 'groupme', 'instagram', 'messenger']);
+  assert.equal(named('Group Fixture')[0].sheetContactKey, f.target('group'));
+  const inferred = review.rows.find(row => row.id === named('Harper Meadow')[0].id);
+  assert.ok(inferred);
+  assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
+  assert.equal(inferred.bulkTarget, null);
+  assert.match(f.page(output, 'dashboard.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Same person as`));
+  assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
+  assert.equal(named('Multi Source').length, 1);
+  for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
+    assert.equal(named(name).length, count, name);
+  for (const [label, target, reason] of [['Samantha', 'nickname', 'First-name match'], ['Sam Valley', 'nickname', 'Nickname match']]) {
+    const row = review.rows.find(row => row.label === label);
+    assert.deepEqual(row.choices.find(choice => review.contacts[choice.contact].id === target)?.evidence, [reason]);
+    assert.equal(row.bulkTarget, null);
+  }
+  for (const row of review.rows.filter(row => ['River Meadow', 'Jordan Prairie'].includes(row.label)))
+    assert.equal(nodes.find(node => node.id === row.id).sheetContactKey, undefined);
+  assert.deepEqual(exactLinkBatch(review, []), []);
+  const counts = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).identityReview;
+  assert.ok(counts.autoJoined >= 3 && counts.suggested >= 2 && counts.keptApart >= 3, JSON.stringify(counts));
+  t.diagnostic(`Synthetic build: ${JSON.stringify(counts)}`);
+  assert.equal(f.triage(output).find(contact => contact.id === 'group').activity, null,
+    'name-only membership is not treated as confirmed activity for the saved contact');
+  const triage = f.data<{ collections?: [string, string[]][]; contacts: { id: string; shared?: number[] }[] }>(
+    output, 'triage.html', 'friendship-tag-data');
+  assert.equal(triage.contacts.find(contact => contact.id === 'group').shared, undefined);
+  assert.equal(triage.collections?.some(([name, ids]) => name === 'Fixture Circle' && ids.includes('group')) ?? false, false);
+  const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
+    .flatMap(candidate => candidate.members);
+  const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');
+  assert.deepEqual(reach.direct.map(({ platform }) => platform), ['Gmail', 'Gmail']);
+  assert.equal(reach.connectionId, named('Harper Meadow')[0].id);
+  const groupReach = reachMembers(output).find(member => member.exclusionId === 'group');
+  assert.equal(named('Group Fixture')[0].inferredSheetLink, true);
+  assert.equal(groupReach.connectionId, named('Group Fixture')[0].id, 'a name match can still point to the chart');
+  assert.equal(groupReach.connectionActions, undefined, 'a name-only chart match cannot expose saved methods or actions');
+  const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
+  assert.ok(person);
+  assert.match(person, /data-contact-day="2026-11-21"/);
+  assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
+
+  const contact = f.target('mailbox');
+  const prior = f.output('inferred-extension');
+  const saved = { ...linkPeopleFile(review, [], now), people: [{
+    displayName: 'Harper Meadow', members: [{ source: 'google-contacts', sourceKey: contact },
+      ...inferred.members.filter(member => member.source === 'instagram')]
+  }] };
+  importContactCSV({ ...options, output: prior, peopleLinksFile: f.save('prior-instagram.json', saved) });
+  const extension = f.review(prior);
+  const addition = extension.rows.find(row => row.label === 'Harper Meadow' && row.inferredTarget !== undefined);
+  assert.ok(addition);
+  const extended = linkPeopleFile(extension, [{ person: addition.key, contact, kind: 'confirmed' }], now);
+  assert.equal(extended.people.length, 1);
+  assert.deepEqual([...new Set(extended.people[0].members.map(member => member.source))].sort(),
+    ['gmail', 'google-contacts', 'groupme', 'instagram', 'messenger']);
+  const rebuilt = f.output('extended');
+  importContactCSV({ ...options, output: rebuilt, peopleLinksFile: f.save('extended-approval.json', extended) });
+  assert.equal(f.review(rebuilt).people.length, 1);
+  assert.ok(f.graph(rebuilt).nodes.some(node => node.label === 'Harper Meadow' && node.confirmed && node.platforms.length === 4));
+  assert.equal(reachMembers(rebuilt).find(member => member.exclusionId === 'mailbox').connectionActions, true,
+    'a confirmed link enables actions for the saved person');
+
+  const confirmed = f.output('separately-confirmed');
+  const approvals = { ...linkPeopleFile(review, [], now), people: [{
+    displayName: 'Multi Source', carriedLegacy: true, members: [{ source: 'gmail', address: 'other@example.invalid' },
+      { source: 'messenger', reportedChatId: `messenger-fixture-${names.indexOf('Multi Source')}`, participantIndex: 0, participantName: 'Multi Source' }]
+  }, {
+    displayName: 'MULTI SOURCE', carriedLegacy: true, members: [{ source: 'groupme', userId: '15' },
+      { source: 'instagram', reportedChatId: 'instagram-fixture-1', participantIndex: 0, participantName: 'Multi Source' }]
+  }] };
+  importContactCSV({ ...options, output: confirmed, peopleLinksFile: f.save('separately-confirmed.json', approvals) });
+  assert.equal(f.graph(confirmed).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
+
+  const rejected = f.output('guarded-rejected');
+  const rejection = linkPeopleFile(review, [{ person: inferred.key, contact: f.target('mailbox'), kind: 'rejected' }], now);
+  importContactCSV({ ...options, output: rejected, peopleLinksFile: f.save('reviewed-rejection.json', rejection) });
+  const after = f.graph(rejected).nodes.filter(node => node.label === 'Harper Meadow');
+  assert.equal(after.length, 4, 'rejecting the chart guess separates all name-only sources on rebuild');
+  assert.deepEqual(after.filter(node => node.sheetContactKey === f.target('mailbox')).map(node => node.platforms), [['gmail']]);
+
+  const earlier = f.output('earlier-rejection');
+  const file = { ...linkPeopleFile(review, [], now), rejections: [{ person: 'f'.repeat(64), contact: f.target('mailbox') }] };
+  importContactCSV({ ...options, output: earlier, peopleLinksFile: f.save('earlier-group-rejection.json', file) });
+  assert.equal(f.graph(earlier).nodes.filter(node => node.label === 'Harper Meadow').length, 4,
+    'a rejection from an earlier grouping still prevents name-only linking');
+  assert.ok(!exactLinkBatch(f.review(earlier), []).some(decision => decision.contact === f.target('mailbox')));
+});
+
+test('a pre-equivalence mailbox approval is held through later exports until the member is re-reviewed', (t: TestContext) => {
+  const f = fixture(t, false, true);
+  const email = 'fixtureharpermeadow+work@googlemail.com';
+  const approvedAlias = 'fixtureharpermeadow@gmail.com';
+  const original = linkPeopleFile(f.review(), [], now);
+  const groupMe = f.review().rows.find(row => row.label === 'GroupMe Direct');
+  const people = [...linkPeopleFile(f.review(), [{ person: groupMe.key, contact: f.target('groupme-direct'),
+    kind: 'confirmed' }], now).people, {
+    displayName: 'Older Fixture', members: [{ source: 'google-contacts', sourceKey: f.target('older') },
+      { source: 'gmail', address: email }]
+  }, {
+    displayName: 'Harper Meadow', members: [{ source: 'google-contacts', sourceKey: f.target('mailbox') },
+      { source: 'gmail', address: approvedAlias }]
+  }];
+  const rebuild = (name: string, links: unknown) => {
+    const output = f.output(name);
+    importContactCSV({ ...f.options, output, peopleLinksFile: f.save(`${name}.json`, links) });
+    return f.review(output);
+  };
+  const view = rebuild('held-mailbox', { ...original, people });
+  const reversed = rebuild('held-mailbox-reversed', { ...original, people: [...people].reverse() });
+  const row = view.rows.find(row => row.label === email);
+  assert.match(row.warnings.join(' '), /review this link again/i);
+  assert.ok(reversed.rows.some(other => other.key === row.key && other.warnings.some(warning => /review this link again/i.test(warning))));
+  assert.equal(view.people.length, 2, 'unaffected approvals, including another spelling of the mailbox, are preserved');
+  assert.equal(row.bulkTarget, null);
+  assert.ok(row.choices.some(choice => choice.evidence.includes('Same Gmail mailbox')));
+  const candidate = { person: row.key, contact: f.target('mailbox') };
+  const unrelated = view.rows.find(row => row.label === 'Group Fixture');
+  const next = rebuild('unrelated-export', linkPeopleFile(view, [
+    { person: unrelated.key, contact: f.target('group'), kind: 'confirmed' }
+  ], now));
+  assert.ok(next.rows.some(row => row.key === candidate.person), 'unrelated decisions cannot reattach a held member');
+  const rejected = rebuild('declined-mailbox', linkPeopleFile(view, [{ ...candidate, kind: 'rejected' }], now));
+  assert.ok(rejected.rows.some(row => row.key === candidate.person));
+  assert.deepEqual(rejected.rejections, [candidate]);
+  const confirmed = rebuild('confirmed-mailbox', linkPeopleFile(view, [{ ...candidate, kind: 'confirmed' }], now));
+  assert.equal(confirmed.mailboxReviewRefs.length, 0);
+  assert.ok(!confirmed.rows.some(row => row.key === candidate.person));
+  const mailbox = confirmed.people.find(person => person.displayName === 'Harper Meadow');
+  assert.deepEqual(mailbox.members.filter(member => member.source === 'gmail').map(member => member.address).sort(),
+    [email, approvedAlias].sort());
+});
+
+test('holding a mailbox alias does not invalidate an approval for another participant in its chat', (t: TestContext) => {
+  const f = fixture(t, false, true), alias = 'fixtureharpermeadow+team@googlemail.com', reportedChatId = 'synthetic-mailbox-group';
+  const names = ['Harper Meadow', alias];
+  const museFile = f.save('mailbox-group.json', { ...f.muse, records: [{ chatType: 'group', reportedChatId,
+    reportedLatestSentAt: instant(24), nativeEvidenceVerified: false,
+    participants: names.map((name): MuseRecency['records'][number]['participants'][number] => ({ name, id: null })) }] });
+  const options = { ...f.options, museFiles: [museFile] };
+  const baseline = f.output('mailbox-group-baseline');
+  importContactCSV({ ...options, output: baseline });
+  const review = linkPeopleFile(f.review(baseline), [], now);
+  const people = ['Harper Meadow', 'Older Fixture'].map((displayName, participantIndex) => ({ displayName, members: [
+    { source: 'google-contacts', sourceKey: f.target(participantIndex === 0 ? 'mailbox' : 'older') },
+    { source: 'messenger', reportedChatId, participantIndex, participantName: names[participantIndex] }
+  ] }));
+  for (const [index, approvals] of [people, [...people].reverse()].entries()) {
+    const output = f.output(`mailbox-group-${index}`);
+    importContactCSV({ ...options, output,
+      peopleLinksFile: f.save(`mailbox-group-approvals-${index}.json`, { ...review, people: approvals }) });
+    const result = f.review(output);
+    assert.deepEqual(result.people.map(person => person.displayName), ['Harper Meadow']);
+    assert.ok(result.rows.some(row => row.label === alias && row.warnings.some(warning => /review this link again/i.test(warning))));
+  }
+});
+
+test('older approvals to newly recognized owner aliases are held without dropping other approvals', (t: TestContext) => {
+  const f = fixture(t), base = f.review(), account = 'fixture.owner@gmail.com';
+  const gmail = JSON.parse(fs.readFileSync(f.options.gmailFile, 'utf8'));
+  const gmailFile = f.save('owner-gmail.json', { ...gmail, account });
+  const sheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  const group = base.rows.find(row => row.label === 'Group Fixture');
+  const direct = base.rows.find(row => row.label === 'GroupMe Direct');
+  const people = linkPeopleFile(base, [
+    { person: group.key, contact: f.target('group'), kind: 'confirmed' },
+    { person: direct.key, contact: f.target('groupme-direct'), kind: 'confirmed' }
+  ], now).people;
+  for (const address of ['fixtureowner+home@googlemail.com', account]) {
+    sheet.tabs[0].values.find((row: unknown[]) => row[0] === 'group')[3].push({ label: 'Home', value: address });
+    const options = { ...f.options, gmailFile, sheetFile: f.save('owner-sheet.json', sheet) };
+    const baseline = f.output(`owner-baseline-${address}`);
+    importContactCSV({ ...options, output: baseline });
+    const input = { ...options, output: f.output(`owner-review-${address}`),
+      peopleLinksFile: f.save('owner-approvals.json', { ...linkPeopleFile(f.review(baseline), [], now), people }) };
+    if (address === account) {
+      assert.throws(() => importContactCSV(input), /visible, non-owner Sheet contact/);
+    } else {
+      importContactCSV(input);
+      const rebuilt = f.review(input.output);
+      assert.deepEqual(rebuilt.people.map(person => person.displayName), ['GroupMe Direct']);
+      assert.ok(rebuilt.rows.find(row => row.label === group.label).warnings.some(warning => /review this link again/i.test(warning)));
+      assert.ok(!rebuilt.contacts.some(contact => contact.id === 'group'));
+    }
+  }
+  const alias = 'fixtureowner+home@googlemail.com';
+  const observedGmailFile = f.save('owner-alias-observed.json', { ...gmail, account,
+    observations: [...gmail.observations, { ...gmail.observations[0], to: [alias] }] });
+  const options = { ...f.options, gmailFile: observedGmailFile };
+  const baseline = f.output('owner-alias-observed');
+  importContactCSV({ ...options, output: baseline });
+  const original = linkPeopleFile(f.review(baseline), [], now);
+  const output = f.output('owner-alias-member');
+  importContactCSV({ ...options, output, peopleLinksFile: f.save('owner-alias-member.json', { ...original, people: [
+    people.find(person => person.displayName === 'GroupMe Direct'),
+    { displayName: 'Group Fixture', members: [{ source: 'google-contacts', sourceKey: f.target('group') },
+      ...group.members, { source: 'gmail', address: alias }] }
+  ] }) });
+  assert.deepEqual(f.review(output).people.map(person => person.displayName), ['GroupMe Direct']);
+  assert.ok(f.review(output).rows.find(row => row.label === group.label).warnings.some(warning => /review this link again/i.test(warning)));
+  assert.ok(!f.graph(output).nodes.some(node => node.label === alias), 'the owner alias stays hidden');
+
+  const reportedChatId = 'owner-alias-chat';
+  const museFile = f.save('owner-alias-messenger.json', { ...f.muse, records: [...f.muse.records,
+    { chatType: 'one_to_one', reportedChatId, reportedLatestSentAt: instant(25), nativeEvidenceVerified: false,
+      participants: [{ name: alias, id: null }] }] });
+  const nativeBaseline = f.output('owner-alias-native-baseline');
+  importContactCSV({ ...options, museFiles: [museFile], output: nativeBaseline });
+  const nativeOutput = f.output('owner-alias-native');
+  importContactCSV({ ...options, museFiles: [museFile], output: nativeOutput,
+    peopleLinksFile: f.save('owner-alias-native.json', { ...linkPeopleFile(f.review(nativeBaseline), [], now), people: [
+      people.find(person => person.displayName === 'GroupMe Direct'),
+      { displayName: 'Group Fixture', members: [{ source: 'google-contacts', sourceKey: f.target('group') },
+        { source: 'messenger', reportedChatId, participantIndex: 0, participantName: alias }] }
+    ] }) });
+  assert.deepEqual(f.review(nativeOutput).people.map(person => person.displayName), ['GroupMe Direct']);
+  assert.ok(!f.review(nativeOutput).rows.some(row => row.label === alias));
+  const reach = f.data<ReachOutData>(nativeOutput, 'dashboard.html', 'reach-out-data').candidates
+    .flatMap(candidate => candidate.members).find(member => member.exclusionId === 'group');
+  assert.deepEqual(reach.direct, []);
+
+  const legacyChatIds = [reportedChatId, 'second-owner-alias-chat'];
+  const legacyRecords = legacyChatIds.map((id): MuseRecency['records'][number] => ({
+    chatType: 'one_to_one', reportedChatId: id, reportedLatestSentAt: instant(25), nativeEvidenceVerified: false,
+    participants: [{ name: alias, id: null }]
+  }));
+  const legacyMuse = f.save('owner-alias-legacy-messenger.json', { ...f.muse, records: [...f.muse.records, ...legacyRecords] });
+  const legacyOutput = f.output('owner-alias-legacy');
+  importContactCSV({ ...options, museFiles: [legacyMuse], output: legacyOutput,
+    peopleLinksFile: f.save('owner-alias-legacy.json', { schemaVersion: 1, kind: original.kind, dataClass: 'private', confirmedAt: now,
+      people: [{ displayName: 'Legacy Owner Alias', members: legacyChatIds.map(id => ({
+        source: 'messenger', reportedChatId: id, participantIndex: 0, participantName: alias }))
+      }, { displayName: 'Separate Approval', members: [{ source: 'groupme', userId: '12' },
+        { source: 'gmail', address: 'other@example.invalid' }] }] }) });
+  const legacy = f.review(legacyOutput);
+  assert.deepEqual(legacy.people.map(person => person.displayName), ['Separate Approval']);
+  assert.equal(legacy.mailboxReviewRefs.length, 2);
+  assert.ok(!f.graph(legacyOutput).nodes.some(node => node.label === 'Legacy Owner Alias'));
+});
+
+test('Sheet refresh re-reviews a literal Gmail spelling transferred within a shared mailbox', (t: TestContext) => {
+  const f = fixture(t, false, true), view = f.review();
+  const row = view.rows.find(row => row.label === 'fixture.prairie@gmail.com');
+  const file = linkPeopleFile(view, [{ person: row.key, contact: f.target('mailbox-a'), kind: 'confirmed' }], now);
+  const peopleLinksFile = f.save('prior-literal.json', file);
+  const workbook = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  workbook.tabs[0].values.find((row: unknown[]) => row[0] === 'mailbox-a')[3][0].value = 'fixtureprairie+other@gmail.com';
+  workbook.tabs[0].values.find((row: unknown[]) => row[0] === 'mailbox-b')[3][0].value = 'fixture.prairie@gmail.com';
+  const output = f.output('transferred-literal');
+  importContactCSV({ ...f.options, sheetFile: f.save('fresh-sheet.json', workbook), reviewedSheetFile: f.options.sheetFile,
+    peopleLinksFile, output });
+  assert.deepEqual(f.review(output).people, []);
+  assert.ok(f.review(output).rows.some(next => next.key === row.key && next.exactTargets[0].length === 2));
+});
+
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
   const read = browserResult(t);
   if (!read) return;
-  const f = fixture(t), data = f.review(), direct = data.rows[0];
+  const f = fixture(t, false, true), data = f.review(), direct = data.rows[0];
+  const nickname = data.rows.find(row => row.label === 'Sam Valley');
   const group = data.rows.find(row => row.label === 'Group Fixture');
   const native = data.rows.find(row => row.members[0].source === 'instagram');
   const groupMeDirect = data.rows.find(row => row.label === 'GroupMe Direct');
@@ -232,9 +616,10 @@ frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
   if(phase===0){
     phase++;
-    d.querySelector('[data-network-node="${direct.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    d.querySelector('[data-network-node="${nickname.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
     const link=d.getElementById('link-person');
-    check(!link.hidden&&link.href===${JSON.stringify(`${reviewURL}#${direct.id}`)},'selected chart person links to its review row');
+    check(!link.hidden&&link.textContent==='Same person as'&&
+      link.href===${JSON.stringify(`${reviewURL}?search=1#${nickname.id}`)},'selected chart person links to its review search');
     check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
     link.click();
     return;
@@ -246,7 +631,12 @@ frame.onload=()=>{
   const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
   if(phase===1){
     phase++;
-    check(d.activeElement.id===${JSON.stringify(direct.id)},'chart deep link focuses review row');
+    const row=card(${JSON.stringify(nickname.id)}),input=row.querySelector('input[type=search]');
+    check(input.closest('details').open,'chart deep link opens the selected person search');
+    check(input.value==='Sam Valley','chart deep link prefills the selected person search');
+    check(d.activeElement===input,'chart deep link focuses the selected person search, not '+d.activeElement?.tagName);
+    check(row.textContent.includes('Nickname match')&&!row.querySelector('[data-confirm="nickname"]').disabled,
+      'nickname is shown for individual review');
     check(fits(797),'797px layout fits');
     frame.width='320';
     frame.src=${JSON.stringify(`${reviewURL}?compact#${direct.id}`)};
@@ -273,22 +663,13 @@ frame.onload=()=>{
     check(!control(${JSON.stringify(direct.id)},'confirm','same-a')&&control(${JSON.stringify(direct.id)},'confirm','same-b'),
       'undo restores confirmation choice without restoring the prior rejection');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
-    const bulk=d.getElementById('link-confirm-exact'),undoAll=d.getElementById('link-undo-all');
-    check(d.getElementById('link-exact-count').textContent.startsWith('3 exact matches'),'eligible count shown first');
-    check(d.getElementById('link-exact-list').children.length===3,'eligible list shown in preview');
-    const target=JSON.parse(d.getElementById('link-people-data').textContent).contacts.find(contact=>contact.id==='group');
-    const restore=w.heartbeatChartPreferences.directoryChoice(target.businessTag,null).change(true);
-    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
-    check(restore&&d.getElementById('link-exact-list').children.length===2,'bulk confirmation omits a business target');
-    check(restore(),'can restore the original business choice');
-    d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
-    check(d.getElementById('link-exact-list').children.length===3,'restoration returns the exact match');
-    bulk.click();
-    check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'bulk action drafts exact match');
-    check(!card(${JSON.stringify(repeated[0].id)}).textContent.includes('Confirmed draft:'),'bulk excludes namesakes');
-    undoAll.click();
+    check(d.getElementById('link-confirm-exact').disabled&&d.getElementById('link-exact-list').children.length===0,
+      'bulk excludes namesakes, marked-separate names and nickname matches');
+    control(${JSON.stringify(group.id)},'confirm','group').click();
+    check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'a marked-separate name can be reviewed individually');
+    d.getElementById('link-undo').click();
     check(control(${JSON.stringify(group.id)},'confirm','group')&&
-      card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'undo all preserves earlier decisions');
+      card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'undo preserves earlier decisions');
     control(${JSON.stringify(repeated[0].id)},'confirm','same-a').click();
     check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
     d.getElementById('link-undo').click();
@@ -296,12 +677,19 @@ frame.onload=()=>{
     control(${JSON.stringify(groupMeDirect.id)},'confirm','groupme-direct').click();
     check(search(${JSON.stringify(groupMeShared.id)},'GroupMe Direct').querySelector('[data-confirm]').disabled,
       'distinct GroupMe participants in one chat cannot share a target');
-    bulk.click();
-    check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'remaining exact links are bulk drafted');
+    control(${JSON.stringify(group.id)},'confirm','group').click();
+    control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
+    const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+    const drafts=JSON.parse(w.localStorage.getItem(storage));
+    drafts.push(${JSON.stringify({ person: nickname.key, contact: f.target('nickname'), kind: 'confirmed', batch: 900 })});
+    w.localStorage.setItem(storage,JSON.stringify(drafts));
     w.location.reload();
     return;
   }
   check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
+  check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'individual draft restored');
+  check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Confirmed draft:')&&
+    d.getElementById('link-status').textContent.includes('no longer eligible'),'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;
   w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);json=parts[0];}};
@@ -314,6 +702,7 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`));
   assert.deepEqual(result.file.rejections, [{ person: direct.key, contact: f.target('same-a') }]);
+  assert.ok(!result.file.people.some(person => person.displayName === 'Samantha Valley'));
   assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
     { source: 'groupme', userId: '12' });
   const links = f.save('people-links.json', result.file), next = f.output('rebuilt');
@@ -388,7 +777,7 @@ test('review files preserve rejections and fail closed on mismatched evidence or
   assert.deepEqual(fs.readdirSync(conflicting.output), []);
 });
 
-test('adding a Sheet anchor preserves prior approvals already bound through exact email', t => {
+test('adding a Sheet anchor preserves prior approvals already bound through exact email', (t: TestContext) => {
   const f = fixture(t);
   const museFile = f.save('legacy-muse.json', { ...f.muse, records: [...f.muse.records, {
     chatType: 'one_to_one', reportedChatId: 'prior-fixture', reportedLatestSentAt: instant(22), nativeEvidenceVerified: false,

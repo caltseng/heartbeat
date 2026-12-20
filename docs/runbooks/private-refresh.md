@@ -81,8 +81,10 @@ Read `private-refresh-receipt.json`, per-step checkpoints and target recoveries
 locally; don't paste them into chat. Retry transient local failures with the
 same config: completed steps are hash-verified, not replayed. An interrupted
 Sheet read or uncommitted protected run needs reconciliation and a fresh approval
-and run. Changed inputs or code need a fresh run. Correct projection on gate failures;
-never bypass the gate. For stale locks, first confirm the recorded process and
+and run. Changed inputs or code need a fresh run. On a gate failure, fix the
+projection for the named source and field. Use `--exclude-critical-field
+source:field` in `recipe.args` only for an explicit owner exclusion, never to
+work around a failure. For stale locks, first confirm the recorded process and
 all participating writers stopped; remove only the stale lock. Keep recoveries.
 
 For a partial publication, resume or restore the prior view:

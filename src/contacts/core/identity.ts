@@ -18,11 +18,13 @@ const mailboxKey = (value: string) => {
   const key = emailKey(value);
   if (key === null) return null;
   const [local, domain] = key.split('@');
-  return domain === 'gmail.com' || domain === 'googlemail.com' ? `${local.split('+')[0].replace(/\./g, '')}@gmail.com` : key;
+  if (domain !== 'gmail.com' && domain !== 'googlemail.com') return key;
+  const mailbox = local.split('+')[0].replace(/\./g, '');
+  return mailbox ? `${mailbox}@gmail.com` : key;
 };
-function contactLookup<T extends SavedContact>(contacts: readonly T[]) {
+function contactLookup<T extends SavedContact>(contacts: readonly T[], keyOfEmail = emailKey) {
   const addressKey = (type: string, value: string) => {
-    const key = type === 'email' ? emailKey(value) : type === 'phone' ? normalized(type, value) : null;
+    const key = type === 'email' ? keyOfEmail(value) : type === 'phone' ? normalized(type, value) : null;
     return key === null ? null : `${type}|${key}`;
   };
   const index = new Map<string, T | null>();
@@ -37,32 +39,32 @@ function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'ema
 }
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
+const nameParts = (name: string | null) => name?.match(/^(\p{L}[\p{L}\p{M}.'’-]*) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
 const displayNaming = (name: string | null | undefined): 'named' | 'raw-address' | 'unknown' =>
   !name ? 'unknown' : emailKey(name) || normalized('phone', name) ? 'raw-address' : 'named';
 
+// E.164 key for one phone number in any display or Sheet format: formatting, invisible marks and a `tel:` prefix are
+// stripped, an explicit `+` country code is kept, and a bare 10-digit (or 1-prefixed 11-digit) number is taken as US +1.
 function capturedPhoneKey(phone: string) {
-  return normalized('phone', phone) ?? (/^\(\d{3}\)\s*\d{3}-\d{4}$/.test(phone) ? `+1${phone.replace(/\D/g, '')}` : null);
+  const value = phone.normalize('NFKC').replace(/\p{Cf}/gu, '').trim().replace(/^tel:/i, '')
+    .replace(/[\s().\-\u2010-\u2015\u2212/]/g, '');
+  if (/^\+[1-9]\d{6,14}$/.test(value)) return value;
+  if (/^[2-9]\d{9}$/.test(value)) return `+1${value}`;
+  return /^1[2-9]\d{9}$/.test(value) ? `+${value}` : null;
 }
 
-// Incremental captures can match a North American display number to a corroborating Sheet +1 address.
-function phoneResolver<T extends SavedContact>(contacts: readonly T[], contactFor: ReturnType<typeof contactLookup<T>>,
-  incremental = false) {
-  const national = new Map<string, T | null>();
+// Both sides of a phone match use `capturedPhoneKey`, so every Sheet format meets every capture format.
+function phoneResolver<T extends SavedContact>(contacts: readonly T[]) {
+  const index = new Map<string, T | null>();
   for (const contact of contacts) {
-    const digits = new Set(contact.addresses.filter(address => address.type === 'phone' && !address.value.trim().startsWith('+') &&
-      normalized('phone', address.value) === null).map(address => address.value.replace(/\D/g, '')).filter(Boolean));
-    for (const key of digits) national.set(key, national.has(key) ? null : contact);
+    const keys = new Set(contact.addresses.filter(address => address.type === 'phone')
+      .map(address => capturedPhoneKey(address.value)).filter((key): key is string => key !== null));
+    for (const key of keys) index.set(key, index.has(key) ? null : contact);
   }
   // The saved contact one captured number uniquely identifies, or null when it identifies none or several.
   const each = (phone: string): T | null => {
-    const key = normalized('phone', phone);
-    if (key !== null) return contactFor('phone', key);
-    const digits = phone.trim().startsWith('+') ? '' : phone.replace(/\D/g, '');
-    const literal = digits ? national.get(digits) ?? null : null;
-    const international = incremental ? capturedPhoneKey(phone) : null;
-    const saved = international === null ? null : contactFor('phone', international);
-    if (!saved?.sheet) return literal;
-    return !national.has(digits) || literal === saved ? saved : null;
+    const key = capturedPhoneKey(phone);
+    return key === null ? null : index.get(key) ?? null;
   };
   return Object.assign((phones: readonly string[]): T | null => {
     const matches = phones.map(each);
@@ -72,4 +74,4 @@ function phoneResolver<T extends SavedContact>(contacts: readonly T[], contactFo
 }
 
 export type { SavedContact };
-export { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, comparableName, displayNaming, contactLookup, exactContact };
+export { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, comparableName, nameParts, displayNaming, contactLookup, exactContact };

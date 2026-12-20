@@ -601,7 +601,9 @@ test('native GroupMe check reports all name repairs and the protected import ret
   assert.deepEqual(fs.readdirSync(output), []);
   const original = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: raw, self: { nativeIds: ['11'] } }]);
   const originalCheck = await rehearseNativeMetaCheck(original.requestFile, probes(), NOW);
-  assert.deepEqual(originalCheck.sources, [rawCheck.report]);
+  const { skippedEntries, ...rawShape } = rawCheck.report;
+  assert.deepEqual(skippedEntries, {});
+  assert.deepEqual(originalCheck.sources, [rawShape]);
   assert.deepEqual(fs.readdirSync(original.outputRoot), []);
 
   const { report, exitCode } = slimGroupMeExport([input], output);
@@ -915,10 +917,14 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
     return JSON.parse(match[1]);
   };
   const review = readData<LinkPeopleData>(dashboard, 'link-people.html', 'link-people-data');
-  const batch = exactLinkBatch(review, []);
-  assert.equal(batch.length, 1);
+  assert.deepEqual(exactLinkBatch(review, []), []);
+  const person = review.rows.find(row => row.label === 'Instagram Fixture');
+  const contact = review.contacts.find(row => row.id === 'insta');
+  assert.ok(person && contact);
+  assert.equal(review.contacts[person.inferredTarget]?.id, 'insta');
+  assert.ok(person.choices.some(choice => choice.contact === person.inferredTarget && !choice.blocked));
   const links = path.join(root, 'people-links.json'), rebuilt = path.join(root, 'rebuilt');
-  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, batch, asOf)));
+  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ kind: 'confirmed', person: person.key, contact: contact.key }], asOf)));
   fs.mkdirSync(rebuilt);
   run(2, csvScript, '--output', rebuilt, ...args, '--people-links', links);
   const readReach = (directory: string) => readData<ReachOutData>(directory, 'dashboard.html', 'reach-out-data')
