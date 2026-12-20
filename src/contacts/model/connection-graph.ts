@@ -5,7 +5,7 @@ import { directParticipantSlot } from '../links/messages-participant-identities.
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation } from './connection-types.ts';
-import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -132,6 +132,7 @@ function createConnectionContext(options: ConnectionOptions) {
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
     confirmedSheetNames: new Map<SavedContact, Set<string>>(),
+    unplacedRejections: [] as string[],
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
@@ -781,6 +782,46 @@ function observedNameKeys(context: ConnectionContext, entry: ConnectionContext['
   return [entryName(entry), observed].map(comparableName).filter(Boolean);
 }
 
+function savedAddressKeys(contact: SavedContact | null | undefined) {
+  return new Set((contact?.addresses ?? []).flatMap(({ type, value }) => {
+    const key = type === 'phone' ? capturedPhoneKey(value) ?? value.replace(/\D/g, '') :
+      type === 'email' ? mailboxKey(value) : null;
+    return key ? [`${type}:${key}`] : [];
+  }));
+}
+
+function entryAddressKeys(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
+  const keys: string[] = [];
+  const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey) ??
+    (entry.platform === 'messages' && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
+  if (address) keys.push(address);
+  for (const phone of context.textNamePhones.get(entry.key) ?? []) {
+    const key = capturedPhoneKey(phone);
+    if (key) keys.push(`phone:${key}`);
+  }
+  return keys;
+}
+
+// Both sides have an email (or phone) and none of them match: evidence of two different people.
+function addressConflict(left: Iterable<string>, right: Iterable<string>): NameSeparation | null {
+  const a = [...left], b = new Set(right);
+  for (const type of ['email', 'phone'] as const) {
+    const keys = a.filter(value => value.startsWith(`${type}:`));
+    if (keys.length && [...b].some(value => value.startsWith(`${type}:`)) && !keys.some(value => b.has(value)))
+      return `conflicting-${type}`;
+  }
+  return null;
+}
+
+// Browser-side combine guards compare these digests instead of raw addresses.
+function addressDigests(keys: Iterable<string>) {
+  return [...new Set([...keys].map(key => `${key.slice(0, key.indexOf(':'))}:${hashJSON(['heartbeat-address-v1', key]).slice(0, 16)}`))];
+}
+
+function membersKey(entries: ConnectionContext['entries']) {
+  return memberGroupKey(entries.flatMap(entry => entry.member ? [memberRef(entry.member)] : []));
+}
+
 function joinExplicitNames(context: ConnectionContext) {
   const { entries, contacts, parent, find, personOf, linkedPeople, aliases, sameAsJoined, confirmedSheetNames } = context;
   if (!aliases.size && !confirmedSheetNames.size) return;
@@ -800,7 +841,14 @@ function joinExplicitNames(context: ConnectionContext) {
   }
   const bound = contactsByConnectionRoot(context);
   const separate = new Set((context.selfLinks?.separateNames ?? []).map(name => fullNameKey(name) ?? name));
-  const rejected = new Set(context.peopleLinks?.rejections?.map(row => row.contact));
+  // A rejection names one reviewed person (a digest of its entries) and one Sheet contact.
+  const rejectedPeople = new Map<string, Set<string>>();
+  for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
+    const people = rejectedPeople.get(contact) ?? new Set<string>();
+    people.add(person);
+    rejectedPeople.set(contact, people);
+  }
+  const currentPeople = new Set([...entriesByRoot.values()].map(membersKey));
   const emails = new Set([...context.selfLinks?.ownerAddresses ?? [], ...context.gmailDirect.owner].map(mailboxKey));
   const phones = messagesOwnerPhones(context.observations?.threads);
   const businessNames = new Set(context.selfLinks?.businessNames);
@@ -823,9 +871,24 @@ function joinExplicitNames(context: ConnectionContext) {
     const [contact] = sheet;
     if (sheet.size > 1 || [...names].some(name => name === context.selfLinks?.ownerName ||
         separate.has(fullNameKey(name) ?? name) || businessNames.has(name) || contact && context.hiddenNames.has(name)) ||
-        contact && (rejected.has(contact.sourceKey) || contact.business ||
+        contact && (contact.business ||
           !reviewContactAllowed(contact, context.selfLinks?.ownerName, context.hiddenNames, { emails, phones }))) return false;
-    if (contact) for (const [key, matches] of bound) if (matches.has(contact)) roots.add(key);
+    if (contact) {
+      // Confirmed names do not override conflicting evidence: an unbound entry whose email or phone differs
+      // from the Sheet contact's saved ones stays a separate person.
+      const saved = savedAddressKeys(contact);
+      for (const root of [...roots]) if (!bound.get(root)?.has(contact) &&
+        addressConflict(entriesByRoot.get(root).flatMap(entry => entryAddressKeys(context, entry)), saved)) roots.delete(root);
+      for (const [key, matches] of bound) if (matches.has(contact)) roots.add(key);
+      const rejections = rejectedPeople.get(contact.sourceKey);
+      if (rejections) {
+        if (rejections.has(membersKey([...roots].flatMap(root => entriesByRoot.get(root))))) return false;
+        for (const root of [...roots]) if (!bound.get(root)?.has(contact) && rejections.has(membersKey(entriesByRoot.get(root))))
+          roots.delete(root);
+        // An older rejection whose person no longer exists as recorded cannot be placed; keep honoring it.
+        if ([...rejections].some(person => !currentPeople.has(person))) return false;
+      }
+    }
     const alreadyConfirmed = [...roots].filter(root => linkedPeople.has(root));
     if (alreadyConfirmed.length > 1) return false;
     const survivor = alreadyConfirmed[0] ?? [...roots].find(key => bound.get(key)?.has(contact)) ?? [...roots][0];
@@ -872,6 +935,7 @@ function joinExplicitNames(context: ConnectionContext) {
       bound.delete(root);
     }
     entriesByRoot.set(survivor, combined);
+    currentPeople.add(membersKey(combined));
     bound.set(survivor, matches);
     personOf.set(survivor, contact?.displayName ?? personOf.get(alreadyConfirmed[0]) ?? label);
     sameAsJoined.add(survivor);
@@ -954,14 +1018,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
   const addressOwners = exactAddressOwners(contacts ?? [], mailboxKey, capturedPhoneKey);
   const ownerAddress = (address: string) => address.startsWith('email:') ? ownerMail.has(address.slice('email:'.length)) :
     address.startsWith('phone:') && ownerPhones.has(address.slice('phone:'.length));
-  const addressConflict = (left: ReadonlySet<string>, right: ReadonlySet<string>): NameSeparation | null => {
-    for (const type of ['email', 'phone'] as const) {
-      const keys = [...left].filter(value => value.startsWith(`${type}:`));
-      if (keys.length && [...right].some(value => value.startsWith(`${type}:`)) && !keys.some(value => right.has(value)))
-        return `conflicting-${type}`;
-    }
-    return null;
-  };
   const gmailLabels = new Map<string, Map<string, string>>();
   const recordGmailName = (address: string, label: string) => {
     const key = mailboxKey(address), name = fullNameKey(label) ?? comparableName(label);
@@ -1038,18 +1094,29 @@ function joinUniqueFullNames(context: ConnectionContext) {
       context.businessAnchors.has(root) || businessNames.has(comparableName(entry.name)) ||
       gmail && !fallback && automatedAddress(entry.name)) fact.blocked = true;
   }
-  // Older rejections store a group digest, not the individual members. A changed grouping must not silently override one.
-  const rejectedContacts = new Set(context.peopleLinks?.rejections?.map(rejection => rejection.contact));
+  // A rejection names one reviewed person (a digest of its entries). Older rejections store a group digest
+  // that may no longer match anyone; a changed grouping must not silently override one.
+  const entriesByRoot = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const root = find(entry.key), held = entriesByRoot.get(root) ?? [];
+    held.push(entry);
+    entriesByRoot.set(root, held);
+  }
+  const rootsByPerson = new Map([...entriesByRoot].map(([root, held]) => [membersKey(held), root]));
+  const rejectedRoots = new Map<string, Set<string>>(), rejectedContacts = new Set<string>();
+  for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
+    const root = rootsByPerson.get(person);
+    if (!root) rejectedContacts.add(contact);
+    const roots = rejectedRoots.get(contact) ?? new Set<string>();
+    if (root) roots.add(root);
+    rejectedRoots.set(contact, roots);
+  }
   const evaluate = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null) => {
     const keys = [...roots], held = keys.map(root => facts.get(root));
     const previouslyBound = new Set([...roots].flatMap(root => [...bound.get(root) ?? []]));
     const photos = new Set(held.flatMap(fact => [...fact.photos]));
     const chatIds = new Map<string, string>();
-    const targetAddresses = new Set((contact?.addresses ?? []).flatMap(({ type, value }) => {
-      const key = type === 'phone' ? capturedPhoneKey(value) ?? value.replace(/\D/g, '') :
-        type === 'email' ? mailboxKey(value) : null;
-      return key ? [`${type}:${key}`] : [];
-    }));
+    const targetAddresses = savedAddressKeys(contact);
     const affected = new Set([...directory, ...previouslyBound]);
     const householdContacts = [...affected].filter(row => row.sheet?.householdId);
     const keyOf = (row: SavedContact) => row.sourceKey;
@@ -1135,7 +1202,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     const directory = rejected ? [] : namedContacts;
     const contact = directory.length === 1 ? directory[0] : null;
-    const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])].filter(root => !anchored.has(root)));
+    // A placed rejection keeps only that person away from this contact.
+    const refused = contact ? rejectedRoots.get(contact.sourceKey) ?? new Set<string>() : new Set<string>();
+    const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])]
+      .filter(root => !anchored.has(root) && !(refused.has(root) && !bound.get(root)?.has(contact))));
+    if (refused.size) for (const root of group.keys()) if (refused.has(root)) nameMatches.keptApart.add(comparableName(group.get(root)));
     if (roots.size < 2 && !directory.some(candidate => candidate.sheet && !bound.get([...roots][0])?.has(candidate))) continue;
     const { guards, unsafe, held, affected } = evaluate(name, roots, directory, contact);
     if (!guards.length && !unsafe) {
@@ -1281,6 +1352,33 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   }
   for (const [chat, keys] of musePeers) if (keys.length === 1 && keys[0]) context.exactContactKeysByChat.set(chat, keys[0]);
   for (const [slot, key] of context.fieldTrace.entries) context.fieldTrace.entries.set(slot, nodes.get(find(key))?.id ?? '');
+  const rejectedBy = new Map<string, Set<string>>();
+  for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
+    const contacts = rejectedBy.get(person) ?? new Set<string>();
+    contacts.add(contact);
+    rejectedBy.set(person, contacts);
+  }
+  const entriesByNode = new Map<string, typeof entries>();
+  for (const entry of entries) {
+    const key = find(entry.key), held = entriesByNode.get(key) ?? [];
+    held.push(entry);
+    entriesByNode.set(key, held);
+  }
+  const savedBy = new Map((context.contacts ?? []).map(contact => [contact.sourceKey, contact]));
+  const placed = new Set<string>();
+  for (const [key, node] of nodes) {
+    const held = entriesByNode.get(key) ?? [], person = membersKey(held);
+    if (rejectedBy.has(person)) {
+      node.rejectedSheetLinks = [...rejectedBy.get(person)];
+      placed.add(person);
+    }
+    const observed = addressDigests(held.flatMap(entry => entryAddressKeys(context, entry)));
+    if (observed.length) node.addressKeys = observed;
+    const saved = node.sheetContactKey ? addressDigests(savedAddressKeys(savedBy.get(node.sheetContactKey))) : [];
+    if (saved.length) node.sheetAddressKeys = saved;
+  }
+  context.unplacedRejections = [...new Set((context.peopleLinks?.rejections ?? [])
+    .filter(rejection => !placed.has(rejection.person)).map(rejection => rejection.contact))];
 }
 
 function attachConnectionPhotos(context: ConnectionContext) {
@@ -1532,7 +1630,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         nodeIds: new Set(ids(guard.roots)), evidence: { nodeIds: ids(guard.evidenceRoots), contactKeys: guard.evidenceContacts } }))];
     })) },
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
-    rejectedSheetLinks: [...new Set(context.peopleLinks?.rejections?.map(row => row.contact))],
+    rejectedSheetLinks: context.unplacedRejections,
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),

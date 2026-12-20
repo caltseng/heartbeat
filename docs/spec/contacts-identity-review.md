@@ -19,8 +19,9 @@ entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
 IDs, address or household conflicts, and owner exceptions block joins. Exact
 chat overlaps retain IDs; Instagram folder usernames are hashed.
 
-Confirming another name joins both names across sources to one Sheet contact.
-Group rosters stay shared. Export **Not this person** and rebuild to reverse
+Confirmed other names join one Sheet contact across sources unless email,
+phone or rejection conflicts.
+Group rosters stay shared. **Not this person** and rebuilding reverse
 name links; exact links survive. Inferred links say “matched by name.” Gmail
 Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
 

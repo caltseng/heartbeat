@@ -162,7 +162,7 @@ Details: one portrait, name, badges, tags, activity; newest chats first,
 undated last. UTC fallback never changes rings. Caveats collapsed; Back for groups.
 Name-only links only navigate; selection cancels stale fills.
 **Same person as** searches names, sources, emails and phones. Confirm to join
-both names to a Sheet contact in this browser. **Undo** or **Separate again** restores entries.
+both names to a Sheet contact locally. **Undo** or **Separate again** restores entries.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -253,7 +253,8 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 ```
 
 A name rule or exported **Link people** confirmation joins both names to one Sheet
-contact across sources. Chats, dates, photos and sources follow the person; groups stay
+contact across sources barring email, phone or rejection conflicts.
+Chats, dates, photos and sources follow; groups stay
 shared. Remove a rule with `--not-same`, or export **Not this person** and rebuild.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and

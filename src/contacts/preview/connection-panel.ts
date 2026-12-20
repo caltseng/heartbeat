@@ -122,12 +122,18 @@ const picked=[...ns,...ts],keys=new Set(picked.filter(n=>!n.nameMissing).map(n=>
 const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(key=>keys.has(key))));
 const sheet=matches.filter(n=>n.sheetContactKey);
 if(!sheet.length&&(ns.length!==1||ts.length!==1))return {why:'more than one person has that name'};
-const people=[...new Set(sheet.length?[...picked,...matches]:picked)],target=sheet.find(n=>ts.includes(n))??sheet[0]??ts[0];
+// Mirrors the model: a confirmed name never pulls in an entry with a different email or phone, or one the owner rejected.
+const saved=sheet.flatMap(n=>n.sheetAddressKeys??[]),sheetKeys=sheet.map(n=>n.sheetContactKey);
+const conflict=(a=[],b=[])=>['email:','phone:'].some(p=>{const x=a.filter(k=>k.startsWith(p)),y=b.filter(k=>k.startsWith(p));return x.length>0&&y.length>0&&!x.some(k=>y.includes(k));});
+const against=n=>n.sheetContactKey?'':conflict(n.addressKeys,saved)?'one entry has a different email or phone than the Sheet contact':
+n.rejectedSheetLinks?.some(k=>sheetKeys.includes(k))?'you marked this as not the same person':'';
+const people=[...new Set(sheet.length?[...picked,...matches.filter(n=>picked.includes(n)||!against(n))]:picked)],target=sheet.find(n=>ts.includes(n))??sheet[0]??ts[0];
 if(people.length===1)return {};
 if(people.some(n=>n.isOwner))return {why:'one entry is your own'};
 if(sheet.length&&people.some(n=>n.keepSeparate))return {why:'one entry must be kept separate'};
 if(sheet.length&&people.some(n=>hiddenNow(n)||bizNow(n)))return {why:'one entry is hidden or marked as a business'};
 if(sheet.some(n=>model.rejectedSheetLinks?.includes(n.sheetContactKey)))return {why:'you marked this as not the same person'};
+for(const n of people){const why=sheet.length&&against(n);if(why)return {why};}
 for(const [i,n] of people.entries())for(let j=0;j<i;j++){
 const why=differ(n,people[j]);if(why)return {why};}
 return {people,target};}
@@ -151,6 +157,8 @@ const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.i
 const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 observedNameTags:[...new Set([...(n.observedNameTags??[]),...(T.observedNameTags??[])])],
+addressKeys:[...new Set([...(n.addressKeys??[]),...(T.addressKeys??[])])],sheetAddressKeys:T.sheetAddressKeys??n.sheetAddressKeys,
+rejectedSheetLinks:[...new Set([...(n.rejectedSheetLinks??[]),...(T.rejectedSheetLinks??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[])],
 connectionIds:[...(n.connectionIds??[n.id]),...(T.connectionIds??[T.id])],
