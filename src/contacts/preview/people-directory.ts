@@ -97,7 +97,7 @@ function clearPerson(){
 inspector.querySelector('[data-close]').onclick=clearPerson;
 const rows=[...list.children].map(el=>{
 const date=el.querySelector('[data-contact-day]');if(date)date.textContent=reachOutAge(date.dataset.contactDay,today);
-return {el,key:data.contacts[Number(el.querySelector('button').dataset.index)].sourceKey,named:Number(el.dataset.named),name:el.dataset.name,text:el.textContent.toLocaleLowerCase(),
+return {el,named:Number(el.dataset.named),name:el.dataset.name,text:el.textContent.toLocaleLowerCase(),
 sources:[...el.querySelectorAll('[data-contact-source]')].map(chip=>chip.dataset.contactSource),
 tags:[...el.querySelectorAll('[data-contact-tag]')].map(chip=>chip.dataset.contactTag)};});
 function update(reorder=false){
@@ -122,7 +122,7 @@ for(const row of rows){
 const {el,name}=row;
 const button=el.querySelector('button'),badge=button.querySelector('.avatar'),initials=badge.textContent,uri=badge.dataset.photo;
 if(uri)badge.replaceWith(profileBadge(initials,uri));
-row.open=(from=button)=>{
+button.addEventListener('click',()=>{
 list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.setAttribute('aria-current','true');
 const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
 $('selected-contact').textContent=name;
@@ -141,11 +141,7 @@ const reference=contact.sheet?.householdStatus==='unrecognized'?contact.sheet.ho
 $('selected-household').textContent=household?.textContent||(reference?'Household link needs review: '+reference:'');
 $('selected-household').hidden=!household&&!reference;
 $('contact-empty').hidden=true;inspector.hidden=false;
-window.heartbeatShowWorkspaceInspector?.(inspector,from);};
-button.addEventListener('click',()=>row.open());}
-window.heartbeatOpenDirectoryPerson=(key,from)=>{
-const row=rows.find(row=>row.key===key);if(!row)return false;
-row.open(from);return true;};
+window.heartbeatShowWorkspaceInspector?.(inspector,button);});}
 })();`;
 
 const PEOPLE_STYLE = `.people-workspace{display:block;margin-bottom:20px}

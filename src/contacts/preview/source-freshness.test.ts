@@ -8,6 +8,7 @@ import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
 import { IMPORT_GUIDE } from './import-guide.ts';
@@ -237,9 +238,16 @@ const keys=win=>JSON.stringify(Object.keys(win.localStorage).sort().map(k=>[k,wi
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 if(storage===null)storage=keys(win);
+if(phase===4){
+ if(doc.body.dataset.workspacePage==='home')return;
+ checks.legacyMap=doc.body.dataset.workspacePage==='connections'&&win.location.hash==='#connections-map'&&
+   !!doc.getElementById('connections-map');
+ checks.noStorage=keys(win)===storage;finishBrowserCheck(checks);return;
+}
 if(doc.body.dataset.workspacePage==='home'){
 const mobile=win.location.search==='?mobile=1';
-if(!mobile)checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&!!doc.querySelector('#home-greeting');
+if(!mobile)checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
+  !!doc.querySelector('#home-greeting')&&win.location.hash==='#home-recent';
 const find=doc.querySelector(mobile?'.app-mobile-search':'.app-find');find.focus();
 doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
 const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
@@ -265,13 +273,14 @@ checks.returnToDetails=detail.contains(doc.activeElement);
 detail.dispatchEvent(new win.Event('cancel',{cancelable:true}));
 checks.returnToFind=!detail.open&&doc.activeElement.matches('.app-mobile-search');
 frame.style.width='1440px';
-win.location.hash='graph-heading';
+win.location.hash='graph-guide';
 },{once:true});
 matches[0].click();return;}
 if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
-checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='connections.html'&&win.location.hash==='#graph-heading';
+checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='connections.html'&&
+  win.location.hash==='#graph-guide'&&!!doc.getElementById('graph-guide');
 const heading=doc.querySelector('.connections-heading');
 checks.updated=heading.querySelector('time').textContent==='Nov 26, 2026'&&doc.querySelectorAll('main time').length===1;
 checks.sourceLink=heading.querySelector('a').getAttribute('href')==='sources.html'&&!doc.querySelector('.source-summary');
@@ -297,10 +306,93 @@ checks.cardAge=/^\\d+ (days?|months?|years?) ago$/.test(card.querySelector('[dat
 checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Last updated: Unknown');
 checks.technicalClosed=[...doc.querySelectorAll('#data-sources details')].every(detail=>!detail.open);
 const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
-checks.noStorage=keys(win)===storage;
-finishBrowserCheck(checks);
+phase=4;frame.src=${JSON.stringify(url('dashboard.html'))}+'#connections-map';
 };
-frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
+frame.src=${JSON.stringify(url('dashboard.html'))}+'#home-recent';document.body.append(frame);
+`);
+});
+
+test('Find anyone on Activity saves individual outreach and respects an exclusion', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-activity-actions-');
+  const activity = path.join(folder, 'activity.html');
+  fs.writeFileSync(activity, workspace().activity);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const $=id=>doc.getElementById(id),search=$('app-search');
+doc.querySelector('.app-find').click();
+const query=$('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
+search.addEventListener('close',()=>{
+const selected=doc.querySelector('.app-side .app-selection');
+const mark=selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]');
+const mail=()=>selected.querySelector('.app-methods a[href="mailto:bo@example.invalid"]');
+const status=selected.querySelector('.app-action-status');
+checks.methods=mail()?.title==='Email Bo Fixture'&&mark.hidden===false;
+mark.click();
+const reach=JSON.parse($('reach-out-data').textContent);
+const person=reach.candidates.find(candidate=>candidate.members.some(member=>member.name==='Bo Fixture'));
+const key=reach.namespace+person.id, saved=win.localStorage.getItem(key);
+checks.saved=JSON.parse(saved)?.kind==='reached-out'&&status.textContent.startsWith('Marked reached out');
+selected.querySelector('[aria-label="More actions for Bo Fixture"]').click();
+selected.querySelector('[aria-label="Exclude Bo Fixture from reach-out suggestions"]').click();
+checks.excluded=mark.hidden&&!mail()&&status.textContent.startsWith('Excluded');
+mark.click();
+checks.cannotSaveExcluded=win.localStorage.getItem(key)===saved&&status.textContent.includes('could not be saved');
+selected.querySelector('[aria-label="Restore Bo Fixture to reach-out suggestions"]').click();
+checks.restored=!mark.hidden&&!!mail()&&status.textContent.startsWith('Restored');
+finishBrowserCheck(checks);
+},{once:true});$('app-results').querySelector('.ui-row').click();
+};
+frame.src=${JSON.stringify(pathToFileURL(activity).href)};document.body.append(frame);
+`);
+});
+
+test('Home and its open inspector reflect confirmed tags, not drafts or older Sheet read-backs', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-tag-counts-');
+  const home = path.join(folder, 'dashboard.html');
+  const sheet = { schemaVersion: 1, kind: 'google-sheets-contacts', dataClass: 'synthetic', spreadsheetId: 'fixture-sheet',
+    selectedTab: 'Fixture People', retrievedAt: built, asOf: built, tabs: [{ title: 'Fixture People', values: [
+      ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+        'Source CSV rows', 'Household (review)', 'friendship_tags'],
+      ['a', 'Ada Fixture', [], [{ label: 'Home', value: 'ada@example.invalid' }], [], [], [], '', []],
+      ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', ['Choir']]
+    ] }] };
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
+  fs.writeFileSync(home, renderWorkspace({ snapshot, observations: null, suggestions: [] }).dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const $=id=>doc.getElementById(id),key=(prefix,tab,id)=>'heartbeat.friendshipTag'+prefix+'.v1:'+JSON.stringify(['fixture-sheet',tab,id]);
+const put=(prefix,tab,id,value)=>win.localStorage.setItem(key(prefix,tab,id),JSON.stringify(value));
+const updated='2026-12-07T00:00:00Z',earlier='2026-12-05T00:00:00Z';
+const progress=()=>[$('home-tagged').textContent,$('home-tag-total').textContent,
+ doc.querySelector('[data-nav-count="triage"]').hidden?'0':doc.querySelector('[data-nav-count="triage"]').textContent].join('/');
+const refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-sheet-readback'));
+put('Draft','Fixture People','a',{base:[],tags:['Draft']});
+put('Saved','Other tab','a',{savedAt:updated,tags:['Wrong tab']});
+put('Saved','Fixture People','a',{savedAt:earlier,tags:['Old tag']});
+refresh();checks.scopedAndFresh=progress()==='1/2/1';
+doc.querySelector('.app-find').click();
+const search=$('app-search');search.addEventListener('close',()=>{
+const tags=doc.querySelector('.app-selection .app-tags'),close=doc.activeElement;
+checks.initial=tags.textContent.includes('No saved tags');
+put('Saved','Fixture People','a',{savedAt:updated,tagsSavedAt:earlier,tags:['Old tag']});
+refresh();checks.fieldTimestamp=progress()==='1/2/1'&&tags.textContent.includes('No saved tags');
+put('Saved','Fixture People','a',{savedAt:updated,tagsSavedAt:updated,tags:['Saved tag']});
+refresh();checks.confirmed=progress()==='2/2/0'&&tags.textContent.includes('Saved tag')&&doc.activeElement===close;
+put('Saved','Fixture People','b',{savedAt:updated,tags:[]});
+win.dispatchEvent(new win.StorageEvent('storage',{key:key('Saved','Fixture People','b')}));
+checks.removal=progress()==='1/2/1';
+finishBrowserCheck(checks);
+},{once:true});$('app-results').querySelector('.ui-row').click();
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
 `);
 });
 

@@ -110,6 +110,14 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 .app-selection-note>span{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-3);
 border-radius:var(--radius-input);background:var(--sunken);color:var(--muted);font-size:var(--text-small)}
 .app-selection .ui-row{min-height:42px}.app-methods{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.app-person-actions{width:100%;display:flex;gap:var(--space-2);align-items:start;flex-wrap:wrap}
+.app-person-actions>button{width:100%;justify-content:center}
+.app-person-tools{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);margin-inline-start:auto}
+.app-person-tools details{margin:0}.app-person-tools summary{list-style:none}.app-person-tools summary::-webkit-details-marker{display:none}
+.app-person-tools details[open]{display:flex;flex-wrap:wrap;gap:var(--space-1)}
+.app-person-actions .reach-out-method-links{display:flex;gap:var(--space-1);align-items:center;flex-wrap:wrap}
+.app-person-actions .connection-methods{min-width:0}.app-person-actions .connection-methods:empty{display:none}
+.app-person-actions .connection-methods a:has(span){width:auto;max-width:100%;padding-inline:var(--space-2);overflow-wrap:anywhere;white-space:normal}
 .app-tags .ui-chip,.app-platforms .ui-chip{overflow-wrap:anywhere}
 .home-section{margin-top:var(--space-section)}
 .home-grid,.home-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid)}

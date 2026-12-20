@@ -429,6 +429,13 @@ export async function main() {
           if (!detail || detail.hidden || !document.getElementById('app-mobile-details')?.open) {
             throw new Error('Fictional person details sheet did not open');
           }
+          const actions = detail.querySelector('.app-person-actions');
+          const primary = actions?.querySelector('button[aria-label^="Mark reached out to"]');
+          const headings = [...detail.querySelectorAll('h3')].filter(heading => !heading.closest('[hidden]'));
+          if (!primary || primary.hidden || primary.getBoundingClientRect().width < actions.getBoundingClientRect().width - 1 ||
+            !['Tags', 'Where you talk'].every(label => headings.some(heading => heading.textContent === label))) {
+            throw new Error('Fictional person details are missing the shared actions or sections');
+          }
         })()`
       });
       await capture(shots, output);

@@ -8,6 +8,18 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
 
+export function workspaceReachOutData(data: ReachOutData): string {
+  const methods = (items: ReachOutData['candidates'][number]['members'][number]['methods']) =>
+    items.map(({ label, href, mailbox }) => ({ label, href, mailbox }));
+  // Inspector actions use the same decision IDs and exclusions, but don't need the suggestion evidence.
+  const candidates = data.candidates.map(({ id, members, household }) => ({
+    id, members: members.map(({ id, exclusionId, legacyPersonId, name, filters, businessTag, methods: individual }) =>
+      ({ id, exclusionId, legacyPersonId, name, filters, businessTag, methods: methods(individual) })),
+    household: household && { membership: household.membership, methods: methods(household.methods) }
+  }));
+  return `<script id="reach-out-data" type="application/json">${jsonForHtml({ ...data, candidates })}</script>`;
+}
+
 function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, compact = false): string {
   return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
 <div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2>${compact ?
@@ -61,10 +73,11 @@ let state=Object.create(null),exclusions={},exclusionsReadable=true,signature=''
 const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const list=$('reach-out-list'),saveButton=$('reach-out-save'),saveStatus=$('reach-out-save-status');
-const compact=panel.classList.contains('home-reach'),seeAll=$('home-reach-all');
+const compact=panel?.classList.contains('home-reach'),seeAll=$('home-reach-all');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 ${storeBacked ? '' : 'let savedRecord=JSON.stringify(record(embedded)),downloadRecord=null,recordConfirmed=!!data.savedDecisions;'}
-function status(message){$('reach-out-status').textContent=message;}
+let readError='';
+function status(message){if(panel)$('reach-out-status').textContent=message;else readError=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
 const byConnection=new Map(),byPerson=new Map();
 for(const candidate of data.candidates)for(const member of candidate.members){
@@ -75,9 +88,12 @@ window.heartbeatConnectionPerson=ids=>{
 const links=ids.filter(id=>byConnection.has(id)).map(id=>byConnection.get(id));
 return links.length===1?links[0]?.member:null;
 };
-if(data.storeBacked&&!transfer){$('reach-out-status').textContent='Browser decision transfer is unavailable; no decisions can be saved.';return;}
+if(data.storeBacked&&!transfer){
+ const message='Browser decision transfer is unavailable; no decisions can be saved.';
+ status(message);window.heartbeatRenderWorkspaceActions=(_item,_element,report)=>{report(message);return false;};return;
+}
 const tagCounts=new Map();
-for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
+if(panel)for(const member of people)for(const tag of new Set(member.filters.map(f=>f.tag)))
 tagCounts.set(tag,(tagCounts.get(tag)||0)+1);
 const photos=new Map(people.some(member=>member.photo)&&$('connections-data')?JSON.parse($('connections-data').textContent).photos:[]);
 ${storeBacked ? 'const legacyTargets=[];function load(){}' : `const isReachOutDecision=${isReachOutDecision.toString()};
@@ -112,7 +128,7 @@ showSave(pending);
 saveStatus.textContent=!readable?'Browser decision storage could not be read.':
 pending?'Saved in this browser. Use Save reach-outs, then import and rebuild to keep your changes.':
 saved?'Saved to Heartbeat.':'';}
-saveButton.addEventListener('click',()=>{saveStatus.textContent=transfer.exportDecisions();});` : `
+saveButton?.addEventListener('click',()=>{saveStatus.textContent=transfer.exportDecisions();});` : `
 function record(decisions){return {schemaVersion:1,scope:data.recordScope,
 decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeCompare(b)))};}
 function updateSaveStatus(){
@@ -124,7 +140,7 @@ saveStatus.textContent=!readable?'Browser reach-out storage could not be fully r
 pending?'Saved in this browser. Use Save reach-outs to keep a local copy.':
 recordConfirmed?'Saved to Heartbeat (local decision file).':'';
 }
-saveButton.addEventListener('click',async()=>{
+saveButton?.addEventListener('click',async()=>{
 if(saving)return;
 load();updateSaveStatus();
 if(!readable)return;
@@ -200,7 +216,7 @@ observedTime(latest.at,formatInstant(latest.at,timeZone,true)),text('span',')'))
 else if(!hasTime)label.append(text('span',' (day only)'));
 label.append(text('span',' via '+latest.platform+(latest.nameMatched?' · matched by name':'')));
 return label;}
-function methodGroup(parent,label,methods,{shared=false,showLabel=true,showMethodLabel=false}={}){
+function methodGroup(parent,label,methods,{shared=false,showLabel=true,workspaceIcons=compact}={}){
 const group=text('div','','reach-out-method-links');
 if(showLabel){const heading=text('strong',label);heading.title=label;parent.append(heading);}
 parent.append(group);
@@ -217,9 +233,8 @@ const detail=alternatives.length>1?destination(method):'';
 const short=detail?shortDestination(method):'';
 const visible=short&&alternatives.some(other=>other!==method&&shortDestination(other)===short)?detail:short;
 const a=text('a','');a.href=method.href;
-if(compact){a.classList.add('ui-icon-button');a.innerHTML=icons[method.label==='Email'?'mail':method.label==='Text'?'msg':'phone'];}
+if(workspaceIcons){a.classList.add('ui-icon-button');a.innerHTML=icons[method.label==='Email'?'mail':method.label==='Text'?'msg':'phone'];}
 else a.append(contactIcon(method.label));
-if(showMethodLabel)a.append(text('span',method.label));
 if(visible)a.append(text('span',visible));
 const name=method.label+' '+(shared?'(shared household method)':label)+(detail?' ('+detail+')':'');
 a.setAttribute('aria-label',name+(visible&&!name.includes(visible)?' '+visible:''));
@@ -234,6 +249,7 @@ const finish=()=>{effects=effects.filter(effect=>effect!==animation);clean?.();}
 animation.finished.then(finish,finish);
 }
 function decisionRender(card,celebrate,message,restoring=false,report=status){
+if(!panel){render();report(message+' Use Save reach-outs in Connections to keep your choices.');return;}
 for(const effect of effects)effect.cancel();
 panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.remove());
 if(report!==status){render();report(message);return;}
@@ -288,62 +304,58 @@ refreshConnectionActions=null;
 if(!link)return false;
 const {member}=link;
 const allowed=()=>exclusionsReadable&&visibleReachOutMembers(link.candidate,exclusions).includes(member);
-const actions=text('div','',compact?'home-person-actions':'connection-actions');
+const actions=text('div','','app-person-actions');
 const id=reachOutExclusionId(member,data.storeBacked),excluded=()=>id&&excludedIds.has(id);
 const apply=(action,value,message)=>{
-load();readExclusions();
-if(!readable||!allowed()||excluded()){
+load();readExclusions();readDecisionExclusions();
+if(!readable||!allowed()||!decisionExclusionsReadable||excluded()){
 report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return false;}
 return transfer?transferChange(['person',member.id],action,value,message,link.candidate.id,report):
 change(member.legacyPersonId??link.candidate.id,value,message,link.candidate.id,report);};
 const done=button('Mark reached out',()=>markReached(apply),'Mark reached out to '+member.name);
-const check=text('span','\\u2713 ');check.setAttribute('aria-hidden','true');done.prepend(check);
-const snooze=document.createElement('details'),summary=text('summary','Snooze');
-snooze.className='connection-snooze';snooze.append(summary);
+done.className='ui-button';done.insertAdjacentHTML('afterbegin',icons.check);
+const snooze=document.createElement('details'),summary=text('summary','','ui-icon-button');
+summary.innerHTML=icons.clock;
+summary.title='Snooze';summary.setAttribute('aria-label','Snooze '+member.name);snooze.append(summary);
 const methods=text('div','','connection-methods');
-const tools=compact?text('div','','home-person-tools'):actions;
-if(compact){
-done.className='ui-button';check.innerHTML=icons.check;
-summary.className='ui-icon-button';summary.innerHTML=icons.clock;
-summary.title='Snooze';summary.setAttribute('aria-label','Snooze '+member.name);
+const tools=text('div','','app-person-tools');
 actions.append(methods,tools,done);
-}else actions.append(done);
 for(const [value,label] of durations){
 const option=button(label,()=>{
 if(snoozeFor(apply,value,label)){
 snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label);
-if(compact)option.className='ui-button ui-ghost';snooze.append(option);}
+option.className='ui-button ui-ghost';snooze.append(option);}
 tools.append(snooze);
 const toggle=id&&exclusionStore?button('',()=>{
-readExclusions();
+readExclusions();readDecisionExclusions();
 if(!allowed()||!decisionExclusionsReadable){
 report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return;}
 exclude(id,!excluded(),link.candidate.id,report);
 }):null;
-const more=compact&&toggle?document.createElement('details'):null;
+const more=toggle?document.createElement('details'):null;
 if(more){
 const trigger=text('summary','','ui-icon-button');trigger.innerHTML=icons.more;
 trigger.title='More actions';trigger.setAttribute('aria-label','More actions for '+member.name);
 toggle.className='ui-button ui-ghost';more.append(trigger,toggle);tools.append(more);
-}else if(toggle)tools.append(toggle);
+}
 refreshConnectionActions=()=>{
 const available=allowed()&&decisionExclusionsReadable,active=excluded();
 methods.replaceChildren();
 const safe=available&&!active?safeReachOutMethods(member.methods,blockedMethods):[];
-if(safe.length)methodGroup(methods,member.name,safe,{showLabel:false,showMethodLabel:!compact});
-done.hidden=snooze.hidden=!available||!!active;
+if(safe.length)methodGroup(methods,member.name,safe,{showLabel:false,workspaceIcons:true});
+done.hidden=snooze.hidden=!available||!readable||!!active;
 if(toggle){
 toggle.hidden=!available;toggle.textContent=active?'Restore':'Exclude';
 toggle.setAttribute('aria-label',active?'Restore '+member.name+' to reach-out suggestions':'Exclude '+member.name+' from reach-out suggestions');
 if(more)more.hidden=!available;}
 };
-refreshConnectionActions();if(compact)element.append(actions);else element.append(methods,actions);return true;
+refreshConnectionActions();if(!panel&&readError)report(readError);element.append(actions);return true;
 }
 window.heartbeatRenderConnectionActions=(member,element,report)=>{
 const link=byConnection.get(member?.connectionId);
 renderPersonActions(link?.member===member?link:null,element,report);
 };
-if(compact)window.heartbeatRenderWorkspaceActions=(item,element,report)=>
+window.heartbeatRenderWorkspaceActions=(item,element,report)=>
 renderPersonActions(byPerson.get(data.storeBacked?item.id:item.key),element,report);
 function detailsFor(row){
 const details=text('details','','reach-out-details'),summary=text('summary','Details');
@@ -378,14 +390,19 @@ if(row.members.length>1)action.textContent=label+': '+member.name;
 action.dataset.reachOutBusiness='';return action;}
 let excludedIds=new Set(),blockedMethods=new Set(),decisionExclusionsReadable=true;
 const cardScopes=new Map();
-function render(){const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
-byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
-let exclusionHeads=[],reachReadable=exclusionsReadable;
+function readDecisionExclusions(){
+let heads=[];
 decisionExclusionsReadable=true;
-try{exclusionHeads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');}
-catch(e){decisionExclusionsReadable=reachReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
-const excluded=excludedIds=new Set(exclusionHeads.map(op=>op.target[1]));
+try{heads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');}
+catch(e){decisionExclusionsReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
+excludedIds=new Set(heads.map(op=>op.target[1]));
 blockedMethods=reachOutBlockedMethods(data,excludedIds);
+return heads;}
+function render(){
+const exclusionHeads=readDecisionExclusions(),excluded=excludedIds,reachReadable=exclusionsReadable&&decisionExclusionsReadable;
+if(!panel){refreshConnectionActions?.();return;}
+const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
+byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
 const active=(transfer?transfer.all():[]).filter(op=>['person','household'].includes(op.target[0])&&op.value!==null)
 .map(op=>({target:op.target,zone:op.zone,state:JSON.parse(op.value)}));
 const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
@@ -542,6 +559,7 @@ refreshConnectionActions?.();}
 function closeOtherMenu(event){
 const open=list.querySelector('.reach-out-menu[open]');
 if(open&&!open.contains(event.target))open.open=false;}
+if(panel){
 document.addEventListener('click',closeOtherMenu);
 document.addEventListener('focusin',closeOtherMenu);
 list.addEventListener('keydown',event=>{
@@ -557,26 +575,21 @@ if(previous.bridge?!previous.after||!previous.bridge.save(previous.target,'undo'
 if(previous.bridge)status('This browser could not save Undo. The decision was not changed.');return;}}
 undo=null;decisionRender(previous.card,false,'Undone. Original source evidence is unchanged.'+
 (previous.bridge||previous.restoreBusiness&&data.storeBacked?pendingMessage:''),true);});
-load();readExclusions();render();
+}
+function refresh(){readError='';load();readExclusions();render();}
+refresh();
 document.addEventListener('heartbeat-chart-identities',()=>{if(readExclusions())render();});
-window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:')){load();readExclusions();render();}
+window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:'))refresh();
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
-window.addEventListener('focus',()=>{load();readExclusions();render();});
-window.addEventListener('hashchange',()=>{if(!compact)render();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();readExclusions();render();}});
+window.addEventListener('focus',refresh);
+if(panel&&!compact)window.addEventListener('hashchange',render);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 })();`;
 
 const REACH_OUT_SCRIPT = reachOutScript(false), STORE_REACH_OUT_SCRIPT = reachOutScript(true);
 
 const HOME_REACH_STYLE = `
 .home-reach{margin-bottom:0;padding:0;overflow-wrap:anywhere}
-.app-methods .home-person-actions{width:100%;display:flex;gap:var(--space-2);align-items:start;flex-wrap:wrap}
-.home-person-actions>button{width:100%;justify-content:center}
-.home-person-tools{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);margin-inline-start:auto}
-.home-person-tools details{margin:0}.home-person-tools details>summary{list-style:none}
-.home-person-tools details[open]{display:flex;flex-wrap:wrap;gap:var(--space-1)}
-.app-methods .connection-methods a:has(span){width:auto;padding-inline:var(--space-2)}
-.app-methods .connection-methods:empty{display:none}
 .home-reach .reach-out-heading{justify-content:flex-start;flex-wrap:wrap;gap:var(--space-2);min-height:0;margin-bottom:var(--space-3)}
 .home-reach .reach-out-caption{margin:0}.home-reach .reach-out-heading a{margin-inline-start:auto;white-space:nowrap}
 .home-reach .reach-out-heading-actions:not(:has(button:not([hidden]))){display:none}

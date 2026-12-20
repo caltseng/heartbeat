@@ -10,7 +10,7 @@ import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profile
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { connectionsAbout, connectionsPanel, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
-import { pageShell, renderLinkPeoplePage, type PageShell } from './contact-dashboard.ts';
+import { connectionAnchors, pageShell, renderLinkPeoplePage, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { rankActivity, type ActivityBasis } from './triage-activity.ts';
@@ -179,7 +179,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     ({ id: person.id, contactKey: dashboardChartKey(person.id), businessTag: chartTag('', dashboardChartKey(person.id)), name: name(person), platform: row.platform,
       day: row.latestDay, at: row.latestAt, direct: true })));
   latestDirect.sort(latestActivityOrder);
-  const chrome = workspaceChrome(snapshot, latestDirect, { connectionsByContact });
+  const chrome = workspaceChrome(snapshot, latestDirect, { connectionsByContact, storeBacked: true });
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({
     ...page, snapshot, sources: sourceStatus, timeZone: window.timeZone, chrome, style: STYLE + page.style
   });
@@ -192,16 +192,17 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const assets = hasGraph ? connectionAssets() : null;
   const reach: ReachOutData = { namespace: p.workbookId, timeZone: window.timeZone, candidates: [...candidates.values()], storeBacked: true };
   const reachDisplay = { unavailableSources: [...new Set(unavailableSources)] };
+  const connectionBody = `${hasGraph ? connectionsPanel(graph, true) :
+    `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
+${reachOutPanel(reach, reachDisplay)}
+${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
+${transfer}`;
+  const connectionAbout = `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`;
   const connections = shell({ page: 'connections', title: 'Connections',
     style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}`,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, ...(assets ? [assets.script, CONNECTIONS_SCRIPT] : [])],
     rendererScript: assets?.script,
-    about: `${hasGraph ? connectionsAbout(graph, true) : ''}${reachOutAbout(true)}`,
-    body: `${hasGraph ? connectionsPanel(graph, true) :
-      `<section class="panel" id="connections-empty"><h2>No connections to chart</h2><p>No chartable metadata in this window. See <a href="people.html">People</a> for saved contacts.</p>${businessList()}</section>`}
-${reachOutPanel(reach, reachDisplay)}
-${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">Chart shows the ${MAX_GRAPH_PEOPLE} people with the latest contact dates. Activity lists all saved people.</p>` : ''}
-${transfer}`,
+    body: connectionBody, about: connectionAbout,
     data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` : '') });
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
@@ -219,10 +220,11 @@ ${transfer}`,
   activityData.push(...whatsapp);
   activityData.sort(latestActivityOrder);
   const dashboard = shell({ page: 'home', title: 'Home', style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE,
+    legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT], data: businessData,
     about: '', body: homePage(snapshot, chrome, [...latestDirect, ...whatsapp].sort(latestActivityOrder),
       reachOutPanel(reach, reachDisplay, true)) + transfer });
-  const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE,
+  const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, reachActions: reach,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT],
     data: transfer + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
@@ -250,7 +252,7 @@ ${visible.filter(person => person.householdId === null).map(person => `<section 
   const sourcesList = (rows: typeof direct) => `<ul>${rows.map(row => `<li>${escape(PLATFORMS[row.platform])}:
 at least ${row.days} direct day(s), latest in this snapshot ${escape(formatDay(row.lastDay))}. Snapshot ${escape(row.observedAt ? formatInstant(row.observedAt, window.timeZone) : 'unknown')};
 coverage ${escape(row.coverage)}. <small>${escape(row.importId)}</small></li>`).join('')}</ul>`;
-  const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE,
+  const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reach,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT],
     data: transfer + businessData,
     about: `<p>Only saved one-to-one activity counts as contact. Counts use one snapshot per person and account and aren't added across sources.
@@ -269,7 +271,7 @@ ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(formatD
 ${p.whatsapp?.length ? `<details><summary>WhatsApp thread activity</summary><p>Activity is not attributed to people; recipients and complete coverage are unknown.</p>
 <ul>${p.whatsapp.map(row => `<li>${row.kind === 'group' ? 'Group chat' : 'Unlinked conversation'}:
 latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
-  const sources = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
+  const sources = shell({ page: 'sources', title: 'Data sources', style: '', reachActions: reach, scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
     data: decisionData + businessData,
     body: `<div class="page-title"><h1>Data sources</h1></div>
 ${importSourceSection(sourceStatus, p.builtAt, window.timeZone)}`,
@@ -295,11 +297,13 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
     if (evidence) evidence.days = days;
   }
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
+    reachActions: reach,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
     data: businessData,
     body: friendshipTagPanel({ snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true }) + transfer });
   return { 'dashboard.html': dashboard, 'connections.html': connections, 'people.html': peoplePage, 'activity.html': activity,
     'sources.html': sources, 'triage.html': triage,
-    'link-people.html': renderLinkPeoplePage({ snapshot, sources: sourceStatus, data: null, businessData, chrome, storeDecisions: decisionData }) };
+    'link-people.html': renderLinkPeoplePage({ snapshot, sources: sourceStatus, data: null, businessData, chrome,
+      storeDecisions: decisionData, reachActions: reach }) };
 }

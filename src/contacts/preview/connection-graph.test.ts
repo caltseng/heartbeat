@@ -1289,8 +1289,11 @@ doc.getElementById('connection-clear').click();
 checks.clear=doc.getElementById('connection-detail').hidden&&doc.activeElement===finder;
 pick(casey.id);await fill();
 const methods=[...doc.querySelectorAll('#connection-reach-actions a')];
-checks.methods=methods.length===3&&methods.every(a=>a.querySelector('svg.contact-method-icon'))&&
-methods.map(a=>a.textContent).sort().join('|')==='Call|Email|Text';
+checks.methods=methods.length===3&&methods.every(a=>a.querySelector('svg.ui-icon')&&a.title===a.getAttribute('aria-label')&&!a.textContent)&&
+methods.map(a=>a.title.split(' ')[0]).sort().join('|')==='Call|Email|Text';
+const markReached=doc.querySelector('#connection-reach-actions button[aria-label="Mark reached out to Casey Fixture"]');
+checks.sharedInspector=markReached.getBoundingClientRect().width===doc.getElementById('connection-reach-actions').clientWidth&&
+visible('connection-tags-heading')&&visible('connection-platforms-heading');
 const actions=doc.getElementById('connection-reach-actions');
 const action=label=>Array.from(actions.querySelectorAll('button')).find(button=>button.textContent===label&&!button.hidden);
 const status=()=>text('connection-action-status'),undo=()=>doc.getElementById('reach-out-undo').click();

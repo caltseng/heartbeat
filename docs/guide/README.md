@@ -6,7 +6,9 @@ not "no contact".
 
 The sidebar lists these pages in order, with **Activity** and **Sources** under
 **Data**. Tagging needs saved Sheet contacts. On narrow screens, use the top bar
-menu. Search with **Find anyone** or `Ctrl+K`.
+menu. Search with **Find anyone** or `Ctrl+K` to see a person's saved details
+and available reach-out actions without leaving the page. In Home and the
+sidebar, tagging progress counts saved tags, not drafts.
 
 ## Pages
 
