@@ -11,46 +11,53 @@ const QUICK_ICON_SOURCE = (() => {
 })();
 
 const quickIcon = (path: string) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${path}"></path></svg>`;
+stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="${path}"></path></svg>`;
 
 const QUICK_TAG_STYLE = `
-#quick-tag{position:relative;max-width:760px;margin-inline:auto;overflow-wrap:anywhere}
+#quick-tag{--quick-accent:#2f5d50;--muted:#676c66;position:relative;max-width:760px;margin-inline:auto;
+font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
 #quick-tag h2,#quick-tag h3{margin:0}
 #quick-tag button,#quick-tag input,#quick-tag select,#quick-tag a{min-height:44px;max-width:100%}
-#quick-tag :focus-visible{outline:3px solid #376547;outline-offset:3px}
+#quick-tag :focus-visible{outline:2px solid var(--quick-accent);outline-offset:2px}
 .quick-top,.quick-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .quick-top{justify-content:space-between;margin-bottom:12px}
+.quick-controls+.quick-controls,.quick-controls+[hidden]+.quick-controls{margin-top:6px}
 .quick-round{display:flex;align-items:center;gap:8px}
 .quick-round label{flex:none}
-.quick-round select{width:auto;min-width:0}
+.quick-round select{width:auto;min-width:0;border-radius:12px}
 #quick-progress,.quick-card p{margin:4px 0}
 .quick-deck{position:relative;isolation:isolate}
-.quick-card{position:relative;border:1px solid #e3ddd4;border-radius:16px;padding:clamp(10px,3vw,24px);
-background:linear-gradient(150deg,#f6efe6,#fffdf9 65%);touch-action:pan-y pinch-zoom;overflow:hidden}
+.quick-card{position:relative;border:1px solid #e9e1d3;border-radius:16px;padding:clamp(12px,3vw,24px);
+background:#fffdf9;box-shadow:0 1px 2px #7357460d,0 2px 8px #7357460a;touch-action:pan-y pinch-zoom;overflow:hidden}
 .quick-card.quick-exit{position:absolute;inset:0 0 auto;z-index:1;pointer-events:none}
 #quick-tag:has(.quick-exit) :is(#quick-card,#quick-recap,#quick-undo){pointer-events:none}
 .quick-person{display:flex;align-items:center;gap:clamp(12px,3vw,20px);margin-bottom:12px}
 .quick-person div{min-width:0}.quick-person h3{font-size:clamp(1.35rem,4vw,2rem)}
 .quick-avatar{display:grid;place-items:center;flex:none;width:clamp(84px,22vw,120px);height:auto;aspect-ratio:1;
-border-radius:22%;background:#dceadf;color:#263e30;font-size:1.8rem;font-weight:750}
+border-radius:50%;background:#607d64;color:#fff;font-size:clamp(2rem,8.36vw,2.85rem);font-weight:700}
 .quick-details{display:grid;gap:2px;margin-top:8px;font-size:var(--text-small)}
 .quick-details>*{margin:0}
 .quick-methods{display:flex;flex-wrap:wrap;gap:4px 12px;list-style:none;padding:0}
 .quick-methods li{display:inline-flex;flex-wrap:wrap;align-items:center;gap:2px;min-width:0}
 .quick-methods li>span{margin-inline-end:2px}
 #quick-tag .quick-methods a{display:inline-flex;align-items:center;justify-content:center;min-width:44px;
-border:1px solid #dcd5c9;border-radius:9px;background:#fffdf9;color:#314940}
+border:1px solid #e9e1d3;border-radius:10px;background:#fffdf9;color:#314940}
 #quick-sync-last{margin:0 0 8px;color:#254d36}
 .quick-search{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:var(--text-small)}
-.quick-search input{flex:1;min-width:120px;border:1px solid #c9bfb2;border-radius:9px;padding:6px 10px;font:inherit}
+.quick-search input{flex:1;min-width:120px;border:1px solid #c9bfb2;border-radius:12px;padding:6px 10px;font:inherit}
 .quick-tags{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
 .quick-tags kbd{margin-right:6px;color:#425b4b;font-size:inherit}
 .quick-controls button:not([hidden]){display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:44px}
-
+#quick-tag .tag-button{border-radius:10px}
+#quick-tag :is(.tag-button,.tag-choice):not(:disabled):hover,#quick-tag .quick-methods a:hover{border-color:var(--quick-accent)}
+#quick-tag :is(.tag-button,.tag-choice):not(:disabled):active,#quick-tag .quick-methods a:active{background:#e4eee8}
+#quick-tag .tag-button.primary:not(:disabled){background:var(--quick-accent);border-color:var(--quick-accent);color:#fff}
+#quick-tag .tag-button.primary:not(:disabled):is(:hover,:active){background:#284f44}
 #quick-faith[aria-pressed="true"],#quick-business[aria-pressed="true"]{background:#e9eee7;border-color:#9bb5a3;font-weight:650}
 .quick-controls .primary{margin-inline-start:auto}
 .quick-links{display:inline-flex;align-items:center;padding:6px 8px;color:#254d36}
 #quick-message{min-height:1.5em;color:#254d36}
+@media(max-width:900px){#quick-tag{padding:16px}}
 `;
 
 function quickTagPanel(faith: boolean): string {
@@ -66,7 +73,7 @@ ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="
 <div class="quick-person"><span id="quick-avatar" class="quick-avatar avatar" aria-hidden="true"></span>
 <div><h3 id="quick-name" tabindex="-1"></h3><p id="quick-activity"></p></div></div>
 <div class="quick-search"><label for="quick-filter">Find a tag</label><input id="quick-filter" type="search" autocomplete="off"
-aria-controls="quick-chips" placeholder="Type to filter"></div>
+aria-controls="quick-chips"></div>
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
 <div class="quick-controls">
 <button class="tag-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${quickIcon('M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3')}</button>

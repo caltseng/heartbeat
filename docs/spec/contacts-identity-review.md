@@ -222,8 +222,8 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   [Businesses](contacts-preview.md#businesses) cannot sync tags or status without **Not a business**.
 - Chips and number keys follow catalogue order, alphabetized Sheet tags, then new labels.
   Suggestions highlight without reordering; **Find a tag** searches the catalogue.
-- **Tag several at once** uses checkboxes or page-local Shift-click. **Apply to N**
-  adds tags and optional Christian or Business with one Undo. **Clear** or leaving deselects.
+- **Tag several at once**: checkboxes or page-local Shift-click. **Apply to N** adds tags
+  and optional Christian or Business with one Undo. **Clear** or leaving deselects.
 - **Tag household too** (H) offers tags to named members, listing anyone tagged or Done.
   Undo reverts the batch. Quick tag waits for your choice.
 - **Groups** shows platform, count and activity. **Tag members** in triage or Connections reviews exceptions,
@@ -231,21 +231,21 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   Stable groups offer newcomer tags separately, never automatically. Save or undo exceptions.
 - **Done** (D or Quick tag Enter/Space) finalizes until reopened. **Skip** defers.
   Undo restores the card, not Sheet cells.
-- Quick tag advances after a pause to stack tags. **Repeat last (R)** adds the previous person's tags and advances.
-  Rounds group households, chats or likely tags. The recap shows changes and Sheet actions.
+- Quick tag pauses for extra tags. **Repeat last (R)** adds the previous person's tags and advances.
+  Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
   Highlights never select. **A** accepts confidence ≥75/100 as one undoable review. Area codes alone
   cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
   then recency. Rounds exclude businesses and contacts without a name or usable address.
-- **Suggestion keywords** adds aliases, domains and area codes to catalogue names
+- **Suggestion keywords** adds catalogue aliases, domains and area codes
   ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).
   Save scoped to browser and Sheet tab, never Git.
 - Triage sorts exact/reviewed activity by saved direct date, distinct direct days in 12 months,
   name and ID; then shared and unknown, named first.
-- Only `triage.html` embeds drafts. Done queues them for approved helper writes or **Prepare Sheet changes**.
-  Done and Business write no cells. Handoffs preserve `completedContactIds` and reopens, excluding conflicts and orphans.
-  `groupTagging` preserves chart drafts and absent group rules without Sheet writes. Matching newer reads
-  clear drafts; legacy status cannot confirm booleans.
+- Only `triage.html` embeds drafts. Done queues drafts for approved helper writes or **Prepare Sheet changes**;
+  Done and Business write no cells. Handoffs retain `completedContactIds` and reopens, excluding conflicts and orphans.
+  `groupTagging` preserves chart drafts and absent group rules. New matching reads clear drafts;
+  legacy status cannot confirm booleans.
 - `contacts:csv --friendship-tag-catalogue` or refresh's
   `friendshipTagCatalogueFile` accepts private JSON (64 KiB):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
