@@ -8,8 +8,6 @@ Sidebar **Tag** opens **Quick tag** for Sheet contacts. Bookmarks still work:
 
 ## All tags
 
-![Triage cards for fictional contacts with drafts and inherited tags](../assets/screenshots/triage-cards.png)
-
 - **Find a contact** searches names, emails, phones and tags in this view.
 - Click tags to toggle them. Select a name to edit or add tags. The details icon opens contact info and **Edit tags**.
 - Reopen finished people in **Done**. Use **Show skipped contacts again** or **Undo** to revisit skipped people or reverse a change.
@@ -25,7 +23,7 @@ Recent direct contacts come first, then shared chats, then people with no known 
 
 ## Quick tag
 
-![Quick tag showing one fictional contact, activity and tag choices](../assets/screenshots/quick-tag.png)
+![Quick tag with fictional tag choices](../assets/screenshots/quick-tag.png)
 
 Pick a **Round**. Add or remove tags without moving on. **Find a tag** searches beyond number shortcuts.
 Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
@@ -35,6 +33,8 @@ Select the group chat count for chat names. **?** opens shortcuts.
 Review household offers and Christian defaults before **Done**.
 Only **Done** (Space or Enter) or **Skip (S)** advances.
 **Undo (Z)** works on the card and recap. Choose **Keep going** to resume.
+
+![Choosing a tag in Quick tag](../assets/gifs/quick-tag.gif)
 
 Both tabs share drafts and Undo. Open Sheet status for setup, approval or retry.
 Tag rechecks the helper on return. **Use a different helper key** changes keys between batches.
@@ -52,10 +52,6 @@ In **All tags**, **A** accepts strong suggestions and finishes in one undoable s
   In [Connections](connections.md), use **Tag group** in the chart or **Review member tags** for full review.
 - **Tag household too** (**H**) offers the tag to the household. Undo reverses the batch.
 
-![Tagging Riverside Choir adds inherited, dashed Choir as a draft](../assets/gifs/triage.gif)
-
 ## Parent tags
 
 Child tags show a dashed parent tag. Click the parent to keep it even if you remove the child.
-
-![A contact whose Sheet tag Maple Street implies an inherited Neighbors tag](../assets/screenshots/triage-contact.png)

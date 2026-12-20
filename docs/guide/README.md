@@ -4,6 +4,10 @@ Heartbeat shows contacts and saved message dates offline. It never sends
 messages, runs on a schedule or uploads data. Missing dates mean "unknown",
 not "no contact".
 
+![Home with fictional people](../assets/screenshots/home.png)
+
+<img src="../assets/screenshots/home-narrow.png" alt="Home on a phone" width="260">
+
 The sidebar groups **Activity** and **Sources** under **Data**. On narrow
 screens, open the top bar menu. **Find anyone** (`Ctrl+K`) shows saved details
 and available reach-out actions on any page. Tagging needs saved Sheet

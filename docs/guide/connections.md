@@ -3,7 +3,7 @@
 **Connections** (`connections.html`) has the chart and **Reach out** queue.
 `dashboard.html` opens **Home**. Connection bookmarks still work.
 
-![Connections chart with fictional contacts](../assets/screenshots/dashboard-connections.png)
+![Connections with a fictional person selected](../assets/screenshots/connections.png)
 
 ## Reading the chart
 
@@ -16,6 +16,8 @@
 - Search names, chats and sources, or toggle source checkboxes. Hover for full names or select a search result with **Enter**.
 - Select a circle for details. Hover over groups for members. **Back to group** returns from a member's details.
 - Zoom or fit moves the chart; hovering and editing don't.
+
+![Selecting people on the chart](../assets/gifs/connections.gif)
 
 ## Editing tags
 

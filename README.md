@@ -11,21 +11,39 @@ and who might be worth reaching out to.
 It counts contact, not closeness. A quiet month doesn't mean a weak friendship,
 and missing data means "unknown", never "none".
 
-![Connections chart with fictional people](docs/assets/screenshots/dashboard-connections.png)
+![Home with fictional people](docs/assets/screenshots/home.png)
 
 *All screenshots use made-up people.*
 
 ## A tour of the pages
 
-| Page | What you do there |
-| --- | --- |
-| [Home](docs/guide/README.md) (`dashboard.html`) | See who to reach out to, tagging progress, recent activity and what needs a look |
-| [Connections](docs/guide/connections.md) (`connections.html`) | See everyone on a chart by how recently you talked, browse friendship tags and open the full Reach out queue |
-| [People](docs/guide/people.md) | Search the directory and read one person's sources, chats and tags |
-| [Tag](docs/guide/tag-triage.md) | Tag people in Quick tag, in batches, or by group and household |
-| [Review links](docs/guide/link-people.md) | Say who an unknown name or number in your chats is |
-| [Activity](docs/guide/activity.md) | See one-to-one contact by month and source, plus group chats |
-| [Sources](docs/guide/data-sources.md) | Check when each source was last saved and what may be missing |
+[Home](docs/guide/README.md) (`dashboard.html`) shows who to reach out to,
+tagging progress, recent activity and what needs a look.
+
+[Connections](docs/guide/connections.md) (`connections.html`) charts everyone by
+how recently you talked; select someone for details in the side panel.
+
+![Connections with a fictional person selected](docs/assets/screenshots/connections.png)
+
+[People](docs/guide/people.md) is a searchable directory of each person's sources, chats and tags.
+
+![People with a fictional person selected](docs/assets/screenshots/people.png)
+
+[Tag](docs/guide/tag-triage.md) opens Quick tag: one person at a time.
+
+![Quick tag with fictional tag choices](docs/assets/screenshots/quick-tag.png)
+
+[Review links](docs/guide/link-people.md) asks who an unknown name or number in your chats is.
+
+![Review links matching a fictional conversation](docs/assets/screenshots/review-links.png)
+
+[Sources](docs/guide/data-sources.md) shows when each source was last saved and what may be missing.
+
+![Sources with fictional dates](docs/assets/screenshots/sources.png)
+
+[Activity](docs/guide/activity.md) shows contact by month and source. Every page works on a phone:
+
+<img src="docs/assets/screenshots/home-narrow.png" alt="Home on a phone" width="260">
 
 Tag changes reach your Sheet through the [Sheet helper](docs/guide/save-to-sheet.md).
 The full [user guide](docs/guide/README.md) covers every page and task.
