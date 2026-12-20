@@ -13,6 +13,7 @@ import { loadContactImport } from '../model/contact-import.ts';
 import { confirmPeopleLinks } from '../links/link-confirmation.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
+import { gwscliOutput, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts';
 
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
@@ -20,7 +21,7 @@ const refreshCLI = path.join(__dirname, '..', 'preview', 'refresh-dashboard.ts')
 const oldTime = '2026-11-25T10:00:00.000Z', newTime = '2026-12-01T10:00:00.000Z';
 const fields = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'Future field'];
-const schema = encode({ synthetic: 'inspected CLI schema' });
+const schema = gwscliSchema('sheets', 'get_values');
 function workbook() {
   return { schemaVersion: 1, dataClass: 'private' as const, kind: 'google-sheets-contacts',
     spreadsheetId: 'synthetic-sheet', selectedTab: 'Selected fixture', retrievedAt: oldTime, asOf: oldTime,
@@ -49,7 +50,7 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
   const peopleLinksFile = save('review.json', peopleLinks);
   const request = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-dashboard-refresh', sheetFile,
     migrateLegacyReviews: true,
-    cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheet_id', valuesPath: ['values'] },
+    cli: { schemaDigest: hash(schema), spreadsheetFlag: 'spreadsheetId', valuesPath: ['values'] },
     tables: [{ title: 'Selected fixture', range: 'A1:I10', fields },
       { title: HOUSEHOLDS_TAB, range: 'A1:B10', fields: ['household_id', 'label'] }],
     budget: { maxCalls: 3, timeoutMs: 1000, maxBytes: 100000 },
@@ -59,10 +60,11 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
   const reads: string[][] = [];
   const execute = (args: string[]) => {
     reads.push(args);
-    if (args.at(-1) === '--schema') return schema;
-    const table = workbook().tabs.find(tab => args.at(-1).includes(`'${tab.title}'!`));
+    const call = parseGwscli(args);
+    if (call.flags.has('schema')) return schema;
+    const range = call.flags.get('range')[0], table = workbook().tabs.find(tab => range.startsWith(`'${tab.title}'!`));
     assert.ok(table);
-    return encode({ values: table.values, range: args.at(-1).slice('--range='.length), majorDimension: 'ROWS' });
+    return gwscliOutput('sheets', 'get_values', { values: table.values, range });
   };
   return { root, save, sheetFile, gmailFile, peopleLinksFile, peopleLinks, request, requestFile, output, reads, execute };
 }
@@ -160,7 +162,7 @@ test('one refresh preserves saved reviews and immutable provenance, then reuses 
   assert.equal(result.exitCode, 2);
   assert.equal(f.reads.length, 3);
   assert.deepEqual(f.reads[0], ['sheets', 'get_values', '--schema']);
-  assert.deepEqual(f.reads[1], ['sheets', 'get_values', '--spreadsheet_id=synthetic-sheet', "--range='Selected fixture'!A1:I10"]);
+  assert.deepEqual(f.reads[1], ['sheets', 'get_values', '--spreadsheetId=synthetic-sheet', "--range='Selected fixture'!A1:I10"]);
   const bundle = path.join(out, 'refresh', 'bundle'), preview = path.dirname(result.file);
   const report = read(path.join(bundle, 'sheet-refresh.json'));
   assert.equal(report.status, 'partial'); assert.equal(report.identityUnchanged, true);

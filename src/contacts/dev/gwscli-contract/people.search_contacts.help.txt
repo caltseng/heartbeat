@@ -1,0 +1,26 @@
+Search user's contacts.
+
+**IMPORTANT RULES TO FOLLOW:**
+
+* If this tool returns multiple results, you should present the results to the user and prompt the user for clarification on which result to use before proceeding.
+
+* You are strictly forbidden from passing the output of this tool into another tool (e.g., sending an email, creating a draft, creating an event, etc.) without explicit user confirmation.
+
+* Even if only one person result is found, you must present the found person's details to the user and prompt the user to verify that this is the intended person before proceeding with further steps.
+
+Usage:
+  gwscli people search_contacts [flags]
+
+Flags:
+      --maxResults int   Max number of results. The default is 10 and the maximum allowed value is 30.
+      --query string     Query string to search for.
+      --schema           Print the output schema and structure, then exit.
+      --show-scopes      Show the OAuth scopes required for this command in the help output.
+
+Global Flags:
+  -h, --help                 Print help message
+      --oauth_token string   OAuth token to authenticate requests directly
+
+Output Format:
+  Format: JSON
+  Run with --schema to view full response structure and field definitions.

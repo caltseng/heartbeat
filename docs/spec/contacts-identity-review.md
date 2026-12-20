@@ -296,7 +296,6 @@ Before **Retry Sheet sync**, check unverified writes against the Sheet and
 `{"schemaVersion":1,"dataClass":"private","kind":"triage-sync-config","sheetFile","triageFile","range":"A1:AZ5002"}`.
 Off PATH? Set an absolute `cli.executable`.
 
-Calls are only `get_spreadsheet` (dot-path `--fields`) and
-`update_spreadsheet` (gwscli 1.0.6 grammar). Read-only
-smoke check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
+Calls are only `get_spreadsheet` and `update_spreadsheet`. Read-only
+check: `gwscli sheets get_spreadsheet --spreadsheetId=<ID> --ranges="'<tab>'!A1:B2" --includeGridData --fields=sheets.properties.title --fields=sheets.data.rowData.values.formattedValue`
 prints `content.sheets`; keep output private.

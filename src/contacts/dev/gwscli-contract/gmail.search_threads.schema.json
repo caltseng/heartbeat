@@ -1,0 +1,265 @@
+{
+  "$defs": {
+    "AddressDisplayName": {
+      "description": "Represents a display name parsed from an RFC 5322 address header, for example `Alice Smith` from a `From` header that pairs `Alice Smith` with the bracketed address `alice@example.com`.",
+      "properties": {
+        "displayName": {
+          "description": "Output only. Specifies the display name exactly as it appears in the header, for example `Alice Smith`.",
+          "readOnly": true,
+          "type": "string"
+        },
+        "emailAddress": {
+          "description": "Output only. Specifies the email address, matching a value in `sender`, `toRecipients`, `ccRecipients`, or `bccRecipients`.",
+          "readOnly": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "AttachmentMetadata": {
+      "description": "Represents an attachment associated with a message.",
+      "properties": {
+        "filename": {
+          "description": "The filename of the attachment.",
+          "type": "string"
+        },
+        "id": {
+          "description": "Output only. The ID of the attachment.",
+          "readOnly": true,
+          "type": "string"
+        },
+        "mimeType": {
+          "description": "The MIME type of the attachment.",
+          "type": "string"
+        },
+        "partId": {
+          "description": "Output only. The MIME part ID of the attachment (e.g., \"1\", \"0.1\"). This represents the 0-indexed hierarchical position of the part within the email MIME tree. The root message container is omitted, so direct top-level parts are indexed as \"0\", \"1\", etc. (they do not start with a \"0.\" prefix). Nested multipart children append their sub-index (e.g., \"0.1\", \"0.2\").",
+          "readOnly": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Message": {
+      "description": "Message within a thread.",
+      "properties": {
+        "addressDisplayNames": {
+          "description": "Output only. Contains display names from the `From`, `To`, `Cc`, and `Bcc` headers, with one entry for each address in `sender`, `toRecipients`, `ccRecipients`, or `bccRecipients` whose header includes a display name. Addresses whose header has no display name are omitted. Use these names verbatim when referring to people instead of inferring a name from an email address.",
+          "items": {
+            "$ref": "#/$defs/AddressDisplayName"
+          },
+          "readOnly": true,
+          "type": "array"
+        },
+        "attachmentIds": {
+          "description": "Output only. The attachment ids, only populated if MessageFormat was FULL_CONTENT or PLAIN_TEXT.",
+          "items": {
+            "type": "string"
+          },
+          "readOnly": true,
+          "type": "array"
+        },
+        "attachments": {
+          "description": "Output only. The attachments, only populated if MessageFormat was FULL_CONTENT or PLAIN_TEXT.",
+          "items": {
+            "$ref": "#/$defs/AttachmentMetadata"
+          },
+          "readOnly": true,
+          "type": "array"
+        },
+        "bccRecipients": {
+          "description": "BCC recipient email addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ccRecipients": {
+          "description": "CC recipient email addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "date": {
+          "description": "Date of the message in RFC 3339 UTC timestamp format (YYYY-MM-DDTHH:MM:SSZ).",
+          "type": "string"
+        },
+        "historyId": {
+          "description": "Output only. The ID of the last history record that modified this message.",
+          "readOnly": true,
+          "type": "string"
+        },
+        "htmlBody": {
+          "description": "The HTML content of the email, only populated if MessageFormat was FULL_CONTENT.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The unique identifier of the message.",
+          "type": "string"
+        },
+        "internalDate": {
+          "description": "Output only. The internal message creation timestamp (epoch ms).",
+          "readOnly": true,
+          "type": "string"
+        },
+        "labelIds": {
+          "description": "The ids of the labels attached to the message. Includes ids of user labels and standard system labels limited to `INBOX`, `TRASH`, `UNREAD`, `STARRED`, `IMPORTANT`, `SENT`, `DRAFT`, `CHAT`, and the inbox category labels `CATEGORY_PERSONAL` (Primary tab), `CATEGORY_SOCIAL`, `CATEGORY_PROMOTIONS`, `CATEGORY_UPDATES`, `CATEGORY_FORUMS`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "originalMessageId": {
+          "description": "Optional. Output only. The unique identifier of the original message that was forwarded. Only populated for forwarded messages.",
+          "readOnly": true,
+          "type": "string"
+        },
+        "plaintextBody": {
+          "description": "Full body content, only populated if MessageFormat was FULL_CONTENT or PLAIN_TEXT.",
+          "type": "string"
+        },
+        "raw": {
+          "description": "The raw MIME message content, only populated if MessageFormat was RAW.",
+          "type": "string"
+        },
+        "sender": {
+          "description": "Sender email address.",
+          "type": "string"
+        },
+        "sizeEstimate": {
+          "description": "Output only. Estimated size in bytes of the message.",
+          "format": "int32",
+          "readOnly": true,
+          "type": "integer"
+        },
+        "snippet": {
+          "description": "Snippet of the message body.",
+          "type": "string"
+        },
+        "subject": {
+          "description": "The message subject extracted from headers.",
+          "type": "string"
+        },
+        "threadId": {
+          "description": "Output only. The ID of the thread this message belongs to.",
+          "readOnly": true,
+          "type": "string"
+        },
+        "toRecipients": {
+          "description": "To recipient email addresses.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "viewUrl": {
+          "description": "Output only. Web URL to view the message in the Gmail Web UI.",
+          "readOnly": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "OmittedContentSummary": {
+      "description": "Summary of content omitted from a retrieval response due to security or policy filtering.",
+      "properties": {
+        "omittedReasonCounts": {
+          "description": "Breakdown of the items omitted from this response due to security or policy filters, with one entry per reason. The total number of omitted items is the sum of `omittedCount` across all entries.",
+          "items": {
+            "$ref": "#/$defs/OmittedReasonCount"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "OmittedReasonCount": {
+      "description": "Count of omitted items for a specific security or policy filter reason.",
+      "properties": {
+        "omittedCount": {
+          "description": "Number of items omitted for this reason.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "The reason the items were omitted.",
+          "enum": [
+            "OMISSION_REASON_UNSPECIFIED",
+            "SPAM",
+            "CONFIDENTIAL",
+            "ENCRYPTED",
+            "SUSPICIOUS_SENDER",
+            "SUSPICIOUS_CONTENT",
+            "PROMPT_INJECTION_SUSPECTED",
+            "DATA_PROTECTION_POLICY"
+          ],
+          "type": "string",
+          "x-google-enum-descriptions": [
+            "Unspecified omission reason.",
+            "Filtered because the thread or message is classified as spam.",
+            "Filtered because the thread or message is in Confidential Mode / IRM.",
+            "Filtered because the thread or message is client-side encrypted.",
+            "Filtered because the sender is flagged as suspicious or spoofed.",
+            "Filtered because the message content is flagged as phishing or suspicious.",
+            "Filtered because live prompt-injection detection flagged content in the item.",
+            "Filtered by an enterprise Data Loss Prevention (DLP) or admin data-access policy."
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Thread": {
+      "description": "Thread containing a list of messages.",
+      "properties": {
+        "id": {
+          "description": "The unique identifier of the thread.",
+          "type": "string"
+        },
+        "messageCount": {
+          "description": "Output only. Total number of messages in this thread in Gmail.",
+          "format": "int32",
+          "readOnly": true,
+          "type": "integer"
+        },
+        "messages": {
+          "description": "A list of messages in the thread, ordered chronologically.",
+          "items": {
+            "$ref": "#/$defs/Message"
+          },
+          "type": "array"
+        },
+        "viewUrl": {
+          "description": "Output only. Web URL to view the thread in the Gmail Web UI.",
+          "readOnly": true,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "description": "Response message for SearchThreads RPC.",
+  "properties": {
+    "nextPageToken": {
+      "description": "A token that can be used in a subsequent call to retrieve the next page of threads. Present only if there are more results. If the number of threads matching the query exceeds the `pageSize` limit, the response will contain a `nextPageToken`. To retrieve the next page of results, pass this token in the `pageToken` field of the next `SearchThreadsRequest`.",
+      "type": "string"
+    },
+    "omittedContent": {
+      "$ref": "#/$defs/OmittedContentSummary",
+      "description": "Summary of threads matching the query that were omitted from this page due to security or DLP policy filters. Present only when at least one thread was omitted; `omittedReasonCounts` gives the number of omitted threads per reason. The counts are a lower bound: emails that are spam, confidential, encrypted, or suspicious are usually removed before the search runs and are then not counted, so a missing `omittedContent` does not mean that nothing was filtered. Omitted threads cannot be retrieved by retrying, by broadening the query (for example with `in:anywhere`), or by fetching individual threads or messages. A page may contain fewer threads than `pageSize`, or no threads at all, while `nextPageToken` is still set: if `threads` is empty and `nextPageToken` is present, continue paginating to find more results. If `nextPageToken` is absent, there are no more results; tell the user how many threads were omitted and why."
+    },
+    "resultCountEstimate": {
+      "description": "The estimated result count for this query. It should be treated as a lower bound, so for example if it is 500, then the count can be reported to the user as \"500+\".",
+      "format": "int64",
+      "type": "string"
+    },
+    "threads": {
+      "description": "List of thread summaries.",
+      "items": {
+        "$ref": "#/$defs/Thread"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}

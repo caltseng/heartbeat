@@ -1,0 +1,12 @@
+{
+  "properties": {
+    "content": {
+      "additionalProperties": {
+        "description": "Properties of the object."
+      },
+      "description": "The spreadsheet, in the JSON format of the Sheets API [`Spreadsheet`](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets#Spreadsheet) resource.",
+      "type": "object"
+    }
+  },
+  "type": "object"
+}
