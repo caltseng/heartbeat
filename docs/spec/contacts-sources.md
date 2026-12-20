@@ -239,20 +239,19 @@ demonstrates synthetic filters, not owner imports.
 
 ### Protected adoption handoff
 
-The actual [saved-file preview](contacts-preview.md) (`contacts:csv`, also used by
-`contacts:refresh`) reads native exports only as [protected native Meta run](#protected-native-meta-run)
-outputs. Instagram via Muse is a different source route.
-`contacts:retrieve-save` saves a projected ManualRun, not a ZIP/TXT converter or
-store bridge. Never disguise native bytes as Muse, Messenger or synthetic.
+The [saved-file preview](contacts-preview.md) (`contacts:csv`, `contacts:refresh`)
+reads only [protected run](#protected-native-meta-run) outputs for native imports.
+Muse is separate. `contacts:retrieve-save` saves a projected ManualRun, not a
+ZIP/TXT conversion or store import. Never relabel native bytes.
 
 | State | Required evidence |
 | --- | --- |
-| Downloaded | Exact preserved local bytes. Instagram reached this [handoff](contacts-manual-retrieval.md#native-meta-exports); no WhatsApp input is recorded. |
-| Validated | Instagram copy digest matched and JSON parsed; not format compatibility, field coverage or activity. |
-| Candidate profile | Source-specific grammar above works on fixtures only. WhatsApp device/producer is unknown, not unsupported or empty by default. |
-| Approved canary | Reviewed protected activation (native Meta only) **and** fresh owner authority for the pinned run; no owner run has passed. |
-| Imported | Committed private receipt matching source/account/profile, input and canary. Neither source has this evidence. |
-| Displayed | In the owner's selected dashboard generation, trace a non-excluded record through provenance to its actual chart/filter and Sources entry. A label, empty chart or rehearsal doesn't count. |
+| Downloaded | Exact local bytes: [Instagram](contacts-manual-retrieval.md#native-meta-exports), not WhatsApp. |
+| Validated | Instagram digest and JSON only, not compatibility, coverage or activity. |
+| Candidate profile | Fixtures only. WhatsApp device/producer unknown, not unsupported or empty. |
+| Approved canary | Reviewed activation (native Meta only) and fresh owner approval for pinned inputs; no owner pass. |
+| Imported | Committed private receipt matching source/account/profile, input and canary; absent for both. |
+| Displayed | Trace eligible provenance to an actual chart/filter and Sources entry in the selected dashboard. Labels, empty charts and rehearsals don't count. |
 
 Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
 --source whatsapp --input-state not-provided` (one line). For a reported input use
@@ -274,9 +273,9 @@ ceilings, follow the evidence rules above and never restore purged evidence
 
 ### Protected native Meta run
 
-Owner-approved for these profiles only ([policy](../privacy.md#protected-native-meta-run)).
-[`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, never the
-store, with the only grant [`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) mints after
+Only the listed profiles are [owner-approved](../privacy.md#protected-native-meta-run).
+[`native-meta-run.ts`](../../src/contacts/protected/native-meta-run.ts) writes files, not SQLite.
+[`v2-policy.ts`](../../src/contacts/core/v2-policy.ts) grants access after
 [live verification](../../src/contacts/protected/protection.ts).
 
 Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
@@ -306,41 +305,40 @@ Use distinct profiles. GroupMe needs the [`--groupme`](contacts-manual-retrieval
 ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
-`npm run contacts:native-meta-run -- --request <run-request.json>` rejects noncanonical/UNC paths
-(`protection_location_unverifiable`), mapped drives (`protection_network_location`), and Git
-locations (`protection_git_worktree`). Sync, access, encryption and unavailable checks
-are informational. Unparsed shards fail `native_meta_canary_failed` with `run-failure.json`.
-On `protected_staging_residue`, purge the named `.staging-*` directory.
+Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first.
+It scans all readable rows in pinned archives without writes or photo fetches,
+reporting source/field/rule counts only. Exits: 0 permits repairs, 2 blocks,
+1 means request/access failure. Archive limits apply. Omit `--check` to import.
+Noncanonical, network and Git paths fail; sync/access/encryption observations are
+informational. Failed canaries write `run-failure.json`; purge recorded `.staging-*` residue.
 
 `<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
-Instagram/Messenger direct chats require two distinct participants, one owner (request ID
-or exact name), no group signal. Instagram checks titles; Messenger ignores them and
-matches approved participant/sender names exactly after NFC normalization and trimming.
-Three distinct participants or an explicit group marker: shared-only. Otherwise unknown.
-GroupMe DMs require owner/peer IDs. Direct evidence retains verified timestamps/direction,
-not content, sender identities or titles. Native or hashed IDs; partial coverage.
-Reproject older imports.
+Instagram/Messenger DMs require two distinct participants, one owner (ID or
+exact name) and no group signal. Instagram checks titles; Messenger ignores them
+and compares approved participant/sender names after NFC and trimming. Three
+distinct participants or a group marker means shared-only; otherwise unknown.
+GroupMe DMs require owner/peer IDs. Direct evidence keeps verified times/direction,
+not content, sender identities or titles. IDs are native or hashed; coverage is partial.
+Display repair collapses whitespace, strips other C0/DEL controls and truncates
+to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
+slim reports and receipts count changed fields once.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
 activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
-Owner-approved `allowedFields: profile_photos` caches same-thread archive images (not
-message media) and bounded GroupMe CDN photos without credentials or redirects. Originals
+Owner-approved `allowedFields: profile_photos` caches same-thread images, not message
+media, plus bounded GroupMe CDN photos without credentials or redirects. Originals
 stay unchanged. Receipts count saved/missing by source; private previews list missing
-portraits. Instagram DM `thread_path` usernames aren't photos; no supported partner-photo
-route. Messenger secure-storage may lack group images and has no member photos.
-Owners can separately request [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures);
-no scraping or bypass.
+portraits. Instagram DM `thread_path` isn't a partner-photo route. Messenger secure
+storage may omit group images and has no member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
+need separate approval; no scraping or bypass.
 
 ## GroupMe (candidate)
 
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
-keeps IDs, times, roles, mute state and names (account name, latest nickname, latest sender name).
-Member, DM, message and group image URLs require safe HTTPS; only `i.groupme.com` HTTP
-upgrades. Rejected fields become null; slim reports and receipts count rejections, not blanks.
-Group names label nodes, not evidence; missing/invalid names fall back to members.
-Opt-in CDN group photos use remaining download capacity and outrank member composites.
-No group descriptions, text or attachments. Original ZIPs stay local. Only the
-[protected run](#protected-native-meta-run) imports; ID-only projections need fresh retrieval.
+keeps IDs, times, roles, mute state and names (account, latest nickname, latest sender).
+Unsafe image URLs are dropped and counted; only `i.groupme.com` HTTP upgrades to HTTPS.
+Group names label nodes, not evidence. Opt-in group photos outrank member composites.
+No descriptions, text or attachments. ID-only projections need fresh retrieval.
 Groups over 256 omit members. People-links `{"source":"groupme","userId":"<id>"}` binds reviewed IDs, never names.

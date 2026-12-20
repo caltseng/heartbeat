@@ -8,14 +8,16 @@ type ImportGuide = {
   steps: readonly string[];
 };
 
-const metaSteps = (profile: string, importStep: string) => [
+const protectedCheck = 'Check with `npm run contacts:native-meta-run -- --request "<approved-run.json>" --check`.';
+const protectedImport = 'On exit 0, rerun without `--check` and pass the output JSON to preview with `--native-meta`.';
+
+const metaSteps = (profile: string) => [
   `Open Accounts Center > Your information and permissions > Download your information; select your ${profile} profile.`,
   'Choose Messages only, All time, JSON, and Export to Device Once. Choose the lowest media quality if media cannot be disabled.',
   'Start export, then use Available downloads > Download and save the ZIP unchanged in your private import folder.',
-  importStep
+  protectedCheck,
+  protectedImport
 ];
-
-const protectedImport = 'Prepare metadata with `npm run contacts:native-meta-run -- --request "<approved-run.json>"`, then add its JSON to your usual preview command with `--native-meta`.';
 
 export const IMPORT_GUIDE: readonly ImportGuide[] = [
   {
@@ -53,7 +55,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     id: 'instagram', name: 'Instagram',
     contribution: 'Names, dates and direct or group chats; photos are not required for chat import.',
     gap: 'Chats or dates omitted from the export are not included.',
-    steps: metaSteps('Instagram', protectedImport)
+    steps: metaSteps('Instagram')
   },
   {
     id: 'messenger', name: 'Messenger',
@@ -63,6 +65,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
       'In Messenger, open Settings/help/more > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data.',
       'Choose Messages, not Media, and From account creation (All time); the archive is JSON. Enter your password or existing PIN only in Messenger if prompted.',
       'Wait for all chats to be found, then download the ZIP into your private import folder.',
+      protectedCheck,
       protectedImport,
       'For an Accounts Center copy, follow the Instagram export steps with your Facebook profile. Keep that ZIP private: the Accounts Center format cannot be imported from a private archive.'
     ]
@@ -74,7 +77,9 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     steps: [
       'On GroupMe Web, open Account menu > Settings > Export Data, then select Create Export once and Refresh until Ready.',
       'Download Data pt 1, 2 and 3 (and any additional parts) into your private import folder. Keep all ZIPs unchanged; there is no date or media filter.',
-      'Run `npm run contacts:retrieve-save -- --groupme <all-part-zips> --output "<fresh-private-dir>"` to prepare the metadata ZIP.',
+      'Check with `npm run contacts:retrieve-save -- --groupme <all-part-zips> --check`.',
+      'On exit 0, replace `--check` with `--output "<fresh-private-dir>"` to prepare the metadata ZIP.',
+      protectedCheck,
       protectedImport
     ]
   },

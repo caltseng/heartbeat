@@ -1,4 +1,5 @@
-import { exactName, metaCheck, nativeId, type Member, type MessageMetadata, type Shard, type ShardLocation } from './native-meta-profiles.ts';
+import { exactName, metaCheck, nativeId, nativeRecord, strictNativeShape, type NativeShape,
+  type Member, type MessageMetadata, type Shard, type ShardLocation } from './native-meta-profiles.ts';
 
 // Candidate `groupme-export-v1`: GroupMe web Export Data ZIP. Groups are `<group_id>/conversation.json` +
 // `message.json`; DMs are `<user_id>_<user_id>/message.json`, whose other files stay unread like likes/,
@@ -8,6 +9,8 @@ import { exactName, metaCheck, nativeId, type Member, type MessageMetadata, type
 const ID = /^[1-9]\d{0,19}$/;
 const ENTRY = /^([1-9]\d{0,19})(?:_([1-9]\d{0,19}))?\/(conversation|message)\.json$/;
 const PROFILE = 'profile/profile.json';
+export const SLIM_NAME_COUNT = 'heartbeat_normalized_names';
+const SHAPE = 'groupme_unsupported_shape';
 const MAX_MEMBERS = 5000;
 const MAX_SECONDS = 253402300799;
 const MAX_AVATAR_URL = 4096;
@@ -27,20 +30,15 @@ interface NameCandidate { name: string; at: string | null; thread: string }
 export interface GroupMeShard { name: string; location: ShardLocation;
   shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] }; groupName?: string; groupImage?: string }
 
-function groupMeId(value: unknown): string {
-  const id = nativeId(value);
-  metaCheck(id !== null && ID.test(id), 'groupme_invalid_id');
-  return id;
+function groupMeId(value: unknown, shape: NativeShape, field: string): string | null {
+  const id = nativeId(value, shape, field);
+  if (id !== null && ID.test(id)) return id;
+  if (id !== null || value == null) shape.check(false, field, 'groupme_invalid_id');
+  return null;
 }
 
 function record(value: unknown): Record<string, unknown> {
-  metaCheck(value !== null && typeof value === 'object' && !Array.isArray(value), 'groupme_unsupported_shape');
-  return value as Record<string, unknown>;
-}
-
-function displayName(value: unknown): string | null {
-  const name = exactName(value)?.trim() ?? '';
-  return name || null;
+  return nativeRecord(value, strictNativeShape, 'record', SHAPE)!;
 }
 
 function avatarUrl(value: unknown): URL | null {
@@ -60,7 +58,7 @@ function avatarUrl(value: unknown): URL | null {
   return url.protocol === 'https:' ? url : null;
 }
 
-function avatarFields(row: Record<string, unknown>, cdnUrls?: string[]) {
+function avatarFields(row: Record<string, unknown>, cdnUrls?: string[], issues?: NativeShape, prefix = '') {
   const fields: Partial<Record<typeof AVATAR_FIELDS[number], string | null>> = {};
   let dropped = 0;
   for (const key of AVATAR_FIELDS) {
@@ -70,6 +68,7 @@ function avatarFields(row: Record<string, unknown>, cdnUrls?: string[]) {
     if (url === null) {
       fields[key] = null;
       dropped++;
+      issues?.issue(`${prefix}${key}`, 'groupme_avatar_url');
     } else {
       fields[key] = typeof value === 'string' && /^https:/i.test(value) ? value : url.href;
       if (url.hostname === AVATAR_CDN) cdnUrls?.push(url.href);
@@ -96,79 +95,95 @@ export function groupMeEntry(name: string): { folder: string; file: 'conversatio
   return { folder: match[2] === undefined ? match[1] : `${match[1]}_${match[2]}`, file: match[3] as 'conversation' | 'message' };
 }
 
-function folderOf(name: string): Folder {
+function folderOf(name: string, shape = strictNativeShape): Folder {
   const [first, second] = name.split('_');
   if (second === undefined) return { kind: 'group', threadId: first, pair: [] };
-  metaCheck(first !== second, 'groupme_unsupported_shape');
+  shape.check(first !== second, 'folder', SHAPE);
   return { kind: 'direct', threadId: pairKey([first, second]), pair: [first, second] };
 }
 
-function seconds(value: unknown): number {
-  metaCheck(typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_SECONDS, 'groupme_timestamp');
-  return value;
-}
-
-function readRoster(value: unknown, folder: Folder): Roster {
-  const row = record(value);
+function readRoster(row: Record<string, unknown>, folder: Folder, rules: NativeShape, names?: NativeShape): Roster {
   for (const key of ['id', 'group_id']) {
-    metaCheck(row[key] == null || groupMeId(row[key]) === folder.threadId, 'groupme_thread_mismatch');
+    if (row[key] == null) continue;
+    const id = groupMeId(row[key], rules, `conversation.${key}`);
+    if (id !== null) rules.check(id === folder.threadId, `conversation.${key}`, 'groupme_thread_mismatch');
   }
-  metaCheck(Array.isArray(row.members) && row.members.length <= MAX_MEMBERS, 'groupme_unsupported_shape');
-  const muted = new Set<string>();
-  const members = (row.members as unknown[]).map(value => {
-    const member = record(value), id = groupMeId(member.user_id);
-    metaCheck(member.muted == null || typeof member.muted === 'boolean', 'groupme_unsupported_shape');
+  const membersInput = Array.isArray(row.members) ? row.members as unknown[] : null;
+  rules.check(membersInput !== null && membersInput.length <= MAX_MEMBERS, 'members', SHAPE);
+  const muted = new Set<string>(), seen = new Set<string>();
+  const members = (membersInput ?? []).flatMap((value): GroupMember[] => {
+    const member = nativeRecord(value, rules, 'members', SHAPE);
+    if (member === null) return [];
+    const id = groupMeId(member.user_id, rules, 'members.user_id');
+    rules.check(member.muted == null || typeof member.muted === 'boolean', 'members.muted', SHAPE);
+    const name = exactName(member.name, names, 'members.name'), nickname = exactName(member.nickname, names, 'members.nickname');
+    if (id === null) return [];
+    rules.check(!seen.has(id), 'members.user_id', SHAPE);
+    seen.add(id);
     if (member.muted === true) muted.add(id);
-    return { nativeId: id, name: displayName(member.name), nickname: displayName(member.nickname) };
+    return [{ nativeId: id, name, nickname }];
   });
-  metaCheck(new Set(members.map(member => member.nativeId)).size === members.length, 'groupme_unsupported_shape');
   // Indefinite mutes use a far-future sentinel beyond any calendar date; it is only compared, never shown as a time.
-  metaCheck(row.muted_until == null || Number.isSafeInteger(row.muted_until) && (row.muted_until as number) >= 0,
-    'groupme_unsupported_shape');
-  const title = typeof row.name === 'string' && row.name.length <= 256 &&
-    !/[\u0000-\u001f\u007f]/.test(row.name) ? row.name.trim() : '';
-  return { members, muted, groupName: title || null,
-    mutedUntil: row.muted_until == null ? null : row.muted_until as number };
+  const mutedUntil = typeof row.muted_until === 'number' && Number.isSafeInteger(row.muted_until) &&
+    row.muted_until >= 0 ? row.muted_until : null;
+  rules.check(row.muted_until == null || mutedUntil !== null, 'muted_until', SHAPE);
+  return { members, muted, groupName: exactName(row.name, names, 'conversation.name'), mutedUntil };
 }
 
-function readOtherUser(value: unknown, folder: Folder): OtherUser | undefined {
-  const row = record(value);
+function readOtherUser(row: Record<string, unknown>, folder: Folder, rules: NativeShape, names?: NativeShape): OtherUser | undefined {
   if (row.other_user == null) return undefined;
-  const other = record(row.other_user), nativeId = groupMeId(other.id);
-  metaCheck(folder.pair.includes(nativeId), 'groupme_dm_endpoint');
-  return { nativeId, name: displayName(other.name) };
+  const other = nativeRecord(row.other_user, rules, 'other_user', SHAPE);
+  if (other === null) return undefined;
+  const nativeId = groupMeId(other.id, rules, 'other_user.id'), name = exactName(other.name, names, 'other_user.name');
+  if (nativeId === null) return undefined;
+  rules.check(folder.pair.includes(nativeId), 'other_user.id', 'groupme_dm_endpoint');
+  return { nativeId, name };
 }
 
-function optionalId(value: unknown): string | null {
-  return value == null ? null : groupMeId(value);
-}
-
-function readGroupMeMessage(value: unknown, folder: Folder, asOf: string | null): MessageMetadata {
-  const row = record(value);
-  const id = groupMeId(row.id);
-  const occurredAt = new Date(seconds(row.created_at) * 1000).toISOString();
-  metaCheck(asOf === null || occurredAt <= asOf, 'groupme_timestamp');
-  metaCheck((row.system == null || typeof row.system === 'boolean') &&
-    (row.sender_type == null || typeof row.sender_type === 'string') &&
-    (row.event == null || typeof row.event === 'object' && !Array.isArray(row.event)), 'groupme_unsupported_shape');
-  if (folder.kind === 'group') metaCheck(row.group_id == null || groupMeId(row.group_id) === folder.threadId,
-    'groupme_thread_mismatch');
-  else metaCheck(row.conversation_id == null || typeof row.conversation_id === 'string' &&
-    pairKey(row.conversation_id.split('+').map(groupMeId)) === folder.threadId, 'groupme_thread_mismatch');
+function readGroupMeMessage(row: Record<string, unknown>, folder: Folder, asOf: string | null, rules: NativeShape,
+  names?: NativeShape): MessageMetadata {
+  const id = groupMeId(row.id, rules, 'messages.id'), seconds = row.created_at;
+  const occurredAt = typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= MAX_SECONDS
+    ? new Date(seconds * 1000).toISOString() : null;
+  rules.check(occurredAt !== null && (asOf === null || occurredAt <= asOf), 'messages.created_at', 'groupme_timestamp');
+  rules.check(row.system == null || typeof row.system === 'boolean', 'messages.system', SHAPE);
+  const senderTypeValid = row.sender_type == null || typeof row.sender_type === 'string';
+  rules.check(senderTypeValid, 'messages.sender_type', SHAPE);
+  const event = row.event !== null && typeof row.event === 'object' && !Array.isArray(row.event);
+  rules.check(row.event == null || event, 'messages.event', SHAPE);
+  if (folder.kind === 'group' && row.group_id != null) {
+    const group = groupMeId(row.group_id, rules, 'messages.group_id');
+    if (group !== null) rules.check(group === folder.threadId, 'messages.group_id', 'groupme_thread_mismatch');
+  } else if (folder.kind === 'direct' && row.conversation_id != null) {
+    const field = 'messages.conversation_id';
+    if (typeof row.conversation_id === 'string') {
+      const ids = row.conversation_id.split('+').map(value => groupMeId(value, rules, field));
+      if (ids.every((id): id is string => id !== null))
+        rules.check(pairKey(ids) === folder.threadId, field, 'groupme_thread_mismatch');
+    } else rules.check(false, field, 'groupme_thread_mismatch');
+  }
   // Only `user` rows without events are messages; system, service, bot, event and deleted rows are not activity.
-  if (row.sender_type !== 'user' || row.system === true || row.event != null) {
+  if (senderTypeValid && row.sender_type !== 'user' || row.system === true || event) {
     return { nativeId: id, sender: { name: null, nativeId: null }, recipients: [], occurredAt, kind: 'unsupported' };
   }
-  const senderId = optionalId(row.sender_id), userId = optionalId(row.user_id);
-  metaCheck(senderId === null || userId === null || senderId === userId, 'groupme_sender_conflict');
+  const senderId = row.sender_id == null ? null : groupMeId(row.sender_id, rules, 'messages.sender_id');
+  const userId = row.user_id == null ? null : groupMeId(row.user_id, rules, 'messages.user_id');
+  rules.check(senderId === null || userId === null || senderId === userId, 'messages.sender_id', 'groupme_sender_conflict');
   const sender = senderId ?? userId;
   // Group rows never carry pairwise recipients; a DM recipient must be the pair's other endpoint.
-  const recipients = folder.kind === 'direct' && row.recipient_id != null ? [groupMeId(row.recipient_id)] : [];
-  if (folder.kind === 'direct') metaCheck((sender === null || folder.pair.includes(sender)) &&
-    recipients.every(recipient => recipient !== sender && folder.pair.includes(recipient)), 'groupme_dm_endpoint');
+  const recipient = folder.kind === 'direct' && row.recipient_id != null
+    ? groupMeId(row.recipient_id, rules, 'messages.recipient_id') : null;
+  if (folder.kind === 'direct') {
+    rules.check(sender === null || folder.pair.includes(sender), senderId === null ? 'messages.user_id' : 'messages.sender_id',
+      'groupme_dm_endpoint');
+    rules.check(recipient === null || recipient !== sender && folder.pair.includes(recipient), 'messages.recipient_id',
+      'groupme_dm_endpoint');
+  }
   // A deleted stub keeps its original sender and time but, like Meta's unsent rows, is not cadence evidence.
-  metaCheck(row.deleted_at == null || typeof row.deleted_at === 'number', 'groupme_unsupported_shape');
-  return { nativeId: id, sender: { name: sender === null ? null : displayName(row.name), nativeId: sender }, recipients, occurredAt,
+  rules.check(row.deleted_at == null || typeof row.deleted_at === 'number', 'messages.deleted_at', SHAPE);
+  const name = exactName(row.name, names, 'messages.name');
+  return { nativeId: id, sender: { name: sender === null ? null : name, nativeId: sender },
+    recipients: recipient === null ? [] : [recipient], occurredAt,
     kind: row.deleted_at == null ? 'message' : 'unsent' };
 }
 
@@ -178,19 +193,20 @@ function pick(row: Record<string, unknown>, keys: readonly string[]): Record<str
 
 // Metadata-only copy of one selected export file in GroupMe's own layout; the retrieval workflow keeps originals by default.
 // Event payloads keep only their type; every other key is dropped.
-export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: number) => void = () => {}): unknown {
+export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: number) => void = () => {},
+  names?: NativeShape): unknown {
   const entry = groupMeEntry(name);
   metaCheck(entry, 'groupme_unsupported_shape');
-  if (entry.file === 'profile') return { id: groupMeId(record(value).id) };
+  if (entry.file === 'profile') return { id: groupMeId(record(value).id, strictNativeShape, 'profile.id') };
   if (entry.file === 'conversation') {
-    const row = record(value);
-    if (folderOf(entry.folder).kind === 'direct') {
-      const otherUser = readOtherUser(row, folderOf(entry.folder));
+    const row = record(value), folder = folderOf(entry.folder);
+    if (folder.kind === 'direct') {
+      const otherUser = readOtherUser(row, folder, strictNativeShape, names);
       if (otherUser === undefined) return {};
       return { other_user: { id: otherUser.nativeId,
         ...(otherUser.name === null ? {} : { name: otherUser.name }), ...slimAvatars(record(row.other_user), onDrop) } };
     }
-    const roster = readRoster(row, folderOf(entry.folder));
+    const roster = readRoster(row, folder, strictNativeShape, names);
     return { ...pick(row, ['id', 'group_id', 'muted_until']), ...(roster.groupName && { name: roster.groupName }),
       ...slimAvatars({ image_url: row.image_url }, onDrop),
       members: (row.members as unknown[]).map((value, index) => {
@@ -206,7 +222,7 @@ export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: nu
   metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
   const folder = folderOf(entry.folder);
   return value.map(item => {
-    const row = record(item), parsed = readGroupMeMessage(row, folder, null), slim = pick(row, SLIM_MESSAGE);
+    const row = record(item), parsed = readGroupMeMessage(row, folder, null, strictNativeShape, names), slim = pick(row, SLIM_MESSAGE);
     if (parsed.sender.name === null) delete slim.name;
     else slim.name = parsed.sender.name;
     if (row.event != null) {
@@ -219,12 +235,13 @@ export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: nu
 
 // Projects each selected file as it is read so message bodies are not retained while sibling files are pending.
 // Groups the owner has muted (member flag or a future muted_until) are excluded and only counted.
-export function groupMeFolders(asOf: string | null, maxRecords: number, includeAvatars = false) {
+export function groupMeFolders(asOf: string | null, maxRecords: number, includeAvatars = false, shape?: NativeShape) {
+  const rules = shape ?? strictNativeShape;
   const folders = new Map<string, SavedFolder>();
   let records = 0, self: string | null = null, excluded = 0, droppedAvatars = 0;
-  const readAvatars = (row: Record<string, unknown>, collect = false) => {
+  const readAvatars = (row: Record<string, unknown>, collect: boolean, prefix: string) => {
     const urls: string[] = [];
-    droppedAvatars += avatarFields(row, collect ? urls : undefined).dropped;
+    droppedAvatars += avatarFields(row, collect ? urls : undefined, shape?.checking ? shape : undefined, prefix).dropped;
     const carried = row.dropped_avatar_urls;
     if ((carried === 1 || carried === 2) && carried <= AVATAR_FIELDS.filter(key => row[key] === null).length) {
       droppedAvatars += carried;
@@ -238,35 +255,46 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
       const entry = groupMeEntry(name);
       metaCheck(entry, 'groupme_unsupported_shape');
       if (entry.file === 'profile') {
-        self = groupMeId(record(value).id);
+        const row = nativeRecord(value, rules, 'profile', SHAPE);
+        if (row !== null) self = groupMeId(row.id, rules, 'profile.id');
         return;
       }
-      const folder = folderOf(entry.folder), saved = folders.get(entry.folder) ?? {};
+      const folder = folderOf(entry.folder, rules), saved = folders.get(entry.folder) ?? {};
       if (entry.file === 'conversation') {
+        const group = nativeRecord(value, rules, 'conversation', SHAPE);
+        if (group === null) return;
         if (folder.kind === 'group') {
-          saved.roster = readRoster(value, folder);
-          records += saved.roster.members.length;
-          const members = saved.roster.members, group = record(value);
+          const roster = readRoster(group, folder, rules, shape);
+          saved.roster = roster;
+          records += Array.isArray(group.members) ? group.members.length : 0;
           [saved.groupImage] = readAvatars({ image_url: group.image_url,
-            dropped_avatar_urls: group.dropped_avatar_urls }, includeAvatars);
-          const avatars = (group.members as unknown[]).map((row, index) =>
-            ({ id: members[index].nativeId, urls: readAvatars(record(row), includeAvatars) }));
-          if (includeAvatars) saved.avatars = avatars;
+            dropped_avatar_urls: group.dropped_avatar_urls }, includeAvatars, 'conversation.');
+          if (Array.isArray(group.members)) {
+            const avatars = (group.members as unknown[]).flatMap((value, index) => {
+              if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
+              const urls = readAvatars(value as Record<string, unknown>, includeAvatars, 'members.');
+              return includeAvatars && !rules.checking ? [{ id: roster.members[index].nativeId, urls }] : [];
+            });
+            if (includeAvatars) saved.avatars = avatars;
+          }
         } else {
-          saved.otherUser = readOtherUser(value, folder);
-          if (saved.otherUser) {
-            const urls = readAvatars(record(record(value).other_user), includeAvatars);
-            if (includeAvatars) saved.avatars = [{ id: saved.otherUser.nativeId, urls }];
+          saved.otherUser = readOtherUser(group, folder, rules, shape);
+          if (group.other_user !== null && typeof group.other_user === 'object' && !Array.isArray(group.other_user)) {
+            const urls = readAvatars(group.other_user as Record<string, unknown>, includeAvatars, 'other_user.');
+            if (includeAvatars && saved.otherUser) saved.avatars = [{ id: saved.otherUser.nativeId, urls }];
           }
         }
       } else {
-        metaCheck(Array.isArray(value), 'groupme_unsupported_shape');
-        saved.messages = value.map(row => {
-          const message = readGroupMeMessage(row, folder, asOf);
-          readAvatars(record(row));
-          return message;
+        rules.check(Array.isArray(value), 'messages', SHAPE);
+        if (!Array.isArray(value)) return;
+        saved.messages = (value as unknown[]).flatMap((item): MessageMetadata[] => {
+          const row = nativeRecord(item, rules, 'messages', SHAPE);
+          if (row === null) return [];
+          const message = readGroupMeMessage(row, folder, asOf, rules, shape);
+          readAvatars(row, false, 'messages.');
+          return [message];
         });
-        records += saved.messages.length;
+        records += value.length;
       }
       metaCheck(records <= maxRecords, 'native_meta_record_limit');
       folders.set(entry.folder, saved);
@@ -348,6 +376,7 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
       }
       return new Map([...avatars].map(([id, urls]) => [id, [...urls]]));
     },
+    projectedCount: () => [...folders.values()].filter(saved => !muted(saved)).length,
     excluded: () => excluded,
     droppedAvatars: () => droppedAvatars,
     owner: (): string | null => self,
