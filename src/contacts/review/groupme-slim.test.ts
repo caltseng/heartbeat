@@ -149,7 +149,7 @@ test('GroupMe ZIP check and slimming select the same metadata across three full 
   const inOnePart = await checkGroupMeExport([duplicate.file, ...inputs.slice(1)]);
   assert.equal(inOnePart.exitCode, 2);
   assert.ok(inOnePart.report.issues.some(({ rule }) => rule === 'native_meta_duplicate_entry'));
-  assert.deepEqual(fs.readdirSync(parent).sort(), ['again', 'metadata']);
+  assert.deepEqual(fs.readdirSync(parent).sort(), ['.groupme-extract-interrupted', 'again', 'metadata']);
   assert.deepEqual(fs.readdirSync(again), []);
 });
 

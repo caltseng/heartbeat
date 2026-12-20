@@ -112,27 +112,27 @@ test('approval pins the referenced Sheet request and baseline before any source 
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
   const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
   const participantMetadata: unknown[] = [];
-  const batch = (batchIndex: number, dateLabel: string) => ({
+  const batch = (batchIndex: number, groupName: string | null) => ({
     schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch',
     runId: 'fixture-run', asOf: now, timeZone: 'UTC', batchIndex, retrievedAt: now, sourceRoute: route,
     selectedScope: 'normal-inbox-only', sourceActionsUsed: 1, bodyExtraction: false,
     spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false,
       sourceEndVerified: false, snapshotLocalIdsOnly: true },
-    conversations: [{ threadUiId: 'fixture-direct', idKind: 'snapshot-local', sourcePath: `${route}/fixture-direct`,
-      kind: 'direct', groupName: null as string | null, displayedActivityLabel: null as string | null, normalInboxObserved: true,
+    conversations: [{ threadUiId: 'fixture-group', idKind: 'snapshot-local', sourcePath: `${route}/fixture-group`,
+      kind: 'group', groupName, displayedActivityLabel: 'Fixture label', normalInboxObserved: true,
       spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: now, participantMetadata,
       observations: [{ messageUiId: 'fixture-message', idKind: 'snapshot-local', bodyExtracted: false,
-        dateLabel, observedAt: now, timestampEvidence: 'Synthetic date label.' }] }]
+        dateLabel: 'Wednesday, Dec 2, 2026 \u00b7 9:41 AM', observedAt: now, timestampEvidence: 'Synthetic date label.' }] }]
   });
-  // The earliest saved copy is undated, but the real gate sees the valid date in the later raw batch.
-  const first = f.write('messages-1.json', batch(1, '9:41 AM'));
-  const second = f.write('messages-2.json', batch(2, 'Dec 1, 2026'));
+  // The merged chart keeps the first group metadata, but the gate sees the later raw group name.
+  const first = f.write('messages-1.json', batch(1, null));
+  const second = f.write('messages-2.json', batch(2, 'Fixture Circle'));
   f.config.recipe.args.push('--observations', first, '--observations', second, '--time-zone', 'UTC');
   for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
   await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
     browser: async () => assert.fail('Browser verification ran after a failed gate') }),
-  { code: 'critical_field_dropped', message: /Google Messages chat date: 1 in source, 1 dropped before the chart/ });
+  { code: 'critical_field_dropped', message: /Google Messages group chat name: 1 in source, 1 dropped before the chart/ });
   assert.deepEqual(f.receipts().failure, { step: 'coverage', code: 'critical_field_dropped' });
   assert.equal(f.receipts().steps.build, undefined);
   for (const target of f.targets) {
