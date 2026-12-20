@@ -686,11 +686,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { applied, declined, selected, table };
   }
 
-  async function editHousehold(body: unknown) {
+  async function editHousehold(body: unknown, creationId?: string) {
     const edit = householdEdit(body);
     const { values, sheetId } = await read(checkedGridId);
     const table = readHouseholdTable();
-    const plan = planHousehold(edit, values, table, { newId: `hh-${crypto.randomBytes(6).toString('base64url')}`,
+    const plan = planHousehold(edit, values, table, { newId: `hh-${creationId ?? crypto.randomBytes(6).toString('base64url')}`,
       newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows });
     if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message, household: plan.current && shown(plan.current) };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
@@ -890,11 +890,14 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         return { checked: true };
       },
       '/v1/households/commit': async body => {
-        const request = body as { generation?: unknown; edit?: unknown } | null;
+        const request = body as { generation?: unknown; creationId?: unknown; edit?: unknown } | null;
         if (request?.generation !== householdGeneration) return { state: 'conflict',
           message: 'The helper restarted or another household action came first. This edit was not sent.' };
+        const { creationId } = request;
+        requireValue(typeof creationId === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(creationId),
+          'The household form could not be identified. Reopen it before saving.', 'invalid_household');
         householdGeneration = crypto.randomUUID();
-        return editHousehold(request.edit);
+        return editHousehold(request.edit, creationId);
       },
       '/v1/saves/undo': undo
     };

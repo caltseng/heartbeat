@@ -126,7 +126,7 @@ const householdForm=household.querySelector('.app-household-form'),householdStat
 const householdEdit=household.querySelector('.app-household-edit'),memberList=household.querySelector('.app-household-members');
 const memberSearch=household.querySelector('.app-household-search'),memberResults=household.querySelector('.app-household-results');
 const peopleById=new Map(people.filter(person=>person.taggable).map(person=>[person.id,person]));
-let shownHousehold=null,householdFor=null,draftMembers=[],savingHousehold=false,householdFailed=false;
+let shownHousehold=null,householdFor=null,draftMembers=[],creationId=null,savingHousehold=false,householdFailed=false;
 const householdCancel=household.querySelector('.app-household-cancel');
 const memberName=id=>peopleById.get(id)?.name??'Someone not on this page';
 function householdText(value){
@@ -173,6 +173,7 @@ function drawMemberResults(){
 memberSearch.addEventListener('input',drawMemberResults);
 householdEdit.onclick=()=>{
  const person=peopleById.get(householdFor);if(!person)return;
+ creationId=crypto.randomUUID();
  householdForm.elements.name.value=shownHousehold?.name??'';householdForm.elements.notes.value=shownHousehold?.notes??'';
  draftMembers=shownHousehold?[...shownHousehold.members]:[person.id];memberSearch.value='';drawMembers();
  householdForm.hidden=false;householdView.hidden=true;householdEdit.hidden=true;householdStatus.textContent='';
@@ -198,7 +199,7 @@ householdForm.onsubmit=async event=>{
    const ready=await helperCall('/v1/households/check');
    if(typeof ready?.generation!=='string'||ready.spreadsheetId!==data.sheet.id||ready.selectedTab!==data.sheet.tab)
     throw Error('Heartbeat could not connect to this Sheet. No household edit was sent.');
-   result=await save(()=>helperCall('/v1/households/commit',{generation:ready.generation,edit:body}));
+   result=await save(()=>helperCall('/v1/households/commit',{generation:ready.generation,creationId,edit:body}));
   }else result=await helperCall('/v1/households',body);
   confirmed=result.state==='saved';
   if(householdFor!==person)return;

@@ -158,7 +158,8 @@ test('the side panel edits a household through the helper with read-back and Und
   assert.equal((await call('POST', '/v1/households', { kind: 'household-edit', householdId: null, name: '', notes: '', members: [] })).status, 400);
 });
 
-test('checking an interrupted household edit waits for an accepted write and rejects a late one', { timeout: 10_000 }, async t => {
+test('checking an interrupted household creation waits for the write, rejects a late request and makes retry safe',
+  { timeout: 10_000 }, async t => {
   let markStarted: () => void, finishWrite: () => void;
   const started = new Promise<void>(resolve => { markStarted = resolve; });
   const release = new Promise<void>(resolve => { finishWrite = resolve; });
@@ -169,13 +170,14 @@ test('checking an interrupted household edit waits for an accepted write and rej
   const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
   const check = '/v1/households/check', commit = '/v1/households/commit';
   const target = { spreadsheetId: ID, selectedTab: TAB };
+  const creationId = '22222222-2222-4222-8222-222222222222';
   const editRequest = { kind: 'household-edit', householdId: null, name: 'New Fixtures', notes: '', members: ['contact-c'] };
   assert.equal((await api(port, 'GET', check)).status, 403);
   const first = (await call('GET', check)).body.generation;
   assert.equal(typeof first, 'string');
-  const accepted = call('POST', commit, { generation: first, edit: editRequest });
+  const accepted = call('POST', commit, { generation: first, creationId, edit: editRequest });
   try {
-    await started.promise;
+    await started;
     const late = (await call('GET', check)).body.generation;
     const checkReceived = new Promise<void>(resolve => {
       sheet.helper.server.on('request', req => {
@@ -188,9 +190,20 @@ test('checking an interrupted household edit waits for an accepted write and rej
     finishWrite();
     assert.equal((await accepted).body.state, 'saved');
     assert.deepEqual(await checking, { status: 200, body: { checked: true } });
-    const delayed = await call('POST', commit, { generation: late, edit: editRequest });
+    const delayed = await call('POST', commit, { generation: late, creationId, edit: editRequest });
     assert.equal(delayed.body.state, 'conflict');
     assert.match(delayed.body.message, /not sent/);
+    // The browser never saw the first result and retries the same draft with a fresh generation.
+    const replay = async (edit: typeof editRequest) => {
+      const { generation } = (await call('GET', check)).body;
+      return (await call('POST', commit, { generation, creationId, edit })).body;
+    };
+    const recovered = await replay(editRequest);
+    assert.equal(recovered.state, 'saved');
+    assert.equal(recovered.household.id, `hh-${creationId}`);
+    const revised = await replay({ ...editRequest, name: 'New name' });
+    assert.equal(revised.state, 'conflict');
+    assert.equal(revised.household.id, recovered.household.id, 'show the saved row rather than adding another');
     assert.equal(sheet.writes.length, 1);
   } finally { finishWrite(); }
 });

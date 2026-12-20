@@ -102,6 +102,10 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   if (missing) return { kind: 'conflict', message: 'A chosen person is no longer in the Sheet.', current: current && plainHousehold(current) };
   const householdId = current?.id ?? newId;
   const desired: Household = { id: householdId, name: edit.name, notes: edit.notes, members: edit.members };
+  const priorCreation = edit.householdId === null ? households.get(householdId) : undefined;
+  if (priorCreation) return sameHousehold(priorCreation, desired) ? { kind: 'unchanged', household: desired } :
+    { kind: 'conflict', message: 'This household was already created. Review its current details before saving again.',
+      current: plainHousehold(priorCreation) };
   if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
   const cells: SavedCell[] = [];
   const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string, headerName: string,

@@ -1198,6 +1198,14 @@ async function captureHelper(output: string) {
         const warning=await wait('#workspace-save-warning');
         if(label.textContent!=='1 change not saved'||!warning.textContent.includes('Household save not confirmed'))
           throw Error('Household failure did not reach the save indicator');
+        window.fetch=(url,options)=>{
+          if(url==='/v1/households/commit')throw Error('An unconfirmed household save was sent again');
+          return originalFetch.call(window,url,options);
+        };
+        form.requestSubmit();
+        await until(()=>$('.app-household-status').textContent.includes('acknowledge the previous household save'),
+          'The retry blocked by an unconfirmed save');
+        window.fetch=originalFetch;
         form.querySelector('.app-household-cancel').click();
         if(label.textContent!=='1 change not saved')throw Error('Cancel cleared an unconfirmed save');
         next.remove();await load();

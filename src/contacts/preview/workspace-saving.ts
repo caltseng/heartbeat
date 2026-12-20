@@ -85,6 +85,9 @@ const householdLock=action=>{
 window.heartbeatSaving={
   changed:render,
   saveHousehold:send=>householdLock(async()=>{
+    render();
+    if(awaitingHouseholds.length||unconfirmedHouseholds.length)
+      throw Error('Check and acknowledge the previous household save before saving again.');
     const key=householdPrefix+crypto.randomUUID();
     try{localStorage.setItem(key,'sending');}
     catch{throw Error('Heartbeat could not track this household save. Nothing was sent.');}
