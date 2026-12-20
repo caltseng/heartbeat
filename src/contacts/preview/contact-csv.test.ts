@@ -1080,7 +1080,8 @@ test('offline dashboard renders contact evidence safely and executes its filters
     assert.equal(page.includes(note), false, 'the original Notes cell must not appear in a workspace page');
     assert.ok(page.includes("connect-src 'none'"));
   }
-  assert.ok(pages.sources.includes('Not included in this preview'));
+  const instagramCard = pages.sources.match(/id="source-instagram"[^]*?<\/article>/)?.[0] ?? '';
+  assert.match(instagramCard, /<strong>Missing<\/strong>/);
   assert.ok(pages.people.includes('No verified participant-number link'));
   assert.ok(pages.activity.includes('not exact native timestamps'));
   const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -1293,7 +1294,10 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   assert.ok(html.includes('Latest sent as returned: Unknown'));
   assert.ok(!html.includes('<script>fixture</script>'));
   assert.ok(html.includes('not message totals'));
-  assert.ok(html.includes('Not included in this preview'), 'Instagram is not relabeled as Messenger');
+  for (const family of ['instagram', 'messenger']) {
+    const card = html.match(new RegExp(`id="source-${family}"[^]*?</article>`))?.[0] ?? '';
+    assert.match(card, /<strong>Missing<\/strong>/, `Muse is not native ${family} evidence`);
+  }
   assert.throws(() => readMuseRecency(file, 'synthetic'), /Invalid bounded/);
   fixture.records[0].nativeEvidenceVerified = true;
   fs.writeFileSync(file, JSON.stringify(fixture));

@@ -22,7 +22,7 @@ Email names, addresses, dates and direct or multi-recipient activity; no photos.
 
 Captured dates, directions, names and phone numbers for direct and group texts; no message photos.
 
-1. On Android, open Google Messages > account menu > Device pairing; pair or sign in at messages.google.com/web in the approved browser panel.
+1. Open messages.google.com/web in the approved browser panel. If pairing is needed, use Google Messages > account menu > Device pairing on Android.
 2. Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.
 3. Save each metadata JSON batch in your private import folder; keep all batches and omit message bodies and attachments.
 4. Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --observations "<batch.json>" --output "<fresh-private-dir>"`; repeat `--observations` for additional batches.

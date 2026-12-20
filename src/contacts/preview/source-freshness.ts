@@ -148,10 +148,12 @@ function importSourceSection(sources: FreshnessSource[], builtAt: string, timeZo
 <p class="fresh-card-status"><strong>${status}</strong></p><p>${escape(gap)}</p>
 <ol class="import-steps">${guide.steps.map(step => `<li>${escape(step).replace(/`([^`]+)`/g, '<code>$1</code>')}</li>`).join('')}</ol>
 ${evidence.length ? `<details><summary>Technical details</summary>${evidence.map(source => {
-      const rows = source.retrievals ?? [source];
-      return `${source.retrievals ? `<small>${escape(source.label)}</small>` : ''}<ul class="lineage">${rows.map(row => `<li>${escape(row.label)}: ${row.retrievedAt ?
-        `${escape(formatInstant(row.retrievedAt, timeZone))} (${ageSpan(row.retrievedAt, builtAt)})` :
-        'retrieval date unknown'}</li>`).join('')}</ul>
+      const retrievalDate = (stamp: string | null) => stamp ?
+        `${escape(formatInstant(stamp, timeZone))} (${ageSpan(stamp, builtAt)})` : 'retrieval date unknown';
+      return `${source.retrievals ?
+        `<small>${escape(source.label)}</small><ul class="lineage">${source.retrievals.map(row =>
+          `<li>${escape(row.label)}: ${retrievalDate(row.retrievedAt)}</li>`).join('')}</ul>` :
+        `<small>${escape(source.label)}: ${retrievalDate(source.retrievedAt)}</small>`}
 <small>Coverage window: ${escape(source.coverage.start ? formatInstant(source.coverage.start, timeZone) : 'Unknown')} to ${escape(source.coverage.end ? formatInstant(source.coverage.end, timeZone) : 'Unknown')} (end exclusive)</small>
 <small>${escape(source.coverage.basis)}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, timeZone))}.` : ''}</small>`;
     }).join('')}</details>` : ''}</article>`;
