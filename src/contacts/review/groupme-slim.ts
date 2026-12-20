@@ -2,8 +2,11 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decodeJSON, manualOutputLocation, publish, requireValue, within, writeExclusive } from '../core/lib.ts';
-import { groupMeEntry, groupMeFolders, slimGroupMeFile } from '../sources/groupme-export.ts';
+import { CollectionError, decodeJSON, manualOutputLocation, publish, requireValue, within, writeExclusive } from '../core/lib.ts';
+import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT, slimGroupMeFile } from '../sources/groupme-export.ts';
+import { NativeShape } from '../sources/native-meta-profiles.ts';
+import { PROTECTED_META_ZIP_LIMITS } from '../sources/native-meta-zip.ts';
+import { readZipEntry, zipEntries } from '../sources/zip-reader.ts';
 
 const MAX_FILE = 256 * 1024 * 1024;
 const LEAVES = ['conversation.json', 'message.json', 'profile.json'];
@@ -83,21 +86,33 @@ function extractParts(parts: readonly string[], folder: string) {
   }
 }
 
-function slimFolder(source: string, target: string) {
-  const files = fs.readdirSync(source).flatMap(folder => LEAVES.map(leaf => `${folder}/${leaf}`))
+function selectedFiles(source: string) {
+  return fs.readdirSync(source).flatMap(folder => LEAVES.map(leaf => `${folder}/${leaf}`))
     .filter(name => groupMeEntry(name) && fs.existsSync(path.join(source, ...name.split('/')))).sort();
+}
+
+function slimFolder(source: string, target: string) {
+  const files = selectedFiles(source);
   requireValue(files.length > 0, 'No GroupMe export files were found.', 'groupme_unsupported_layout');
   const slimmed: [string, unknown][] = [];
   let droppedAvatarUrls = 0;
+  const names = new NativeShape();
   for (const name of files) {
     const file = path.join(source, ...name.split('/'));
     const stat = fs.lstatSync(file);
     requireValue(stat.isFile() && stat.size <= MAX_FILE, 'An export file is unsafe or too large.', 'groupme_unsupported_shape');
     const slim = slimGroupMeFile(name, decodeJSON(fs.readFileSync(file), 'GroupMe export file'),
-      count => { droppedAvatarUrls += count; });
-    fs.mkdirSync(path.join(target, path.dirname(name)), { recursive: true });
-    writeExclusive(path.join(target, ...name.split('/')), JSON.stringify(slim));
+      count => { droppedAvatarUrls += count; }, names);
     slimmed.push([name, slim]);
+  }
+  for (const entry of slimmed) {
+    const [name, slim] = entry;
+    if (names.normalizedNames && groupMeEntry(name)?.file === 'profile') {
+      // The protected run can recover the count from the pinned bytes without retaining rejected names.
+      entry[1] = { ...(slim as { id: string }), [SLIM_NAME_COUNT]: names.normalizedNames };
+    }
+    fs.mkdirSync(path.join(target, path.dirname(name)), { recursive: true });
+    writeExclusive(path.join(target, ...name.split('/')), JSON.stringify(entry[1]));
   }
   const check = groupMeFolders(null, Number.MAX_SAFE_INTEGER);
   let importCheck = 'ok';
@@ -116,7 +131,88 @@ function slimFolder(source: string, target: string) {
     directs: shards.filter(row => row.shard.marker === 'direct').length,
     messages: shards.reduce((sum, row) => sum + row.shard.messages.length, 0),
     countedMessages: shards.reduce((sum, row) => sum + row.shard.messages.filter(item => item.kind === 'message').length, 0),
-    mutedExcluded: importCheck === 'ok' ? check.excluded() : null, droppedAvatarUrls, ownerKnown: check.selfKnown(), archive };
+    mutedExcluded: importCheck === 'ok' ? check.excluded() : null, droppedAvatarUrls, normalizedNames: names.normalizedNames,
+    ownerKnown: check.selfKnown(), archive };
+}
+
+function groupMeSources(inputs: readonly string[]) {
+  requireValue(inputs.length > 0, 'Pass one extracted folder or the downloaded ZIP parts.', 'groupme_unsupported_layout');
+  return inputs.map(input => {
+    const source = path.resolve(input);
+    manualOutputLocation(fs.statSync(source).isDirectory() ? source : path.dirname(source), 'private');
+    return source;
+  });
+}
+
+function assertZipParts(sources: readonly string[]) {
+  requireValue(sources.every(source => /\.zip$/i.test(source) && fs.lstatSync(source).isFile()),
+    'Pass one extracted folder or the downloaded ZIP parts.', 'groupme_unsupported_layout');
+}
+
+export async function checkGroupMeExport(inputs: readonly string[]) {
+  const sources = groupMeSources(inputs), shape = new NativeShape(true), seen = new Set<string>();
+  const folders = groupMeFolders(null, PROTECTED_META_ZIP_LIMITS.records, false, shape);
+  let recordLimitReached = false;
+  const accept = (name: string, bytes: Buffer) => {
+    let value: unknown;
+    try { value = decodeJSON(bytes, 'GroupMe export file'); }
+    catch (error) {
+      if (!(error instanceof CollectionError)) throw error;
+      shape.check(false, groupMeEntry(name)!.file, error.code);
+      return;
+    }
+    try { folders.add(name, value); }
+    catch (error) {
+      if (!(error instanceof CollectionError) || error.code !== 'native_meta_record_limit') throw error;
+      shape.check(false, 'archive', error.code);
+      recordLimitReached = true;
+    }
+  };
+  if (sources.length === 1 && fs.statSync(sources[0]).isDirectory()) {
+    for (const name of selectedFiles(sources[0])) {
+      if (recordLimitReached) break;
+      seen.add(name);
+      const file = path.join(sources[0], ...name.split('/')), stat = fs.lstatSync(file);
+      if (stat.isFile() && stat.size <= MAX_FILE && fs.realpathSync(file) === file) accept(name, fs.readFileSync(file));
+      else shape.check(false, groupMeEntry(name)!.file, 'groupme_unsupported_shape');
+    }
+  } else {
+    assertZipParts(sources);
+    let expanded = 0;
+    for (const source of sources) {
+      if (recordLimitReached) break;
+      const fd = fs.openSync(source, 'r');
+      try {
+        const entries = [...zipEntries(fd, fs.fstatSync(fd).size, PROTECTED_META_ZIP_LIMITS.entries, 12)];
+        for (const entry of entries) {
+          if (recordLimitReached) break;
+          const selected = groupMeEntry(entry.name);
+          if (!selected) continue;
+          shape.check(!seen.has(entry.name), selected.file, 'groupme_part_overlap');
+          seen.add(entry.name);
+          expanded += entry.expanded;
+          if (expanded > PROTECTED_META_ZIP_LIMITS.expanded) {
+            shape.check(false, 'archive', 'native_meta_expansion_limit');
+            recordLimitReached = true;
+            break;
+          }
+          if (entry.expanded > MAX_FILE) shape.check(false, selected.file, 'groupme_unsupported_shape');
+          else {
+            try { accept(entry.name, await readZipEntry(fd, entry)); }
+            catch (error) {
+              if (!(error instanceof CollectionError)) throw error;
+              shape.check(false, selected.file, error.code);
+            }
+          }
+        }
+      } catch (error) {
+        if (!(error instanceof CollectionError)) throw error;
+        shape.check(false, 'archive', error.code);
+      } finally { fs.closeSync(fd); }
+    }
+  }
+  shape.check(seen.size > 0, 'archive', 'groupme_unsupported_layout');
+  return { report: shape.report('groupme'), exitCode: shape.blocking ? 2 : 0 };
 }
 
 // Writes metadata-only copies of a GroupMe export into a fresh private folder from either its downloaded ZIP parts
@@ -125,16 +221,14 @@ function slimFolder(source: string, target: string) {
 export function slimGroupMeExport(inputs: readonly string[], output: string) {
   const target = manualOutputLocation(path.resolve(output), 'private');
   requireValue(inputs.length > 0 && fs.readdirSync(target).length === 0, 'Choose a fresh, empty output folder.', 'unsafe_output');
-  const sources = inputs.map(input => path.resolve(input));
+  const sources = groupMeSources(inputs);
   for (const source of sources) {
-    manualOutputLocation(fs.statSync(source).isDirectory() ? source : path.dirname(source), 'private');
     requireValue(!within(source, target) && !within(target, source), 'The output must be outside every input.', 'unsafe_output');
   }
   let result: ReturnType<typeof slimFolder>, parts: { sha256: string; bytes: number }[] = [];
   if (sources.length === 1 && fs.statSync(sources[0]).isDirectory()) result = slimFolder(sources[0], target);
   else {
-    requireValue(sources.every(source => /\.zip$/i.test(source) && fs.lstatSync(source).isFile()),
-      'Pass one extracted folder or the downloaded ZIP parts.', 'groupme_unsupported_layout');
+    assertZipParts(sources);
     parts = sources.map(source => ({ sha256: digest(source), bytes: fs.statSync(source).size }));
     // An interrupted earlier run can leave an extraction behind; clear it before writing another.
     for (const name of fs.readdirSync(path.dirname(target))) {

@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { REPO_ROOT as root } from '../src/contacts/core/lib.ts';
+import { IMPORT_GUIDE, IMPORT_INTRO } from '../src/contacts/preview/import-guide.ts';
 
 const read = (file: string): string => fs.readFileSync(path.join(root, file), 'utf8');
 const wordCount = (file: string): number => read(file).match(/\S+/g)?.length ?? 0;
+
+test('the import guide mirrors the source cards in order', () => {
+  const sections = IMPORT_GUIDE.map(({ name, contribution, steps }) =>
+    `## ${name}\n\n${contribution}\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`);
+  assert.equal(read('docs/import-data.md').replace(/\r\n/g, '\n').trimEnd(),
+    ['# Import data', IMPORT_INTRO, ...sections].join('\n\n'));
+});
 
 test('documents stay within their word budgets', () => {
   const docs = markdownFiles(path.join(root, 'docs')).map(file => path.relative(root, file));

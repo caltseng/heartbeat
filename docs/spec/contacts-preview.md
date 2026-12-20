@@ -38,9 +38,9 @@ stay separate even in combined sources; coverage stays partial/unknown.
 Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
-**About this data** follows the main content, alongside the oldest dated
-save, **Data sources** link and **Last updated** date. Source cards show
-separate zoned retrievals and coverage; requested periods prove neither.
+**About this data** follows the main content. [Data sources](../import-data.md)
+shows the latest saved date; expand **Technical details** for separate saves
+and coverage. Requested periods prove neither retrieval nor completeness.
 CSV export time defaults unknown; invalid instants fail.
 
 **People** filters by source and tag, sorts by recency or name and omits
@@ -68,10 +68,7 @@ generated reviews, omitting empty Messages bindings. Originals stay intact.
 
 ## Explicit Sheet dashboard refresh
 
-```powershell
-npm run contacts:refresh -- --request "<approved-private-refresh.json>" --output "<fresh-existing-external-directory>"
-```
-
+Follow the [Sheet steps](../import-data.md#google-sheet).
 Approval covers account, Sheet, cells, budget and output. `gwscli` must already
 be signed in. Read schema/values only: no setup, writes, automatic retries,
 fallback or printed native output. Drift or saturation fails; narrow ranges
@@ -147,10 +144,10 @@ The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 | --- | --- | --- | --- |
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands use gutter labels or a numbered fallback legend. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. **Data as of** shows snapshot dates and ages. Viewer time affects only the notice. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover, focus, tap, keyboard or search fits the member ring and draws group-to-member connectors. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
+| CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility; line toggles don't change nodes. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. Solid direct, dashed unlinked, dotted group; membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Group focus dims unrelated marks, hides unrelated spokes, and mutes direct strokes to members without emphasizing their arrows. |
-| CP-06 | [Pan][before-pan], [choices][before-filters] | Fit every eligible mark onscreen, including narrow views. Preserve pointer/touch/keyboard navigation. Keep selection/camera on unchanged layouts; refit only changed geometry or on request. Preserve compatible browser choices. | **Implemented** for [tested inputs][map-tests] and [saved choices][filters]. Retain [offline/hash-CSP][identity]. |
+| CP-06 | [Pan][before-pan], [choices][before-filters] | Fit every eligible mark onscreen on request, including narrow views. Preserve pointer/touch/keyboard navigation. In-place edits and the older-contacts toggle leave zoom and pan alone, even when a ring disappears. If the selected person is removed, clear the inspector without moving the chart. Search and source filters can fit their changed results. | **Implemented** for [tested inputs][map-tests] and [saved choices][filters]. Retain [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |

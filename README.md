@@ -17,9 +17,8 @@ hosting, sending, background sync or scheduler activation.
   only what was captured; it is never complete history.
 - **Offline workspace.** `contacts:csv` (saved files) or `contacts:refresh`
   (one approved Sheet read) writes linked pages: `dashboard.html`,
-  People, Activity and Data sources. Headers show
-  each source's last retrieval. Rebuild to see changes
-  ([preview](docs/spec/contacts-preview.md)).
+  People, Activity and Data sources. See the [import guide](docs/import-data.md)
+  for each source's refresh steps.
 
 ![Reach out cards and Connections graph with fictional contacts](docs/assets/screenshots/dashboard-connections.png)
 

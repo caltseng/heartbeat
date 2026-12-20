@@ -7,7 +7,7 @@ import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
-import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
+import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
@@ -19,7 +19,7 @@ import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '.
 import type { FriendshipTagRelationship } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, wordmarkBase64 } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
-import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, SOURCE_FAMILIES, displayZone, formatDay, formatInstant, freshnessCards, freshnessSummary } from './source-freshness.ts';
+import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, freshnessSummary, importSourceSection } from './source-freshness.ts';
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
@@ -66,7 +66,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   suggestions: { evidence: string; people: string[] }[];
   muse?: MuseRecency[];
   // Protected native export inputs; their chats reach pages through `graph`, these only label provenance.
-  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'records' | 'gaps'>[];
+  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'records' | 'gaps' | 'retrievedAt' | 'builtAt'>[];
   sources?: FreshnessSource[];
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
@@ -141,7 +141,7 @@ ${triage ? '' : navigation}<span class="badge">${storeBacked ?
 ${triage ? navigation : ''}
 <details class="panel about-data"><summary>About this data</summary>${about}</details>
 ${sourceStatus}
-<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, displayZone(timeZone)))}</time></p></main>
+${page === 'sources' ? '' : `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, displayZone(timeZone)))}</time></p>`}</main>
 ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>`;
 }
 
@@ -149,7 +149,7 @@ ${data}${all.map(script => `<script>${script}</script>`).join('')}</body></html>
 function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'people' | 'activity' | 'sources', string> {
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], timeZone = null, selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
-    sources = dashboardSources({ snapshot, observations, muse, photoRounds: [], gmail, googlePhotos }) } = options;
+    sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
   let { coverage } = options;
   const graph = options.graph ?? contactSnapshotGraph(options);
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
@@ -163,8 +163,9 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
   const activityData = activityRows(graph, directIndex.activityContactsByChat, zone, observations);
   const threads = [...new Set([...(observations?.messages.map(m => m.threadUiId) ?? []),
     ...(observations?.groupThreads?.map(row => row.threadUiId) ?? [])])];
-  const days: string[] = [];
-  // Windowless incremental captures have no requested calendar window, so no timeline days are implied.
+  const observedDays = (observations?.messages ?? []).flatMap(message =>
+    message.requestedWindowMembership === 'observed-date' && message.inferredLocalDate ? [message.inferredLocalDate] : []);
+  let days: string[] = [];
   const windowless = !observations || observations.period.start === observations.period.end;
   if (!windowless) {
     const dayAt = (value: string) => localDate(value, observations.period.timeZone);
@@ -176,6 +177,7 @@ function renderWorkspace(options: DashboardOptions): Record<'dashboard' | 'peopl
     }
   }
   const range = days.length ? `${formatDay(days[0])} to ${formatDay(days.at(-1))}` : null;
+  days = [...new Set([...days, ...observedDays])].sort();
 
   // Connections: the interactive graph is the page's hero; friendship-tag triage lives only on its standalone page.
   const tagLink = snapshot.sheet ? `<section class="panel" id="friendship-tags"><h2>Friendship tags</h2>
@@ -234,7 +236,7 @@ ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? 
     about: `<p>Last contact shows the latest saved one-to-one activity linked to that person, not group activity. A missing date doesn't mean you haven't talked.
 Households come from saved links, not shared names or addresses.</p>
 ${observations ? `<p>${linkedTexts ?
-    'One-to-one text conversations are linked by an exact saved-number match or a link you confirmed; otherwise they stay unattributed.' :
+    'One-to-one text conversations link by exact saved number, a link you confirmed, or your enabled same-name rule; otherwise they stay unattributed to saved contacts.' :
     'No verified participant-number link was captured for one-to-one text conversations.'}
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
@@ -264,7 +266,7 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
 <p>${ownerZone ? `Times use ${escape(zone)}.` : 'Times use UTC because no local time zone was saved.'} When only a calendar day was saved, no time is shown. Some sources only provide the latest activity in a conversation.</p>
 <h3>Google Messages capture</h3>
 <section class="cards three" aria-label="Capture overview">
-<div class="card"><div class="label">In the date range</div><div id="inside-count" class="metric">—</div><small>Messages whose inferred calendar day falls wholly inside ${range ? escape(range) : 'the selected range'}.</small></div>
+<div class="card"><div class="label">Dated messages</div><div id="inside-count" class="metric">—</div><small>Messages with an explicit displayed calendar day, or an inferred day wholly inside the requested range.</small></div>
 <div class="card"><div class="label">On the range edge</div><div id="boundary-count" class="metric">—</div><small>The inferred day overlaps the start or end of the range, so it is not confirmed inside.</small></div>
 <div class="card"><div class="label">Can't place in the date range</div><div id="unknown-count" class="metric">—</div><small>${observations ?
   'Captured messages without a usable day or date range.' :
@@ -273,8 +275,8 @@ ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNod
   `Captured as of ${escape(formatInstant(observations.period.asOf, zone))}; no selected date range` :
   escape(range)}</small></div>
 <label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${conversations}</select></label></div>
-<div id="timeline" class="timeline" aria-label="Daily date-inferred observed message counts"></div>
-<p id="empty-chart" class="notice">No whole-day in-window observations in this selection. This is not proof of zero activity.</p>
+<div id="timeline" class="timeline" aria-label="Daily observed message counts"></div>
+<p id="empty-chart" class="notice">No usable calendar days in this selection. This is not proof of zero activity.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Outgoing UI flags</small></div><div><strong id="incoming-count">—</strong><small>Incoming UI flags</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
 <p id="observation-count" class="muted"></p><p>Google Messages dates are inferred calendar days, not exact native timestamps. Direction labels don't confirm sending or identify a person. Empty bars mean none observed, not a known total.</p></section>
 ${museEvidence.length ? `<details><summary>Messenger and Instagram chat recency reported by Muse</summary>
@@ -282,41 +284,26 @@ ${museEvidence.length ? `<details><summary>Messenger and Instagram chat recency 
 ${museEvidence.join('')}</details>` : ''}
 ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul></details>` : ''}` });
 
-  const absent = Object.entries(SOURCE_FAMILIES).flatMap(([family, display]) =>
-    'optional' in display && !sources.some(source => source.family === family) ?
-      ['detailLabel' in display ? display.detailLabel : display.label] : []);
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const sourcesPage = shell({ page: 'sources', title: 'Data sources', style: '', scripts: [],
     data: `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     about: `<p>Retrieval means when the data was collected, not when this page was built or when the latest message was sent.
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
-    body: `<div class="page-title"><h1>Data sources</h1>
-<p>When each source was collected and what it covers.</p></div>
+    body: `<div class="page-title"><h1>Data sources</h1></div>
+${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
 ${sheetReviewReceipt.needsAttention.length ? `<p>These links were not carried forward because their evidence changed.</p>
 <ul>${sheetReviewReceipt.needsAttention.map(item => `<li>${item.kind}: ${escape(item.label)}</li>`).join('')}</ul>` : ''}</section>` : ''}
-<section class="panel" id="data-sources"><h2>Freshness by source</h2>
-<div class="fresh-grid">${freshnessCards(sources, snapshot.importedAt, zone, csvNote)}</div>
-${absent.length ? `<p class="not-included"><strong>Not included in this build:</strong> ${escape(absent.join(', '))}. There is no data from these sources here.</p>` : ''}
-</section>
-<section class="panel" id="source-contributions"><h2>What each source contributed</h2>
-<div class="source-row"><div>${snapshot.sheet ? 'Selected Sheet' : 'Google Contacts'}<small>Snapshot identities; no incremental sync</small></div><span class="source-state">${snapshot.sheet ? 'Offline Sheet snapshot' : snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'CSV snapshot' : 'People snapshot'}</span></div>
-<div class="source-row"><div>Google Messages<small>${threads.length} captured conversations; incomplete history</small></div><span class="source-state">${observations ? 'Partial metadata' : 'Not provided'}</span></div>
-${(['messenger', 'instagram'] as const).map(source => {
-  const found = muse.find(snapshot => snapshot.source === source);
-  return `<div class="source-row"><div>${source === 'messenger' ? 'Facebook Messenger' : 'Instagram DMs'}<small>Via the existing Muse canvas; incomplete coverage</small></div><span class="source-state">${found?.records.length ? `${found.records.length} chat recency results` : found ? 'No records returned; coverage unknown' : 'Not included in this preview'}</span></div>`;
-}).join('')}
-${nativeMeta.map(source => `<div class="source-row"><div>${NATIVE_EXPORT_LABELS[source.source]}<small>Protected run over a saved export; metadata only, incomplete coverage</small></div><span class="source-state">${source.records.length} chats</span></div>`).join('')}</section>
-<section class="panel" id="naming-coverage"><h2>Naming coverage</h2>
+<details class="panel" id="naming-coverage"><summary>Technical details: naming coverage</summary>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,
 ${row.rawAddress} raw-address people, ${row.unknown} unknown-name people;
 ${row.unmatchedEmail} unmatched emails, ${row.unmatchedPhone} unmatched phones, ${row.pendingCandidates} pending candidates</p>`).join('')}
 <p>Unmatched: ${coverage.unmatchedEmail} email identities, ${coverage.unmatchedPhone} phone identities.
 ${coverage.pendingCandidates} pending contact candidates.</p>
 <p id="candidate-links">Review <a href="candidate-links.json">candidate-links.json</a> locally. No links are applied automatically.
-Confirm selected numbers with contacts:people-links, then rebuild with the confirmed people-links file.</p></section>` });
+Confirm selected numbers with contacts:people-links, then rebuild with the confirmed people-links file.</p></details>` });
   return { dashboard, people, activity, sources: sourcesPage };
 }
 
