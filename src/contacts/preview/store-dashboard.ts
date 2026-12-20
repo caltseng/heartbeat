@@ -79,7 +79,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const rows = lineages.get(person.id) ?? [];
     const sample = rows.filter(row => row.medianGap !== null)
       .sort((a, b) => b.days - a.days || dayOrder(a, b) || a.importId.localeCompare(b.importId))[0];
-    const member: ReachOutMember = { id: person.id, name: name(person), connectionId: connectionsByContact.get(dashboardChartKey(person.id)),
+    const connectionId = connectionsByContact.get(dashboardChartKey(person.id));
+    const member: ReachOutMember = { id: person.id, name: name(person),
+      ...(connectionId && { connectionId, connectionActions: true as const }),
       methods: contactMethods(addresses(personMethods.get(person.id))),
       tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
       filters: [{ tag: chartTag('', dashboardChartKey(person.id)) }],

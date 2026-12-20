@@ -111,8 +111,9 @@ interface PageShell {
   pins?: string[];
   data?: string;
   storeBacked?: boolean;
-  // Only triage.html may connect, and only to the fixed loopback Sheet helper; every other page keeps connect-src 'none'.
-  connect?: typeof TRIAGE_SYNC_ORIGIN;
+  // Only triage.html may connect: to the fixed loopback Sheet helper, or to its own origin when that helper serves it.
+  // Every other page keeps connect-src 'none'.
+  connect?: string;
 }
 
 function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, pins = [], data = '', storeBacked = false,
@@ -194,13 +195,13 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(reviewIds.length);
-  const reviewLink = reviewIds.length ? `<p><a id="link-person" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Same person as</a></p>` : '';
+  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const businessData = sheetBusinessData(business, graph);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex: { ...directIndex, nodesByContact: chartIndex.nodesByContact }, business });
+    directIndex, chartIndex, business });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedActivity = Object.fromEntries(snapshot.contacts.flatMap(contact => {
     const activity = activityByContact.get(contact.id);
@@ -245,7 +246,8 @@ ${observations ? `<p>${linkedTexts ?
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
 ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
-    triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor })}
+    triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
+    addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
@@ -337,7 +339,7 @@ function renderTriagePage(options: TriageOptions): string {
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
-    business });
+    business, addressNames: graph.addressNames });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';
@@ -345,7 +347,7 @@ function renderTriagePage(options: TriageOptions): string {
     timeZone: options.timeZone ?? graph.timeZone,
     about: '<p>These contacts come from the saved Sheet. Browser drafts change the Sheet only through the optional local Sheet helper.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}\n@media(max-width:900px){main{padding:18px}}`,
-    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: TRIAGE_SYNC_ORIGIN,
+    body: linkPeopleNotice(options.linkPeopleCount ?? 0) + panel + transfer, connect: `'self' ${TRIAGE_SYNC_ORIGIN}`,
     data: sheetBusinessData(business),
     scripts: [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, ...(transfer ? [DECISION_TRANSFER_SCRIPT] : [])] });
 }

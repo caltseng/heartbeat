@@ -12,11 +12,12 @@ import { isReachOutDay, reachOutAge } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 import { chartTag } from '../model/decision-keys.ts';
+import { contactName } from './contact-name.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, { triageActivityByContact, connectionsByContact, photoFor }: {
+  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames }: {
     triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>;
-    photoFor?: (key: string) => string | undefined
+    photoFor?: (key: string) => string | undefined; addressNames?: ReadonlyMap<string, string>
   } = {}): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
@@ -33,14 +34,15 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}` :
       shared?.group ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}` :
       'No linked dated activity in this snapshot.';
-    const named = displayNaming(contact.displayName) === 'named' && contact.displayName !== contact.id &&
-      contact.displayName !== contact.personId;
-    const name = contact.displayName ?? contact.addresses[0]?.value ?? (contact.sheet ? contact.id : 'Unnamed contact');
+    const resolved = contactName(contact, addressNames);
+    const named = !resolved.nameMissing && displayNaming(resolved.name) === 'named' && resolved.name !== contact.id &&
+      resolved.name !== contact.personId;
+    const name = resolved.name ?? contact.addresses[0]?.value ?? (contact.sheet ? contact.id : 'Unnamed contact');
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const sources = [...new Set([directory, ...nodes.flatMap(node => node.platformLabels),
       ...activities.map(row => PLATFORMS[row.platform])])];
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
-    return { contact, index, named, name, latest, activityDetail, sources, household,
+    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
       photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [] };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
@@ -60,7 +62,7 @@ ${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.ta
 <p id="person-business-status" role="status" hidden>Saved business choices could not be read. The directory is unavailable.</p>
 <ul class="contact-list">${rows.map(row => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
 <button type="button" class="contact-select" data-index="${row.index}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}><span class="avatar" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
-<span class="contact-copy"><strong>${escape(row.name)}</strong><small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
+<span class="contact-copy"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}<small class="contact-methods">${escape(row.contact.addresses.map(a => a.value).join(' · ') || 'No saved phone or email')}</small>
 <small>${row.latest ? `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
     formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(reachOutAge(row.latest.day, today))}</time> · ${PLATFORMS[row.latest.platform]}` : 'No saved contact date'}</small>
 <span class="contact-chips">${row.sources.map(label => `<span data-contact-source="${escape(label)}">${escape(label)}</span>`).join('')}
