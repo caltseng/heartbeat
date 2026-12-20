@@ -161,8 +161,10 @@ Person details show one portrait, source badges, saved friendship tags and the
 latest dated direct contact, or shared-chat activity if no dated direct contact
 exists. Chats show relative dates, newest first, with undated chats at the end.
 Group membership without member-date evidence does not date a person's chat.
-Group members get **Back to group** only when opened from a group. Date
-limitations are in the collapsed **About this data** disclosure.
+Group members get **Back to group** only when opened from a group. Without a
+saved time zone, known timestamps still show their UTC calendar day in details,
+without changing recency rings. Date limitations are in the collapsed
+**About this data** disclosure.
 Contact methods and reach-out actions use exact saved identities. The header
 appears before the chat list; selecting again cancels the previous detail fill.
 Both pickers match parts of names, sources, emails and phone numbers, ignoring

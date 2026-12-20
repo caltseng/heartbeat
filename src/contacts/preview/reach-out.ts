@@ -112,7 +112,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   reachOutRecord?: { value: unknown }; directIndex?: ReturnType<typeof indexDirectContacts>;
   business?: SheetBusinessChoices;
 }): ReachOutData {
-  const { chats, contactsByChat, nodesByContact, phones } = directIndex ?? indexDirectContacts(snapshot, graph, observations);
+  const { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact } =
+    directIndex ?? indexDirectContacts(snapshot, graph, observations);
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
   for (const message of observations?.messages ?? []) {
     const chatId = graph.textThreadChats?.get(message.threadUiId), contact = contactsByChat.get(chatId);
@@ -132,6 +133,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(emailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const connection = nodes.length === 1 && nodes[0];
+    const activityNodes = activityNodesByContact.get(contact.sourceKey) ?? [];
+    const panelConnection = activityNodes.length === 1 && activityNodes[0];
     const photo = graph.contactPhotos?.get(contact.sourceKey) ??
       (connection && connection.sheetContactKey === contact.sourceKey ? connection.photo : null);
     const householdId = contact.sheet?.householdId ?? null;
@@ -168,9 +171,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     });
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       exclusionId: contact.sheet ? contact.id : contact.personId,
-      ...(connection && (connection.sheetContactKey === contact.sourceKey ||
-        !connection.sheetContactKey && connection.chats.length > 0 &&
-          connection.chats.every(chatId => contactsByChat.get(chatId) === contact)) && { connectionId: connection.id }),
+      ...(panelConnection && (panelConnection.sheetContactKey === contact.sourceKey ||
+        !panelConnection.sheetContactKey && panelConnection.chats.length > 0 &&
+          panelConnection.chats.every(chatId => activityContactsByChat.get(chatId) === contact)) && { connectionId: panelConnection.id }),
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),

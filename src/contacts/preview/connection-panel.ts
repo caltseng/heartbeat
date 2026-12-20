@@ -190,7 +190,7 @@ const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||
 function indexHistory(n){
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,day:(!date.dayOnly&&!model.timeZone)||(chat.memberDatesUnknown&&!n.groupChat)?null:date.day};})
+return {...date,chat,day:chat.memberDatesUnknown&&!n.groupChat?null:date.day};})
 .sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank);
 personHistory.set(n,rows);}
 function historyFor(n){
@@ -255,7 +255,8 @@ summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.
 'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')';
 if(changed){lastPerson=active;about.open=false;}
 const dataNote=document.getElementById('connection-data-note');
-dataNote.textContent='Dates come from saved activity. '+(history.some(row=>row.chat.memberDatesUnknown)&&!n.groupChat?
+dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
+'Dates use UTC when no local time zone was saved. ':'Dates come from saved activity. ')+(history.some(row=>row.chat.memberDatesUnknown)&&!n.groupChat?
 'A saved group roster does not tell us who was there on earlier dates.':'Group activity does not count as direct contact.');
 detail.hidden=false;empty.hidden=true;
 const actions=document.getElementById('connection-reach-actions');
@@ -512,7 +513,8 @@ try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
 if(id){while(absorbed.has(id))id=absorbed.get(id);
-search.value='';if(focusConnection(id))name.focus();}};
+const filtered=!!search.value.trim();search.value='';if(filtered)filter();
+if(focusConnection(id))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
 document.addEventListener('click',event=>{
 if(event.defaultPrevented||event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
