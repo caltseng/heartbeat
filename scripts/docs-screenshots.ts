@@ -291,9 +291,9 @@ async function checkReviewControls(browser: Browser, sessionId: string) {
   await read(`${confirm}.focus()`);
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-  if (!await read(`document.activeElement===${confirm}.parentElement.querySelector('[data-reject]')&&
+  if (!await read(`document.activeElement===${confirm}.closest('.link-row').querySelector('[data-none]')&&
     getComputedStyle(document.activeElement).outlineWidth==='2px'`))
-    throw new Error('Review keyboard tab did not reach the rejection control with a visible focus ring');
+    throw new Error('Review keyboard tab did not reach None of these with a visible focus ring');
   await send('DOM.enable');
   await send('CSS.enable');
   const { root } = await send('DOM.getDocument');
@@ -842,9 +842,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       document.getElementById('link-export').click();
       if(!document.getElementById('link-status').textContent.includes('1 hidden draft was left out.'))throw Error("Missing export disclosure");
       window.scrollTo(0,0);` },
-    { page: review, name: 'review-not-the-same', script: choose + 'row.querySelector("[data-reject]").click();' +
+    { page: review, name: 'review-none-of-these', script: choose + 'row.querySelector("[data-none]").click();' +
       'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +
-      'throw Error("The separated pair should be shown without another search");' },
+      'throw Error("The no-match decision should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
       click('#link-skipped summary') + 'window.scrollTo(0,0);' },
     { page: reviewNamesakes, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +

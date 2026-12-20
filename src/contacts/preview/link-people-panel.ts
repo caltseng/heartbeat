@@ -9,12 +9,14 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person has' : 'people have'} dated activity but no Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
+  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
-function linkPeoplePanel(data: LinkPeopleData) {
+function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string) {
+  const sheetUrl = /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) ?
+    `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null;
   return {
-    about: `<p>People with recent one-to-one activity come first. A similar name or shared group chat can suggest a contact, but neither proves that two names belong to one person.</p>
+    about: `<p>People with recent one-to-one activity come first. Shared group chats can add context, but they never suggest a match on their own.</p>
 <p>Export reviewed links to a private folder and rebuild with the same saved inputs. Replace any previous link file with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. The live Sheet is never changed by this page.</p>`,
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
@@ -34,7 +36,7 @@ function linkPeoplePanel(data: LinkPeopleData) {
 <div id="link-rows" class="link-rows" aria-busy="true"><div class="panel link-loading" aria-hidden="true"><span></span><span></span></div></div>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
 </div>`,
-    data: `<script id="link-people-data" type="application/json">${jsonForHtml(data)}</script>`,
+    data: `<script id="link-people-data" type="application/json">${jsonForHtml({ ...data, sheetUrl })}</script>`,
     scripts: [LINK_PEOPLE_SCRIPT]
   };
 }
@@ -52,6 +54,8 @@ const LINK_PEOPLE_STYLE = `
 .link-disclosure>summary:hover,.link-disclosure>summary:active{background:var(--sunken)}
 .link-rows{display:grid;gap:var(--space-grid)}.link-rows>.link-row{margin:0}
 .link-row:target,.link-row:focus{outline:2px solid var(--accent);outline-offset:2px}
+.link-question{font-size:var(--text-heading);margin:0}
+.link-context{margin:var(--space-1) 0 var(--space-3)}
 .link-comparison,.link-loading{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid);align-items:start}
 .link-side,.link-loading>span{background:var(--sunken);border-radius:var(--radius-input);padding:var(--space-3);min-width:0}
 .link-side .ui-label{display:block;font-weight:700;margin-bottom:var(--space-2)}
@@ -88,6 +92,7 @@ const undo=document.getElementById('link-undo'),download=document.getElementById
 const bulk=document.getElementById('link-confirm-exact'),undoBulk=document.getElementById('link-undo-all');
 const skippedPanel=document.getElementById('link-skipped'),skippedList=document.getElementById('link-skipped-list');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
+const suggestionLimit=3,searchLimit=10;
 const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const nameKey=name=>name.toLocaleLowerCase(),nameCounts=new Map();
@@ -110,8 +115,11 @@ let activeSearch=null;
 const preferences=window.heartbeatChartPreferences;
 const business=(edits,item)=>!edits||preferences.businessState(edits,item.businessTag,null).active;
 function readChoices(){try{return preferences.read();}catch{return null;}}
-const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
-const exportable=edits=>decisions.filter(d=>eligible(edits,d));
+const dismissal=d=>d?.kind==='none';
+const linkDrafts=entries=>entries.filter(d=>!dismissal(d));
+const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&
+  (dismissal(d)||!business(edits,data.contacts[contactByKey.get(d.contact)]));
+const exportable=edits=>decisions.filter(d=>!dismissal(d)&&eligible(edits,d));
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
 const exactBatch=(edits,pending=stored)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
@@ -151,11 +159,17 @@ function valid(next){
   const pending=[];
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
+    if(dismissal(d)){
+      if(!row||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>suggestionLimit+searchLimit||
+        d.count>pending.length||pending.slice(pending.length-d.count).some(r=>r.person!==d.person||r.kind!=='rejected')||
+        pending.some(r=>r.person===d.person&&(dismissal(r)||r.kind==='confirmed')))return false;
+      pending.push(d);continue;
+    }
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
       (row.inferredTarget!==undefined&&row.inferredTarget!==i)||
       (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
-        (r.kind==='confirmed'||r.contact===d.contact))||
+        (dismissal(r)||r.kind==='confirmed'||r.contact===d.contact))||
       (d.kind==='confirmed'&&(row.confirmedMatch||detailsFor(row,i,pending).blocked)))return false;
     pending.push(d);
   }
@@ -179,7 +193,7 @@ function load(edits){
     }
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
-    const count=stored.length;
+    const count=stored.reduce((total,d)=>total+(dismissal(d)?1-d.count:1),0);
     status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
@@ -231,12 +245,11 @@ function option(row,i){
     'Link draft saved for '+row.label+'.',row.id),true);
   confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Same person: '+row.label+' and '+contact.name+' ('+contact.id+')');
+  if(!row.confirmedMatch){actions.append(confirm);item.append(actions);return item;}
   const reject=button('Not the same',()=>append([{person:row.key,contact:contact.key,kind:'rejected'}],
     'Separation draft saved. Export and rebuild to apply.',row.id));
   reject.dataset.reject=contact.id;reject.disabled=!canSave;
-  reject.setAttribute('aria-label',row.confirmedMatch?'Not the same: separate the names linked to '+contact.name:
-    'Not the same: '+row.label+' and '+contact.name+' ('+contact.id+')');
-  if(!row.confirmedMatch)actions.append(confirm);
+  reject.setAttribute('aria-label','Not the same: separate the names linked to '+contact.name);
   actions.append(reject);item.append(actions);return item;
 }
 function lastDecisionKey(){
@@ -262,14 +275,15 @@ function render(edits=readChoices()){
   activeSearch=null;
   const working=workingRows(edits).filter(inScope);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
+  const dismissed=new Set(decisions.filter(dismissal).map(d=>d.person));
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
   const last=stored.at(-1),latest=latestBatch(stored);
   const bulkReady=latest!==undefined&&canUndoBatch(latest,edits);
   const lastReady=last&&(last.batch===undefined?decisions.includes(last)&&eligible(edits,last):bulkReady);
-  undo.disabled=!lastSkipped(edits)&&(!canUndo()||!lastReady);
+  undo.disabled=!lastSkipped(edits)&&(!lastReady||(!canUndo()&&!(dismissal(last)&&inScope(rowByKey.get(last.person)))));
   undoBulk.disabled=!canUndo()||!bulkReady;
   document.getElementById('link-undo-note').hidden=!canUndo()||latest===undefined||bulkReady;
-  const availableCount=exportable(edits).length,hiddenCount=stored.length-availableCount;
+  const availableCount=exportable(edits).length,hiddenCount=linkDrafts(stored).length-availableCount;
   download.disabled=!canSave||!availableCount;
   hiddenDrafts.hidden=!canSave||!edits||!hiddenCount;
   hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'draft is':'drafts are')+
@@ -308,6 +322,12 @@ function render(edits=readChoices()){
     const card=el('section'),current=confirmed.get(row.key),comparison=el('div'),observed=el('div'),list=el('ul');
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.setAttribute('aria-label','Review '+row.label);
+    const question=el('h2','Who is '+row.label+'?');
+    const context=el('p',current?'You chose a contact for this conversation.':
+      row.confirmedMatch?'This conversation is linked to a contact in your Sheet.':
+      row.inferredTarget!==undefined?'Connections linked this conversation by name. Is it the same person?':
+      (row.platform?'This '+row.platform+' chat':'This conversation')+' is not linked to anyone in your Sheet.');
+    question.className='link-question';context.className='link-context muted';card.append(question,context);
     comparison.className='link-comparison';observed.className='link-side';list.className='link-choices';
     observed.append(personHeading(row.label,'From conversations',row.initials,row.photo),el('small',row.sources.join(', ')));
     if(row.nameMissing)observed.append(el('small','No name yet'));
@@ -319,7 +339,11 @@ function render(edits=readChoices()){
     connection.href='connections.html#connection='+encodeURIComponent(row.id);footer.append(connection);
     const inferred=data.contacts[row.inferredTarget];
     const separated=inferred&&!business(edits,inferred)&&decisions.some(d=>d.kind==='rejected'&&same(d,row,inferred));
-    if(!current&&!separated){
+    if(dismissed.has(row.key)){
+      const note=el('p','No match chosen.');note.className='link-result';
+      card.replaceChildren(question,note,footer);continue;
+    }
+    if(!current&&!separated&&!dismissed.has(row.key)){
       const skip=button('Skip',()=>skipRow(row,working));
       skip.dataset.skip='';skip.setAttribute('aria-label','Skip '+row.label);footer.append(skip);
     }
@@ -340,21 +364,37 @@ function render(edits=readChoices()){
       card.append(footer);continue;
     }
     const fixed=row.inferredTarget!==undefined;
-    const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,3);
+    const suggestions=row.choices.filter(choice=>available(choice.contact)).slice(0,suggestionLimit);
     if(suggestions.length)list.append(...suggestions.map(choice=>option(row,choice.contact)));
-    else{const note=el('li',fixed?'This contact is no longer eligible for review.':'No saved match to suggest. Search your Sheet below.');
+    else{const note=el('li',fixed?'This contact is no longer eligible for review.':'No matches to suggest.');
       note.className='link-side muted';list.append(note);}
+    let shownSearchMatches=()=>[];
+    const none=button('None of these',()=>{
+      const shown=new Set([...suggestions.map(({contact})=>contact),...shownSearchMatches()]);
+      const rejected=[...shown].map(contact=>({person:row.key,contact:data.contacts[contact].key,kind:'rejected'}));
+      append([...rejected,{person:row.key,kind:'none',count:rejected.length}],
+        'No match chosen for '+row.label+'.',row.id);
+    });
+    none.dataset.none='';none.disabled=!canSave;footer.prepend(none);
+    if(!fixed&&data.sheetUrl){
+      const add=el('a','Add to Sheet as new contact');
+      add.href=data.sheetUrl;add.target='_blank';add.rel='noopener noreferrer';
+      add.title='Open your Sheet to add a row if you have edit access';footer.append(add);
+    }
     if(fixed){card.append(footer);continue;}
     const more=el('details'),summary=el('summary','Search your Sheet'),label=el('label','Search by name, contact ID, email or phone');
     more.className='link-disclosure link-other';
     const input=el('input');input.type='search';input.autocomplete='off';label.append(input);
     const matches=el('ol'),matchStatus=el('p');matches.className='link-choices';matchStatus.setAttribute('role','status');
+    let searchMatches=[];
+    shownSearchMatches=()=>more.open?searchMatches:[];
     input.oninput=()=>{
       const query=input.value.trim().toLocaleLowerCase(),found=query?data.contacts.flatMap((c,i)=>
         available(i)&&[c.name,c.id,...c.addresses].some(value=>value.toLocaleLowerCase().includes(query))?[i]:[]):[];
       matchStatus.textContent=!query?'':found.length?found.length+' matching '+(found.length===1?'contact':'contacts')+
-        (found.length>10?'; refine search to see others.':'.'):'No matching contacts.';
-      matches.replaceChildren(...found.slice(0,10).map(i=>option(row,i)));
+        (found.length>searchLimit?'; refine search to see others.':'.'):'No matching contacts.';
+      searchMatches=found.slice(0,searchLimit);
+      matches.replaceChildren(...searchMatches.map(i=>option(row,i)));
     };
     more.append(summary,label,matchStatus,matches);card.append(more,footer);
     if(prefill&&row.id===activeId){
@@ -370,7 +410,7 @@ bulk.onclick=()=>{
   const edits=readChoices(),batch=shownBatch(edits);
   if(!batch.length)return;
   const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
-  try{linkPeopleFile(data,[...decisions,...added],new Date().toISOString(),memberRef);}
+  try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),memberRef);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
   append(added,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
 };
@@ -386,8 +426,13 @@ undo.onclick=()=>{
     status.textContent='Skip undone for '+row.label+'.';focusRow(row.id);
     return;
   }
-  if(!canUndo())return;
   const last=stored.at(-1);
+  if(canSave&&dismissal(last)&&inScope(rowByKey.get(last.person))&&decisions.includes(last)&&eligible(edits,last)){
+    const remaining=stored.slice(0,-1-last.count),removed=new Set(stored.slice(remaining.length));
+    save(decisions.filter(d=>!removed.has(d)),remaining,'No-match decision undone.',rowByKey.get(last.person).id);
+    return;
+  }
+  if(!canUndo())return;
   if(last?.batch!==undefined)undoBatch(last.batch);
   else if(last&&decisions.includes(last)&&eligible(edits,last))
     save(decisions.slice(0,-1),stored.filter(d=>d!==last),'Last decision undone.',rowByKey.get(last.person).id);
@@ -401,7 +446,7 @@ download.onclick=()=>{
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
-    const omitted=stored.length-working.length;
+    const omitted=linkDrafts(stored).length-working.length;
     status.textContent='Links exported. Rebuild with the downloaded file to apply them.'+
       (omitted?' '+omitted+' '+(omitted===1?'hidden draft was':'hidden drafts were')+' left out.':'');
   }catch(error){status.textContent='Could not export links: '+error.message;}
