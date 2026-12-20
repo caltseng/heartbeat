@@ -111,8 +111,13 @@ try{if(transfer?transfer.draftIsCurrent(id,draftRevision(id)):!changedElsewhere(
 status('A saved draft changed in another page. Reload triage before continuing.');}
 catch{status('Browser storage could not be read. The draft was not saved.');}
 return false;}
+function waitForClear(id){
+if(!pendingUndo.get(id)?.declining)return false;
+status('Retry saving the unchecked choice before changing this draft.');return true;}
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
-function persistDraft(id,{rollback=false,declined=declinedDefault.has(id)}={}){const d=state.drafts[id],writes=[];
+function persistDraft(id,{rollback=false,declined}={}){const d=state.drafts[id],writes=[];
+if(declined===undefined&&waitForClear(id))return false;
+declined??=declinedDefault.has(id);
 if(!currentDraft(id)){if(!rollback)unsaved.add(id);return false;}
 try{if(transfer){
 const revision=transfer.saveDraft(id,d?JSON.stringify(d):null,draftRevision(id));
@@ -350,7 +355,7 @@ if(current!==null&&!matches(byId.get(current),businesses))current=null;}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
 if(done(id)){status('Reopen this contact before making changes.');return false;}
-if(!canEdit(id)||waitForReadback(id)||waitForUndo(id)||!currentDraft(id))return false;
+if(!canEdit(id)||waitForReadback(id)||waitForUndo(id)||waitForClear(id)||!currentDraft(id))return false;
 const mine=explicit(id);
 if(tags.some(tag=>retired.has(tagKey(tag))&&!mine.some(old=>tagKey(old)===tagKey(tag)))){
 status('Retired tags cannot be added.');return false;}

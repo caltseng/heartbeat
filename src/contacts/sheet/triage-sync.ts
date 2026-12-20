@@ -480,7 +480,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         row.tagsNative && sameTags(row.tags, original.after)) &&
         (!original.christianStatus || row.status === original.christianStatus.after);
       const unchanged = row && original && row.status === '' && hasDefaultBasis(original, row.tags, true) &&
-        list.every(state => state === 'pending');
+        list.every((state): boolean => state === 'pending');
       const requiresReview = moved.has(c.contactId) || !row || !list.length ||
         !unchanged && !hasDefaultBasis(original, row.tags) ||
         !applied && list.includes('applied');
