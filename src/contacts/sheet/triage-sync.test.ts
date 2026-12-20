@@ -33,7 +33,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   let failReads = options.failReads ?? 0;
   let gridId = SHEET_GRID_ID;
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
-    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values: rows() }] }));
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: rows() }] }));
   const execute = (args: string[]) => {
     calls.push(args);
     if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
@@ -515,7 +515,7 @@ test('triage opened from the helper link connects same-origin and imports drafts
   if (!runChecks) return;
   const folder = publishFolder(t);
   const snapshot = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
-    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values: rows() }] }));
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: rows() }] }));
   fs.writeFileSync(path.join(folder, 'triage.html'),
     renderTriagePage({ snapshot: projectPreviewSheet(snapshot, 'synthetic', NOW), observations: null }));
   // The browser harness blocks this process, so the helper (report-only, with an offline fake gwscli) runs in a child.
@@ -533,7 +533,7 @@ helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
     server.once('exit', code => reject(new Error(`synthetic helper exited ${code}`)));
   });
   const draft = { schemaVersion: 1, dataClass: 'synthetic', kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB,
-    idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64), lastEditedAt: null, changes: [{ contactId: 'contact-a', before: [], after: ['Work'] }] };
+    idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64), lastEditedAt: null as string | null, changes: [{ contactId: 'contact-a', before: [] as string[], after: ['Work'] }] };
   // The harness is a synthetic page in the publish folder, so it shares the helper's origin and may frame triage.
   runChecks(path.join(folder, 'sources.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:800px;height:900px';
