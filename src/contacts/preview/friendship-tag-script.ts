@@ -52,7 +52,7 @@ button.setAttribute('aria-description',description);}
 // Older triage pages can still edit tags without reading or replacing private status drafts.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
 const backfillKey=keyOf('heartbeat.friendshipTagFaithBackfill.v1:',JSON.stringify([...defaultTags].sort()));
-const declinedDefault=new Set(),declineKey=id=>keyOf('heartbeat.friendshipTagFaithDeclined.v1:',id);
+const declinedDefault=new Set();
 const storedDrafts=new Map(),draftRevisions=new Map();
 let state={drafts:Object.create(null),skipped:[]},current=null,unreadable=0,queue='uncategorized',page=0;
 // Edited contacts remain visible until the queue or search changes, without changing the underlying order.
@@ -90,8 +90,10 @@ editedAt:typeof d.editedAt==='string'?d.editedAt:null};
 else unreadable++;continue;}
 id=idOf(key,FAITH);
 if(id!==null&&data.faithReview){const raw=localStorage.getItem(key);storedDrafts.set(key,raw);let d=null;try{d=JSON.parse(raw);}catch(e){}
+if(d?.declined===true)declinedDefault.add(id);
 const faith=readFaith(d?.faith,booleanStatus)||readFaith(d?.faith,legacyStatus);
-if(!faith)unreadable++;else if(faith.before!==faith.after)statuses.set(id,{...d,faith});continue;}
+if(!faith){if(d?.declined!==true||d.faith!==undefined)unreadable++;}
+else if(faith.before!==faith.after)statuses.set(id,{...d,faith});continue;}
 id=idOf(key,SKIP);if(id!==null&&byId.has(id))skipped.push(id);
 id=idOf(key,REVIEW);if(id!==null&&byId.has(id)){
 const revision=localStorage.getItem(key),value=revision?.startsWith('done:')?'done':revision;
@@ -110,7 +112,7 @@ status('A saved draft changed in another page. Reload triage before continuing.'
 catch{status('Browser storage could not be read. The draft was not saved.');}
 return false;}
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
-function persistDraft(id,{rollback=false}={}){const d=state.drafts[id],writes=[];
+function persistDraft(id,{rollback=false,declined=declinedDefault.has(id)}={}){const d=state.drafts[id],writes=[];
 if(!currentDraft(id)){if(!rollback)unsaved.add(id);return false;}
 try{if(transfer){
 const revision=transfer.saveDraft(id,d?JSON.stringify(d):null,draftRevision(id));
@@ -118,10 +120,12 @@ if(revision===null)throw new Error('Draft not persisted');
 draftRevisions.set(id,revision);}
 else{
 const keys=draftKeys(id);
-const values=d?[
-tagChange(d)?{base:d.base,tags:d.tags,exportedAt:d.exportedAt,editedAt:d.editedAt}:null,
-d.faith?{faith:d.faith,exportedAt:d.exportedAt,editedAt:d.editedAt}:null
-]:[];
+const faith=d?.faith?{faith:d.faith,exportedAt:d.exportedAt,editedAt:d.editedAt}:null;
+// Clear replaces the checked draft and records the opt-out in one storage operation.
+const values=[
+d&&tagChange(d)?{base:d.base,tags:d.tags,exportedAt:d.exportedAt,editedAt:d.editedAt}:null,
+declined?{...faith,declined:true}:faith
+];
 for(const [i,key] of keys.entries()){const next=values[i]?JSON.stringify(values[i]):null;
 const previous=storedDrafts.get(key)??null;
 if(next===previous)continue;
@@ -136,8 +140,11 @@ if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,pr
 storedDrafts.set(key,previous);}
 status('This browser could not save the batch choices. No draft edits for this contact were kept.');return false;}
 catch{unsaved.add(id);status('Could not restore all draft values. Reload triage to check this contact before retrying.');return false;}}
-unsaved.add(id);status(writes.length?'Only part of this draft was saved. Check browser storage and retry before closing.':
+unsaved.add(id);status(declined&&!declinedDefault.has(id)?
+'Could not save the unchecked choice. Check browser storage and retry before choosing Done.':
+writes.length?'Only part of this draft was saved. Check browser storage and retry before closing.':
 'This browser could not save this draft; it is not saved anywhere and is lost if you close this page.');return false;}
+if(declined)declinedDefault.add(id);else declinedDefault.delete(id);
 unsaved.delete(id);
 if(syncing){const e=sync.get(id);if(e&&e.key!==snapshot(id))sync.delete(id);for(const f of listeners)f();}
 return true;}
@@ -301,7 +308,7 @@ const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
 function mayDefaultFaith(id){
 if(byId.get(id).christianStatusBlank!==true||state.drafts[id]?.faith||reviewOf(id)==='business'||declinedDefault.has(id))return false;
-try{return localStorage.getItem(declineKey(id))===null;}
+try{return localStorage.getItem(keyOf(FAITH,id))===(storedDrafts.get(keyOf(FAITH,id))??null);}
 catch{status('Could not check saved Christian choices. No default was applied.');return false;}}
 const defaultForAdditions=(id,before,after)=>mayDefaultFaith(id)&&
 matchesDefault(after.filter(tag=>!before.some(old=>tagKey(old)===tagKey(tag))));
@@ -451,10 +458,7 @@ tags=tags.concat(add.filter(t=>!keys.has(tagKey(t))));
 const additions=tags.filter(tag=>!mine.some(old=>tagKey(old)===tagKey(tag)));
 if(!validTags(tags)||additions.some(tag=>retired.has(tagKey(tag)))||
 resolve(tags).effective.length>Math.max(MAX,effective(target).length))return 'blocked';
-let declining=false;
-if(christian===false&&p.christianStatusBlank===true&&!declinedDefault.has(target)){
-try{declining=localStorage.getItem(declineKey(target))===null;}
-catch{status('Could not check saved Christian choices.');return 'failed';}}
+const declining=christian===false&&p.christianStatusBlank===true&&!declinedDefault.has(target);
 if(christian!==undefined){
 const base=faith?faith.before:p.christianStatus;
 faith=christian===base?undefined:{before:base,after:christian};}
@@ -599,11 +603,7 @@ undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,pr
 function saveCard(id,options){
 if(waitForReadback(id))return false;
 const pending=pendingUndo.get(id);
-if(pending?.declining&&!declinedDefault.has(id)){
-if(!currentDraft(id)){unsaved.add(id);return false;}
-try{localStorage.setItem(declineKey(id),'1');declinedDefault.add(id);}
-catch{unsaved.add(id);status('Could not save the unchecked choice. Check browser storage and retry before choosing Done.');return false;}}
-if(!persistDraft(id,options))return false;
+if(!persistDraft(id,{...options,declined:pending?.declining||declinedDefault.has(id)}))return false;
 if(pending){const {before,previous,reviewBefore,declining}=pending;
 pendingUndo.delete(id);
 recordDraftUndo(id,before,previous,reviewBefore,declining);}
@@ -1118,10 +1118,7 @@ if(same(p.tags,tags)&&faith===p.christianStatus)delete state.drafts[u.id];
 else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),
 ...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
 u.restoring=snapshot(u.id);
-if(!persistDraft(u.id))return false;
-if(u.declining){
-try{localStorage.removeItem(declineKey(u.id));declinedDefault.delete(u.id);}
-catch{status('Could not undo the saved Christian choice. Retry Undo.');return false;}}
+if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
 if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
 if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
 status('Undone; the previous value is restored.');return true;}

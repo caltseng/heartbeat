@@ -103,7 +103,7 @@ test('browser reviews tag defaults and maintenance together without replacing ex
   const snapshot = project(withStatus(sheet(['', '["Child X","Merge X","Note X"]', '',
     '["Merge X","Note X","Target X","Remove X","Child X"]']), ['', false, '', '']));
   fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null,
-    friendshipTagCatalogue: ['Parent X', 'Child X', 'Merge X', 'Remove X', 'Target X'],
+    friendshipTagCatalogue: ['Parent X', 'Child X', 'Merge X', 'Remove X', 'Target X', 'Extra X'],
     friendshipTagRelationships: [{ child: 'Child X', parent: 'Parent X' }],
     friendshipTagRules: { christianDefaultTags: ['Parent X'],
       retiredTags: [{ tag: 'Merge X', mergeInto: 'Target X' }, { tag: 'Remove X' }] } }));
@@ -139,20 +139,32 @@ $('tag-faith-backfill').click();
 checks.explicitChoice=!row('Faith',b);
 checks.backfill=faith(c).checked&&win.heartbeatTriageSyncBridge.pending(10)===null;
 const setItem=win.Storage.prototype.setItem;
+$('tag-batch-toggle').click();
+card(c).querySelector('[data-role="select"]').click();
+[...$('tag-batch-tags').querySelectorAll('button')].find(el=>el.textContent==='Extra X').click();
+$('tag-batch-faith').value='false';
+$('tag-batch-faith').dispatchEvent(new win.Event('change'));
 win.Storage.prototype.setItem=function(name,value){
-if(name.startsWith('heartbeat.friendshipTagFaithDeclined.v1:'))throw new win.DOMException('Fixture quota failure','QuotaExceededError');
+if(name===key('Draft',c))throw new win.DOMException('Fixture quota failure','QuotaExceededError');
+return setItem.call(this,name,value);};
+$('tag-batch-apply').click();
+win.Storage.prototype.setItem=setItem;
+checks.failedBatchPreservesChoices=!row('Draft',c)&&row('Faith',c)?.faith.after===true&&!row('Faith',c)?.declined;
+$('tag-batch-toggle').click();
+win.Storage.prototype.setItem=function(name,value){
+if(name===key('Faith',c))throw new win.DOMException('Fixture quota failure','QuotaExceededError');
 return setItem.call(this,name,value);};
 faith(c).click();
 checks.clearFailure=!!card(c).querySelector('[data-role="retry"]')&&
   $('tag-status').textContent.includes('Could not save the unchecked choice');
 card(c).querySelector('[data-role="done"]').click();
 checks.clearCannotFinalize=!!card(c).querySelector('[data-role="retry"]')&&win.heartbeatTriageSyncBridge.pending(10)===null;
-checks.failedClearPreservesStoredDraft=row('Faith',c)?.faith.after===true&&!row('FaithDeclined',c);
+checks.failedClearPreservesStoredDraft=row('Faith',c)?.faith.after===true&&!row('Faith',c)?.declined;
 win.Storage.prototype.setItem=setItem;
 card(c).querySelector('[data-role="retry"]').click();
-checks.clearRetried=!card(c).querySelector('[data-role="retry"]')&&row('FaithDeclined',c)===1;
+checks.clearRetried=!card(c).querySelector('[data-role="retry"]')&&row('Faith',c)?.declined===true&&!row('Faith',c)?.faith;
 $('tag-faith-backfill').click();
-checks.oneTime=!row('Faith',c);
+checks.oneTime=!row('Faith',c)?.faith;
 $('tag-draft-retirements').click();
 checks.mergeOrder=row('Draft',b).tags.join()==='Child X,Target X,Note X';
 checks.retireAndDedupe=row('Draft',c).tags.join()==='Target X,Note X,Child X';
