@@ -287,10 +287,16 @@ phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;retu
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));
 checks.search=doc.getElementById('contact-count').textContent==='1 contact shown';
-doc.querySelector('[data-contact]:not([hidden]) .contact-select').click();
-const selected=doc.querySelector('.app-side .app-selection');
-checks.inspect=!!selected&&selected.querySelector('h2').textContent==='Bo Fixture'&&!!selected.querySelector('#selected-addresses')&&
+const selectedRow=doc.querySelector('[data-contact]:not([hidden]) .contact-select');
+selectedRow.click();
+const details=doc.querySelector('.app-side #contact-inspector:not([hidden])');
+const showsSavedTags=[...details.querySelectorAll('h3')].some(heading=>heading.textContent==='Tags');
+const hasNoChatHistory=!details.querySelector('.app-chats:not([hidden])');
+const opened=doc.getElementById('selected-contact').textContent==='Bo Fixture'&&!!doc.getElementById('selected-addresses').textContent&&
 doc.querySelector('[data-contact][aria-current="true"]')?.dataset.name==='Bo Fixture';
+details.querySelector('[data-close]').click();
+checks.inspect=opened&&showsSavedTags&&hasNoChatHistory&&details.hidden&&doc.activeElement===selectedRow&&
+!doc.querySelector('[data-contact][aria-current="true"]');
 phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
 if(phase===2){
 checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElementById('inside-count').textContent==='0';
