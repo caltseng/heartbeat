@@ -686,12 +686,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { applied, declined, selected, table };
   }
 
-  async function editHousehold(body: unknown, creationId?: string) {
+  async function editHousehold(body: unknown, form?: { id: string; openingContact: string }) {
     const edit = householdEdit(body);
     const { values, sheetId } = await read(checkedGridId);
     const table = readHouseholdTable();
-    const plan = planHousehold(edit, values, table, { newId: `hh-${creationId ?? crypto.randomBytes(6).toString('base64url')}`,
-      newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows });
+    const plan = planHousehold(edit, values, table, { newId: `hh-${form?.id ?? crypto.randomBytes(6).toString('base64url')}`,
+      newSheetId: crypto.randomInt(1_000_000, 2_000_000_000), contactRows: config.range.rows, openingContact: form?.openingContact });
     if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message, household: plan.current && shown(plan.current) };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', household: plan.household };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', household: null };
@@ -890,14 +890,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         return { checked: true };
       },
       '/v1/households/commit': async body => {
-        const request = body as { generation?: unknown; creationId?: unknown; edit?: unknown } | null;
+        const request = body as { generation?: unknown; creationId?: unknown; openingContact?: unknown; edit?: unknown } | null;
         if (request?.generation !== householdGeneration) return { state: 'conflict',
           message: 'The helper restarted or another household action came first. This edit was not sent.' };
-        const { creationId } = request;
+        const { creationId, openingContact } = request;
         requireValue(typeof creationId === 'string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/.test(creationId),
           'The household form could not be identified. Reopen it before saving.', 'invalid_household');
+        requireValue(typeof openingContact === 'string' && openingContact.length > 0 && openingContact.length <= 200 &&
+          openingContact.trim() === openingContact, 'Reopen the household from this person before saving.', 'invalid_household');
         householdGeneration = crypto.randomUUID();
-        return editHousehold(request.edit, creationId);
+        return editHousehold(request.edit, { id: creationId, openingContact });
       },
       '/v1/saves/undo': undo
     };

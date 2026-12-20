@@ -86,7 +86,9 @@ export type HouseholdPlan =
   | { kind: 'write'; householdId: string; addSheet: { sheetId: number; title: string } | null; cells: SavedCell[]; desired: Household };
 
 export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table: HouseholdTable | null,
-  { newId, newSheetId, contactRows }: { newId: string; newSheetId: number; contactRows: number }): HouseholdPlan {
+  { newId, newSheetId, contactRows, openingContact }: {
+    newId: string; newSheetId: number; contactRows: number; openingContact?: string;
+  }): HouseholdPlan {
   const header = contacts[0] ?? [], contactColumn = header.indexOf('Contact ID'), review = header.indexOf(HOUSEHOLD_REVIEW_COLUMN);
   requireValue(contactColumn >= 0 && review >= 0, `The Sheet tab needs Contact ID and ${HOUSEHOLD_REVIEW_COLUMN} columns.`,
     'invalid_household');
@@ -106,6 +108,16 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   if (priorCreation) return sameHousehold(priorCreation, desired) ? { kind: 'unchanged', household: desired } :
     { kind: 'conflict', message: 'This household was already created. Review its current details before saving again.',
       current: plainHousehold(priorCreation) };
+  if (!edit.householdId && openingContact !== undefined) {
+    const row = rows.get(openingContact);
+    if (row === undefined) return { kind: 'conflict', message: 'This person is no longer in the Sheet.', current: null };
+    const existingId = cellText(contacts[row][review]).trim();
+    if (existingId) {
+      const existing = households.get(existingId);
+      return { kind: 'conflict', message: 'This person already has a household. Review it before applying your draft.',
+        current: existing ? plainHousehold(existing) : null };
+    }
+  }
   if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
   const cells: SavedCell[] = [];
   const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string, headerName: string,

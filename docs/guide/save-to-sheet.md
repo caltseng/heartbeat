@@ -40,9 +40,9 @@ It restarts on failure. Find `sheet-helper.log` in
   If a write may have happened, check the Sheet and `triage-sync-receipts.jsonl`
   before choosing **Retry**.
 - **Recent saves** lists writes. **Undo** restores unchanged cells.
-- **Edit household** saves names, members and notes. If interrupted, choose
-  **Check status**. Review the Sheet before **Acknowledge**, which only
-  dismisses the warning.
+- After interrupted household saves, **Check status** and review the Sheet.
+  **Acknowledge** only dismisses the warning. Review existing households before
+  choosing **Apply draft**.
 - Businesses aren't written. Don't edit or sort while saving.
 
 ## Without the helper

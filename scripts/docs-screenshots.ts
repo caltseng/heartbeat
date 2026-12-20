@@ -1243,7 +1243,7 @@ async function captureHelper(output: string) {
         select('Tomas Lindqvist');(await wait('.app-household-edit')).click();
         releasePreflight();
         await until(()=>releaseSave,'the first form commit');
-        if(created.creationId!==firstId||created.edit.householdId!==null||created.edit.members.join()!=='c-priya')
+        if(created.creationId!==firstId||created.openingContact!=='c-priya'||created.edit.householdId!==null||created.edit.members.join()!=='c-priya')
           throw Error('The pending create used a different form identity or draft');
         select('Priya Natarajan');(await wait('.app-household-edit')).click();
         input.value='A newer draft';
@@ -1251,7 +1251,41 @@ async function captureHelper(output: string) {
         await until(()=>!form.querySelector('[type=submit]').disabled,'settled first form');
         if(form.hidden||input.value!=='A newer draft'||$('.app-household-status').textContent)
           throw Error('An old save response changed the newer form for the same person');
+        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
+          state:'conflict',message:'This person already has a household. Review it before applying your draft.',
+          household:{id:'hh-'+firstId,name:'New household',notes:'',members:['c-priya']}
+        })):originalFetch.call(window,url,options);
+        form.requestSubmit();
+        const current=await wait('.app-household-view strong');
+        if(current.textContent!=='New household'||input.value!=='A newer draft'||
+          form.querySelector('[type=submit]').textContent.trim()!=='Apply draft')
+          throw Error('The newer draft did not show the saved household for review');
+        window.fetch=originalFetch;
+        (await wait('#workspace-save-ack')).click();
+        await until(()=>label.textContent==='No changes waiting','Clear reviewed household warning');
+        let applied;
+        window.fetch=(url,options)=>{
+          if(url!=='/v1/households/commit')return originalFetch.call(window,url,options);
+          applied=JSON.parse(options.body).edit;
+          return Promise.resolve(Response.json({state:'saved',household:{...applied,id:applied.householdId}}));
+        };
+        form.requestSubmit();
+        await wait('.app-household-edit');
+        if(applied.householdId!=='hh-'+firstId||applied.before.name!=='New household'||applied.name!=='A newer draft')
+          throw Error('Apply draft did not target the reviewed household');
+        window.fetch=originalFetch;
         select('Maya Rivera');(await wait('.app-household-edit')).click();
+        input.closest('.app-household-form').scrollIntoView({block:'nearest'});`),
+      shot('people.html', 'household-conflict', width, height, `
+        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Priya Natarajan')).click();
+        (await wait('.app-household-edit')).click();
+        const input=await wait('.app-household-form input[name=name]'),originalFetch=window.fetch;
+        window.fetch=(url,options)=>url==='/v1/households/commit'?Promise.resolve(Response.json({
+          state:'conflict',message:'This person already has a household. Review it before applying your draft.',
+          household:{id:'hh-fixture',name:'Existing household',notes:'Saturday afternoon.',members:['c-priya']}
+        })):originalFetch.call(window,url,options);
+        input.value='Household draft';input.form.requestSubmit();
+        await wait('.app-household-view strong');
         input.closest('.app-household-form').scrollIntoView({block:'nearest'});`)
     ]), output);
   } finally {

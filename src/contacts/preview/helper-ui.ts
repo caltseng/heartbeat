@@ -128,12 +128,18 @@ const memberSearch=household.querySelector('.app-household-search'),memberResult
 const peopleById=new Map(people.filter(person=>person.taggable).map(person=>[person.id,person]));
 let shownHousehold=null,householdFor=null,householdRead=0,draftMembers=[],householdFormId=null,savingHousehold=false,householdFailed=false;
 const householdCancel=household.querySelector('.app-household-cancel');
+const householdSave=householdForm.querySelector('[type=submit]'),saveLabel=householdSave.innerHTML;
 const memberName=id=>peopleById.get(id)?.name??'Someone not on this page';
 function householdText(value){
  if(!value)return [el('p','No household yet.','muted')];
  const rows=[el('strong',value.name),el('small',value.members.map(memberName).join(', ')||'No members')];
  if(value.notes){const notes=el('p',value.notes,'app-household-notes');rows.push(notes);}
  return rows;
+}
+function renderHousehold(){
+ householdView.replaceChildren(...householdText(shownHousehold));
+ const label=shownHousehold?'Edit household':'Add household';
+ householdEdit.setAttribute('aria-label',label);householdEdit.title=label;
 }
 function closeHouseholdForm(){householdFormId=null;householdForm.hidden=true;householdView.hidden=false;householdEdit.hidden=false;}
 async function drawHousehold(person){
@@ -148,9 +154,7 @@ async function drawHousehold(person){
  try{
   const result=await helperCall('/v1/households?contact='+encodeURIComponent(person.id));
   if(householdRead!==read)return;
-  shownHousehold=result.households[0]??null;householdView.replaceChildren(...householdText(shownHousehold));
-  householdEdit.setAttribute('aria-label',shownHousehold?'Edit household':'Add household');
-  householdEdit.title=householdEdit.getAttribute('aria-label');householdEdit.hidden=false;
+  shownHousehold=result.households[0]??null;renderHousehold();householdEdit.hidden=false;
  }catch(error){if(householdRead===read)householdView.replaceChildren(el('p',error.message,'muted'));}
 }
 function drawMembers(){
@@ -176,6 +180,7 @@ memberSearch.addEventListener('input',drawMemberResults);
 householdEdit.onclick=()=>{
  const person=peopleById.get(householdFor);if(!person||householdEdit.hidden)return;
  householdFormId=crypto.randomUUID();
+ householdSave.innerHTML=saveLabel;
  householdForm.elements.name.value=shownHousehold?.name??'';householdForm.elements.notes.value=shownHousehold?.notes??'';
  draftMembers=shownHousehold?[...shownHousehold.members]:[person.id];memberSearch.value='';drawMembers();
  householdForm.hidden=false;householdView.hidden=true;householdEdit.hidden=true;householdStatus.textContent='';
@@ -188,9 +193,9 @@ householdForm.onsubmit=async event=>{
  event.preventDefault();
  const formId=householdFormId;
  if(savingHousehold||!formId)return;
- const submit=householdForm.querySelector('[type=submit]'),person=householdFor;
+ const person=householdFor;
  let confirmed=false;
- savingHousehold=submit.disabled=householdCancel.disabled=true;
+ savingHousehold=householdSave.disabled=householdCancel.disabled=true;
  householdStatus.textContent='Saving to your Sheet…';legacyHouseholdStatus();
  try{
   const body={kind:'household-edit',householdId:shownHousehold?.id??null,
@@ -202,18 +207,23 @@ householdForm.onsubmit=async event=>{
    const ready=await helperCall('/v1/households/check');
    if(typeof ready?.generation!=='string'||ready.spreadsheetId!==data.sheet.id||ready.selectedTab!==data.sheet.tab)
     throw Error('Heartbeat could not connect to this Sheet. No household edit was sent.');
-   result=await save(()=>helperCall('/v1/households/commit',{generation:ready.generation,creationId:formId,edit:body}));
+   result=await save(()=>helperCall('/v1/households/commit',{
+    generation:ready.generation,creationId:formId,openingContact:person,edit:body}));
   }else result=await helperCall('/v1/households',body);
   confirmed=result.state==='saved';
   if(householdFormId!==formId)return;
   householdStatus.textContent=confirmed?'Saved to your Sheet and read back.':result.message;
   if(result.household&&(result.household.members.includes(person)||result.state!=='saved'))shownHousehold=result.household;
   else if(result.state==='saved')shownHousehold=null;
-  householdView.replaceChildren(...householdText(shownHousehold));
+  renderHousehold();
+  if(body.householdId===null&&result.state==='conflict'&&result.household){
+   householdView.hidden=false;
+   householdSave.innerHTML=${JSON.stringify(icon('check'))}+'Apply draft';
+  }
   if(result.state==='saved'){closeHouseholdForm();householdEdit.focus();}
  }catch(error){if(householdFormId===formId)householdStatus.textContent=error.message;}
  finally{
-  savingHousehold=submit.disabled=householdCancel.disabled=false;
+  savingHousehold=householdSave.disabled=householdCancel.disabled=false;
   householdFailed=!confirmed;legacyHouseholdStatus();
   if(confirmed)void sheetStatus(householdFor!==person);
  }
