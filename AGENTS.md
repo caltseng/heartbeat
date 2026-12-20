@@ -40,16 +40,30 @@
   The owner-authorized manual V0 path is `contacts-retrieve`; follow its exact
   per-run source/field/output approval and local handoff boundary. Recurring
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
-- Never commit private data, requests, configuration, exports, credentials, or
-  generated reports/maps. Use ignored `.private/` or an approved external folder.
-  Metadata and CLI manifests are private too; do not paste them into PRs.
-  Profile photos and other captured image assets must never be checked in.
-  Keep their source metadata, manifests and galleries private too; real photos
-  belong only in an approved external folder, not Git, PRs, CI or
-  [agent-app artifact stores](docs/privacy.md#agent-app-artifact-stores).
+- Never commit private requests, configuration, credentials or generated
+  reports/maps. Keep private metadata, CLI manifests, photos and galleries out
+  of PRs, CI and [agent-app artifact stores](docs/privacy.md#agent-app-artifact-stores).
 - Preserve source IDs, provenance, explicit coverage, unresolved identities and
   nonzero failure exits. Missing data is unknown, not zero. Do not infer direct
-  interactions from group membership or merge people by display name.
+  interactions from group membership or rewrite canonical identities by display name.
 - Read [development guidance](docs/development.md), the
   [privacy boundary](docs/privacy.md), and the [CONTACTS index](docs/spec/contacts-work-items.md)
   before changing collectors or their contracts. Update directly related docs.
+
+## Owner rules
+
+- **Personal data:** Never put personal data in Git. This is the only hard data-storage rule; encryption, ACLs and sync-folder checks are not gates ([privacy policy](docs/privacy.md#contacts-010-owner-approved-policy)).
+- **Original exports:** Keep original exports unchanged by default ([retrieval contract](docs/spec/contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout)).
+- **Critical fields:** Never strip authorized person names, group chat names, dates, participants, direction or photos for minimization; exclude message bodies and attachments from imported data ([privacy policy](docs/privacy.md#contacts-010-owner-approved-policy)).
+- **Source evidence:** Before declaring a field absent, inspect raw saved records with format-tolerant checks; projections, manifests and summary flags can drop fields ([retrieval contract](docs/spec/contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout)).
+- **Optional fields:** Drop and count invalid optional or cosmetic fields (such as an invalid avatar URL); never abort the import for them ([GroupMe contract](docs/spec/contacts-sources.md#groupme-candidate)).
+- **Importer fixtures:** Mirror real export shapes with synthetic fixtures; importer PRs list those shapes, never real values ([collector guidance](docs/development.md#adding-a-collector)).
+- **Import fixes:** An import fix is done only when critical-field coverage gate `32a3abf9` passes on the owner's real data in a separately authorized run ([collector guidance](docs/development.md#adding-a-collector)).
+- **Identity:** Across all sources, same name means same person unless there is a namesake, an explicit exception or conflicting evidence ([cross-source identity spec](docs/spec/contacts-preview.md#people-across-chats-and-sources)).
+- **Aliases:** Treat `gmail.com` dot and plus-suffix variants as the same mailbox; nicknames are suggestions only ([cross-source identity spec](docs/spec/contacts-preview.md#people-across-chats-and-sources)).
+- **Portraits:** Show one picture per person ([photo spec](docs/spec/contacts-preview.md#profile-photos-and-owner-links)).
+- **Businesses:** Exclude businesses everywhere ([business spec](docs/spec/contacts-preview.md#businesses)).
+- **Copy:** Use plain user-facing language, at most one `Last updated` date and no internal notes or jargon such as `snapshot`, `Ring N` or `end exclusive` ([preview spec](docs/spec/contacts-preview.md#csv-preview-and-exits)).
+- **Chart camera:** Never auto-zoom or pan on hover or edits ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
+- **Pickers:** Make long pickers searchable ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
+- **Flaky tests:** Quarantine flaky tests immediately and fix them separately ([CI guidance](docs/development.md#checks-and-ci)).
