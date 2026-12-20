@@ -26,6 +26,15 @@ for (let index = 0; index < options.length; index++) {
 if (directories.length === 0) directories.push('scripts', 'src');
 const discovered = directories.flatMap(tests);
 if (discovered.length === 0) throw new Error(`No TypeScript tests found under ${directories.join(', ')}.`);
+const shardSetting = process.env.HEARTBEAT_TEST_SHARD;
+let shard: { index: number; total: number } | undefined;
+if (shardSetting !== undefined) {
+  const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(shardSetting);
+  if (!match || Number(match[1]) > Number(match[2]) || Number(match[2]) > discovered.length) {
+    throw new Error(`Invalid HEARTBEAT_TEST_SHARD: ${shardSetting}. Expected index/total for ${discovered.length} test files.`);
+  }
+  shard = { index: Number(match[1]), total: Number(match[2]) };
+}
 // Browser regressions run serially within their files and dominate the run. node --test always sorts its
 // files, which left the longest browser file as a serial tail; run() keeps this browser-first order.
 const browser = new Set(discovered.filter(file => /\b(?:browserFixture|browserResult|runBrowserChecks)\(/.test(fs.readFileSync(file, 'utf8'))));
@@ -33,7 +42,7 @@ const files = [...discovered.filter(file => browser.has(file)), ...discovered.fi
 delete process.env.NODE_TEST_CONTEXT;
 let failed = false;
 // Test files inherit this process's execArgv, including --import tsx.
-run({ files, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4,
+run({ files, shard, concurrency: process.env.HEARTBEAT_TEST_SERIAL === '1' ? 1 : 4,
   ...(testNamePatterns.length ? { testNamePatterns } : {}) })
   .on('test:fail', () => { failed = true; })
   .compose(process.stdout.isTTY ? new spec() : tap)

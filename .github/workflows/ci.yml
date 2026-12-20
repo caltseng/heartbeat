@@ -10,10 +10,14 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    name: Windows full CI
+  windows-shards:
+    name: Windows CI shard ${{ matrix.shard }}
     runs-on: windows-2022
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/2', '2/2']
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,4 +38,22 @@ jobs:
       - name: Warm Windows PowerShell and CIM for browser teardown
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
-      - run: npm run ci
+      - if: matrix.shard == '1/2'
+        run: npm run check
+      - run: npm test
+        env:
+          HEARTBEAT_TEST_SHARD: ${{ matrix.shard }}
+
+  windows:
+    name: Windows full CI
+    needs: windows-shards
+    if: ${{ always() }}
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - name: Require every Windows CI shard to pass
+        shell: pwsh
+        env:
+          SHARD_RESULT: ${{ needs.windows-shards.result }}
+        run: |
+          if ($env:SHARD_RESULT -ne 'success') { throw "Windows CI shards: $env:SHARD_RESULT" }
