@@ -274,43 +274,40 @@ business status. Restoration verifies outstanding writes before retrying.
 Up to five: cadence (four direct days over three weeks per snapshot, median
 ≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
 tags), directory (saved method, no direct date within 30 days; ID/week rotation).
-Exclude self, hidden, business, excluded and paused people. Shared activity
-doesn't affect eligibility or direct counts. Directory-only follows the graph
-on refresh; decisions preserve position.
+Skip self, hidden, business, excluded and paused people. Group activity changes
+neither eligibility nor direct counts. Directory-only follows graph refreshes;
+decisions preserve position.
 
-Show per-member direct contact or labeled shared activity; **Contact dates**
-lists source/date and known unavailable imports. Missing data doesn't imply no
-contact. Show owned/shared methods (omit shared when narrowed). **Mark reached
-out** pauses one month; Snooze week/month/quarter. SQLite requires member selection.
-Aligned cards emphasize **Mark reached out**. Method icons match in Details and
-People. Exclude sits beside Snooze; extra household Exclude buttons stack below.
-Business, **Contact dates** and **Details** stay visible. Hover for full status.
-Exclusions are reversible. Decisions announce and focus replacements; Undo
-focuses restored cards. Reduced motion skips animation.
+Summarize latest direct contact, otherwise latest group activity. Missing history
+is unknown. One method row per member; shared methods require everyone.
+**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
+Both default to everyone shown. **More** holds member selection (refresh preserves
+scope), reversible exclusions, business marking, **Contact dates** (per-member
+dates, sources, missing imports) and **Details**. Announce and focus replacements;
+Undo restores focus. Respect reduced motion.
 
-Save decisions outside the checkout and pass `--reach-out-decisions <file>` to
-`contacts:csv`; save again after Undo/Return. SQLite requires synthetic transfer
-import and rebuilt acknowledgement.
+Pending decisions reveal **Save reach-outs** in the header. Save outside the
+checkout; pass `--reach-out-decisions <file>` to `contacts:csv`. Resave after Undo/Return.
+SQLite requires synthetic transfer import and rebuild.
 
 ### Reach-out Details and business triage
 
-**Details** keeps actions visible; lists members, methods, labels and tags.
-**Mark as business** follows [chart precedence](#businesses) with exact Sheet
-identity when available. Undo reverses only that choice. Failed saves leave
-cards unchanged. No Sheet writes.
+**Details** lists members, labels, tags and methods with People icons.
+**Mark as business** uses [chart precedence](#businesses) and exact Sheet identity
+when available. Undo reverses only that choice. Failed saves leave cards intact.
+No Sheet writes.
 
 ## SQLite dashboard and decisions
 
-Synthetic `contacts:store-dashboard -- publish` uses the selected v2 cache,
-period and zone. Activity avoids overlap; `--person` adds up to 20 dates.
-Household pauses show changed targets and preserve member scope.
+Synthetic `contacts:store-dashboard -- publish` uses selected v2 cache, period and
+zone. Activity avoids overlap; `--person` adds up to 20 dates. Household pauses
+show changed targets without widening scope.
 
-Stage **Browser decision transfer** under the store root. Run `import-decisions
---input <file>` and republish to acknowledge; download alone isn't durable.
-Legacy transfer needs `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
-for old titles, and `--reviewed-graph-tag` for reviewed chart choices. Exclude and
-Restore transfer separately from pauses, using exact reviewed IDs. Export
-pending preview exclusions from their preview.
+Stage **Browser decision transfer** under store root, run `import-decisions --input
+<file>` and republish to acknowledge. Download alone isn't durable.
+Legacy transfer requires `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
+for old titles and `--reviewed-graph-tag` for chart choices. Exclude/Restore transfer
+apart from pauses by exact reviewed ID. Export pending exclusions from their preview.
 `export-decisions --digest <digest> --id <id>` registers recovery.
 
 ## Gmail people and header names
