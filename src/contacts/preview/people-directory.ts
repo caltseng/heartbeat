@@ -7,13 +7,12 @@ import { profileBadge } from './profile-badge.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
-import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { isReachOutDay, reachOutAge } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { contactName } from './contact-name.ts';
-import { icon } from './workspace-ui.ts';
+import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
   zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames }: {
@@ -73,13 +72,7 @@ ${filter('contact-tag', 'Friendship tag', 'All tags', rows.flatMap(row => row.ta
 ${row.tags.map(tag => `<span data-contact-tag="${escape(tag)}">${escape(tag)}</span>`).join('')}
 ${row.household ? `<span class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span></span>
 <span class="chevron" aria-hidden="true">›</span></button></li>`).join('')}</ul></section>
-<div><section id="contact-empty" data-inline-empty class="panel"><p class="muted">Select a contact to see their saved details.</p></section>
-<section id="contact-inspector" data-workspace-inspector hidden aria-live="polite"><div class="app-dialog-heading"><span id="selected-avatar"></span><h2 id="selected-contact" tabindex="-1"></h2>
-<button type="button" data-close class="ui-icon-button ui-ghost" aria-label="Close details" title="Close">${icon('x')}</button></div>
-<p id="selected-addresses"></p><p id="selected-household" hidden></p>
-<a id="selected-connection" hidden>View in Connections</a>
-${triageActivityByContact ? '<p id="selected-activity"></p>' : ''}
-<details><summary>Contact reference</summary><p id="selected-person" class="source-id"></p></details></section></div></div>`;
+<section id="contact-empty" data-inline-empty class="panel"><p class="muted">Select a contact to see their saved details.</p></section></div>`;
 }
 
 const PEOPLE_SCRIPT = `(()=>{
@@ -90,11 +83,10 @@ const list=document.querySelector('.contact-list'),workspace=list.closest('.work
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
 const contactMethodIcon=${contactMethodIcon.toString()};
-const inspector=$('contact-inspector');
 function clearPerson(){
  list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
- inspector.hidden=true;$('contact-empty').hidden=false;window.heartbeatHideWorkspaceInspector?.(inspector);}
-inspector.querySelector('[data-close]').onclick=clearPerson;
+ $('contact-empty').hidden=false;}
+document.addEventListener('heartbeat-workspace-selection-closed',clearPerson);
 const rows=[...list.children].map(el=>{
 const date=el.querySelector('[data-contact-day]');if(date)date.textContent=reachOutAge(date.dataset.contactDay,today);
 return {el,named:Number(el.dataset.named),name:el.dataset.name,text:el.textContent.toLocaleLowerCase(),
@@ -111,7 +103,8 @@ for(const row of rows){row.el.hidden=!edits||preferences.businessState(edits,row
 !row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
 !!tag.value&&!row.tags.includes(tag.value);if(!row.el.hidden)count++;}
 const selected=list.querySelector('[aria-current="true"]');
-if(selected&&(!edits||preferences.businessState(edits,selected.dataset.businessTag,null).active))clearPerson();
+if(selected&&(!edits||preferences.businessState(edits,selected.dataset.businessTag,null).active)){
+ window.heartbeatCloseWorkspacePerson?.();clearPerson();}
 $('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-no-results').hidden=count>0;
 }
 search.addEventListener('input',()=>update());sort.addEventListener('change',()=>update(true));
@@ -119,29 +112,27 @@ window.addEventListener('storage',()=>update());window.addEventListener('focus',
 document.addEventListener('heartbeat-chart-identities',()=>update());update();
 for(const filter of [source,tag])filter.addEventListener('change',()=>update());
 for(const row of rows){
-const {el,name}=row;
+const {el}=row;
 const button=el.querySelector('button'),badge=button.querySelector('.avatar'),initials=badge.textContent,uri=badge.dataset.photo;
 if(uri)badge.replaceWith(profileBadge(initials,uri));
 button.addEventListener('click',()=>{
-list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.setAttribute('aria-current','true');
 const contact=data.contacts[Number(button.dataset.index)],household=el.querySelector('.contact-household');
-$('selected-contact').textContent=name;
-$('selected-avatar').replaceChildren(profileBadge(initials,uri));
-const addresses=$('selected-addresses');addresses.replaceChildren();
-for(const address of contact.addresses){
-if(addresses.hasChildNodes())addresses.append(' · ');
-addresses.append(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);}
-if(!addresses.hasChildNodes())addresses.textContent='No saved phone or email';
-const connection=$('selected-connection');connection.hidden=!button.dataset.connection;
-if(!connection.hidden)connection.href='connections.html#connection='+encodeURIComponent(button.dataset.connection);
-const activity=$('selected-activity');
-if(activity)activity.textContent=button.dataset.activity;
-$('selected-person').textContent=contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:'');
 const reference=contact.sheet?.householdStatus==='unrecognized'?contact.sheet.householdReview:null;
-$('selected-household').textContent=household?.textContent||(reference?'Household link needs review: '+reference:'');
-$('selected-household').hidden=!household&&!reference;
-$('contact-empty').hidden=true;inspector.hidden=false;
-window.heartbeatShowWorkspaceInspector?.(inspector,button);});}
+const addresses=document.createDocumentFragment();
+for(const address of contact.addresses){
+ if(addresses.hasChildNodes())addresses.append(' · ');
+ addresses.append(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);
+}
+const opened=window.heartbeatOpenWorkspacePerson?.(contact.sourceKey,button,{
+ addresses:addresses.hasChildNodes()?[...addresses.childNodes]:['No saved phone or email'],
+ activity:button.dataset.activity,
+ person:contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:''),
+ household:household?.textContent||(reference?'Household link needs review: '+reference:'')
+});
+if(opened){
+ list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');el.setAttribute('aria-current','true');
+ $('contact-empty').hidden=true;
+}});}
 })();`;
 
 const PEOPLE_STYLE = `.people-workspace{display:block;margin-bottom:20px}
@@ -149,6 +140,7 @@ const PEOPLE_STYLE = `.people-workspace{display:block;margin-bottom:20px}
 .directory-controls label{min-width:0}.directory-controls input,.directory-controls select{display:block;margin-top:3px}
 .contact-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0}
 .contact-chips>span{padding:1px 7px;border-radius:12px;background:#f0eee6;font-size:var(--text-caption);overflow-wrap:anywhere}
+.contact-chips>[data-contact-source]{white-space:nowrap}
 .contact-list [data-contact]+[data-contact]{border-top:1px solid #eee8de}
 .contact-select .contact-methods{margin-bottom:3px}.contact-select .contact-copy{display:block}
 ${CONTACT_METHOD_STYLE}

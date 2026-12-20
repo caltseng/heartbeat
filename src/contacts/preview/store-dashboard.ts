@@ -15,7 +15,7 @@ import { connectionAssets, connectionData } from './connection-network.ts';
 import { connectionAnchors, pageShell, renderLinkPeoplePage, type PageShell } from './contact-dashboard.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
-import { connectionTagData } from './connection-tag-editor.ts';
+import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
 import { rankActivity, type ActivityBasis } from './triage-activity.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { reachOutAbout, reachOutPanel, HOME_REACH_STYLE, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
@@ -25,7 +25,7 @@ import { businessList, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusin
 import { activitySummary, latestActivityOrder, ACTIVITY_SUMMARY_STYLE, type ActivityRow } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { workspaceChrome } from './workspace-ui.ts';
+import { workspaceChrome, workspaceGroups } from './workspace-ui.ts';
 
 const MAX_GRAPH_PEOPLE = 120;
 const NATIVE_EXPORTS = new Map<string | undefined, string>([
@@ -210,7 +210,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     ({ id: person.id, contactKey: dashboardChartKey(person.id), businessTag: chartTag('', dashboardChartKey(person.id)), name: name(person), platform: row.platform,
       day: row.latestDay, at: row.latestAt, direct: true })));
   latestDirect.sort(latestActivityOrder);
-  const chrome = workspaceChrome(snapshot, latestDirect, { connectionsByContact, storeBacked: true });
+  const chrome = workspaceChrome(snapshot, latestDirect, { connectionsByContact, storeBacked: true, groups: workspaceGroups(graph) });
   const shell = (page: Omit<PageShell, 'snapshot' | 'sources'>) => pageShell({
     ...page, snapshot, sources: sourceStatus, timeZone: window.timeZone, chrome, style: STYLE + page.style
   });
@@ -218,6 +218,25 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const decisionData = decisionTransferData(p.workbookId, decisions);
   const business = sheetBusinessChoices(snapshot, graph);
   const businessData = sheetBusinessData(business, graph);
+  const catalogue = { tags: p.catalogue.map(tag => tag.label),
+    relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
+  const triageEvidence = new Map<string, ActivityBasis[]>();
+  for (const row of direct) {
+    const latestAsOf = row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null;
+    const rows = triageEvidence.get(row.personId) ?? [];
+    if (latestAsOf) rows.push({ day: row.latestDay, asOf: latestAsOf, source: PLATFORMS[row.platform], group: false });
+    triageEvidence.set(row.personId, rows);
+  }
+  const triageActivity = rankActivity(triageEvidence);
+  for (const [id, days] of p.triageDays ?? []) {
+    const evidence = triageActivity.get(id);
+    if (evidence) evidence.days = days;
+  }
+  const tagOptions: Parameters<typeof friendshipTagPanel>[0] =
+    { snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true };
+  const tagData = connectionTagData(tagOptions);
+  const inlineData = `<script id="friendship-tag-data" type="application/json">${tagData}</script>`;
+  const selectionEditor = connectionTagEditor(true, true, '');
   const businessAttr = (id: string) => `data-person-business="${chartTag('', dashboardChartKey(id))}"`;
   const hasGraph = graph.nodes.length > 0 || graph.groups.length > 0;
   const assets = hasGraph ? connectionAssets() : null;
@@ -244,13 +263,14 @@ ${transfer}`;
     day: localDate(row.latest, window.timeZone), at: row.latest }));
   activityData.push(...whatsapp);
   activityData.sort(latestActivityOrder);
-  const dashboard = shell({ page: 'home', title: 'Home', style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE,
+  const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
+    style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + FRIENDSHIP_TAGS_STYLE,
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT], data: businessData,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, FRIENDSHIP_TAGS_SCRIPT], data: businessData + inlineData,
     about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, true)) + transfer });
-  const peoplePage = shell({ page: 'people', title: 'People', style: PEOPLE_STYLE, reachActions: reach,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT],
-    data: transfer + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
+  const peoplePage = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + FRIENDSHIP_TAGS_STYLE, reachActions: reach,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
+    data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Households come from saved directory links. Shared methods do not belong to an individual. Contact dates only use saved one-to-one activity.</p>',
     body: `<div class="page-title"><h1>People</h1></div>${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact })}
 <details class="panel"><summary>Households and saved contact methods</summary>
@@ -306,35 +326,20 @@ WhatsApp exports can show thread activity, not reviewed direct-contact counts. M
 <h3>Decision review</h3><p>SQLite generation ${decisions.generation}. ${decisions.orphans} unmatched or ambiguous legacy item(s);
 ${decisions.priorTargets} prior-target decision(s). Original entries stay in the recovery receipts.
 Use the decision export CLI to inspect exact values. Reviewed graph choices affect display, not identities.</p>` });
-  const catalogue = { tags: p.catalogue.map(tag => tag.label),
-    relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
-  const triageEvidence = new Map<string, ActivityBasis[]>();
-  for (const row of direct) {
-    const latestAsOf = row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null;
-    const rows = triageEvidence.get(row.personId) ?? [];
-    if (latestAsOf) rows.push({ day: row.latestDay, asOf: latestAsOf, source: PLATFORMS[row.platform], group: false });
-    triageEvidence.set(row.personId, rows);
-  }
-  const triageActivity = rankActivity(triageEvidence);
-  for (const [id, days] of p.triageDays ?? []) {
-    const evidence = triageActivity.get(id);
-    if (evidence) evidence.days = days;
-  }
-  const tagOptions: Parameters<typeof friendshipTagPanel>[0] =
-    { snapshot, catalogue, proposals: null, activity: triageActivity, business, storeBacked: true };
   const workspaceScripts = [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT];
   const chartScripts = assets ? [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
   const bundle = assets ? gzipSync(JSON.stringify({
-    tags: connectionTagData(tagOptions),
+    tags: tagData,
     scripts: chartScripts.map(script => [script === assets.script ? GRAPHITI_SCRIPT_ID : null, script])
   }), { level: 9 }).toString('base64') : '';
-  const connections = shell({ page: 'connections', title: 'Connections',
-    style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${assets ? FRIENDSHIP_TAGS_STYLE : ''}`,
-    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : workspaceScripts,
+  const connections = shell({ page: 'connections', title: 'Connections', selectionEditor: assets ? undefined : selectionEditor,
+    style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${FRIENDSHIP_TAGS_STYLE}`,
+    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT],
     pins: chartScripts, body: connectionBody, about: connectionAbout,
     data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
-      `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : '') });
+      `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : inlineData) });
   const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
+    selectionEditor: connectionTagEditor(true, true, '', 'triage'),
     reachActions: reach,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],

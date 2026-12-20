@@ -14,6 +14,7 @@ import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
 html:has(#tag-page){scrollbar-gutter:stable}
+@media(max-width:899px){html:has(#tag-page){scrollbar-gutter:auto}}
 .tag-progress{display:grid;gap:6px;margin:12px 0 16px}.tag-progress progress{width:100%;height:10px;accent-color:#df806a}
 #tag-progress-text,.tag-count{font-variant-numeric:tabular-nums}
 .tag-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:12px;margin-bottom:16px}.tag-card{border-top:1px solid #ede7dd;padding-top:14px}

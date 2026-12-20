@@ -10,8 +10,10 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { REPO_ROOT } from '../src/contacts/core/lib.ts';
+import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
+import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
@@ -411,31 +413,79 @@ export async function main() {
     })()`;
     const connections = preview('connections.html');
     if (polish) {
-      const shots: Shot[] = [['dashboard', 'home'], ['connections', 'connections']].flatMap(([route, name]) =>
-        [[1440, 900], [390, 844]].map(([width, height]) => ({
-          page: route === 'connections' ? connections : preview('dashboard.html'), width, height,
-          script: route === 'connections' ? checkConnections :
-            width === 1440 ? `document.querySelector('#home-recent .ui-row').click()` : undefined,
-          clips: [{ file: `${name}-${width}x${height}.png` }]
-        })));
-      shots.push({
-        page: connections, width: 390, height: 844, clips: [{ file: 'selected-person-390x844.png' }],
-        script: `${checkConnections};(() => {
-          const mark = document.querySelector('.gn-peer[data-network-node]:not([data-network-node="you"])');
-          if (!mark) throw new Error('Missing fictional chart person');
-          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-          const detail = document.getElementById('connection-detail');
-          if (!detail || detail.hidden || !document.getElementById('app-mobile-details')?.open) {
-            throw new Error('Fictional person details sheet did not open');
+      const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', '2026-01-15T12:00:00Z');
+      fs.writeFileSync(preview('connections-empty.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).connections);
+      const interact = (action: string) => `(async () => {
+        const $ = selector => document.querySelector(selector);
+        const click = element => {
+          if (!element || element.closest('[hidden]')) throw new Error('Missing visible fictional control for ' + location.pathname);
+          element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        };
+        const pick = (selector, label) => [...document.querySelectorAll(selector)].find(node => node.textContent.includes(label));
+        const chart = (kind, name) => {
+          const data = JSON.parse($('#connections-data').textContent);
+          const id = data[kind].find(node => node.label === name)?.id;
+          click([...document.querySelectorAll('[data-network-node]')].find(node => node.dataset.networkNode === id));
+        };
+        const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        ${action}
+      })()`;
+      const inspect = (action: string, group = false, edit = false) => interact(`
+        ${action}
+        for (let i = 0; i < 4; i++) await nextFrame();
+        const panel = $(innerWidth >= 1360 ? '.app-side .app-selection:not([hidden])' : '#app-mobile-details[open] .app-selection:not([hidden])');
+        const headings = [...(panel?.querySelectorAll('h3') ?? [])].filter(node => !node.closest('[hidden]')).map(node => node.textContent);
+        const expected = ${json(group ? ['Where you talk', 'Chats', 'Members'] : ['Tags', 'Where you talk', 'Chats'])};
+        if (!panel || !expected.every(title => headings.includes(title))) throw new Error('Missing details sections: ' + headings.join(', '));
+        if (${edit}) {
+          click(panel.querySelector('#connection-edit-tags'));
+          const input = panel.querySelector('#connection-tag-filter');
+          if (document.activeElement !== input || !panel.querySelector('.tag-choice')) throw new Error('Tag editing did not open');
+          if (innerWidth === 390 && panel.querySelector('#connection-tag-done').getBoundingClientRect().bottom > innerHeight) {
+            throw new Error('Tag editing actions are below the viewport');
           }
-          const actions = detail.querySelector('.app-person-actions');
-          const primary = actions?.querySelector('button[aria-label^="Mark reached out to"]');
-          const headings = [...detail.querySelectorAll('h3')].filter(heading => !heading.closest('[hidden]'));
-          if (!primary || primary.hidden || primary.getBoundingClientRect().width < actions.getBoundingClientRect().width - 1 ||
-            !['Tags', 'Where you talk'].every(label => headings.some(heading => heading.textContent === label))) {
-            throw new Error('Fictional person details are missing the shared actions or sections');
-          }
-        })()`
+        }
+        if (document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth + 1) {
+          throw new Error('Details overflow the viewport');
+        }
+      `);
+      const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
+      const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
+      const chartPerson = `chart('nodes', 'Maya Rivera');`;
+      const chartGroup = inspect(`chart('groups', 'Riverside Trail Club');
+        if (innerWidth < 900) click($('#connection-group-details'));`, true);
+      const peoplePerson = inspect(`click(pick('.contact-select', 'Maya Rivera'));`);
+      const tagPerson = inspect(`click($('#tag-queue-all'));await nextFrame();
+        click($('[aria-label="Details for Maya Rivera"]'));`);
+      const tagGroup = inspect(`$('#tag-groups').open = true;
+        const groupDetails = () => pick('#tag-group-list button', 'Group details');
+        for (let i = 0; i < 60 && !groupDetails(); i++) await nextFrame();
+        click(groupDetails());`, true);
+      const mobileFan = interact(`chart('groups', 'Riverside Trail Club');await nextFrame();
+        const details = $('#connection-group-details');
+        const box = details.getBoundingClientRect();
+        if (details.hidden || box.bottom > innerHeight || !details.textContent.includes('Riverside Trail Club') ||
+          !details.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)) ||
+          $('#app-mobile-details').open) {
+          throw new Error('Group fan must remain available before opening details');
+        }`);
+      const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
+        const shot = (page: string, name: string, script?: string): Shot => ({
+          page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
+        });
+        return [
+          shot('dashboard', 'home'), shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
+          shot('connections', 'connections', checkConnections),
+          shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
+            document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
+          shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
+          shot('connections', 'connections-person', `${checkConnections};${inspect(chartPerson)}`),
+          shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
+          shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
+          ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
+          shot('people', 'people'), shot('people', 'people-person', peoplePerson),
+          shot('triage', 'tag'), shot('triage', 'tag-person', tagPerson), shot('triage', 'tag-group', tagGroup)
+        ];
       });
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
         page: connections, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }],
@@ -452,9 +502,16 @@ export async function main() {
             throw new Error('Group details or the Triage link are not usable');
           }
           const button = $('connection-tag-group');
-          if (!button || button.hidden) throw new Error('Tag group is unavailable');
+          const detail = $('connection-detail');
+          const mobile = $('app-mobile-details');
+          if (!button || button.hidden || !detail.contains(button) ||
+            (${width} < 900 && (!mobile?.open || !mobile.contains(detail)))) {
+            throw new Error('Tag group is unavailable in details');
+          }
           button.click();
           const search = $('tag-group-find');
+          if (document.activeElement !== search || button.getAttribute('aria-expanded') !== 'true' ||
+            !detail.contains($('tag-group-dialog'))) throw new Error('Group editor did not open inside details');
           search.value = 'choir';
           search.dispatchEvent(new Event('input'));
           const tag = [...$('tag-group-choices').children].find(node => node.textContent === 'Riverside Choir');

@@ -17,7 +17,7 @@ const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFrie
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const $=id=>document.getElementById(id);
-const inline=$('connection-tag-editor')!==null;
+const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Browser decision transfer is unavailable; no drafts or skips can be saved.';return;}
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
 const legacyStatus=${isLegacyChristianStatus.toString()},booleanStatus=v=>typeof v==='boolean';
@@ -73,7 +73,9 @@ const statusLine=$('tag-status');
 let statusMessage=statusLine.textContent;
 let renderQuick=()=>{};
 function status(message){statusMessage=message;statusLine.textContent=message+(choiceOrderError?
-' Tag order is kept on this page but could not be saved for reload.':'');}
+' Tag order is kept on this page but could not be saved for reload.':'');
+const selectionStatus=$('selection-tag-status');if(selectionStatus&&!$('connection-tag-editor').hidden)
+selectionStatus.textContent=statusLine.textContent;}
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
 return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
 const parseReview=revision=>revision?.startsWith('done:')?'done':revision;
@@ -646,6 +648,9 @@ line.textContent=(mine.length?'Tags: '+describe(mine):'No tags yet')+(s?' · '+s
 pick.append(name,info,line);
 const shared=sharedText(p);if(shared){const chats=document.createElement('small');chats.className='tag-shared muted';chats.textContent=shared;pick.append(chats);}
 pick.addEventListener('click',()=>{select(id);if(!data.storeBacked&&draftState(id)==='conflict')$('tag-details').open=true;});li.append(pick);
+const details=document.createElement('button');details.type='button';details.className='ui-button tag-person-details';
+details.textContent='Details';details.dataset.selectionContact=id;details.setAttribute('aria-label','Details for '+name.textContent);
+details.addEventListener('click',()=>window.heartbeatOpenWorkspacePerson?.(id,details));li.append(details);
 quickControls(li,id,all);return li;}
 function quickControls(li,id,all){
 const p=byId.get(id),who=p.name||p.detail||p.id;
@@ -844,7 +849,9 @@ renderBatchActions();}
 function render(){
 rememberDraftTags(Object.values(state.drafts));
 const knownBusinesses=businessIds(true);
-if(inline){groupTags?.refresh();window.heartbeatRefreshConnectionTags?.();return;}
+if(inline)groupTags?.refresh();
+window.heartbeatRefreshConnectionTags?.();
+if(inline)return;
 indexSuggestions(knownBusinesses);renderQuick();
 if(householdOffer?.where==='triage'&&current!==householdOffer.id)householdOffer=null;
 fillHouseholdOffer($('tag-household'),'triage',triageHousehold,()=>{if(current!==null)refocus(current,'pick');});
@@ -1163,17 +1170,17 @@ const anchor=householdOffer?.id,result=tagHousehold();
 if(!result){render();return;}
 hold(anchor);status(result.text.trim());render();restoreAnchor();refocus(anchor,'pick');
 if(result.action)showUndo(result.text.trim(),result.action);}
-function undoContact(id,action){if(!inline)leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
-if(index<0)return;const u=undo[index],target=id??u.id;if(!inline)hold(target);
-if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){if(!inline)restoreAnchor();return;}
-if(u.kind==='draft'&&waitForReadback(u.id)){if(!inline)restoreAnchor();return;}
-if(u.kind==='draft'&&unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');if(!inline){current=u.id;focusContact();}return;}
+function undoContact(id,action,fromQueue=!inline){if(fromQueue)leave();const index=action?undo.indexOf(action):id===undefined?undo.length-1:undo.findLastIndex(u=>undoIncludes(u,id));
+if(index<0)return;const u=undo[index],target=id??u.id;if(fromQueue)hold(target);
+if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'&&!canEdit(u.id)){if(fromQueue)restoreAnchor();return;}
+if(u.kind==='draft'&&waitForReadback(u.id)){if(fromQueue)restoreAnchor();return;}
+if(u.kind==='draft'&&unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');if(fromQueue){current=u.id;focusContact();}return;}
 undo.splice(index,1);
 if(toastAction===u)hideUndo();
 if(u.kind==='skip'){if(!restoreSkip(u))undo.splice(index,0,u);}
 else if(u.kind==='done'){
 if(!restoreDone(u))undo.splice(index,0,u);
-else if(inline)status('Review reopened.');
+else if(!fromQueue)status('Review reopened.');
 else if(queue==='done'||queue==='businesses')queue=businessChoice(u.id).active?'businesses':'uncategorized';
 else if(!held.tops.has(u.id)&&held.tops.has(u.replacedBy))held.tops.set(u.id,held.tops.get(u.replacedBy));
 }
@@ -1203,7 +1210,7 @@ const included=new Set(viewOrder(businessIds()));
 finishBusiness(included.has(target)?target:restored.find(c=>included.has(c.id))?.id??target,before,restored.map(c=>c.id),true);
 return;}
 else if(!restoreDraft(u))undo.splice(index,0,u);
-if(inline)render();else{current=u.id;focusContact();}}
+if(fromQueue){current=u.id;focusContact();}else render();}
 if(!inline){
 $('tag-undo').addEventListener('click',()=>undoContact());
 $('tag-toast-undo').addEventListener('click',()=>toastUndo?.());
@@ -1328,8 +1335,8 @@ if(!inline&&proposals.size){$('tag-queue-proposals').hidden=false;const business
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
-if(inline){${CONNECTION_TAG_EDITOR}}
-else{advance(1);render();${QUICK_TAG_SCRIPT}}
+if(editorAvailable){${CONNECTION_TAG_EDITOR}}
+if(!inline){advance(1);render();${QUICK_TAG_SCRIPT}}
 function refreshInlineDrafts(key){
 const target=transfer?null:[DRAFT,REVIEW,SKIP,SAVED].map(prefix=>idOf(key,prefix)).find(id=>byId.has(id))??null;
 if(key!==null&&(transfer?!transfer.ownsStorageKey(key):target===null))return;
