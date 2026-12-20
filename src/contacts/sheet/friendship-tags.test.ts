@@ -669,7 +669,7 @@ test('Quick tag picks, repeats and finalizes tags with stable keys and shared dr
   graph.chats.push({ id: 'neighbors-fixture', platform: 'whatsapp', kind: 'group', label: 'Porch chat',
     members: ['fixture-0', 'fixture-11'], latest: now, asOf: '2026-12-01' });
   graph.namedGroupChats = new Set(['shared-fixture', 'neighbors-fixture']);
-  const tags = ['Westside', 'Neighbors', ...Array.from({ length: 18 }, (_, i) => `Fixture tag ${i + 3}`)];
+  const tags = ['Westside', 'Neighbors', ...Array.from({ length: 18 }, (_, i) => `Fixture tag ${i + 3}`), 'Q'];
   const activity = new Map([
     ['contact-a', { source: 'Messages', group: false, days: 2, day: '2026-11-30', asOf: '2026-12-01' }],
     ['contact-b', { source: 'Gmail', group: false, days: 7, day: '2026-11-28', asOf: '2026-12-01' }],
@@ -798,6 +798,12 @@ frame.onload=async()=>{
  frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
  select('recent');
  const search=$('quick-filter');
+ frame.style.width='390px';
+ search.value='Q';search.dispatchEvent(new win.Event('input'));
+ const shortChip=chips()[0],box=shortChip?.getBoundingClientRect();
+ checks.shortSearchChipIsTouchable=chips().length===1&&shortChip.dataset.quickTag==='q'&&
+   !shortChip.hasAttribute('aria-keyshortcuts')&&box.width>=44&&box.height>=44;
+ frame.style.width='797px';
  search.value='20';search.dispatchEvent(new win.Event('input'));
  checks.filterBeyondHotkeys=chips().length===1&&chips()[0].dataset.quickTag==='fixture tag 20'&&!chips()[0].hasAttribute('aria-keyshortcuts');
  chips()[0].click();tick(600);

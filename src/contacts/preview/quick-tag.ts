@@ -18,6 +18,7 @@ const QUICK_TAG_STYLE = `
 font-family:"Segoe UI Variable","Segoe UI",system-ui,sans-serif;overflow-wrap:anywhere}
 #quick-tag h2,#quick-tag h3{margin:0}
 #quick-tag button,#quick-tag input,#quick-tag select,#quick-tag a{min-height:44px;max-width:100%}
+#quick-chips button{min-inline-size:44px}
 #quick-tag :focus-visible{outline:2px solid var(--quick-accent);outline-offset:2px}
 .quick-top,.quick-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .quick-top{justify-content:space-between;margin-bottom:12px}

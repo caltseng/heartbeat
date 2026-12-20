@@ -235,7 +235,7 @@ Triage has its own page; your drafts stay local to this browser.</p></section>` 
     options.friendshipTagRules) : null;
   const tagData = tagEditor ? connectionTagData({ snapshot, catalogue,
     proposals: options.friendshipTagProposals == null ? null : validateFriendshipTagProposals(options.friendshipTagProposals, snapshot),
-    activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph, catalogue?.tags ?? []),
+    activity: activityByContact, business, groups: triageGroups(snapshot, options.activityGraph ?? graph),
     addressNames: graph.addressNames }) : '';
   const groupTagging = hasGraph ? groupTagData(snapshot, graph) : null;
   const reviewIds = options.linkPeopleIds ?? [];
