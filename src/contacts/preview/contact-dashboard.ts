@@ -360,7 +360,7 @@ function renderTriagePage(options: TriageOptions): string {
   const business = sheetBusinessChoices(snapshot, graph, options.selfLinks);
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
-    groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
+    groups: triageGroups(snapshot, graph),
     groupReview: groupTagPanel(groupTagData(snapshot, options.groupGraph ?? graph)),
     business, addressNames: graph.addressNames, photoFor: options.photoFor });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });

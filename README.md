@@ -27,8 +27,8 @@ hosting, sending, background sync or scheduler activation.
 
 ![Fictional-source retrieval times and coverage](docs/assets/screenshots/dashboard-sources.png)
 
-- **Friendship-tag triage.** Tag from a catalogue or review proposals. **Quick tag** adds one-person
-  rounds, keyboard and swipe controls, and private streaks. Drafts can sync through the Sheet helper.
+- **Friendship-tag triage.** Tag from a catalogue or review proposals. **Quick tag** lets you pick or
+  repeat tags and move straight to the next person, with keyboard and swipe controls. Drafts can sync through the Sheet helper.
 
 ![Quick tag showing one fictional contact, activity, catalogue choices and round progress](docs/assets/screenshots/quick-tag.png)
 

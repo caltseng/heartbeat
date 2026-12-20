@@ -223,7 +223,8 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
   and reach-out. [Businesses](contacts-preview.md#businesses) cannot sync tags or status.
   **Not a business** restores eligibility.
 - Chips follow catalogue order, alphabetized Sheet tags, then new labels.
-  Quick tag ranks related tags first; **1** toggles the first.
+  Quick tag uses the same order for its number keys and highlights suggestions in place.
+  Use **Find a tag** for the rest of the catalogue.
 - **Tag several at once** uses checkboxes or page-local Shift-click.
   **Apply to N** adds tags and optional Christian or Business with one Undo.
   **Clear** or leaving deselects.
@@ -235,6 +236,11 @@ and `person_id` in synthetic workbooks. Schemas: [`friendship-tags.ts`](../../sr
   Stable groups offer each newcomer tag separately, never automatically. Save or undo exceptions.
 - **Done** (D or Quick tag Enter/Space) finalizes choices and allows reopening.
   **Skip** defers. Undo restores the card, not Sheet cells.
+- In Quick tag, picking a tag saves the choice and moves on after a short pause.
+  Pick more tags during the pause to add them to the same person. **Repeat last (R)**
+  adds the last person's tags without replacing existing tags and moves on.
+  Households, shared chats and likely tags help keep related people together.
+  The recap lists tag changes by person and keeps the Sheet-saving actions.
 - Suggestions explain linked chat names, tagged peers, household tags, exact email
   domains and North American area codes. Highlights never select. Number keys toggle;
   **A** accepts scores ≥75/100 and completes one undoable review. Area codes alone

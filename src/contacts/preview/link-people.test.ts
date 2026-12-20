@@ -396,10 +396,10 @@ test('default full-name matching joins across saved sources without confusing na
   assert.deepEqual(activity(output, 'mailbox'),
     { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true });
   assert.equal(activity(output, 'same-a'), null, 'namesake does not gain activity');
-  const triage = f.data<{ collections?: [string, string[]][]; contacts: { id: string; shared?: number[] }[] }>(
+  const triage = f.data<{ suggestionGroups?: { name: string | null; members: string[] }[]; contacts: { id: string; shared?: number[] }[] }>(
     output, 'triage.html', 'friendship-tag-data');
   assert.equal(triage.contacts.find(contact => contact.id === 'group').shared, undefined);
-  assert.equal(triage.collections?.some(([name, ids]) => name === 'Fixture Circle' && ids.includes('group')) ?? false, false);
+  assert.equal(triage.suggestionGroups?.some(({ name, members }) => name === 'Fixture Circle' && members.includes('group')) ?? false, false);
   const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
     .flatMap(candidate => candidate.members);
   const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');

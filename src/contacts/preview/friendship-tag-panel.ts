@@ -132,7 +132,6 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     ...(!storeBacked ? { faithReview: true, faithColumn: snapshot.sheet.christianStatusColumn === true } : {}),
     ...(catalogue === null ? {} : { catalogue: catalogue.tags }),
     ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats } : {}),
-    ...(groups?.collections.length ? { collections: groups.collections } : {}),
     ...(groups?.suggestionGroups.length ? { suggestionGroups: groups.suggestionGroups } : {}),
     ...(contacts.some(contact => contact.household) ? { households: Object.fromEntries(
       [...new Set(contacts.flatMap(contact => contact.household ? [contact.household] : []))]
@@ -145,7 +144,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
     'then unknown activity. Dates and ages come from saved source snapshots, not today; unknown does not mean no contact.';
   return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
 <h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
-<a id="tag-quick-link" class="quick-links tag-button primary" href="${QUICK_TAG_HASH}">Play Quick tag</a>
+<a id="tag-quick-link" class="quick-links tag-button primary" href="${QUICK_TAG_HASH}">Open Quick tag</a>
 ${groupReview}
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
