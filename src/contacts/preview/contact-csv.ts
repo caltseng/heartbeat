@@ -148,7 +148,8 @@ function contactImportManifest(preview: ContactPreview) {
         directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
             (graph.messagesDirectIdentities?.linkedByReview ?? 0),
           unlinked: graph.messagesProjection?.unmatched ?? 0,
-          rule: 'one-to-one conversations use exact phones, reviewed identities or guarded full-name matches to a Sheet contact' },
+          rule: snapshot.sheet ? 'one-to-one conversations use exact phones, reviewed identities or guarded full-name matches' :
+            'one-to-one conversations use exact phones or reviewed identities; guarded full-name matches group the chart only' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
           rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,
