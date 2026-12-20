@@ -145,11 +145,12 @@ export async function saveGroupMeAvatars(members: ReadonlySet<string>, candidate
   const requested = new Map<string, Promise<string | null>>();
   const attempts: AvatarAttempt[] = [];
   const saved = new Map<string, string>(), savedGroups = new Map<string, string>();
-  const people = [...members].sort().flatMap(id => {
+  type Pending = { kind: AvatarAttempt['kind']; id: string; urls: string[]; into: Map<string, string> };
+  const people = [...members].sort().flatMap((id): Pending[] => {
     const urls = candidates.get(id);
-    return urls ? [{ kind: 'person' as const, id, urls, into: saved }] : [];
+    return urls ? [{ kind: 'person', id, urls, into: saved }] : [];
   });
-  const groupPhotos = [...groups].map(([id, url]) => ({ kind: 'group' as const, id, urls: [url], into: savedGroups }));
+  const groupPhotos = [...groups].map(([id, url]): Pending => ({ kind: 'group', id, urls: [url], into: savedGroups }));
   const download = async (url: string, kind: AvatarAttempt['kind'], id: string, currentTransport: typeof fetch) => {
     const legacy = LEGACY_AVATAR.test(url);
     let fetched: Fetched | null = null, count = 0;
