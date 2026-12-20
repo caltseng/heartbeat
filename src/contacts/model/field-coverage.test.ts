@@ -487,6 +487,28 @@ test('every surviving same-name pair is recorded and a critical-field exclusion 
   assert.throws(() => requireFieldCoverage(broken), /6 unexplained full-name pair\(s\), 3 unexplained Sheet match/);
 });
 
+test('a shared Instagram folder username does not override conflicting saved email evidence', () => {
+  const rows: [string, string, string][] = [
+    ['first', 'Pine Fixture', 'first@example.invalid'], ['second', 'Pine Fixture', 'second@example.invalid']
+  ];
+  const { bytes, snapshot } = sameNameSheet(rows);
+  const muse = rows.map(([id, , email]) => {
+    const source = peer('instagram', id, email, null);
+    source.records[0].instagramUsernameKey = 'a'.repeat(64);
+    return source;
+  });
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' });
+  assert.equal(model.nodes.length, 2);
+  assert.deepEqual(new Set(model.nodes.map(person => person.sheetContactKey)),
+    new Set(snapshot.contacts.map(contact => contact.sourceKey)));
+  assert.ok(model.nameMatches.guards.get('pine fixture')?.some(guard => guard.reason === 'conflicting-email' &&
+    model.nodes.every(person => guard.evidence.nodeIds.includes(person.id))));
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse }), model);
+  requireFieldCoverage(report);
+  assert.equal(report.duplicates.merged, 0);
+  assert.equal(report.duplicates.keptApart.namesake, 1);
+});
+
 test('mailbox, captured number, household and explicit separation safeguards have distinct audit reasons', () => {
   const { bytes, snapshot } = sameNameSheet([
     ['ivy', 'Ivy Fixture', '', '+1 202-555-0110'], ['red', 'Red Fixture', 'saved@example.invalid'],

@@ -427,10 +427,10 @@ test('a protected rehearsal projects allowlisted metadata only, records the cana
   assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
 });
 
-test('ID-less Instagram direct chat folders distinguish usernames without retaining paths', windows, async t => {
+test('Instagram direct chat folders distinguish usernames with or without native IDs', windows, async t => {
   const entries = ['Fixture.One_10001', 'fixture.one_10002', 'fixture_two_10003', 'folder-without-handle'].map(folder => ({
     name: `your_instagram_activity/messages/inbox/${folder}/message_1.json`,
-    data: JSON.stringify({ participants: [{ name: 'Fixture Peer' }, { name: 'Owner' }],
+    data: JSON.stringify({ participants: [{ name: 'Fixture Peer', ...(folder === 'fixture_two_10003' && { id: '20003' }) }, { name: 'Owner' }],
       title: 'Fixture Peer', messages: [{ timestamp_ms: millis(3), sender_name: 'Fixture Peer' }] })
   }));
   const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes: fixtureZip(entries), self: { names: ['Owner'] } }]);
@@ -441,6 +441,7 @@ test('ID-less Instagram direct chat folders distinguish usernames without retain
   assert.equal(new Set(keys).size, 2);
   const hashes = ['fixture.one', 'fixture_two'].map(name => hashJSON(['instagram-dm-username', name]));
   assert.deepEqual(hashes.map(key => keys.filter(value => value === key).length), [2, 1]);
+  assert.equal(native.records.find(row => row.participants[0].id === '20003')?.instagramUsernameKey, hashes[1]);
   for (const { name } of entries) assert.ok(!fixture.everything().includes(name.split('/')[3]), name);
   const graph = mergeNativeMeta([], [{ ...native, records: native.records.filter(row => row.instagramUsernameKey) }]).graph;
   const model = connectionModel({ observations: null, muse: graph, timeZone: 'UTC' });

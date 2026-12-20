@@ -212,13 +212,13 @@ function collectMuseEntries(context: ConnectionContext) {
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
         const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
-        const entryKey = key ? `${platform}|${key}` : username ? `${platform}|folder-username:${username}` : `${platform}|${chat.id}|${position}`;
+        const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
         if (username) {
           const usernames = context.instagramUsernameKeys.get(entryKey) ?? new Set<string>();
           usernames.add(username);
           context.instagramUsernameKeys.set(entryKey, usernames);
         }
-        if (!key && !username) {
+        if (!key) {
           capture ??= hashJSON([platform, source.retrievedAt, source.records]);
           context.businessKeys.set(entryKey, JSON.stringify([platform, capture, index, position, participant.name]));
         }
@@ -910,6 +910,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
   for (const row of context.gmail?.observations ?? [])
     for (const { address, name } of row.headerNames ?? []) recordGmailName(address, name);
 
+  const instagramUsername = 'instagram|folder-username';
   const factsFor = () => ({ names: new Set<string>(), labels: new Set<string>(), platforms: new Set<Platform>(),
     identities: new Map<string, Set<string>>(),
     addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), textNames: 0, blocked: false,
@@ -950,7 +951,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       addIdentity(entry.key.slice(0, entry.key.indexOf(':')), entry.key);
     }
     for (const username of context.instagramUsernameKeys.get(entry.key) ?? [])
-      addIdentity('instagram|folder-username', username);
+      addIdentity(instagramUsername, username);
     const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey) ??
       (messages && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
     if (address) fact.addresses.add(address);
@@ -1068,13 +1069,29 @@ function joinUniqueFullNames(context: ConnectionContext) {
     // A blocked cross-source join need not leave duplicate observations of another platform apart.
     // An existing cross-platform identity is not a candidate for this smaller join.
     let joined = false;
+    const joinLocal = (keys: Set<string>) => {
+      if (keys.size < 2) return false;
+      const local = evaluate(name, keys, [], null);
+      if (local.guards.length || local.unsafe) return false;
+      join(keys, null, group.get([...keys][0]));
+      joined = true;
+      return true;
+    };
     for (const platform of new Set(held.flatMap(fact => [...fact.platforms]))) {
       const samePlatform = new Set([...roots].filter(key => facts.get(key).platforms.has(platform)));
       if (samePlatform.size < 2 || [...samePlatform].some(key => facts.get(key).platforms.size !== 1)) continue;
-      const local = evaluate(name, samePlatform, [], null);
-      if (local.guards.length || local.unsafe) continue;
-      join(samePlatform, null, group.get([...samePlatform][0]));
-      joined = true;
+      if (joinLocal(samePlatform) || platform !== 'instagram') continue;
+      // A third namesake does not invalidate matching folder evidence, but every subset still passes the guards.
+      const byUsername = new Map<string, Set<string>>();
+      for (const key of samePlatform) {
+        const usernames = facts.get(key).identities.get(instagramUsername);
+        if (usernames?.size !== 1) continue;
+        const [username] = usernames;
+        const keys = byUsername.get(username) ?? new Set<string>();
+        keys.add(key);
+        byUsername.set(username, keys);
+      }
+      for (const keys of byUsername.values()) joinLocal(keys);
     }
     if (joined) nameMatches.autoJoined++;
   }

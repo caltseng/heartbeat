@@ -335,7 +335,7 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
     const listed: Member[] = others.length > MAX_PARTICIPANTS ? [] :
       others.filter(member => member.name !== null || member.nativeId !== null);
     // An Instagram DM folder names the sole peer as <username>_<thread suffix>. Never retain the path or suffix.
-    const username = input.profile === INSTAGRAM_PROFILE && chatType === 'one_to_one' && listed[0]?.nativeId === null ?
+    const username = input.profile === INSTAGRAM_PROFILE && chatType === 'one_to_one' ?
       /^inbox\/([a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?)_[0-9]+$/i.exec(thread)?.[1].toLowerCase() : null;
     const groupPhoto = chatType === 'group' && data.groupImage && !data.photoConflict ? groupPhotos?.get(data.groupImage) : undefined;
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),

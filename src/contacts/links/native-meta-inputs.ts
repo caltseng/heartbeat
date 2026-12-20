@@ -101,7 +101,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     check(chat.chatType !== 'one_to_one' || participants.length === 1);
     const instagramUsernameKey = chat.instagramUsernameKey;
     if (keys.includes('instagramUsernameKey')) check(row.source === 'instagram' && chat.chatType === 'one_to_one' &&
-      participants[0]?.id === null && typeof instagramUsernameKey === 'string' && /^[0-9a-f]{64}$/.test(instagramUsernameKey));
+      typeof instagramUsernameKey === 'string' && /^[0-9a-f]{64}$/.test(instagramUsernameKey));
     const groupPhoto = isNativePhotoFile(chat.groupPhoto) ? chat.groupPhoto : undefined;
     if (keys.includes('groupPhoto')) {
       check(groupPhoto && chat.chatType === 'group');
