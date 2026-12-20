@@ -104,6 +104,7 @@ interface ConnectionOptions {
   participantIdentities?: ParticipantIdentities | null;
   collectLinkEvidence?: boolean;
   mailboxReviewRefs?: ReadonlySet<string>;
+  exactIdentitiesOnly?: boolean;
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,

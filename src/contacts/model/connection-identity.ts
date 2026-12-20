@@ -33,11 +33,11 @@ function exactAddressOwners(contacts: readonly SavedContact[], keyOfEmail = emai
 }
 
 function reviewContactAllowed(contact: SavedContact, ownerName: string | undefined, hiddenNames: ReadonlySet<string>,
-  ownerMail: ReadonlySet<string>, ownerPhones: ReadonlySet<string>): boolean {
+  { emails, phones, keyOfEmail = mailboxKey }: { emails: ReadonlySet<string>; phones: ReadonlySet<string>; keyOfEmail?: typeof emailKey }): boolean {
   const name = comparableName(contact.displayName);
   return Boolean(contact.sheet) && displayNaming(contact.displayName) === 'named' && name !== ownerName &&
-    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? ownerMail.has(mailboxKey(value)) :
-      type === 'phone' && ownerPhones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
+    !hiddenNames.has(name) && !contact.addresses.some(({ type, value }) => type === 'email' ? emails.has(keyOfEmail(value)) :
+      type === 'phone' && phones.has(normalized('phone', value) ?? value.replace(/\D/g, '')));
 }
 
 const isGroupMeUserId = (value: unknown): value is string => typeof value === 'string' && /^[1-9]\d{0,19}$/.test(value);

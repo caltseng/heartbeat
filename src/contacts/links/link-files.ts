@@ -93,7 +93,7 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
       array(value.separateNames, 'separate names').map(name => comparableName(text(name, 'separate name')));
     requireValue(value.schemaVersion === 1 && value.dataClass === dataClass && ownerName !== null &&
       ownerAddresses.every(address => address !== null) && (value.ownerAddresses === undefined || ownerAddresses.length > 0) &&
-      (value.sameNamePeople === undefined ? value.separateNames === undefined : value.sameNamePeople === true && value.separateNames !== undefined) &&
+      (value.sameNamePeople === undefined || value.sameNamePeople === true && value.separateNames !== undefined) &&
       separateNames.every(name => name !== null) && new Set(separateNames).size === separateNames.length &&
       !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner name rule.');
     const sameAs = nameEdits(value, ownerName, separateNames);

@@ -48,7 +48,7 @@ graph: ConnectionModel, localPhotos = false) {
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   const hidden = new Set(selfLinks?.hiddenNames ?? []);
-  const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, mailOwner, phoneOwner))
+  const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, { emails: mailOwner, phones: phoneOwner }))
     .sort((a, b) => a.sourceKey < b.sourceKey ? -1 : a.sourceKey === b.sourceKey ? 0 : 1);
   const contacts = directory.map(contact => ({ key: contact.sourceKey, id: contact.id, name: contact.displayName,
     initials: initials(contact.displayName), photo: photos.get(graph.contactPhotos?.get(contact.sourceKey)),

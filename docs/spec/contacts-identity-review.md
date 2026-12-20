@@ -13,11 +13,12 @@ never writes Sheet or canonical identities.
 
 Unique Sheet mailboxes bind; shared mailboxes don't. Gmail and Googlemail
 compare case-insensitively without local-part dots or plus suffixes. Other
-domains and stored values are unchanged. Older contradictory links stay
-unbound pending confirmation, even after rejection or unrelated exports.
+domains and stored values are unchanged. Older links contradicted by mailbox
+equivalence stay unbound pending review, including newly identified owner aliases.
+Rejection and unrelated exports do not release them.
 Refresh rechecks transferred literal addresses within shared mailboxes.
 
-The opt-in Sheet rule joins normalized full names unique per source and Sheet,
+The chart joins normalized full names unique per source and saved directory by default,
 including Gmail, identified Messages contacts and named GroupMe users. Distinct
 confirmations, household/Sheet IDs, conflicting addresses or profiles, same-chat
 namesakes and owner separations block joins. Name-only links don't date activity.

@@ -30,13 +30,8 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkReview = prepareLinkPeople(imported, graph, true);
   const suggested = linkReview?.rows.filter(row => row.choices.some(choice => !choice.blocked &&
     !linkReview.rejections.some(rejected => rejected.person === row.key && rejected.contact === linkReview.contacts[choice.contact].key))).length ?? 0;
-  let triageGraph = graph;
-  if (snapshot.sheet && (selfLinks?.sameNamePeople || selfLinks?.sameAs?.length)) {
-    const exactLinks = Object.assign(new Map(selfLinks), selfLinks);
-    delete exactLinks.sameNamePeople;
-    delete exactLinks.sameAs;
-    triageGraph = contactSnapshotGraph({ ...imported, muse: graphMuse, selfLinks: exactLinks });
-  }
+  const triageGraph = snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
+    contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
   const triageActivityByContact = snapshot.sheet ? triageActivity(snapshot, triageGraph, observations, gmail) : undefined;
   const pages = renderWorkspace({ snapshot, observations, suggestions: contactSuggestions(snapshot), muse, nativeMeta, photos,
     timeZone: timeZone ?? null, photoLinks, selfLinks, gmail, peopleLinks, googlePhotos, sources, coverage, gmailNames,
@@ -156,9 +151,8 @@ function contactImportManifest(preview: ContactPreview) {
         slots: selfLinks.ownerName === undefined ? selfLinks.size : null,
         rule: selfLinks.ownerName === undefined ? 'listed participant slots are the owner and are omitted from the graph'
           : 'every participant with exactly the owner\'s normalized name is the owner and is omitted from the graph',
-        sameNamePeople: selfLinks.sameNamePeople ? { separateNames: selfLinks.separateNames.length,
-          rule: snapshot.sheet ? 'group unique exact full names across the Sheet and available sources only when evidence agrees; namesakes and separate names stay apart' :
-            'chat entries with exactly the same normalized name are one person unless listed as separate; namesakes in one chat stay separate' } : null,
+        sameNamePeople: { separateNames: selfLinks.separateNames?.length ?? 0,
+          rule: 'group unique exact full names across sources only when evidence agrees; namesakes and separate names stay apart' },
         sameAs: selfLinks.sameAs?.length ? { names: selfLinks.sameAs.length,
           rule: 'each listed name is the named person, joined only where entries show no different profiles, photos or shared chat' } : null,
         hiddenNames: selfLinks.hiddenNames?.length ? { names: selfLinks.hiddenNames.length,

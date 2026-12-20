@@ -235,8 +235,8 @@ addresses bridged by one saved contact. Same-chat namesakes stay distinct.
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-`--same-name-people on` respects confirmed identities, conflicting profiles and
-photo pairings, and [Sheet full-name guards](contacts-identity-review.md#separate-offline-preview-candidate-review).
+The [guarded full-name rule](contacts-identity-review.md#separate-offline-preview-candidate-review)
+is on by default; previously saved separate names still apply.
 Save local chart choices to a new rule file:
 
 ```powershell
@@ -308,7 +308,7 @@ pending preview exclusions from their preview.
 
 `--gmail` shows only sent-to, non-owner recipients. One recipient is direct.
 `--gmail-names` uses consistent headers after Contacts names. Headers support
-the [opt-in full-name rule](contacts-identity-review.md), not business inference.
+the [guarded full-name rule](contacts-identity-review.md), not business inference.
 
 The legacy DTO and native v2 [metadata shapes](contacts-data-schema.md#is-message-level-history-saved)
 are separate. Native enrichment merges by provider message ID; conflicting

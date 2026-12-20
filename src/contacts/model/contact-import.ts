@@ -218,7 +218,7 @@ function readContactImport(options: ContactImportOptions) {
           const contact = current.get(member.sourceKey);
           return contact?.displayName === person.displayName &&
             (!peopleLinks.reviewEvidenceDigest || person.carriedLegacy ||
-              reviewContactAllowed(contact, selfLinks?.ownerName, hidden, ownerMail, ownerPhones));
+              reviewContactAllowed(contact, selfLinks?.ownerName, hidden, { emails: ownerMail, phones: ownerPhones }));
         }
         const address = member.source === 'gmail' ? member.address :
           (member.source === 'messenger' || member.source === 'instagram') ? member.participantName : null;
