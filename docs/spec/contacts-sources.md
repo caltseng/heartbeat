@@ -133,13 +133,16 @@ Runs report threads found/read/left and minimum further runs.
 Responses with subject, snippet or body stop the run unsaved; others save
 verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads
 and response digests. Failed searches retry twice, then older
-months continue; two consecutive failed months stop it. The call/time budget spans reruns; a
-partial run (exit 2) lists complete/partial/missing months; only a
-larger approved budget resumes. Unreadable threads are gaps, retried on rerun.
+months continue; two consecutive failed months stop it. The call/time budget
+spans reruns in one folder. `--seed-from` starts a separately approved run in
+an empty folder from a stopped run's ledger with the same account and window.
+It carries search cursors, discovered threads and expansion progress, not
+response files. A partial run (exit 2) lists complete/partial/missing months.
+Unreadable threads are gaps, retried on rerun or continuation.
 A full page without a cursor is capped; `omittedContent` counts can't be
 retried, never through MBOX, Muse, a broader API or another account.
 
-Pass that file or a run folder as repeatable `--gmail`: digests are
+Pass those files, or their parent folder, as repeatable `--gmail`: digests are
 verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
 read. Runs merge by message ID, keeping older messages; losing threads, names or
 latest date versus any run, `--gmail-previous` build or published

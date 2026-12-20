@@ -1,15 +1,14 @@
 # Private dashboard refresh
 
-Use an owner-operated Windows terminal in a prepared Heartbeat checkout, with
-Node/npm and Chromium (`HEARTBEAT_BROWSER` if not discoverable). Sign in to
-official `gwscli` for approved live Sheet reads; handle other sign-ins,
-pairing and reauthentication in native clients.
+In an owner-operated Windows terminal, use a prepared checkout with Node/npm
+and Chromium (`HEARTBEAT_BROWSER`). Sign in to official `gwscli` for approved
+Sheet reads; use native clients for other sign-ins and pairing.
 
 Follow the [per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)
 and [private storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-Approve each run's source, window, fields, read budget and destinations. Keep
-unchanged originals and hashes, requests, reviews, state and targets outside
-Git, sync/sharing, agent-app storage, development, CI and review.
+Approve each run's source, window, fields, budget and destinations. Keep
+unchanged originals/hashes, requests, reviews, state and outputs outside Git,
+sync/sharing, agent-app storage, development, CI and review.
 
 ### Restore Graphiti without the npm registry
 
@@ -23,16 +22,16 @@ to `node_modules\graphiti` and start a new build. Do not overlay an installation
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | Run `npm run contacts:gmail-gwscli` (approved account/window/budget; reads newest found threads first; exit 2 reports threads/runs left; rerun resumes), one subfolder per run, all kept. Pass the parent folder as `--gmail` to [merge all runs](../spec/contacts-sources.md#official-gwscli-metadata-retrieval); refresh stops if saved Gmail would shrink. Approved names: `--gmail-names`. |
+| Gmail | [Continue across folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
-Use `sources.manualRuns` to validate and save handoffs, not replace importer-ready
-batches. List batches, catalogue, reviewed people-links and permitted photo
-manifests/links in `recipe.args` ([flags](../spec/contacts-preview.md)). Keep
-photos beside their manifests; don't infer identity links.
+Use `sources.manualRuns` to validate and save handoffs, not replace batches.
+List batches, catalogue, reviewed people-links and permitted photo manifests/links
+in `recipe.args` ([flags](../spec/contacts-preview.md)). Keep photos beside
+manifests; don't infer links.
 
 For GroupMe, use a fresh private preflight folder once to calculate the exact
 archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
@@ -46,6 +45,13 @@ Pin that digest and the absolute `<runDirectory>\groupme\groupme-metadata.zip`
 path in the request. Use a separate, empty, approved native `outputRoot`. The
 refresh rebuilds the same metadata ZIP and verifies its digest before extraction.
 Keep the request's authority and retention valid; separately approve photo access.
+
+### Gmail across run folders
+
+For each approved continuation, rerun `npm run contacts:gmail-gwscli` with the same
+account/window and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
+Exit 2 reports discovered, expanded, remaining and minimum further runs.
+Keep every folder outside Git; pass their parent as `--gmail` to merge without loss.
 
 ## 2. Run or resume
 
