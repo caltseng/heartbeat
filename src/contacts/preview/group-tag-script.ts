@@ -198,11 +198,8 @@ find.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(!a
 add.addEventListener('click',commitCustom);
 apply.addEventListener('click',applyGroup);
 $('tag-group-cancel').addEventListener('click',()=>dialog.close());
-window.addEventListener('hashchange',route);
 window.addEventListener('storage',e=>{if((e.key===scope||e.key===null)&&view.open)refresh();});
-view.open=new URLSearchParams(location.hash.slice(1)).has('tag-group');
-route();
-return {refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,renderDrafts(list){
+return {route,refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,renderDrafts(list){
 try{const state=exportGroupTagging(preferences.read());
 for(const [id,tags] of state?.chartTags??[]){
 const item=document.createElement('li');

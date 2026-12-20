@@ -334,7 +334,7 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
     pins: chartScripts, body: connectionBody, about: connectionAbout,
     data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
       `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : '') });
-  const triage = shell({ page: 'triage', title: 'Tag triage', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
+  const triage = shell({ page: 'triage', title: 'Tag', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
     reachActions: reach,
     about: '<p>These contacts come from the saved Sheet. Browser drafts do not change the Sheet.</p>',
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],

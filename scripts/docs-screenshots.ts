@@ -359,7 +359,62 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   choose('Climbing gym');
   $('quick-done').click();
   document.activeElement?.blur();
+  scrollTo(0, 0);
 })()`;
+
+function tagPolishShots(page: string): Shot[] {
+  const quick = `
+    if (location.hash !== '#quick-tag') {
+      await new Promise(resolve => {
+        window.addEventListener('hashchange', resolve, { once: true });
+        $('tag-quick-link').click();
+      });
+    }
+    if ($('quick-card').hidden) throw new Error('Quick tag did not open a fictional contact.');
+  `;
+  const scenarios = [
+    ['tag-quick', quick],
+    ['tag-recap', `${quick}
+      $('quick-chips').querySelector('[aria-pressed="false"]').click();
+      $('quick-done').click();
+      $('quick-stop').click();
+      if ($('quick-recap').hidden || $('quick-save').disabled) throw new Error('Quick tag did not prepare a fictional draft.');
+    `],
+    ['tag-all', `
+      $('tag-queue-all').click();
+      if (!$('tag-page').querySelector('.tag-avatar')) throw new Error('Missing fictional tag cards.');
+    `],
+    ['tag-empty', `
+      $('tag-search').value = 'No such fictional contact';
+      $('tag-search').dispatchEvent(new Event('input'));
+      if ($('tag-empty').hidden) throw new Error('Missing empty search state.');
+    `],
+    ['tag-sheet-setup', `
+      $('tag-sheet-saving').open = true;
+      const mode = document.querySelector('[data-tag-sheet-mode]').textContent;
+      if ($('tag-sync-banner').hidden || document.querySelector('.app-sheet-status span').textContent !== mode) {
+        throw new Error('Sheet status is missing or differs from the sidebar.');
+      }
+    `],
+    ['tag-person', `${quick}
+      $('quick-look').click();
+      if (!document.querySelector('.app-side .app-selection, #app-mobile-details[open] .app-selection')) {
+        throw new Error('Fictional contact details did not open.');
+      }
+    `]
+  ];
+  return scenarios.flatMap(([name, setup]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+    page, width, height, clips: [{ file: `${name}-${width}x${height}.png` }],
+    script: `(async () => {
+      const $ = id => document.getElementById(id);
+      ${setup}
+      await new Promise(resolve => setTimeout(resolve, 200));
+      document.activeElement?.blur();
+      scrollTo(0, 0);
+      if (document.documentElement.scrollWidth > innerWidth) throw new Error('Tag page overflow at ${width}px.');
+    })()`
+  })));
+}
 
 export async function withFictionalPreview(use: (preview: (name: string) => string) => Promise<void>) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'heartbeat-docs-fixture-'));
@@ -437,6 +492,7 @@ export async function main() {
           }
         })()`
       });
+      shots.push(...tagPolishShots(preview('triage.html')));
       await capture(shots, output);
       return;
     }

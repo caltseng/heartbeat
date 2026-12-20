@@ -3,72 +3,104 @@ import { escape, jsonForHtml } from '../core/lib.ts';
 import type { FriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
 import { chartTag } from '../model/decision-keys.ts';
-import { TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
+import { QUICK_TAG_HASH, TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
 import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity, TriageGroups } from './triage-activity.ts';
 import { contactName } from './contact-name.ts';
 import { capturedPhoneKey, emailKey } from '../core/identity.ts';
-import { QUICK_TAG_HASH, QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
+import { QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
 import { contactMethods } from './reach-out.ts';
 import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
+import { icon } from './workspace-ui.ts';
 
 const FRIENDSHIP_TAGS_STYLE = `
-html:has(#tag-page){scrollbar-gutter:stable}
-.tag-progress{display:grid;gap:6px;margin:12px 0 16px}.tag-progress progress{width:100%;height:10px;accent-color:#df806a}
+.tag-tabs{display:flex;gap:var(--space-1);margin-bottom:var(--space-3);padding:var(--space-1);
+width:fit-content;max-width:100%;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius-input)}
+.tag-tabs .ui-button{background:transparent;border-color:transparent;color:var(--text-2)}
+.tag-tabs .ui-button[aria-selected="true"]{background:var(--accent);color:#fff}
+.tag-tabs .ui-button:not([aria-selected="true"]):hover{background:var(--surface)}
+.tag-tabs .ui-button[aria-selected="true"]:hover,.tag-tabs .ui-button[aria-selected="true"]:active{background:var(--accent-hover)}
+.tag-sheet{margin:0 0 var(--space-card);background:var(--sunken);border:1px solid var(--line);
+border-radius:var(--radius-input);padding:0 var(--space-3);color:var(--text-2)}
+.tag-sheet summary{min-height:var(--control);align-content:center}
+.tag-sheet summary .ui-icon{vertical-align:middle;margin-right:var(--space-2);color:var(--accent)}
+.tag-sheet .notice{margin-bottom:var(--space-3)}
+.tag-sheet .tag-row{align-items:center}
+.tag-sheet-note{margin:0;padding-block:var(--space-3)}
+.tag-intro{display:flex;justify-content:space-between;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
+.tag-intro h2,.tag-intro p{margin:0}
+.tag-person .tag-avatar{--avatar-size:48px}
+.tag-progress{display:grid;gap:var(--space-2);margin:var(--space-card) 0}.tag-progress progress{width:100%;height:8px;accent-color:var(--accent)}
 #tag-progress-text,.tag-count{font-variant-numeric:tabular-nums}
-.tag-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,260px);gap:12px;margin-bottom:16px}.tag-card{border-top:1px solid #ede7dd;padding-top:14px}
-.tag-card h3:focus-visible,#tag-empty-text:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
-.tag-list{display:flex;flex-wrap:wrap;gap:6px;list-style:none;padding:0;margin:6px 0 14px}
-.tag{display:inline-flex;align-items:center;gap:2px;border:1px solid #e3ddd4;border-radius:20px;padding:3px 10px;background:#f4f0e9;font-size:var(--text-small);line-height:var(--leading-small);overflow-wrap:anywhere}
-.tag button{border:0;background:transparent;min-width:28px;min-height:28px;border-radius:50%;font-size:var(--text-small)}
-.tag.inherited small{opacity:.75}
-.tag-choices{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 14px}fieldset.tag-fieldset{border:0;padding:0;margin:0;min-width:0}
-.tag-choice{border:1px solid #e3ddd4;border-radius:20px;padding:6px 12px;min-height:36px;background:#fffdf9;font-size:var(--text-small);overflow-wrap:anywhere}
-.tag-choice[aria-pressed="true"],.tag-choice.inherited,.tag.inherited{background:#e9eee7;border-color:#9bb5a3}
-.tag-choice[aria-pressed="true"],.tag-choice.inherited{font-weight:650}
-.tag.inherited,.tag-choice.inherited{border-style:dashed}
-.tag-choice.suggested[aria-pressed="false"]{background:#eaf2ff;border-color:#627fa5}
+.tag-toolbar{display:grid;gap:var(--space-3);margin-bottom:var(--space-card)}
+.tag-card{border-top:1px solid var(--line);padding-top:var(--space-grid)}
+.tag-list{display:flex;flex-wrap:wrap;gap:var(--space-2);list-style:none;padding:0;margin:var(--space-2) 0 var(--space-grid)}
+.tag{background:var(--surface);overflow-wrap:anywhere}
+.tag button{border:0;background:transparent;border-radius:var(--radius-button);font-size:var(--text-small)}
+.tag-choices{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-2) 0 var(--space-grid)}
+fieldset.tag-fieldset{border:0;padding:0;margin:0;min-width:0}
+.tag-choice,.tag-button,.tag-queue{border:1px solid var(--line);border-radius:var(--radius-button);padding:4px 10px;
+min-height:var(--control);background:var(--surface);font-size:var(--text-small);font-weight:600;max-width:100%;overflow-wrap:anywhere;
+transition:background var(--motion) ease-out}
+.tag-choice.ui-chip{min-height:28px;border-radius:var(--radius-pill);text-align:left}
+.tag-choice[aria-pressed="true"],.tag-queue[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.tag-choice.inherited,.tag.inherited{border-style:dashed;color:var(--muted)}
+.tag-choice.suggested[aria-pressed="false"]{background:var(--warm-soft);border-color:#c68e48}
+.tag-choice.suggested[aria-pressed="false"]::before{background:#9a531c}
+.tag-choice[data-key-hint]::after,.quick-tags kbd{min-width:16px;text-align:center;
+padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--text-2);font:inherit;font-size:var(--text-caption)}
+.tag-choice[data-key-hint]::after{content:attr(data-key-hint);margin-inline-start:auto}
+:is(.tag-choice,.tag-button,.tag-queue):not(:disabled):hover{border-color:var(--accent)}
+:is(.tag-choice,.tag-button,.tag-queue):not(:disabled):active{background:var(--accent-soft)}
 .tag-suggestions{margin:6px 0;padding-inline-start:1.5em}
+.tag-suggestions:empty,.tag-choices:empty,#tag-status:empty{display:none}
 .tag-suggestions button{margin-inline-start:6px}
 #tag-keywords-input{display:block;width:100%;min-height:12em;font-family:monospace}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}.tag-row input{flex:1;min-width:160px;width:auto}
 .tag-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.tag-button{border:1px solid #ded8ce;border-radius:9px;padding:9px 14px;min-height:44px;background:#fffdf9;font-size:var(--text-small)}
-.tag-button.primary{background:#f0e6dc;border-color:#c9b4a2;font-weight:650}#tag-sync code,#tag-sync-banner code{overflow-wrap:anywhere}#tag-sync-banner{margin-top:16px}#tag-sync-banner .tag-row input{min-width:0}
-.tag-queues{display:flex;flex-wrap:wrap;gap:6px;align-items:end}.tag-queue{border:1px solid #ded8ce;border-radius:20px;padding:6px 12px;min-height:36px;background:#fffdf9;font-size:var(--text-small)}
-.tag-queue[aria-pressed="true"]{background:#f0e6dc;border-color:#c9b4a2;font-weight:650}.tag-count{opacity:.75}
-.tag-proposal{border:1px dashed #c9b4a2;border-radius:9px;padding:10px 12px;margin:0 0 14px;overflow-wrap:anywhere}
+.tag-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.tag-button.primary:not(:disabled):is(:hover,:active){background:var(--accent-hover)}
+.tag-icon-button{display:inline-flex;justify-content:center;align-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0}
+#tag-sync code,#tag-sync-banner code{overflow-wrap:anywhere}#tag-sync-banner .tag-row input{min-width:0}
+.tag-queues{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.tag-queue{white-space:nowrap}.tag-count{padding:0 var(--space-1);border-radius:var(--radius-pill);background:var(--count);color:var(--text-2)}
+.tag-count:empty{display:none}
+.tag-proposal{border:1px dashed var(--line);border-radius:var(--radius-input);padding:var(--space-3);margin:0 0 var(--space-grid);overflow-wrap:anywhere}
 .tag-pager{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-.tag-page{list-style:none;padding:0;margin:10px 0 16px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:10px}
-.tag-item{border:1px solid #e3ddd4;border-radius:12px;padding:8px 10px;background:#fffdf9;min-width:0}
+.tag-page{list-style:none;padding:0;margin:var(--space-grid) 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid);align-items:start}
+.tag-item{min-width:0}
 .tag-exit{position:absolute;z-index:1;pointer-events:none;list-style:none;overflow:hidden}
 .tag-sticky{position:sticky;top:0;z-index:2}
-.tag-undo-bar{display:flex;width:max-content}
-.tag-undo-bar button:disabled{visibility:hidden}
-.tag-batch{padding:8px;background:#fffdf9;border:1px solid #ded8ce;border-radius:9px;max-height:40vh;overflow:auto}
+.tag-undo-bar:has(button:disabled){display:none}
+.tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
 .tag-batch select{width:auto;max-width:100%}
-.tag-toast{position:fixed;bottom:12px;right:12px;z-index:3;max-width:calc(100% - 24px);padding:8px 12px;background:#fffdf9;border:1px solid #9bb5a3;border-radius:9px}
+.tag-toast{position:fixed;bottom:12px;right:12px;z-index:3;max-width:calc(100% - 24px);padding:8px 12px;background:var(--surface);border:1px solid var(--accent-line);border-radius:var(--radius-input)}
 .tag-toast button{margin-left:8px}
 .tag-pick{scroll-margin-top:52px}
-.tag-item[aria-current="true"]{border-color:#c9b4a2;box-shadow:0 0 0 2px #f0e6dc}.tag-item .tag-choices{margin:6px 0}.tag-item .tag-actions{margin-top:6px}
-.tag-item .tag-choices:empty{display:none}
-.tag-item .tag-choice,.tag-item .tag-row input,.tag-pick,.tag-queue{min-height:44px}
-.tag-card-controls{align-items:center}.tag-card-checks{display:inline-flex;gap:8px}
-.tag-card-checks label,.tag-select{display:inline-flex;align-items:center;gap:3px;min-height:32px;font-size:var(--text-small)}
-.tag-card-checks input{width:auto;min-height:0;margin:0;accent-color:#416c4e}
-.tag-select input{width:auto;min-height:0;margin:0;accent-color:#416c4e}
-.tag-card-controls .tag-choice{min-height:36px;padding:2px 7px}.tag-card-controls .tag-done{margin-inline-start:auto}
+.tag-item[aria-current="true"],.tag-item:has([data-role="select"]:checked){border-color:var(--accent)}
+.tag-item .tag-choices{margin:var(--space-3) 0}.tag-item .tag-actions{margin-top:var(--space-2)}
+.tag-card-controls{align-items:center}.tag-card-checks{display:inline-flex;flex-wrap:wrap;gap:var(--space-3)}
+.tag-card-checks label,.tag-select{display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--control);font-size:var(--text-small)}
+.tag-card-checks input,.tag-select input{width:auto;min-height:0;margin:0;accent-color:var(--accent)}
+.tag-card-controls .tag-done{margin-inline-start:auto}
 .tag-business-basis{display:block;color:var(--muted)}
 .tag-item .tag-row{flex-wrap:nowrap}
-.tag-item[aria-current="true"],.tag-item{overflow-wrap:anywhere}.tag-row input{min-width:0}.tag-choices button{max-width:100%}
-.tag-item:has([data-role="select"]:checked){border-color:#9bb5a3}
-.tag-pick{display:block;width:100%;text-align:left;border:0;background:transparent;padding:4px;border-radius:8px;overflow-wrap:anywhere}
-.tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
-@media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
-.tag-pick .tag-shared{display:block}
-.tag-household{margin-top:6px;padding:8px 10px;background:#fffdf9;border:1px solid #9bb5a3;border-radius:9px}
+.tag-item{overflow-wrap:anywhere}.tag-row input{min-width:0}
+.tag-person{display:flex;gap:var(--space-2);align-items:flex-start}
+.tag-person .tag-pick{display:flex;align-items:center;gap:var(--space-3);flex:1;min-width:0;
+text-align:left;border:0;background:none;padding:var(--space-1);border-radius:var(--radius-button);min-height:44px}
+.tag-pick:hover,.tag-pick:active{background:var(--sunken)}
+.tag-person-copy{min-width:0;flex:1}
+.tag-item>small:not(:empty){margin-top:var(--space-2)}
+.tag-household{margin-top:var(--space-2);padding:var(--space-3);background:var(--sunken);border:1px solid var(--accent-line);border-radius:var(--radius-input)}
 .tag-household p{margin:2px 0}.tag-household .tag-actions{margin-top:6px}
+#friendship-tags details>summary{min-height:var(--control);align-content:center}
+@media(max-width:899px){
+.tag-page{grid-template-columns:minmax(0,1fr)}.tag-sticky{top:57px}
+.tag-choice.ui-chip,.tag button{min-height:44px;min-width:44px}
+}
+@media(prefers-reduced-motion:reduce){.tag-choice,.tag-button,.tag-queue{transition:none}}
 ${CONTACT_METHOD_STYLE}
 ${QUICK_TAG_STYLE}
 `;
@@ -150,8 +182,8 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
 
 function sheetSyncBanner(): string {
   return `<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
-<p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
-and open Triage from the link it prints. Until then, drafts stay in this browser.</p>
+<p id="tag-sync-start">Start the Sheet helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>
+and open the link it gives you. Until then, drafts stay in this browser.</p>
 <p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
 <button type="button" id="tag-sync-connect" class="tag-button">Connect</button>
 <button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button></p></div>`;
@@ -161,14 +193,21 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
   const { groupReview = '', storeBacked = false } = options;
   const data = friendshipTagData(options);
   if (!data) return '';
-  const { catalogue: activeTags, christianDefaultTags, retiredTags, retrievedAt, relationships } = data;
+  const { catalogue: activeTags, christianDefaultTags, retiredTags, relationships } = data;
   const queueButton = (queue: string, label: string, hidden = false) =>
     `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
-  const order = 'Latest known direct contact first, then distinct direct days in the last 12 months. Shared-chat activity follows, ' +
-    'then unknown activity. Dates and ages come from saved source snapshots, not today; unknown does not mean no contact.';
-  return `<section class="panel" id="friendship-tags" aria-labelledby="friendship-tags-title"><div class="label">Categorize contacts</div>
-<h2 id="friendship-tags-title">Friendship tags: where you know people from</h2>
-<a id="tag-quick-link" class="quick-links tag-button primary" href="${QUICK_TAG_HASH}">Open Quick tag</a>
+  return `<div class="tag-tabs" role="tablist" aria-label="Tag views">
+<a id="tag-quick-link" class="ui-button" role="tab" href="${QUICK_TAG_HASH}" aria-controls="quick-tag" aria-selected="false" tabindex="-1">${icon('bolt')}Quick tag</a>
+<a id="tag-all-tab" class="ui-button" role="tab" href="#friendship-tags" aria-controls="friendship-tags" aria-selected="true">${icon('tag')}All tags</a>
+</div>
+${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Using saved Sheet. Drafts stay in this browser until you export them.</p>` :
+    `<details class="tag-sheet" id="tag-sheet-saving">
+<summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span></summary>
+${sheetSyncBanner()}</details>`}
+<section class="panel" id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab">
+<template id="tag-card-icons"><span data-icon="look">${icon('users')}</span><span data-icon="skip">${icon('skip')}</span><span data-icon="undo">${icon('undo')}</span><span data-icon="remove">${icon('x')}</span></template>
+<div class="tag-intro"><div><h2 id="friendship-tags-title">Friendship tags</h2><p class="muted">Find people, review suggestions or tag several at once.</p></div>
+${storeBacked ? '' : '<button type="button" id="tag-download-private" class="tag-button primary" title="Download drafts for manual review">Prepare Sheet changes</button>'}</div>
 ${groupReview}
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
@@ -188,12 +227,10 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
 <button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
 <button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></div></div>
-<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
+<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button tag-icon-button" title="Undo" aria-label="Undo" disabled>${icon('undo')}</button></div>
 <div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
-<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>${storeBacked ? '' : sheetSyncBanner()}
-${storeBacked ? '' :
-  '<div class="tag-actions"><button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button></div>'}
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>
+<ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div class="tag-pager"><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
 <details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
@@ -203,8 +240,8 @@ ${storeBacked ? '' :
 <button type="button" id="tag-keywords-save" class="tag-button">Save suggestion keywords</button>
 <p id="tag-keywords-status" role="status"></p></details>
 <details${storeBacked ? ' open' : ''} id="tag-details"><summary>Contact details and draft conflicts</summary>
-<p id="tag-order" class="muted">${escape(order)}</p>
-<p class="muted">Choices are local drafts, not Sheet edits. Snapshot retrieved ${escape(retrievedAt ?? 'at an unknown time')}.</p>${relationships?.length ? `
+<p id="tag-order" class="muted">People you talked to directly come first, then people from shared chats, then people with no known activity.</p>
+<p class="muted">Your choices are drafts until saved to the Sheet.</p>${relationships?.length ? `
 <p id="tag-inheritance" class="muted">Some tags imply others: ${escape(relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
 Inherited tags light up with a dashed border and show which tags they come from. They are not saved unless you select them explicitly.
 Selecting an inherited tag keeps it even if you later remove the tag it comes from.</p>` : ''}
@@ -223,7 +260,7 @@ ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
 <button type="button" id="tag-skip" class="tag-button">Skip</button>
 <button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div></div></details>
-<div id="tag-empty" hidden><p id="tag-empty-text" class="notice" tabindex="-1"></p></div>
+<div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
 <details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Sheet review commands and readback'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>

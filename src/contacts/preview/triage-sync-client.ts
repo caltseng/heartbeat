@@ -1,6 +1,5 @@
-import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
+import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
-import { QUICK_TAG_HASH } from './quick-tag.ts';
 
 type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
   observedAt?: number; notWritten?: true; businessBlocked?: true };
@@ -72,14 +71,14 @@ function createTriageSyncController(env: SyncEnvironment) {
     async detect(): Promise<string> {
       if (!env.token()) {
         helper = 'token';
-        env.banner('token', 'Sheet saving is not connected. Start the Sheet helper and open triage from the link it prints.');
+        env.banner('token', 'To save directly to the Sheet, start the Sheet helper and open the link it gives you.');
         return helper;
       }
       try {
         const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
         if (response.status === 401) {
           helper = 'token';
-          env.banner('token', 'The Sheet helper restarted. Open triage from the new link it printed, or paste its key.');
+          env.banner('token', 'The Sheet helper restarted. Open its new link or paste its key.');
           return helper;
         }
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
@@ -232,6 +231,18 @@ const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementBy
 const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
+const panel=$('tag-sync-banner');
+const mode=document.querySelector('[data-tag-sheet-mode]');
+const sidebar=mode&&document.querySelector('.app-sheet-status > span');
+const summaryLabels={ready:'Sheet saving on','read-only':'Sheet saving off','waiting-for-approval':'Waiting for Sheet approval',
+'not-sent':'Sheet saving paused',unverified:'Sheet saving paused'};
+function banner(kind,message){
+panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
+const label=summaryLabels[kind]||'Using saved Sheet';
+for(const node of [mode,sidebar])if(node&&node.textContent!==label)node.textContent=label;
+$('tag-sync-start').hidden=['ready','read-only','waiting-for-approval','not-sent','unverified'].includes(kind);
+$('tag-sync-retry').hidden=kind!=='not-sent'&&kind!=='unverified';
+}
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
 let token=null;
 try{const match=new RegExp('[#&]'+FRAGMENT+'=([A-Za-z0-9_-]{20,})').exec(location.hash);
@@ -249,12 +260,8 @@ return pause==='1'?'not-sent':pause==='unverified'?pause:null;},
 savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1':paused);else localStorage.removeItem(PAUSE);},
 pending:max=>bridge.pending(max),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
-settle:(results,keys)=>bridge.settle(results,keys),
-banner:(kind,message)=>{$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state=kind;$('tag-sync-message').textContent=message;
-$('tag-sync-start').hidden=['ready','read-only','waiting-for-approval','not-sent','unverified'].includes(kind);
-$('tag-sync-retry').hidden=kind!=='not-sent'&&kind!=='unverified';}});
-if(!locks){$('tag-sync-banner').hidden=false;$('tag-sync-banner').dataset.state='absent';
-$('tag-sync-message').textContent='This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.';return;}
+settle:(results,keys)=>bridge.settle(results,keys),banner});
+if(!locks){banner('absent','This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.');return;}
 $('tag-sync-retry').addEventListener('click',()=>{void controller.retry();});
 $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key').value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}

@@ -5,6 +5,7 @@ import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
+import { avatarTone } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -18,6 +19,8 @@ const data=JSON.parse(document.getElementById('friendship-tag-data').textContent
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const $=id=>document.getElementById(id);
 const inline=$('connection-tag-editor')!==null;
+const avatarTone=${avatarTone.toString()};
+const tagInitials=p=>p.named?p.name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?';
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Browser decision transfer is unavailable; no drafts or skips can be saved.';return;}
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
 const legacyStatus=${isLegacyChristianStatus.toString()},booleanStatus=v=>typeof v==='boolean';
@@ -632,17 +635,35 @@ input.setAttribute('aria-label',text+' for '+(byId.get(id).name||'this contact')
 if(description)input.setAttribute('aria-describedby',description);
 input.addEventListener('change',()=>applyCard(id,role,input.checked));
 label.append(input,text);return label;}
+function tagAvatar(p){
+const avatar=document.createElement('span');avatar.className='ui-avatar tag-avatar ui-tone-'+avatarTone(p.name||'');
+avatar.setAttribute('aria-hidden','true');avatar.textContent=tagInitials(p);
+if(p.photo){const photo=document.createElement('img');photo.alt='';photo.hidden=true;
+photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);}return avatar;}
+function styleTagAction(button,key,label){
+button.className='tag-button tag-icon-button';button.title=label;
+button.replaceChildren($('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true));}
 function card(id,all){const p=byId.get(id),li=document.createElement('li'),mine=explicit(id),s=stateText(id),pr=pendingProposal(id);
-li.className='tag-item';li.dataset.contactId=id;if(id===current)li.setAttribute('aria-current','true');
+li.className='tag-item card';li.dataset.contactId=id;if(id===current)li.setAttribute('aria-current','true');
+const row=document.createElement('div');row.className='tag-person';li.append(row);
 const pick=document.createElement('button');pick.type='button';pick.className='tag-pick';pick.dataset.role='pick';
 pick.setAttribute('aria-pressed',String(id===current));
+const copy=document.createElement('span');copy.className='tag-person-copy';
 const name=document.createElement('strong'),info=document.createElement('small'),line=document.createElement('small');
-name.textContent=p.name||'Unnamed contact';if(p.nameMissing){const mark=document.createElement('small');mark.className='muted no-name';mark.textContent='No name yet';name.append(' ',mark);}info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
+name.className=info.className='ui-ellipsis';name.title=name.textContent=p.name||'Unnamed contact';
+if(p.nameMissing){const mark=document.createElement('small');mark.className='muted no-name';mark.textContent='No name yet';copy.append(mark);}
+info.title=info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
 line.textContent=(mine.length?'Tags: '+describe(mine):'No tags yet')+(s?' · '+s:'')+
 (pr?' · proposed: '+pr.proposedTags.join(', '):'');
-pick.append(name,info,line);
-const shared=sharedText(p);if(shared){const chats=document.createElement('small');chats.className='tag-shared muted';chats.textContent=shared;pick.append(chats);}
-pick.addEventListener('click',()=>{select(id);if(!data.storeBacked&&draftState(id)==='conflict')$('tag-details').open=true;});li.append(pick);
+copy.prepend(name);copy.append(info);
+pick.append(tagAvatar(p),copy);
+pick.addEventListener('click',()=>{select(id);if(!data.storeBacked&&draftState(id)==='conflict')$('tag-details').open=true;});row.append(pick);
+if(!businessChoice(id).active){
+const look=document.createElement('button');look.type='button';
+const label='View details for '+name.textContent;styleTagAction(look,'look',label);look.setAttribute('aria-label',label);
+look.onclick=()=>window.heartbeatOpenWorkspacePerson?.(id,look);row.append(look);}
+li.append(line);
+const shared=sharedText(p);if(shared){const chats=document.createElement('small');chats.className='tag-shared muted';chats.textContent=shared;li.append(chats);}
 quickControls(li,id,all);return li;}
 function quickControls(li,id,all){
 const p=byId.get(id),who=p.name||p.detail||p.id;
@@ -667,7 +688,8 @@ checks.append(summary);button(controls,'reopen','Reopen',()=>reopenContact(id));
 else{
 if(data.faithReview)checks.append(checkbox(id,'faith','Christian',savedFaith(id)));
 checks.append(checkbox(id,'business','Business',reviewOf(id)==='business',business.locked));
-button(controls,'skip','Skip',()=>{hold(id);skipContact(id);});
+const skip=button(controls,'skip','Skip',()=>{hold(id);skipContact(id);});
+styleTagAction(skip,'skip','Skip (S)');skip.setAttribute('aria-keyshortcuts','S');
 const doneButton=button(controls,'done','Done',()=>doneContact(id));
 doneButton.className='tag-button primary tag-done';
 doneButton.setAttribute('aria-keyshortcuts','D');
@@ -692,7 +714,8 @@ if(input)input.checked=selected.has(li.dataset.contactId);}
 renderBatchActions();});
 label.append(checkbox,'Select');li.prepend(label);}
 const tags=row('Friendship tags'),mine=explicit(id),own=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
-for(const t of all){const key=tagKey(t),b=button(tags,'tag',t,()=>applyCard(id,'tag',t),key,own.has(key));
+for(const [i,t] of all.entries()){const key=tagKey(t),b=button(tags,'tag',t,()=>applyCard(id,'tag',t),key,own.has(key));
+b.classList.add('ui-chip');if(i<9){const hint=String(i+1);b.dataset.keyHint=hint;b.setAttribute('aria-keyshortcuts',hint);}
 markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(key));}
 const suggestionList=document.createElement('ol');
 suggestionList.className='tag-suggestions';suggestionList.setAttribute('aria-label','Suggested tags for '+who);
@@ -712,7 +735,7 @@ if(unsaved.has(id)||restoringAction(id))button(actions,'retry','Retry save',()=>
 const action=restoringAction(id);
 if(action){undoContact(id,action);return;}
 if(!canEdit(id))return;hold(id);if(saveCard(id))status('Draft saved locally.');render();restoreAnchor();refocus(id,'undo');});
-if(!done(id)&&undo.some(u=>undoIncludes(u,id)))button(actions,'undo','Undo',()=>undoContact(id));
+if(!done(id)&&undo.some(u=>undoIncludes(u,id)))styleTagAction(button(actions,'undo','Undo',()=>undoContact(id)),'undo','Undo');
 if(draftState(id)==='conflict')button(actions,'conflict','Review conflict',()=>{
 current=id;render();$('tag-details').open=true;$('tag-contact').focus();});
 // A Sheet conflict is never resolved by overwriting: the owner keeps the draft against the newly read Sheet value, or takes that value.
@@ -738,10 +761,10 @@ if(tagsRead||faithRead)button(actions,'sync-discard','Use Sheet value',()=>resol
 const proposal=pendingProposal(id);
 if(!done(id)&&proposal)button(actions,'proposal','Accept proposed tags',()=>applyCard(id,'proposal',proposal.proposedTags));
 }
-function chip(text,remove,via){const li=document.createElement('li');li.className=via?'tag inherited':'tag';const label=document.createElement('span');
+function chip(text,remove,via){const li=document.createElement('li');li.className=via?'tag ui-chip inherited':'tag ui-chip';const label=document.createElement('span');
 label.textContent=text;li.append(label);
 if(via){const note=document.createElement('small');note.textContent=' inherited from '+via.join(', ');li.append(note);}
-if(remove){const b=document.createElement('button');b.type='button';b.textContent='×';b.setAttribute('aria-label','Remove tag: '+text);
+if(remove){const b=document.createElement('button');b.type='button';const title='Remove tag: '+text;styleTagAction(b,'remove',title);b.setAttribute('aria-label',title);
 b.addEventListener('click',()=>{remove();$('tag-new').focus();});li.append(b);}return li;}
 // Explicit tags first (removable in the editor), then inherited ones, which go away only with every tag they come from.
 function fill(list,tags,empty,remove){list.replaceChildren();
@@ -918,7 +941,7 @@ const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tag
 const suggested=new Map((suggestionsFor(p.id)??[]).map(row=>[tagKey(row.tag),row]));
 const pr=completed?null:pendingProposal(p.id);$('tag-proposal').hidden=!pr;
 if(pr){fill($('tag-proposed'),pr.proposedTags,'');$('tag-reason').textContent=pr.reason;}
-for(const t of all){const key=tagKey(t),b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=t;b.disabled=completed;
+for(const t of all){const key=tagKey(t),b=document.createElement('button');b.type='button';b.className='tag-choice ui-chip';b.textContent=t;b.disabled=completed;
 b.setAttribute('aria-pressed',String(keys.has(key)));
 markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(key));b.dataset.tagKey=key;
 b.addEventListener('click',()=>{setTags(p.id,keys.has(key)?mine.filter(x=>tagKey(x)!==key):[...mine,t]);
@@ -1326,7 +1349,8 @@ if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
 if(inline){${CONNECTION_TAG_EDITOR}}
-else{advance(1);render();${QUICK_TAG_SCRIPT}}
+else{advance(1);render();${QUICK_TAG_SCRIPT}
+if(groupTags){groupTags.route();window.addEventListener('hashchange',groupTags.route);}}
 function refreshInlineDrafts(key){
 const target=transfer?null:[DRAFT,REVIEW,SKIP,SAVED].map(prefix=>idOf(key,prefix)).find(id=>byId.has(id))??null;
 if(key!==null&&(transfer?!transfer.ownsStorageKey(key):target===null))return;

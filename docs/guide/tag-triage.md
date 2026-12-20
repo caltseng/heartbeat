@@ -1,14 +1,16 @@
-# Tag triage and Quick tag
+# Tag: Quick tag and All tags
 
 Friendship tags record where you know someone from, like "Book club" or
 "Maple Street". They live in your Google Sheet. `triage.html` lets you choose
 them; your choices stay as **drafts** in this browser until you
 [save them to the Sheet](save-to-sheet.md).
 
-Open **Tag** from the sidebar. Tag triage and Quick tag are available when your
-contacts come from the Sheet. A `triage.html#quick-tag` bookmark still opens Quick tag directly.
+Open **Tag** from the sidebar to start in **Quick tag**. Switch to **All tags**
+to search, review and tag several people at once. Tag is available when your
+contacts come from the Sheet. A `triage.html` bookmark still opens All tags;
+`triage.html#quick-tag` opens Quick tag directly.
 
-## Tag triage
+## All tags
 
 ![Triage cards for fictional contacts with drafts and inherited tags](../assets/screenshots/triage-cards.png)
 
@@ -18,7 +20,8 @@ contacts come from the Sheet. A `triage.html#quick-tag` bookmark still opens Qui
 - Each card shows the person, their recent activity, their tags in the Sheet
   and your draft tags. Click a tag to add or remove it; type a **New tag** and
   **Add tag** for one that isn't listed.
-- **Done** finishes a person; you can reopen them later. **Skip** puts them
+- Select a person's name to edit their drafts, or use the details icon to
+  open their contact information. **Done** finishes a person; you can reopen them later. **Skip** puts them
   aside; **Show skipped contacts again** brings them back. **Undo** reverses
   your last change.
 - **Tag several at once** lets you tick several people (Shift-click for a
@@ -51,7 +54,11 @@ reaches more tags. Review any household offer or Christian default first.
 **Done** (Space, Enter or swipe left), **Skip** (S or swipe right) and **Undo
 (Z)** also work. The recap shows changes, **Keep going** and **Prepare Sheet changes**.
 
-Quick tag and Tag triage share the same drafts and Undo.
+Quick tag and All tags share the same drafts and Undo. The Sheet status
+above the tabs' content matches the sidebar. Open it for setup, approval or
+retry instructions. When Sheet saving is on, finishing a card queues its
+changes for approval in the helper terminal. **Prepare Sheet changes**
+downloads a private file for manual review; it does not write to the Sheet.
 
 ## Suggestions
 
