@@ -9,12 +9,12 @@ import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { errorCode, CollectionError, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { createTriageSync, READ_FIELDS, type SyncConfig, type WriteMode } from './triage-sync.ts';
-import { PRIVATE_DECISION_PREFIXES, SHEET_DRAFT_PREFIXES, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER,
+import { PRIVATE_DECISION_PREFIXES, SHEET_DRAFT_PREFIXES, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER,
   TRIAGE_SYNC_PAGES } from '../model/triage-sync-protocol.ts';
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { renderTriagePage } from '../preview/contact-dashboard.ts';
+import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { WORKSPACE_SAVING_SCRIPT } from '../preview/workspace-saving.ts';
 
 // Synthetic contacts only. A fake gwscli serves one in-memory tab, so no test reads or writes a real Sheet.
@@ -26,6 +26,12 @@ const rows = (): unknown[][] => [[...HEADERS],
   ['contact-a', 'Ada Fixture', '[]', '[]', '[]', '[]', '[2]', '', '', ''],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', '', '["Choir"]', true]];
 const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
+
+function previewAtHelper(html: string, origin: string): string {
+  const script = WORKSPACE_SAVING_SCRIPT.replace(JSON.stringify(TRIAGE_SYNC_ORIGIN), JSON.stringify(origin));
+  return html.replace(scriptHash(WORKSPACE_SAVING_SCRIPT), scriptHash(script))
+    .replace(WORKSPACE_SAVING_SCRIPT, () => script).replace(`href="${TRIAGE_SYNC_ORIGIN}/triage.html"`, `href="${origin}/triage.html"`);
+}
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
@@ -611,7 +617,7 @@ test('private workspace choices survive helper restart and refuse cross-origin r
   const url = '/v1/decisions?' + new URLSearchParams({ sheet: ID, tab: TAB });
   const choices = [['heartbeat.linkPeople.v1', '[]'], ['heartbeat.reachOut.v1:private:fixture', '{"kind":"snoozed"}'],
     ['heartbeat.chartEdits.v1', '[["fixture-business"],[]]']];
-  const patch = JSON.stringify(choices.map(([key, value]) => ({ key, value, before: null })));
+  const patch = JSON.stringify(choices.map(([key, value]): { key: string; value: string; before: null } => ({ key, value, before: null })));
   const post = (port: number, body: string) => rawRequest(port, 'POST', url, { ...local, 'content-type': 'application/json' }, body);
   assert.equal((await rawRequest(port, 'GET', url, { origin: PANEL, ...key })).status, 403);
   assert.equal((await rawRequest(port, 'GET', url, { 'sec-fetch-site': 'same-origin' })).status, 401);
@@ -707,10 +713,9 @@ test('a file preview disables edits and moves drafts through the helper without 
     const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
       spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values: rows() }] }));
     // Change only the fixture's allowed helper port so tests never open the owner's listener.
-    const script = WORKSPACE_SAVING_SCRIPT.replace(JSON.stringify(TRIAGE_SYNC_ORIGIN), JSON.stringify(origin));
-    const html = renderTriagePage({ snapshot: projectPreviewSheet(bytes, 'private', NOW), observations: null, linkScope: scope })
-      .replace(scriptHash(WORKSPACE_SAVING_SCRIPT), scriptHash(script))
-      .replace(WORKSPACE_SAVING_SCRIPT, () => script).replace(`href="${TRIAGE_SYNC_ORIGIN}/triage.html"`, `href="${url}"`);
+    const html = previewAtHelper(renderTriagePage({
+      snapshot: projectPreviewSheet(bytes, 'private', NOW), observations: null, linkScope: scope
+    }), origin);
     fs.writeFileSync(file, html);
     fs.writeFileSync(preview, html);
     const draftKey = (id: string) => SHEET_DRAFT_PREFIXES[0] + JSON.stringify([ID, TAB, id]);
@@ -765,6 +770,46 @@ test('a file preview disables edits and moves drafts through the helper without 
       assert.equal(await to(waitFor('window.heartbeatSaving.decisionsReady()')), true);
       assert.deepEqual(await to(`[window.heartbeatSaving.decisionValue(${JSON.stringify(business)}),
         window.heartbeatSaving.decisionValue(${JSON.stringify(links)})]`), [JSON.stringify([['fixture-mark'], []]), savedLink]);
+    });
+  } finally { await helper.close(); }
+});
+
+test('a non-Tag page resumes a confirmed non-start and saves later drafts without navigation', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');
+  const { helper, values, writes } = fakeSheet({ triageFile, decisionFile: path.join(folder, 'synthetic-decisions.json') });
+  const port = await helper.listen();
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+      spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+    fs.writeFileSync(triageFile, previewAtHelper(renderTriagePage({ snapshot, observations: null }), origin));
+    fs.writeFileSync(path.join(folder, 'sources.html'), previewAtHelper(renderWorkspace({ snapshot, observations: null, suggestions: [] }).sources, origin));
+    await withBrowser(async browser => {
+      const page = await openPage(browser, `${origin}/sources.html#heartbeat-sync=${helper.token}`, 900, 800);
+      const run = async (expression: string) => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, page.sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result?.value;
+      };
+      const save = (id: string, base: string[], tags: string[]) => run(`(() => {
+        const key=${JSON.stringify(SHEET_DRAFT_PREFIXES[0] + JSON.stringify([ID, TAB, id]))};
+        localStorage.setItem(key, JSON.stringify({base:${JSON.stringify(base)},tags:${JSON.stringify(tags)},editedAt:new Date().toISOString()}));
+        window.heartbeatSaving.changed();
+        return (async()=>{
+          const end=Date.now()+9000;
+          while(Date.now()<end){
+            if(localStorage.getItem(key)===null&&document.getElementById('workspace-save-label').textContent==='Saved to Sheet')return true;
+            await new Promise(resolve=>setTimeout(resolve,25));
+          }
+          return false;
+        })();
+      })()`);
+      await run(`localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY + '.paused.' + JSON.stringify([ID, TAB]))},'reconnect')`);
+      assert.equal(await save('contact-a', [], ['Work']), true);
+      assert.equal(await save('contact-b', ['Choir'], ['Garden']), true);
+      assert.equal(await run('location.pathname'), '/sources.html');
+      assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
     });
   } finally { await helper.close(); }
 });

@@ -73,10 +73,10 @@ border-color:transparent;color:var(--text);font-weight:600}
 .app-sheet-status{margin-top:auto;display:flex;align-items:center;gap:var(--space-2);padding:var(--space-3);
 border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface);font-size:var(--text-small)}
 .app-sheet-status .ui-icon{color:var(--accent)}
-.app-sheet-status a{margin-left:auto}
+.app-sheet-status a{margin-left:auto;white-space:nowrap}
 .workspace-saving{margin-bottom:var(--space-card);line-height:1.5}
-.workspace-saving a,.workspace-saving button{margin-left:var(--space-2)}
-.workspace-saving span:not(:empty){display:block;margin-top:var(--space-2)}
+.workspace-saving:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.workspace-saving span:empty{display:none}.workspace-saving span:not(:empty){flex-basis:100%}
 .app-main-head{display:flex;justify-content:flex-end;margin-bottom:var(--space-card)}
 .app-main-head:has(.home-heading,.connections-heading,.tag-heading,.app-page-heading){justify-content:space-between;align-items:center;gap:var(--space-grid)}
 .app-main-head:has(.home-heading),.app-main-head .connections-heading{margin-bottom:0}
@@ -197,6 +197,7 @@ body{display:block}main{padding:var(--space-card)}.app-main-head:not(:has(.home-
 .app-mobile-title{display:block;margin-inline:auto;font-weight:600}
 .app-menu,.app-mobile-search{display:inline-flex}.site-nav{display:none}
 .app-sheet-status:not([hidden]){display:flex;margin-top:var(--space-2)}
+.app-sheet-status a:not([hidden]),.workspace-saving a:not([hidden]){display:inline-flex;align-items:center;min-height:44px}
 .app-nav-open .site-nav,.app-nav-open .app-sheet-status{margin-bottom:var(--space-3)}
 .app-nav-open .site-nav{display:block}.app-nav-open .app-sheet-status{display:flex}
 .app-sidebar nav a,.app-nav-unavailable{min-height:44px}

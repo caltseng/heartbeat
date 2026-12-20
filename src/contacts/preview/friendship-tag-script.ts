@@ -18,6 +18,7 @@ const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFrie
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const saving=window.heartbeatSaving;
+const resuming=saving?.helper&&window.parent!==window&&new URLSearchParams(location.search).has('resume-sheet');
 const $=id=>document.getElementById(id);
 const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
 const avatarTone=${avatarTone.toString()};
@@ -272,7 +273,7 @@ if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}
 next.christianStatus=p.christianStatusNative?value.christianStatus:null;
 next.unconfirmedChristianStatus=p.christianStatusNative?null:value.christianStatus;}
 remember(id,next,observedAfter);}
-if(syncing){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
+function loadSheetCache(){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
 for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;let v=null;try{v=JSON.parse(localStorage.getItem(key));}catch(e){}
 if(!v||!byId.has(id)||typeof v.savedAt!=='string'){localStorage.removeItem(key);continue;}
 if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
@@ -282,6 +283,7 @@ const faith=v.christianStatus??v.unconfirmedChristianStatus;
 if(data.faithReview&&booleanStatus(faith)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
 if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}}}}
 catch{status('Could not check pending Sheet verification in browser storage.');}}
+if(syncing)loadSheetCache();
 load();
 if(unreadable)status(unreadable+' saved tag draft(s) could not be read and were ignored.');
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
@@ -816,6 +818,8 @@ subscribe:f=>{listeners.push(f);},
 begin:beginWrite,
 pending:max=>{
 if(saving?.helper&&!saving.decisionsReady())return null;
+// The hidden Tag page serves edits from other pages, including drafts created after it opened.
+if(resuming){loadSheetCache();storedDrafts.clear();reviews.clear();declinedDefault.clear();unreadable=0;load();}
 const verify=new Set();let ids;
 try{const businesses=businessIds(true);if(!businesses)return null;
 // An unsettled attempt can only be read back, including after an explicit retry or reload.
@@ -1317,7 +1321,8 @@ catch(e){status('Browser storage could not be read. The draft versions could not
 const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)+'\\n'],{type:'application/json'}));
 const a=document.createElement('a');a.href=url;a.download='friendship-tag-changes.json';document.body.append(a);a.click();a.remove();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
-const at=new Date().toISOString(),ids=result.changes.filter(c=>includeFaith||!state.drafts[c.contactId].faith).map(c=>c.contactId);
+const at=new Date().toISOString(),ids=saving?.readOnly?[]:
+result.changes.filter(c=>includeFaith||!state.drafts[c.contactId].faith).map(c=>c.contactId);
 for(const id of ids)state.drafts[id].exportedAt=at;
 const stored=ids.map(id=>persistDraft(id)).every(Boolean);render();
 status('Downloaded '+result.changes.length+' Sheet change(s) and '+(result.completedContactIds?.length??0)+
@@ -1422,6 +1427,8 @@ window.addEventListener('focus',()=>{if(initialTags)refreshInlineDrafts(null);re
 if(initialTags)document.addEventListener('heartbeat-sheet-readback',()=>refreshInlineDrafts(null));
 window.addEventListener('storage',e=>{
 if(inline)refreshInlineDrafts(e.key);
+if(resuming&&(e.key===null||[DRAFT,FAITH,REVIEW].some(prefix=>idOf(e.key,prefix)!==null)))
+for(const f of listeners)f();
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
 })();
