@@ -133,7 +133,9 @@ function gmailAddressNames(gmail: GmailSource | null | undefined, saved: GmailNa
     return human.size === 1 ? [...human.values()][0] : null;
   };
   const latest = new Map<string, { name: string; at: string }>();
+  // Only native v2 rows: their names come from the saved From/To/Cc headers. Legacy DTO header names stay review evidence.
   for (const row of gmail?.observations ?? []) {
+    if (!row.nativeHeaders) continue;
     const at = row.timestamp ?? (row.internalDate ? new Date(Number(row.internalDate)).toISOString() : '');
     for (const { address, name } of row.headerNames ?? []) {
       const key = emailKey(address), label = key === null ? null : humanName(name, key);

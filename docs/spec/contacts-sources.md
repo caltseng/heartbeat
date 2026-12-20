@@ -141,8 +141,8 @@ an auth failure nor evidence that a read completed.
 
 ### Gmail names
 
-Keep full `From`/`To`/`Cc` values across the retrieval window; readers record
-each `"Name" <address>` as `headerNames`. Per address the latest human name wins;
+Keep full `From`/`To`/`Cc` values across the retrieval window; the native v2
+reader records each `"Name" <address>` as `headerNames`. Per address the latest human name wins;
 empty, address, phone, encoded-word and single-word local-part names are ignored.
 
 Google names come only through official `gwscli` or a Google connector, saved as
