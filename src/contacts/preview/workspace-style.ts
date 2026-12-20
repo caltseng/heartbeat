@@ -104,13 +104,23 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 @keyframes app-sheet-in{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
 .app-sheet::before{content:"";display:block;width:34px;height:4px;border-radius:var(--radius-pill);background:var(--line);margin:0 auto var(--space-3)}
 .app-last-talk,.app-dialog p:empty{margin:0}.app-action-status:empty{display:none}
-.app-selection>div:not(:first-child,:empty){margin-top:var(--space-card)}.app-selection h3{margin-bottom:var(--space-2)}
-.app-side .app-selection{display:flex;flex-direction:column;min-height:100%}
+.app-selection{display:grid;align-content:start;gap:var(--space-card);min-width:0}
+.app-selection .app-dialog-heading{margin:0}
+.app-selection-avatar{flex:none}
+.app-selection-avatar>.ui-avatar{--avatar-size:54px}
+.app-selection h3{margin-bottom:var(--space-2)}
+.app-selection>:is(.app-chats,.app-members,.app-platforms,.app-platform-section,.app-selection-extra,#connection-tag-row,.app-tags),
+.app-selection #connection-content>section{border-top:1px solid var(--line-soft);padding-top:var(--space-3)}
+.app-selection .app-selection-link{justify-self:start}
+.app-selection-extra p,.app-selection-extra details,.app-action-status{margin:0}
+.app-selection-extra details{padding-top:var(--space-2)}
+.app-selection-extra p+p{margin-top:var(--space-2)}
+.app-members .ui-button{margin-bottom:var(--space-1)}
 .app-selection-note{margin:0;padding-top:var(--space-section)}
-.app-side .app-selection-note{margin-top:auto}
 .app-selection-note>span{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-3);
 border-radius:var(--radius-input);background:var(--sunken);color:var(--muted);font-size:var(--text-small)}
 .app-selection .ui-row{min-height:42px}.app-methods{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.app-methods:empty{display:none}
 .app-person-actions{width:100%;display:flex;gap:var(--space-2);align-items:start;flex-wrap:wrap}
 .app-person-actions>button{width:100%;justify-content:center}
 .app-person-tools{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);margin-inline-start:auto}
@@ -120,6 +130,26 @@ border-radius:var(--radius-input);background:var(--sunken);color:var(--muted);fo
 .app-person-actions .connection-methods{min-width:0}.app-person-actions .connection-methods:empty{display:none}
 .app-person-actions .connection-methods a:has(span){width:auto;max-width:100%;padding-inline:var(--space-2);overflow-wrap:anywhere;white-space:normal}
 .app-tags .ui-chip,.app-platforms .ui-chip{overflow-wrap:anywhere}
+.app-selection #connection-tags{margin:0;color:var(--muted);font-size:var(--text-small);overflow-wrap:anywhere}
+.app-selection .ui-chip.inherited{border-style:dashed;color:var(--muted);background:var(--sunken)}
+.app-selection .ui-chip.inherited::before{background:var(--muted)}
+.connection-tag-heading{display:flex;gap:var(--space-2);align-items:center;justify-content:space-between;margin-bottom:var(--space-2)}
+.app-selection .connection-tag-heading h3{margin:0}
+#connection-edit-tags[aria-expanded="true"]{background:var(--accent-soft)}
+#connection-tag-editor{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
+#connection-tag-editor>p{margin:var(--space-2) 0}
+#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
+#connection-tag-editor .tag-choice:hover{border-color:var(--accent)}
+.ui-source-mark{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:none;
+border-radius:50%;background:var(--accent);color:#fff;font-size:10px;font-weight:700}
+.ui-source-gmail{background:#a92125}.ui-source-messenger,.ui-source-groupme{background:#1259a0}
+.ui-source-instagram{background:#a8296e}
+.ui-source-chip::before{display:none}
+.tag-person-details{margin:0 0 var(--space-2)}
+@media(max-width:899px){
+#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary{min-height:44px}
+#connection-tag-editor .tag-choices{max-height:clamp(5rem,16dvh,9rem)}
+}
 .home-section{margin-top:var(--space-section)}
 .home-grid,.home-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid)}
 .home-grid .panel+.panel{margin:0}

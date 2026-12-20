@@ -167,6 +167,9 @@ row.dataset.route=g.route;
 title.textContent=g.name;small.textContent=label(g);row.append(title,small);
 if(reviewable(g)){
 const button=editButton('Tag members',()=>open(g,button));row.append(button);}
+if(window.heartbeatHasWorkspaceGroup?.(g.route)){
+const inspect=editButton('Group details',()=>window.heartbeatOpenWorkspaceGroup(g.route,inspect));
+row.append(inspect);}
 for(const rule of rules.get(g.key)??[]){
 if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&!deferred(m)&&newcomer(m,rule)&&
 missing(m.contactId===undefined?chartTagsOf(m,records):explicit(m.contactId),[rule.tag]).length))continue;
@@ -303,6 +306,10 @@ saved?saved+' '+(saved===1?'member':'members')+' saved to the Sheet and read bac
 catch{status('Saved member choices could not be read.');return null;}
 }};
 }
+window.heartbeatReopenGroupTagReview=(id,from)=>{
+const target=groups.find(g=>g.route===id);
+if(!target||dialog.open)return false;
+open(target,from);return dialog.open;};
 dialog.addEventListener('close',()=>{if(opener?.isConnected)opener.focus();});
 search.addEventListener('input',refresh);view.addEventListener('toggle',()=>{if(view.open)refresh();});
 $('tag-group-cancel').addEventListener('click',()=>dialog.close());

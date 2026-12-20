@@ -10,7 +10,7 @@ export function homePage(snapshot: ContactSnapshot, chrome: WorkspaceChrome, act
   grouping?: ReturnType<typeof groupTagData>): string {
   const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const groups = (grouping?.groups ?? []).map(group => ({
-    name: group.name, route: group.route, keys: group.members.flatMap(member => {
+    id: group.id, name: group.name, keys: group.members.flatMap(member => {
       const contact = contacts.get(member.contactId);
       return contact?.sheet && !member.owner ? [contact.sourceKey] : [];
     })
@@ -29,7 +29,7 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 <div class="home-tag-footer"><span id="home-tag-left"></span><a id="home-tag-start" class="ui-button ui-primary" href="triage.html${QUICK_TAG_HASH}">${icon('bolt')}Start Quick tag</a></div>
 <div class="home-tag-group" id="home-tag-group" hidden><span class="ui-couple home-tag-group-members" aria-hidden="true"></span>
 <div><strong class="ui-ellipsis"></strong><small></small></div>
-<a class="ui-button" href="triage.html">${icon('tag')}Tag group</a></div></div>
+<button type="button" class="ui-button">${icon('users')}Group details</button></div></div>
 <p class="ui-empty" id="home-tag-empty" hidden></p>` :
     `<p class="ui-empty">${icon('tag')}Tagging is available with a saved Sheet.</p>`}</section>
 <section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently active</h2><a href="activity.html">Activity</a></div>
