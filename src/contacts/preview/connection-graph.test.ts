@@ -2858,8 +2858,8 @@ test('Connections joins all copies of a confirmed Sheet nickname and separates t
   const graph = build(base, links), anchor = graph.nodes.find(node => node.sheetContactKey === sourceKey);
   const aliases = graph.nodes.filter(node => node.label === nickname);
   assert.equal(aliases.length, 2, 'a short name alone does not join two source entries');
-  const apart = graph.nodes.filter(node => node.label === 'Bill Alder' ||
-    node.label === full && !node.sheetContactKey && node.platforms.join() === 'gmail').map(node => node.id);
+  const apart = graph.nodes.filter(node => node.label === 'Bill Alder').concat(graph.nodes.filter(node =>
+    node.label === full && !node.sheetContactKey && node.platforms.join() === 'gmail')).map(node => node.id);
   assert.equal(apart.length, 2);
   const page = path.join(folder, 'connections.html'), harness = path.join(folder, 'browser.html');
   fs.writeFileSync(page, renderDashboard({ graph, snapshot, observations: null, suggestions: [] }));
@@ -2888,6 +2888,11 @@ checks.othersApart=apart.every(id=>node(id));
 click(joined[0]);
 doc.getElementById('connection-separate').click();
 checks.separate=[anchor,...aliasIds].every(id=>node(id));
+const [bill,namesake]=apart;click(namesake);
+doc.getElementById('connection-person-tools').open=true;
+const same=doc.getElementById('connection-same');same.value='Bill Alder';same.dispatchEvent(new win.Event('input'));
+doc.querySelector('#connection-same-options [data-choice="'+bill+'"]').click();
+checks.namesakeCombinesWithoutSheet=[bill,namesake].filter(id=>node(id)).length===1&&!!node(anchor);
 frame.onload=()=>{
 const node=pick(frame.contentDocument);
 checks.conflictingNamesakesApart=[anchor,...aliasIds].every(id=>node(id));

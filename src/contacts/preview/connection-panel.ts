@@ -119,27 +119,24 @@ function combineGroup(a,t){
 const ns=named(a),ts=named(t);
 if(!ns.length||!ts.length)return {};
 const picked=[...ns,...ts],keys=new Set(picked.filter(n=>!n.nameMissing).map(n=>tag(n.label)));
-const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(key=>keys.has(key))));
-const sheet=matches.filter(n=>n.sheetContactKey);
+const matches=live().filter(n=>!n.isOwner&&(!n.nameMissing&&keys.has(tag(n.label))||n.observedNameTags?.some(k=>keys.has(k))));
+let sheet=matches.filter(n=>n.sheetContactKey);
+// As in the model: conflicts block joins.
+const ks=sheet.map(n=>n.sheetContactKey),anchor=sheet.flatMap(n=>[...n.sheetAddressKeys??[],...n.addressKeys??[]]),
+clash=(x=[],y=[])=>['email:','phone:'].some(p=>{const l=x.filter(k=>k.startsWith(p)),r=y.filter(k=>k.startsWith(p));return l.length&&r.length&&!l.some(k=>r.includes(k));}),
+unbound=picked.filter(n=>!n.sheetContactKey),
+bad=(n,w=anchor)=>clash(n.addressKeys,w)||n.rejectedSheetLinks?.some(k=>ks.includes(k));
+// An unpicked Sheet namesake stays out.
+if(!picked.some(n=>n.sheetContactKey)&&unbound.some(n=>bad(n)))sheet=[];
 if(!sheet.length&&(ns.length!==1||ts.length!==1))return {why:'more than one person has that name'};
-// Mirrors the model: a confirmed name never pulls in an entry with a different email or phone, or one the owner rejected.
-const saved=sheet.flatMap(n=>n.sheetAddressKeys??[]),observed=[...saved,...sheet.flatMap(n=>n.addressKeys??[]),...picked.flatMap(n=>n.addressKeys??[])],sheetKeys=sheet.map(n=>n.sheetContactKey);
-const conflict=(a=[],b=[])=>['email:','phone:'].some(p=>{const x=a.filter(k=>k.startsWith(p)),y=b.filter(k=>k.startsWith(p));return x.length>0&&y.length>0&&!x.some(k=>y.includes(k));});
-const against=(n,anchor=saved)=>n.sheetContactKey?'':conflict(n.addressKeys,anchor)?'one entry has a different email or phone than the Sheet contact':
-n.rejectedSheetLinks?.some(k=>sheetKeys.includes(k))?'you marked this as not the same person':'';
-// Two unpicked entries with different emails or phones are not clearly this person; both stay separate.
-const loose=matches.filter(n=>!picked.includes(n)&&!n.sheetContactKey&&!against(n,observed));
-const extra=loose.filter(n=>!loose.some(o=>o!==n&&conflict(n.addressKeys,o.addressKeys)));
-const people=[...new Set(sheet.length?[...picked,...sheet,...extra]:picked)],target=sheet.find(n=>ts.includes(n))??sheet[0]??ts[0];
+const w=[...anchor,...unbound.flatMap(n=>n.addressKeys??[])],loose=sheet.length?matches.filter(n=>!picked.includes(n)&&!n.sheetContactKey&&!bad(n,w)):[];
+const people=[...new Set([...picked,...sheet,...loose.filter(n=>!loose.some(o=>o!==n&&clash(n.addressKeys,o.addressKeys)))])],target=sheet.find(n=>ts.includes(n))??sheet[0]??ts[0];
 if(people.length===1)return {};
 if(people.some(n=>n.isOwner))return {why:'one entry is your own'};
-if(sheet.length&&people.some(n=>n.keepSeparate))return {why:'one entry must be kept separate'};
-if(sheet.length&&people.some(n=>hiddenNow(n)||bizNow(n)))return {why:'one entry is hidden or marked as a business'};
-if(sheet.some(n=>model.rejectedSheetLinks?.includes(n.sheetContactKey)))return {why:'you marked this as not the same person'};
-for(const n of people){const why=sheet.length&&against(n);if(why)return {why};}
-if(sheet.length){const unbound=picked.filter(n=>!n.sheetContactKey),anchor=[...saved,...sheet.flatMap(n=>n.addressKeys??[])];
-if(unbound.some(n=>conflict(n.addressKeys,anchor)))return {why:'one entry has a different email or phone than the Sheet contact'};
-for(const [i,n] of unbound.entries())for(let j=0;j<i;j++)if(conflict(n.addressKeys,unbound[j].addressKeys))return {why:'they have different emails or phones'};
+if(sheet.length){if(people.some(n=>n.keepSeparate))return {why:'one entry must be kept separate'};
+if(people.some(n=>hiddenNow(n)||bizNow(n)))return {why:'one entry is hidden or marked as a business'};
+if(sheet.some(n=>model.rejectedSheetLinks?.includes(n.sheetContactKey))||unbound.some(n=>n.rejectedSheetLinks?.some(k=>ks.includes(k))))return {why:'you marked this as not the same person'};
+if(unbound.some((n,i)=>clash(n.addressKeys,anchor)||unbound.slice(0,i).some(o=>clash(n.addressKeys,o.addressKeys))))return {why:'they have different emails or phones'};
 if(new Set(people.filter(n=>n.photo&&n.photoSource!=='contacts').map(n=>n.photo)).size>1)return {why:'they have different photos'};}
 for(const [i,n] of people.entries())for(let j=0;j<i;j++){
 const why=differ(n,people[j]);if(why)return {why};}
@@ -579,7 +576,7 @@ let a=editTag(n),pick=editTag(T);
 const {people,target,why}=combineGroup(a,pick);
 if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=false;return;}
 if(!people)return;
-if(target.sheetContactKey){const key=editTag(target);if(a===key)a=pick;pick=key;}
+if(editTag(target)===a)[a,pick]=[pick,a];
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
 const original=edits.combine;
 const before=combineRows(original);
