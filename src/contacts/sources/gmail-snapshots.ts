@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
-import { GWSCLI_GMAIL_MANIFEST } from './gmail-gwscli.ts';
+import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { gmailAddressNames, readGmailMetadata, type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
@@ -31,8 +31,11 @@ function gmailSnapshotFiles(inputs: readonly string[]): string[] {
     requireValue(found.length > 0, 'A Gmail snapshot directory holds no saved Gmail copies.', 'gmail_snapshot_invalid');
     files.push(...found);
   }
-  requireValue(files.length <= MAX_SNAPSHOTS, `Choose at most ${MAX_SNAPSHOTS} saved Gmail copies.`, 'gmail_snapshot_invalid');
-  return files;
+  const unique = [...new Set(files)];
+  const runs = unique.filter(file => path.basename(file) === GWSCLI_GMAIL_MANIFEST).length;
+  requireValue(unique.length - runs <= MAX_SNAPSHOTS && runs <= MAX_GWSCLI_GMAIL_RUNS,
+    `Choose at most ${MAX_SNAPSHOTS} Gmail copies and ${MAX_GWSCLI_GMAIL_RUNS} gwscli run folders.`, 'gmail_snapshot_invalid');
+  return unique;
 }
 
 function rowKey(row: GmailRow) {
@@ -64,11 +67,22 @@ function windowsTouch(sources: readonly GmailSource[]) {
   return true;
 }
 
+function requireGwscliPredecessors(sources: ReadonlyMap<string, GmailSource>) {
+  for (const source of sources.values()) {
+    if (source.gwscliSeedDigest === undefined) continue;
+    const seed = sources.get(source.gwscliSeedDigest);
+    requireValue(seed?.nativeProvenance?.connector === GWSCLI_GMAIL_CONNECTOR && seed.account === source.account &&
+      seed.coverage.start === source.coverage.start && seed.coverage.end === source.coverage.end,
+    'An earlier Gmail run is missing or changed; include every run folder in the Gmail merge.', 'snapshot_conflict');
+  }
+}
+
 // Merges saved copies by stable message identity. Newer copies (by retrieval time) add and update messages and names; a
 // message missing from a partial newer copy is kept; repeated copies and messages are removed.
 function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snapshots: GmailSource[]; duplicatesRemoved: number } {
   const unique = new Map<string, GmailSource>();
   for (const source of inputs) if (!unique.has(source.inputDigest)) unique.set(source.inputDigest, source);
+  requireGwscliPredecessors(unique);
   const snapshots = [...unique.values()].sort((a, b) => (a.retrievedAt ?? '') < (b.retrievedAt ?? '') ? -1 :
     (a.retrievedAt ?? '') > (b.retrievedAt ?? '') ? 1 : a.inputDigest < b.inputDigest ? -1 : 1);
   const accounts = new Set(snapshots.map(source => source.account).filter(account => account !== null));
@@ -180,7 +194,10 @@ function readGmailSnapshots(inputs: readonly string[], dataClass: string) {
     if (!byDigest.has(source.inputDigest)) byDigest.set(source.inputDigest, { source, file });
   }
   const read = [...byDigest.values()];
-  if (read.length === 1) return { gmail: read[0].source, files: [read[0].file] };
+  if (read.length === 1) {
+    requireGwscliPredecessors(new Map([[read[0].source.inputDigest, read[0].source]]));
+    return { gmail: read[0].source, files: [read[0].file] };
+  }
   const merged = mergeGmailSources(read.map(item => item.source));
   return { gmail: merged, files: merged.snapshots.map(source => byDigest.get(source.inputDigest).file) };
 }

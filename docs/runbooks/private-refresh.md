@@ -48,10 +48,10 @@ Keep the request's authority and retention valid; separately approve photo acces
 
 ### Gmail across run folders
 
-For each approved continuation, rerun `npm run contacts:gmail-gwscli` with the same
+For approved continuations, rerun `npm run contacts:gmail-gwscli` with the same
 account/window and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
 Exit 2 reports discovered, expanded, remaining and minimum further runs.
-Keep every folder outside Git; pass their parent as `--gmail` to merge without loss.
+Keep every folder unchanged outside Git; pass their parent as `--gmail`.
 
 ## 2. Run or resume
 

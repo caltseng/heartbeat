@@ -135,9 +135,11 @@ verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads
 and response digests. Failed searches retry twice, then older
 months continue; two consecutive failed months stop it. The call/time budget
 spans reruns in one folder. `--seed-from` starts a separately approved run in
-an empty folder from a stopped run's ledger with the same account and window.
-It carries search cursors, discovered threads and expansion progress, not
-response files. A partial run (exit 2) lists complete/partial/missing months.
+an empty sibling folder from a stopped run's ledger with the same account and
+window. It verifies earlier expansions and saves only new discoveries and
+expansion changes, linking earlier ledgers by digest without copying responses.
+Keep all folders unchanged; merges reject missing or changed predecessors.
+A partial run (exit 2) lists complete/partial/missing months.
 Unreadable threads are gaps, retried on rerun or continuation.
 A full page without a cursor is capped; `omittedContent` counts can't be
 retried, never through MBOX, Muse, a broader API or another account.

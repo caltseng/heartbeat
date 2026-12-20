@@ -315,12 +315,66 @@ test('a second budgeted folder continues discovery and expansion without re-read
   const firstCopy = readGmailMetadata(first.file, 'synthetic'), secondCopy = readGmailMetadata(second.file, 'synthetic');
   assert.equal(firstCopy.observations.length, 32);
   assert.equal(secondCopy.observations.length, 33, 'a continuation contains only its own responses');
-  assert.match(secondCopy.nativeProvenance.gaps.join('\n'), /Earlier run folders hold the metadata for 32 threads/);
+  assert.throws(() => readGmailSnapshots([second.file], 'synthetic'), /include every run folder/);
   const { gmail, files } = readGmailSnapshots([parent], 'synthetic');
   assert.equal(files.length, 2);
   assert.deepEqual(gmail.observations.map(row => row.providerMessageId).sort(),
     ([['n', 60], ['o', 3], ['s', 2]] as const).flatMap(([prefix, count]) =>
       Array.from({ length: count }, (_, index) => `${prefix}m${index}`)).sort());
+});
+
+test('a long chain stays importable and stores only changes from each folder', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-long-chain-synthetic-'), now = clock();
+  const fake = fakeGmail(Array.from({ length: 51 }, (_, index) => ({ id: `t${index}`,
+    messages: [sent(`m${index}`, '2026-11-03T09:00:00Z', 'person@example.invalid')] })));
+  let previous: string | undefined;
+  const files: string[] = [];
+  for (let index = 0; index < 53; index++) {
+    const output = fs.mkdtempSync(path.join(parent, 'run-'));
+    const result = retrieveGmailMetadata({ ...options(output, 1), start: '2026-11-01', seedFrom: previous },
+      { execute: fake.execute, now });
+    assert.equal(result.exitCode, index === 52 ? 0 : 2);
+    previous = output;
+    files.push(result.file);
+  }
+  const deltas = files.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+  assert.equal(deltas.reduce((sum, ledger) => sum + ledger.partitions[0].threadIds.length, 0), 51);
+  assert.equal(deltas.reduce((sum, ledger) => sum + ledger.threads.length, 0), 102);
+  assert.throws(() => readGmailSnapshots(files.filter((_, index) => index !== 1), 'synthetic'), /include every run folder/);
+  const merged = readGmailSnapshots([parent], 'synthetic').gmail;
+  const expected = Array.from({ length: 51 }, (_, index) => `m${index}`).sort();
+  assert.deepEqual(merged.observations.map(row => row.providerMessageId).sort(), expected);
+  assert.equal(new Set(asked(fake.calls).filter(id => id !== 'search')).size, 51);
+  assert.equal(fake.calls.length, 53);
+});
+
+test('verification stops continuation at a missing or changed earlier response', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-response-synthetic-'), fake = busyMailbox(), now = clock();
+  const earlier = fs.mkdtempSync(path.join(parent, 'first-')), later = fs.mkdtempSync(path.join(parent, 'second-'));
+  const dependencies = { execute: fake.execute, now };
+  const first = retrieveGmailMetadata(busyOptions(earlier, 2), dependencies);
+  const response = JSON.parse(fs.readFileSync(first.file, 'utf8')).responses[1];
+  const saved = path.join(earlier, response.file), bytes = fs.readFileSync(saved);
+  fs.unlinkSync(saved);
+  const continuation = { ...busyOptions(later, 1), seedFrom: earlier };
+  assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response is missing/);
+  fs.writeFileSync(saved, Buffer.concat([bytes, Buffer.from('\n')]));
+  assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response changed/);
+  assert.equal(fake.calls.length, 2, 'verification does not use an approved Gmail call');
+  assert.deepEqual(fs.readdirSync(later), []);
+});
+
+test('a fresh folder retries a discovered newer thread before unattempted older threads', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-retry-synthetic-'), fake = busyMailbox(), now = clock();
+  const first = fs.mkdtempSync(path.join(parent, 'first-')), second = fs.mkdtempSync(path.join(parent, 'second-'));
+  const firstRun = retrieveGmailMetadata(busyOptions(first, 2), { now, execute(args) {
+    if (args.includes('n0')) throw new CollectionError('gwscli_failed', 'Synthetic newest thread failure.');
+    return fake.execute(args);
+  } });
+  assert.equal(firstRun.progress.expanded, 0);
+  const next = retrieveGmailMetadata({ ...busyOptions(second, 1), seedFrom: first }, { execute: fake.execute, now });
+  assert.deepEqual(asked(fake.calls), ['search', 'n0']);
+  assert.equal(next.progress.expanded, 1);
 });
 
 test('seeding refuses a different scope, an active source or an unrelated existing destination before Gmail calls', t => {
