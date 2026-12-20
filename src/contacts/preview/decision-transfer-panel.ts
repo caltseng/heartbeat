@@ -107,6 +107,7 @@ localStorage.setItem(journal+op.id,JSON.stringify(op));update();return op.id;
 }catch(e){update();return null;}}
 const bridge={
 exportDecisions,
+ownsStorageKey:key=>key.startsWith(journal),
 reachOutSaveState(){
 const isReachOut=op=>['person','household'].includes(op.target[0]);
 const saved=[...storedHeads.values(),...legacyHeads.values()].some(isReachOut);

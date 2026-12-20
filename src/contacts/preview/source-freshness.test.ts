@@ -480,7 +480,7 @@ const tags=panel.querySelector('#connection-tags');
 checks.linked=panel.querySelector('#connection-name').textContent==='Bo Fixture'&&tags.textContent==='New choir';
 const close=panel.querySelector('[data-close]');close.focus();
 put([]);win.dispatchEvent(new win.StorageEvent('storage',{key}));
-checks.removal=!tags.children.length&&!panel.querySelector('#connection-no-tags').hidden&&doc.activeElement===close;
+checks.removal=tags.textContent==='No tags yet'&&doc.activeElement===close;
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);

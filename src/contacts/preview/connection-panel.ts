@@ -8,6 +8,7 @@ import { profileBadge } from './profile-badge.ts';
 import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from './connection-combobox.ts';
 import { GROUP_TAG_CHART_SOURCE } from './group-tag-panel.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
+import { connectionTagEditor } from './connection-tag-editor.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -132,7 +133,10 @@ const n=ns[0],T=ts[0];if(T.id===n.id)continue;if(differ(n,T)){blocked++;continue
 {const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
 const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
-const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey:T.sheetContactKey??n.sheetContactKey,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const sheetContactKey=T.sheetContactKey??n.sheetContactKey;
+// A browser-only combine cannot verify an identity for Sheet edits.
+const inferredSheetLink=sheetContactKey&&![T,n].every(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
+const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T.reportedOn||[])])],confirmed:!!(n.confirmed||T.confirmed),
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[]),[a,t]],
@@ -232,28 +236,32 @@ age.title=calendarDay(day);item.append(age);}
 return item;
 }
 let paintFrame=0,lastPerson=null;
-function drawTags(n,person){
+function drawTags(n,person,link){
 const tags=document.getElementById('connection-tags');
 tags.replaceChildren();
-for(const tag of window.heartbeatWorkspaceSheetTags?.(n.sheetContactKey)??person?.tags??[])pill(tags,tag);
-if(groupTagChart&&!n.groupChat&&!bizNow(n)){
+const taggable=!threadOnly(n)&&!bizNow(n);
+if(taggable)for(const tag of person?.tags??[])pill(tags,tag);
+let localTags=[];
+if(groupTagChart&&taggable){
 try{const local=groupTagChart.tags(n.connectionIds??[n.id]);
+localTags=local.explicit;
 for(const tag of local.explicit) pill(tags,tag);
-for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.title='Inherited from '+via.join(', ');}}
+for(const {tag,via} of local.inherited){pill(tags,tag+' (inherited)');tags.lastElementChild.classList.add('inherited');
+tags.lastElementChild.title='Inherited from '+via.join(', ');}}
 catch{personStatus.textContent='Saved chart tags could not be read.';}}
-tags.parentElement.hidden=!!threadOnly(n);
-document.getElementById('connection-no-tags').hidden=!!tags.children.length;
+document.getElementById('connection-tag-row').hidden=!!threadOnly(n);
+if(!tags.childElementCount&&!threadOnly(n))tags.textContent='No tags yet';
+window.heartbeatShowConnectionTags?.(n.id,n.inferredSheetLink?null:n.sheetContactKey,taggable,link,localTags,!!n.combined);
 }
-window.heartbeatRefreshConnectionTags=()=>{
-if(!detail.hidden){const n=byId.get(member||selection);if(n)drawTags(n,personData(n));}
-};
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
 const browseGroup=mobile.matches&&!member&&!!byId.get(selection)?.groupChat&&!openGroupDetails;
 groupDetails.hidden=!browseGroup;
 if(browseGroup){detail.hidden=true;empty.hidden=true;
+window.heartbeatShowConnectionTags?.(null,null,false);
 window.heartbeatHideWorkspaceInspector?.(detail);return;}
 if(!active){lastPerson=null;detail.hidden=true;empty.hidden=false;detail.removeAttribute('aria-busy');
+window.heartbeatShowConnectionTags?.(null,null,false);
 window.heartbeatHideWorkspaceInspector?.(detail);return;}
 const n=byId.get(active),person=personData(n),history=historyFor(n);
 const changed=active!==lastPerson;
@@ -285,12 +293,12 @@ detail.hidden=false;empty.hidden=true;
 window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.activeElement)||document.activeElement===search);
 const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
-drawTags(n,person);
 sources.parentElement.hidden=!sources.children.length;
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
-link.hidden=bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
+link.hidden=!!n.groupChat||bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
+drawTags(n,person,${review ? 'link' : 'null'});
 const review=document.getElementById('connection-link-review');
 const shownPlatforms=n.platforms.filter(p=>!selectedSources||selectedSources.has(p));
 review.hidden=${review ? '!link.hidden||' : ''}model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||
@@ -383,6 +391,23 @@ const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 // Graphiti accepts data images, not file-relative URLs. Add only our published local assets to its existing marks.
 function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
+function paintChartTags(){
+if(!window.heartbeatConnectionHasTags)return;
+const isTagged=node=>node&&!node.groupChat&&!bizNow(node)&&window.heartbeatConnectionHasTags(node.sheetContactKey);
+for(const mark of host.querySelectorAll('[data-network-node]')){
+const node=byId.get(mark.dataset.networkNode),prior=mark.querySelector('.connection-tag-mark');
+if(!isTagged(node)){prior?.remove();continue;}
+if(prior)continue;
+const radius=Number(mark.querySelector('.gn-node-shape')?.getAttribute('r'));
+if(!(radius>0))continue;
+const dot=document.createElementNS(NS,'circle');dot.classList.add('connection-tag-mark');
+dot.setAttribute('cx',-radius*.74);dot.setAttribute('cy',-radius*.74);dot.setAttribute('r','3.5');
+dot.setAttribute('aria-hidden','true');mark.append(dot);
+}
+for(const mark of host.querySelectorAll('button[data-network-member]')){
+mark.classList.toggle('connection-member-tagged',Boolean(isTagged(byId.get(mark.dataset.networkMember))));
+}}
+window.heartbeatPaintChartTags=paintChartTags;
 function paintPortraits(rosters){
 for(const mark of host.querySelectorAll('[data-network-node]')){
 const prior=mark.querySelector('[data-group-portrait],image[data-local-portrait]');
@@ -403,7 +428,7 @@ portrait.addEventListener('error',()=>portrait.remove(),{once:true});
 portrait.setAttribute('href',uri);
 }
 mark.append(portrait);
-}}
+}paintChartTags();}
 function paintMemberPortraits(){
 for(const button of host.querySelectorAll('button[data-network-member]')){
 const face=button.querySelector('.gn-member-face:not([data-local-portrait])'),uri=localPortrait(button.dataset.networkMember);
@@ -654,9 +679,11 @@ window.heartbeatOpenGraphPerson=(id,from)=>{
  if(!focusConnection(id,false))return false;
  window.heartbeatShowWorkspaceInspector?.(detail,from);return true;
 };
-if([...photos.values()].some(uri=>uri.startsWith('photos/'))){
-paintMemberPortraits();
-new MutationObserver(paintMemberPortraits).observe(host,{childList:true,subtree:true});
+const localMemberPhotos=[...photos.values()].some(uri=>uri.startsWith('photos/'));
+if(localMemberPhotos||window.heartbeatConnectionHasTags){
+const paintMembers=()=>{if(localMemberPhotos)paintMemberPortraits();paintChartTags();};
+paintMembers();
+new MutationObserver(paintMembers).observe(host,{childList:true,subtree:true});
 }
 const embedded=[...photos].filter(([,uri])=>uri.startsWith('data:'));
 if(embedded.length)Promise.all(embedded.map(async ([file,uri])=>{const image=new Image();image.src=uri;
@@ -724,7 +751,20 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .connection-heading .ui-avatar{--avatar-size:40px}
 #connection-detail h3{margin-bottom:var(--space-2)}
 #connection-detail .ui-chip:has(.source-icon)::before{content:none}
-#connection-no-tags{margin:0}
+#connection-tags{margin:0;color:var(--muted);font-size:var(--text-small);overflow-wrap:anywhere}
+#connection-tags .inherited{border-style:dashed;color:var(--muted)}
+.connection-tag-mark{fill:var(--accent);stroke:var(--surface);stroke-width:1.5;pointer-events:none}
+.connection-member-tagged .gn-member-face{position:relative}
+.connection-member-tagged .gn-member-face::after{content:"";position:absolute;top:0;right:0;width:7px;height:7px;
+border:1.5px solid var(--surface);border-radius:50%;background:var(--accent);pointer-events:none}
+.connection-tag-heading{display:flex;gap:var(--space-2);align-items:center;justify-content:space-between;margin-bottom:var(--space-2)}
+#connection-detail .connection-tag-heading h3{margin:0}
+#connection-edit-tags[aria-expanded="true"]{background:var(--accent-soft)}
+#connection-tag-editor{padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
+#connection-tag-editor > p{margin:var(--space-2) 0}
+#connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:4px -4px 6px}
+#connection-tag-editor .tag-choice:hover{border-color:var(--accent)}
+@media(max-width:899px){#connection-tag-editor button,#connection-tag-saving button,#connection-tag-saving a,#connection-tag-saving summary{min-height:44px}}
 #connection-content{display:grid;gap:10px;min-width:0}
 #connection-reach-actions:empty{display:none}
 .connection-secondary{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center;min-width:0}
@@ -783,7 +823,7 @@ ${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices f
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
 
-function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = '', groupTagging = false): string {
+function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLink = '', groupTagging = false, sheet = false): string {
   if (!model.nodes.length && !model.groups.length) return '';
   const platforms = (Object.keys(PLATFORMS) as Platform[]).filter(p =>
     [...model.nodes, ...model.groups].some(n => n.platforms.includes(p)));
@@ -810,8 +850,7 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <button type="button" id="connection-clear" data-close class="ui-icon-button ui-ghost" aria-label="Clear selection" title="Clear selection">${icon('x')}</button></div>
 <div id="connection-reach-actions" class="app-methods"></div>
 <p id="connection-action-status" role="status"></p>
-<section aria-labelledby="connection-tags-heading"><h3 id="connection-tags-heading">Tags</h3>
-<div id="connection-tags" class="app-tags ui-chip-list"></div><p id="connection-no-tags" class="muted">No saved tags.</p></section>
+${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <section aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading">Where you talk</h3>
 <div id="connection-platforms" class="app-platforms ui-chip-list"></div></section>
 <div id="connection-content">
@@ -825,7 +864,6 @@ ${groupTagging ? '<a id="connection-tag-members" class="ui-button" href="triage.
 <p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
 <details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
-${reviewLink}
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
 <button type="button" id="connection-business" class="connection-quiet" hidden>Mark as business</button>
 <button type="button" id="connection-hide" class="connection-quiet">Hide from chart</button>

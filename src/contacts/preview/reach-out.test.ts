@@ -17,6 +17,7 @@ import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
+import { FRESHNESS_SCRIPT } from './source-freshness.ts';
 import { sheetBusinessChoices } from './chart-preferences.ts';
 
 const now = '2026-12-18T12:00:00.000Z', today = '2026-12-18';
@@ -793,9 +794,9 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
   });
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  for (const name of ['dashboard.html', 'connections.html'] as const)
-    fs.writeFileSync(path.join(folder, name), pages[name].replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
-      .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
+  for (const [name, script] of [['dashboard.html', STORE_REACH_OUT_SCRIPT], ['connections.html', FRESHNESS_SCRIPT]] as const)
+    fs.writeFileSync(path.join(folder, name), pages[name].replace(script, clock + script)
+      .replace(scriptHash(script), scriptHash(clock + script)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
 const done='[data-reach-out-done]';
@@ -805,8 +806,10 @@ const homeBoth=homeDone.textContent==='Mark both reached out';
 home.querySelector('.reach-out-more summary').click();
 home.querySelector('fieldset input').click();
 const homeNarrowed=homeDone.textContent==='Mark reached out (1)'&&homeDone.getAttribute('aria-label')==='Mark reached out to B Fixture';
-frame.onload=()=>{
-const doc=frame.contentDocument,win=frame.contentWindow,bridge=win.heartbeatDecisions;
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
+const bridge=win.heartbeatDecisions;
 const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
 const visible=el=>el?.checkVisibility()&&el.getBoundingClientRect().height>=32;
 const methods=[...card().querySelectorAll('.reach-out-methods a')];

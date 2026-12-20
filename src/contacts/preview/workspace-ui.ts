@@ -246,7 +246,6 @@ if(event.key==='Escape'&&!search.open&&!sheet.open&&!document.querySelector('dia
 else if(event.key==='Escape'&&sheet.open&&!narrow.matches&&!search.open){event.preventDefault();requestClose();}
 });
 let visiblePeople=[], recent=[];
-if(sheetCache)window.heartbeatWorkspaceSheetTags=key=>visiblePeople.find(person=>person.key===key&&person.taggable)?.tags;
 function drawSearch(){
 const value=query.value.trim().toLocaleLowerCase(), results=$('#app-results');
 const matches=readable?visiblePeople.filter(person=>person.name.toLocaleLowerCase().includes(value)).slice(0,12):[];
@@ -313,8 +312,7 @@ if(selection?.key){
  if(!person)closeSelection();
  else if(JSON.stringify(person.tags)!==JSON.stringify(selection.tags)){drawTags(inspector.querySelector('.app-tags'),person);selection=person;}
 }
-if(search.open)drawSearch();drawHome();
-window.heartbeatRefreshConnectionTags?.();}
+if(search.open)drawSearch();drawHome();}
 const recentData=$('#home-recent-data');if(recentData)recent=JSON.parse(recentData.textContent);
 refresh();document.addEventListener('heartbeat-chart-identities',refresh);
 document.addEventListener('heartbeat-sheet-readback',()=>{refresh();void sheetStatus();});

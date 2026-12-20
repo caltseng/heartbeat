@@ -8,47 +8,39 @@ specific connection still open that connection.
 
 ## Reading the chart
 
-- **You** are at the center, surrounded by people and group chats.
-- Recent activity sits closer to you. Days count back from each saved source's
-  date, not today. **People by last activity** counts each range, including **No date**.
-- Portraits come from your contacts first; otherwise you'll see initials.
-  Group chats show their photo or up to four member tiles.
-- Small source icons show where the activity came from (Gmail, Messages,
-  Instagram, Messenger, GroupMe, WhatsApp).
-- Older contacts are hidden by default. Turn on **Filters** > **Show older
-  contacts** to see them; searching or selecting someone also reveals them.
+- **You** sit at the center. Recent activity is closer, measured from each saved
+  source's date. **People by last activity** counts each range, including **No date**.
+- Circles show photos or initials; groups use a photo or up to four member tiles.
+- Source icons identify the activity. Reveal older entries with **Filters** >
+  **Show older contacts**, search, or selection.
 
 Shared groups don't count as direct conversations.
 
 ## Finding and selecting people
 
 - **Find people or groups** searches names, chat names and sources.
-- Source checkboxes show or hide each source and its count.
-- Select a circle to open its details: portrait, sources, tags, and chats
-  newest first, with undated chats under **Date unknown**.
-- Pause on a group to preview its members without moving the chart. Select a
-  member to open them; **Back to group** returns.
-- Zoom and fit buttons sit on the chart. The chart never moves by itself when
-  you hover or edit.
+- Toggle sources with their checkboxes.
+- Select a circle for details and chats, newest first.
+- Pause on a group to preview members. Select one; **Back to group** returns.
+- Zoom or fit the chart yourself; hovering and editing don't move it.
+
+## Editing tags
+
+Select **Edit tags**. Type to filter; press **1–9** on a tag button to toggle a
+choice. Lighter tags are inherited. **Tag household too** shares a draft; use
+**Done** per person, **Undo** to reverse, and **Reopen for tagging** to edit
+again. Confirm name-only matches with **Link to a saved contact**. Sheet
+approval works as in [Tag triage](tag-triage.md).
 
 ## Same person choices
 
-If two circles are really one person, open one and use **Same person as** to
-pick the other. The choice applies at once and **Undo** reverses it.
-**Separate again** splits a combined person. These choices only change this
-chart in this browser. To fix your saved contacts, use [Review links](link-people.md).
+**Same person as** combines two circles in this browser. **Undo** or
+**Separate again** reverses it. To change saved contacts, use [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three cards. Choose **See all** to open the full queue on
-Connections. Suggestions include:
-
-- People you usually talk to often but haven't lately.
-- Reconnect ideas from older chats or tagged friends.
-- Saved contacts with a phone or email and no recent direct contact.
-
-Each card shows the latest direct contact or labeled shared activity, contact
-methods and **Contact dates**. Actions:
+Home shows up to three suggestions; **See all** opens the queue on Connections.
+Cards show contact methods and dates, distinguishing shared from direct activity.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions
   for a month. Household cards let you choose who to mark or snooze.
@@ -56,8 +48,7 @@ methods and **Contact dates**. Actions:
 - **Exclude** removes someone until you restore them under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Nothing here sends a message or changes contact history. Choices are saved in
-this browser; **Save reach-outs** downloads them so a rebuilt dashboard keeps
-them (see [Refresh](refresh.md)).
+Choices stay in this browser and never send a message or change history.
+**Save reach-outs** keeps choices for the next [refresh](refresh.md).
 
 To mark a card as a business, see [Businesses and hiding](businesses-and-hiding.md).
