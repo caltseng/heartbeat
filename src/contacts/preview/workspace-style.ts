@@ -156,6 +156,7 @@ border-radius:50%;background:var(--accent);color:#fff;font-size:10px;font-weight
 .home-section h2,.home-grid h2{font-size:var(--text-heading);margin:0}
 .home-panel-heading{display:flex;align-items:center;gap:var(--space-2);margin-bottom:var(--space-3)}
 .home-panel-heading .ui-icon{color:var(--muted)}.home-panel-heading a{margin-left:auto}
+.home-recent-description{color:var(--muted);font-size:var(--text-small);margin:0 0 var(--space-2)}
 .home-tag-numbers{display:flex;align-items:baseline;gap:var(--space-2);color:var(--muted)}
 .home-tag-numbers>strong{font-size:28px;color:var(--text);line-height:1.2}
 .home-progress{display:block;width:100%;height:8px;border:0;appearance:none;margin:var(--space-3) 0;overflow:hidden;

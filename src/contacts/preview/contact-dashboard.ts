@@ -294,7 +294,7 @@ main.connections-main{padding-top:8px}.connections-main .page-title{margin:0 0 8
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), groupTagging ?? undefined) + transfer,
+    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), { grouping: groupTagging ?? undefined }) + transfer,
     about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
     data: businessData + selectionTagData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
       photos: [...photoURLs] })}</script>` : '') });

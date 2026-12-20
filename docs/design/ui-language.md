@@ -26,7 +26,7 @@ The sidebar lists pages in this order, each with an icon and label:
 
 | Page | Count | Purpose |
 |---|---|---|
-| Home | none | Reach out, tagging progress, recent activity, items needing a look |
+| Home | none | Reach out, tagging progress, Recently in touch, items needing a look |
 | Connections | none | The connections map |
 | People | everyone shown | Searchable directory |
 | Tag | people still untagged | Quick tag |
