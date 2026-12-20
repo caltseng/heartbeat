@@ -13,7 +13,7 @@ import { readParticipantIdentities, correlateParticipantIdentities, directPartic
 import { projectGooglePeople } from './preview-identities.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
-import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPreviousGmailCoverage,
+import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPreviousGmailCoverage, requireGmailKept,
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
 import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
@@ -181,13 +181,12 @@ function readContactImport(options: ContactImportOptions) {
   requireValue(selfLinks === null || selfLinks.ownerName !== undefined || muse.some(source => source.inputDigest === selfLinks.museInputDigest),
     'Self links were confirmed against a different Muse snapshot.');
   const gmailFiles = gmailFile === undefined ? [] : typeof gmailFile === 'string' ? [gmailFile] : gmailFile;
-  requireValue(gmailFiles.length > 0 || gmailPreviousFile === undefined && gmailRemovals.length === 0,
-    'Previous Gmail coverage and Gmail removals need saved Gmail copies.');
+  const previousGmail = gmailPreviousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(gmailPreviousFile));
   const gmailRead = gmailFiles.length ? readGmailSnapshots(gmailFiles, 'private') : null;
   const gmail = gmailRead?.gmail ?? null;
+  if (!gmailRead) requireGmailKept(previousGmail, gmailRemovals);
   const gmailComparison = gmailRead ? gmailCoverageComparison(gmailRead.gmail, gmailRead.files.length === 1 ? ['gmail.original.json'] :
-    gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`),
-  gmailPreviousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(gmailPreviousFile)), gmailRemovals) : null;
+    gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals) : null;
   const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
   let peopleLinks = peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private');
   const originalPeopleLinks = peopleLinks;

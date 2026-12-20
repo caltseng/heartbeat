@@ -139,8 +139,8 @@ broader API or another account.
 Pass that file or a run folder as repeatable `--gmail`: digests are
 verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
 read. Runs merge by message ID, keeping older messages; losing threads, names or
-latest date versus any run or `--gmail-previous` build fails unless
-`--gmail-remove`. `SENT` or the account as sender means sent;
+latest date versus any run, `--gmail-previous` build or published
+`gmail-coverage.json` (refresh reads it) fails unless `--gmail-remove`. `SENT` or the account as sender means sent;
 other senders, received. Drafts and out-of-window messages are exclusions;
 subject, snippet or body fields fail the import.
 

@@ -6,7 +6,7 @@ import { tempFolder } from '../dev/fixtures.ts';
 import { errorCode } from '../core/lib.ts';
 import { readGmailMetadata } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
-  readGmailSnapshots } from './gmail-snapshots.ts';
+  readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 
 // Synthetic shape of a saved native Gmail copy: provider message/thread IDs, SENT label and From/To/Date headers only.
@@ -72,6 +72,17 @@ test('saved Gmail copies merge by message identity so a partial newer copy loses
     (error: unknown) => errorCode(error) === 'gmail_account_mismatch');
   assert.deepEqual(gmailSnapshotFiles([folder]), [full, other, partial], 'a directory passes every saved copy in name order');
   assert.equal(readGmailSnapshots([full, full], 'synthetic').gmail.inputDigest, older.inputDigest, 'a repeated copy reads as one');
+
+  const complete = (source: typeof older, start: string, end: string) =>
+    ({ ...source, coverage: { ...source.coverage, start, end, completeness: 'complete' } });
+  const january = complete(older, '2026-01-01T00:00:00.000Z', '2026-02-01T00:00:00.000Z');
+  assert.equal(mergeGmailSources([january, complete(newer, '2026-02-01T00:00:00.000Z', '2026-03-01T00:00:00.000Z')])
+    .coverage.completeness, 'complete', 'touching complete windows stay complete');
+  assert.equal(mergeGmailSources([january, complete(newer, '2026-07-01T00:00:00.000Z', '2026-09-01T00:00:00.000Z')])
+    .coverage.completeness, 'partial', 'a gap between complete copies was never read');
+  assert.throws(() => requireGmailKept(previous, []), (error: unknown) => errorCode(error) === 'gmail_coverage_dropped',
+    'dropping Gmail from the build is a loss too');
+  requireGmailKept(previous, ['threads', 'names', 'latest-date']);
 });
 
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
@@ -99,4 +110,10 @@ test('contacts:csv keeps every saved Gmail copy and stops when the merge has les
   const rebuilt = JSON.parse(fs.readFileSync(path.join(second, 'preview', 'contact-import.json'), 'utf8'));
   assert.equal(rebuilt.gmail.inputDigest, manifest.gmail.inputDigest, 'the same copies merge to the same input in any order');
   assert.deepEqual(rebuilt.gmail.coverageComparison.previous, manifest.gmail.coverageComparison.merged);
+
+  const published = path.join(preview, GMAIL_COVERAGE_FILE), third = path.join(folder, 'third');
+  assert.deepEqual(JSON.parse(fs.readFileSync(published, 'utf8')).merged, manifest.gmail.coverageComparison.merged);
+  fs.mkdirSync(third);
+  assert.throws(() => importContactCSV({ input, output: third, timeZone: 'UTC', gmailFile: [partial], gmailPreviousFile: published }),
+    (error: unknown) => errorCode(error) === 'gmail_coverage_dropped', 'the published coverage summary is a floor too');
 });

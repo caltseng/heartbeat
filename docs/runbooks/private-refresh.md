@@ -18,7 +18,7 @@ development, CI or review. One config doesn't authorize another run.
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | Run `npm run contacts:gmail-gwscli` (approved account, window, call/time budget; rerun to resume), each run in a new subfolder; keep earlier ones. Pass the parent folder as `--gmail` to [merge all runs](../spec/contacts-sources.md#official-gwscli-metadata-retrieval). Approved display names go in `--gmail-names`. |
+| Gmail | Run `npm run contacts:gmail-gwscli` (approved account, window, call/time budget; rerun to resume), one subfolder per run, all kept. Pass the parent folder as `--gmail` to [merge all runs](../spec/contacts-sources.md#official-gwscli-metadata-retrieval); refresh stops if saved Gmail would shrink. Approved names: `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |

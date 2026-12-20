@@ -18,6 +18,7 @@ import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts'
 import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
 import { reachOutActivity, visibleReachOutMembers } from './reach-out.ts';
 import { localDate } from '../core/period.ts';
+import { GMAIL_COVERAGE_FILE, gmailCoverageFile } from '../sources/gmail-snapshots.ts';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 // Each saved Gmail copy keeps its exact bytes; the comparison names them in merge order.
@@ -290,6 +291,7 @@ function publishContactPreview(preview: ContactPreview) {
     for (const [file, page] of preview.pageFiles) publishText(path.join(staging, file), page);
     publish(path.join(staging, 'candidate-links.json'), candidateLinks);
     if (preview.memberCandidates) publish(path.join(staging, 'messages-member-candidates.json'), preview.memberCandidates);
+    if (preview.gmailComparison) publish(path.join(staging, GMAIL_COVERAGE_FILE), gmailCoverageFile(preview.gmailComparison.merged));
     publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
@@ -311,7 +313,8 @@ function publishContactPreview(preview: ContactPreview) {
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
               'reviewed-sheet.original.json', 'messages-member-links.original.json', 'messages-member-links.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
-              'candidate-links.json', 'contacts.json', 'people.json', ...preview.pageFiles.map(([file]) => file), 'contact-import.json']) {
+              'candidate-links.json', 'contacts.json', 'people.json', ...preview.pageFiles.map(([file]) => file), GMAIL_COVERAGE_FILE,
+              'contact-import.json']) {
         const file = path.join(staging, name);
         if (fs.existsSync(file)) fs.unlinkSync(file);
       }

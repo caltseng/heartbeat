@@ -123,6 +123,19 @@ test('approval pins the referenced Sheet request and baseline before any source 
   assert.deepEqual(fs.readdirSync(f.run), []);
 });
 
+test('a refresh never publishes less Gmail than the targets already show', async t => {
+  const f = fixture(t), coverage = JSON.stringify({ schemaVersion: 1, kind: 'heartbeat-gmail-coverage',
+    merged: { threads: 3, messages: 3, namedAddresses: 2, latestActivity: '2026-11-24T10:00:00.000Z' } });
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'gmail-coverage.json'), coverage);
+  await assert.rejects(runPrivateRefresh(f.configFile(), 'refresh', { approve, readSheet: f.readSheet,
+    browser: async () => assert.fail('Browser verification ran after Gmail coverage dropped') }),
+  { code: 'gmail_coverage_dropped' });
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['gmail-coverage.json']);
+    assert.equal(fs.readFileSync(path.join(target, 'gmail-coverage.json'), 'utf8'), coverage);
+  }
+});
+
 test('a real critical-field gate failure stops before browser verification and publication', async t => {
   const f = fixture(t), route = '/web/u/0/conversations', now = '2026-12-02T18:00:00.000Z';
   const participantMetadata: unknown[] = [];
