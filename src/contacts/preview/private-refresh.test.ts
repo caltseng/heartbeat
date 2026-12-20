@@ -347,7 +347,9 @@ test('new builds require Review links but can roll back an older publication wit
   assert.throws(() => publishableFiles(digests), { code: 'refresh_build_incomplete' });
   const { 'connections.html': connections, 'dashboard.html': dashboard, ...supportingPages } = digests;
   assert.ok(connections);
-  const assets = { ...supportingPages, 'triage.html': null, 'link-people.html': null, 'dashboard.html': dashboard };
+  const assets: Record<string, string | null> = {
+    ...supportingPages, 'triage.html': null, 'link-people.html': null, 'dashboard.html': dashboard
+  };
   const target = f.targets[0], review = path.join(target, 'link-people.html');
   fs.writeFileSync(review, 'prior review page');
   const publication = { root: f.run, targets: [target], generation: randomUUID(), touched: () => false, onTarget: () => {} };
