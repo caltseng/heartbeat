@@ -1,3 +1,18 @@
 {
-  "quarantined": []
+  "quarantined": [
+    {
+      "test": "src/contacts/preview/connection-graph.test.ts::dense offline Connections paints captions and opens real circular group portraits without adding spokes",
+      "item": "057eb5d08c024f348986460747bb9c2e",
+      "date": "2026-12-20",
+      "runners": ["windows-2022"],
+      "run_urls": [
+        "https://github.com/caltseng/heartbeat/actions/runs/50566017935/job/156027011621",
+        "https://github.com/caltseng/heartbeat/actions/runs/50550399178",
+        "https://github.com/caltseng/heartbeat/actions/runs/50546847855"
+      ],
+      "signature": "Browser teardown not confirmed; retained synthetic profile: ... Owned browser teardown failed: (empty cause) from scripts/docs-screenshots.ts withBrowser.",
+      "suspected_cause": "Windows PowerShell -Command exits 1 without output when the owned-process teardown's final pass handles an Edge process that exited between its CIM query and Stop-Process.",
+      "reenable": "After the teardown fix merges, dispatch Heartbeat CI on main. Verify this test passes unskipped in 20 consecutive fresh windows-2022 full-suite runs, then remove its skip marker and registry entry and retire the quarantine and qualification jobs."
+    }
+  ]
 }
