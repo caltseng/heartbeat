@@ -532,7 +532,7 @@ test('a cross-platform namesake does not block safe observations of an already l
   assert.equal(instagram.chats.length, 2);
   assert.deepEqual([...model.exactContactKeysByChat.keys()], [instagram.chats[0]]);
   assert.deepEqual(instagram.nameMatchedChats, [instagram.chats[1]]);
-  const workspace = { snapshot, suggestions: [], timeZone: 'UTC' };
+  const workspace = { snapshot, observations: null, suggestions: [], timeZone: 'UTC' };
   const activity = workspaceActivity({ ...workspace, graph: model });
   assert.equal(activity.activityByContact.get(contact.id)?.nameMatched, true);
   const exact = workspaceActivity({ ...workspace, graph: connectionModel({ ...options, exactIdentitiesOnly: true }) });
