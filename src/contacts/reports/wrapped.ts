@@ -78,7 +78,7 @@ function wrappedReport(input: WrappedInput, graph: ConnectionModel, options: Wra
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const directChat = (id: string | undefined, platform: string) => {
     const chat = id === undefined ? undefined : chats.get(id);
-    return chat && chat.platform === platform && chat.kind === 'one-to-one' && chat.members.length === 1 &&
+    return chat && !chat.unattributed && chat.platform === platform && chat.kind === 'one-to-one' && chat.members.length === 1 &&
       person(chat.members[0]) ? chat : undefined;
   };
   const personMonths = new Map<string, Set<string>>(), personChats = new Map<string, Set<string>>();

@@ -377,7 +377,9 @@ function collectTextEntries(context: ConnectionContext) {
         const saved = namedContacts[0].addresses.filter(address => address.type === 'phone');
         return !key || saved.length > 0 && !saved.some(address => normalized('phone', address.value) === key) ||
           contacts?.some(contact => contact !== namedContacts[0] && contact.addresses.some(address =>
-            address.type === 'phone' && capturedPhoneKey(address.value) === key));
+            address.type === 'phone' && (capturedPhoneKey(address.value) === key ||
+              !normalized('phone', phone) && !address.value.trim().startsWith('+') &&
+              address.value.replace(/\D/g, '') === key.slice(2))));
       }) ? namedContacts[0] : null;
     const linked = exact ?? reviewed ?? (named ? { contact: named, phone: null } : null);
     const unlinked = !linked && !(capturedContact && isOwner(capturedContact)) && keyName !== ownerName &&
@@ -392,6 +394,7 @@ function collectTextEntries(context: ConnectionContext) {
       ...(group ? { memberDatesUnknown: true as const } : {}),
       ...(members?.linked.length ? { unlinkedMembers: members.unlinked } : {}), ...(shown ? { initials: shown.initials } : {}),
       ...(group && !shown ? { unresolved: true as const } : {}), latest: latestDay,
+      ...(unlinked ? { unattributed: true as const } : {}),
       asOf: end ? dayOf(evidence?.incremental ? end : new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
     if (latestDay) textProjection.dated++;

@@ -23,6 +23,7 @@ import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import type { SavedContact } from '../core/identity.ts';
+import { wrappedReport } from '../reports/wrapped.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
 
@@ -990,6 +991,15 @@ test('incremental projection uses explicit message labels, exact Sheet phones an
   const conflictingNames = { ...observations, threads: observations.threads.map(thread => thread.threadUiId === 'name'
     ? { ...thread, participants: [{ key: 'participant:0', phones: Array<string>(), displayName: 'Cy Fixture' }] } : thread) };
   assert.equal(connectionModel({ observations: conflictingNames, contacts, selfLinks }).messagesProjection.boundByName, 0);
+  const phoneConflict = { ...observations, threads: observations.threads.map(thread => thread.threadUiId === 'phone'
+    ? { ...thread, conversationName: 'Ada Fixture' } : thread) };
+  const conflictingNumbers = connectionModel({ observations: phoneConflict, selfLinks,
+    contacts: [...contacts, contact('Cy National', '2025550100', 'national')] });
+  assert.equal(conflictingNumbers.chats.find(row => row.id === conflictingNumbers.textThreadChats.get('phone')).unattributed, true);
+  const snapshot = projectGoogleCSV(bytes('Name\nAda Fixture\n'), 'synthetic', asOf);
+  const wrapped = wrappedReport({ snapshot, observations: phoneConflict, gmail: null, muse: [], sources: [] },
+    conflictingNumbers, { asOf, timeZone: input.timeZone, year: 2026 });
+  assert.equal(wrapped.coverage.messages.unresolved, 2, 'dated but unlinked messages do not rank a person');
 
   const next = structuredClone(input);
   next.batchIndex = 2;

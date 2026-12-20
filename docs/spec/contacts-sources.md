@@ -143,58 +143,29 @@ an auth failure nor evidence that a read completed.
 
 ### Google Messages Web metadata
 
-The [owner-operated Messages Web workflow](contacts-manual-retrieval.md)
-is the primary route. The offline preview reuses saved incremental metadata
-batches without opening the account. Complete displayed dates (including the
-year and consistent weekday) are calendar-day activity in the capture zone;
-an available message clock is kept as local minute evidence, not a native
-timestamp. The explicit `true`/`false` outgoing attribute records sent/received.
-Blank, relative, yearless, or conflicting dates stay unknown when no complete
-date is visible in the message's accessibility label. Inbox activity labels
-are not message dates.
-
-Direct conversations match a unique saved number first, including formatted
-North American numbers corroborated by an exact `+1` Sheet address. The
-owner-enabled same-name rule may then bind a unique captured `conversationName`
-or participant display name to a unique Sheet contact. Conflicting names disable
-name matching without discarding consistent phone evidence. Conflicting phone
-evidence, excluded names and duplicate names do not bind. Unmatched participants
-remain conversation-local; no number or name is synthesized for missing slots.
-An approved future capture can save the optional direct `conversationName`
-from the visible contact title and participant phones from Details. Group
-names and displayed members are current chat metadata, not one-to-one activity.
-
-The private build manifest counts dated conversations, phone and name matches,
-unmatched conversations, and missing participants. Older batches continue to
-import; the handoff reports gaps that need a fresh approved capture to fill.
+[Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
+batches import offline: complete displayed dates (including a consistent year
+and weekday) use the capture zone and optional local clock; explicit outgoing
+flags give direction. Inbox labels and incomplete dates stay unknown. Unique
+Sheet phones, including corroborated `+1` numbers, precede opt-in, conflict-free
+`conversationName` or participant-name matches. Group rosters are not direct activity. The private
+handoff counts dated, phone-matched, name-matched and unmatched conversations
+and flags missing participants for approved recapture.
 
 ### Optional Android archive
 
-SyncTech SMS Backup & Restore uncompressed UTF-8 XML, profile
-`synctech-xml-metadata-v1`, [`text-xml.ts`](../../src/contacts/sources/text-xml.ts),
-which pins the accepted producer comment. Owner confirmation of Android/XML
-selects the format only; no device, SIM or export was read. ADB/root/database,
-restore, cloud/carrier fetch, RCS (even serialized as SMS/MMS), iMessage,
-split/ZIP/encrypted/CSV/HTML need separate profiles. Real backups contain
-bodies; metadata projection does not authorize reading them.
-
-- Both XML types use epoch **milliseconds**; `date_sent` is validated but never
-  substituted. Direction needs agreeing type/msg_box evidence; unknown or
-  contradictory direction fails. Drafts/outbox/failed/notifications are counted
-  exclusions.
-- Self comes only from an explicit SIM mapping; tilde addresses and contact
-  names are hints, never identities or roster keys. RCS/restricted markers are
-  unsupported even when false; marker absence does not prove SMS/MMS.
-- The fail-closed parser accepts predefined/numeric references only, no
-  DTDs/entities/namespaces, and rejects rather than truncates.
-- Event IDs are `<archive-ref>:record:<ordinal>` before exclusions; same-looking
-  rows stay distinct; m_id/tr_id/backup_set are not provider IDs. Missing thread
-  evidence yields isolated unknown threads, never direct. A four-member MMS is
-  one message, not three direct interactions.
-- The archive binding pins profile, archive ref, original and ledger digests in
-  `collection.json.textArchives` at first valid page commit. Changed bytes,
-  aliases, ledgers or connectors fail `snapshot_conflict`; pre-existing unbound
-  events block initial binding.
+[`synctech-xml-metadata-v1`](../../src/contacts/sources/text-xml.ts) pins the
+producer comment and accepts only uncompressed UTF-8 SyncTech SMS/MMS XML.
+Format selection authorizes no device, SIM, backup or body access. Other
+formats, providers, retrieval methods and RCS markers need separate profiles.
+Epoch milliseconds and agreeing type/msg_box give date and direction;
+`date_sent` never substitutes. Only explicit SIM mapping identifies self.
+DTDs, namespaces, unsupported entities and contradictory evidence fail closed.
+Drafts, outbox records, failures and notifications are counted exclusions. Pre-exclusion
+ordinals distinguish records; unsupported thread IDs never imply direct chat.
+Each group MMS is one message. First valid commit pins profile, archive ref
+and original/ledger digests in `collection.json.textArchives`; changes fail
+`snapshot_conflict`, and pre-existing unbound events block binding.
 
 ## Messenger (017/018)
 
