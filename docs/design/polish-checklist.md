@@ -22,7 +22,9 @@ at 1440x900 and 390x844 and record the pass in the pull request.
 ## Avatars and icons
 
 - [ ] No clipped avatars, photos or initials, including couple avatars.
-- [ ] Only the reference icon set, at consistent size and stroke.
+- [ ] Only the reference interface icon set, at consistent size and stroke.
+- [ ] The approved wordmark fits the wide sidebar; the approved icon appears in
+  the collapsed top bar and as the favicon.
 - [ ] Common actions are icon-first buttons with a tooltip and an accessible name.
 
 ## States
