@@ -225,12 +225,14 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   are excluded from both Sheet columns; **Not a business** corrects classification.
 - Chips and 1–9 follow catalogue order, then other Sheet tags alphabetically
   ignoring case. New labels append in creation order across same-tab reloads.
-  Selection, Undo and inheritance preserve chip order. C toggles Christian; B toggles Business.
+  Edits keep chip order. C toggles Christian, B Business.
 - **Tag several at once** enables checkboxes and page-local Shift-click ranges.
   **Apply to N** adds tags and optional Christian or Business changes to
-  selected cards only, in one undoable step. **Clear** or leaving mode deselects all.
-- **Done** finalizes staged choices and advances in queue order.
-  Press D in triage or Enter/Space in Quick tag. No tags means reviewed
+  selected cards in one undoable step. **Clear** or leaving deselects.
+  After adding a tag, **Tag household too** (H) offers it to named members,
+  skipping and listing those already tagged or Done; Undo reverts.
+- **Done** (D, or Enter/Space in Quick tag) finalizes staged choices and
+  advances in queue order. No tags means reviewed
   without a Sheet change; **Skip** (S) defers. Reopen from **Done**. Undo restores
   the card, not Sheet writes.
 - Sort by latest direct day, distinct direct days in 12 months, name, then ID.
@@ -255,12 +257,12 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   labels, case/NFKC-insensitive and stored in catalogue spelling. Self-links,
   repeats, extra fields and cycles fail (`invalid_friendship_tag_catalogue`).
   Multiple parents are allowed; derived tags are explicit tags followed by
-  deduplicated transitive ancestors. Flat catalogues are unchanged.
+  deduplicated transitive ancestors.
 - Cells, drafts and `before`/`after` store only explicit tags. Inherited chips
   use selected fill, dashed borders and source descriptions; `aria-pressed`
   means explicit. Click an ancestor to keep it explicitly; removing children
   unlights only unsupported, non-explicit ancestors. Derive inheritance for
-  cards, search, progress and limits on load, without writes or migration.
+  cards, search, progress and limits on load, without writes.
   `inheritedAfter` is informational, disjoint from `after`, never in `value`.
 - Owner proposals (`contacts:csv --friendship-tag-proposals` or `friendshipTagProposalsFile`)
   are optional private prompts, not classification (1 MiB limit):

@@ -62,6 +62,8 @@ html:has(#tag-page){scrollbar-gutter:stable}
 .tag-pick:hover{background:#f4f0e9}#tag-page-label:focus-visible{outline:3px solid #cc624f;outline-offset:3px}
 @media(max-width:900px){.tag-toolbar{grid-template-columns:1fr}}
 .tag-pick .tag-shared{display:block}
+.tag-household{margin-top:6px;padding:8px 10px;background:#fffdf9;border:1px solid #9bb5a3;border-radius:9px}
+.tag-household p{margin:2px 0}.tag-household .tag-actions{margin-top:6px}
 ${CONTACT_METHOD_STYLE}
 ${QUICK_TAG_STYLE}
 `;
@@ -130,7 +132,7 @@ function friendshipTagPanel({ snapshot, catalogue, proposals, activity, business
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>
 <label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
 <button type="button" id="tag-batch-toggle" class="tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
-<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done.</p>
+<p class="muted">Shortcuts: 1–9 tags · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done · H tag household too.</p>
 <div class="tag-sticky">
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
 <div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
@@ -139,7 +141,8 @@ ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not review
 <label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
 <button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
 <button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></div></div>
-<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div></div>
+<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button" disabled>Undo</button></div>
+<div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>${storeBacked ? '' : `
 <div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status" aria-live="polite">Checking for the Sheet helper…</p>
 <p id="tag-sync-start">To save to your Sheet automatically, start the helper with <code>${escape(TRIAGE_SYNC_COMMAND)}</code>

@@ -64,12 +64,13 @@ ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="
 <div id="quick-details" class="quick-details"></div>
 ${faith ? '<p id="quick-sheet-mode" class="muted" role="status"></p>' : ''}
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
+<div id="quick-household-offer" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 <div class="quick-controls">${faith ? '<button class="tag-button" type="button" id="quick-faith" aria-keyshortcuts="C">Christian</button>' : ''}
 <button class="tag-button" type="button" id="quick-business" aria-keyshortcuts="B">Business</button>
 <button class="tag-button" type="button" id="quick-skip" aria-keyshortcuts="S">Skip</button>
 <button class="tag-button primary" type="button" id="quick-done" aria-keyshortcuts="Space Enter">Done</button>
 <button class="tag-button" type="button" id="quick-stop">Finish round</button></div>
-<p class="muted">1–9 and Shift+1–9 tags · ${faith ? 'C Christian · ' : ''}B Business · Space/Enter Done · S skip. Swipe left for Done, right to skip.</p></article>
+<p class="muted">1–9 and Shift+1–9 tags · ${faith ? 'C Christian · ' : ''}B Business · Space/Enter Done · S skip · H household. Swipe left for Done, right to skip.</p></article>
 <div id="quick-recap" hidden><h3 id="quick-finish" tabindex="-1">Round recap</h3><p id="quick-summary"></p>
 <ul id="quick-counts" aria-label="Tags chosen this round"></ul><ul id="quick-badges" aria-label="Completed collections"></ul>
 <div class="quick-controls">
@@ -196,6 +197,7 @@ const businesses=businessIds(true);
 if(!businesses)message(statusMessage);
 while(businesses&&at<round.length&&(businesses.has(round[at])||state.skipped.includes(round[at])||done(round[at])))at++;
 const id=businesses&&!finished?round[at]:undefined,showRecap=id===undefined;
+if(householdOffer?.where==='quick'&&householdOffer.id!==id)householdOffer=null;
 focus=focus||id!==shown&&$('quick-card').contains(document.activeElement);shown=id;
 $('quick-card').hidden=showRecap;$('quick-recap').hidden=!showRecap;
 const reviewedThisRound=Math.min(at,round.length),ring=$('quick-ring');
@@ -233,6 +235,7 @@ k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.appe
 b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
 b.append(tag);b.addEventListener('click',()=>choose('tag',tag));chips.append(b);
 if(!focus&&previous===key)b.focus({preventScroll:true});}
+fillHouseholdOffer($('quick-household-offer'),'quick',quickHousehold,()=>$('quick-name').focus());
 const faith=$('quick-faith');
 if(faith){faith.setAttribute('aria-pressed',String(savedFaith(id)));faith.setAttribute('aria-label','Christian for '+name);}
 $('quick-business').setAttribute('aria-pressed',String(reviewOf(id)==='business'));
@@ -260,10 +263,13 @@ started=true;drawQuick(true);}
 function undoEdit(u){
 const i=undo.lastIndexOf(u);
 if(i<0){message('This choice is no longer undoable here. Check the contact’s draft in triage.');return false;}
-if(u.kind!=='business'&&u.kind!=='done'){
+if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'){
 const businesses=businessIds(true);
 if(!businesses||businesses.has(u.id)){message('This contact is no longer eligible for tagging.');return false;}}
-if(u.kind==='business'){
+if(u.kind==='batch'){
+const failed=restoreBatch(u);
+if(failed.length){u.actions=failed;message(failed.length+' household choice(s) not undone. '+statusMessage);return false;}
+}else if(u.kind==='business'){
 if(waitForReadback(u.id)){message(statusMessage);return false;}
 if(!u.changes[0].restore()){message('The business choice could not be undone. Check browser storage or reload.');return false;}
 status('Previous business choice restored.');
@@ -301,6 +307,7 @@ if((kind==='tag'||kind==='faith'||kind==='business')&&waitForReadback(id)){messa
 const previous=undo.length;
 if(kind==='tag'||kind==='faith'||kind==='business'){
 const beforeBadges=kind==='tag'?badges(businesses):[];
+const adding=kind==='tag'&&!explicit(id).some(t=>tagKey(t)===tagKey(tag));
 const result=editCard(id,kind==='tag'?
 {[explicit(id).some(t=>tagKey(t)===tagKey(tag))?'remove':'add']:[tag]}:
 kind==='faith'?{christian:!savedFaith(id)}:{business:reviewOf(id)!=='business'});
@@ -308,6 +315,7 @@ if(result==='blocked'){message('Resolve the draft in triage or check the tag lim
 if(result==='failed'||result==='waiting'){message(statusMessage);drawQuick();return;}
 edited.add(id);
 if(undo.length>previous){const u=undo.at(-1);historyQuick.push({u,restore:()=>undoEdit(u)});}
+if(adding)offerHousehold(id,tag,'quick');
 render();
 const earned=kind==='tag'&&badges(businesses).find(b=>!beforeBadges.includes(b));
 message(earned||'Choice saved locally. Choose Done to finalize it.');if(earned)celebrate('win');return;}
@@ -318,13 +326,21 @@ const action=saveDone(id);
 if(!action){message(statusMessage);return;}
 edited.add(id);
 complete(id,action.restoreBusiness?'business':'next',action);render();showUndo('Marked done.',action,undoQuick);}
+function quickHousehold(){
+if($('quick-card').hidden)return;
+const result=tagHousehold();
+if(!result){drawQuick();return;}
+for(const id of result.ids)edited.add(id);
+if(result.action)historyQuick.push({u:result.action,restore:()=>undoEdit(result.action)});
+render();message(result.text.trim());$('quick-name').focus();
+if(result.action)showUndo(result.text.trim(),result.action,undoQuick);}
 function undoQuick(){
 pruneHistory();const entry=historyQuick.at(-1),result=entry?.restore();if(!result)return;
 if(entry.u===toastAction)hideUndo();
 historyQuick.pop();if(result!=='stats-changed')message('Undone.');render();drawQuick(true);}
 function routeQuick(){
 const on=location.hash.split('&',1)[0]===quickHash;quick.hidden=!on;$('friendship-tags').hidden=on;
-hideUndo();
+hideUndo();householdOffer=null;
 if(on&&batchMode){batchMode=false;clearBatch();}
 for(const link of document.querySelectorAll('.site-nav a[href="triage.html"],.site-nav a[href="triage.html#quick-tag"]'))
 if(link.hash===quickHash?on:!on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
@@ -365,6 +381,7 @@ else if(e.shiftKey)return;
 else if(key==='z'&&historyQuick.length)undoQuick();
 else if($('quick-card').hidden)return;
 else if(key==='c'&&data.faithReview)choose('faith');
+else if(key==='h'&&householdOffer?.where==='quick'&&householdPlan()?.todo.length)quickHousehold();
 else if(key==='b')choose('business');
 else if(key==='s')choose('skip');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button'))choose('done');

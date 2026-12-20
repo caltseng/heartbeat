@@ -658,6 +658,62 @@ frame.onload=async()=>{
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
 });
 
+test('Tag household too offers the same tag to the rest of the household, only on confirmation and with Undo', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const value = sheet(['', '["Choir"]', '', '']);
+  value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture', 'Fixture household']] });
+  value.tabs[0].values[1][7] = value.tabs[0].values[2][7] = value.tabs[0].values[4][7] = 'fixture';
+  const folder = tempFolder(t, 'household-tag-synthetic-'), triage = path.join(folder, 'triage.html');
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: ['Choir', 'Westside'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='border:0;width:797px;height:1200px';
+const checks={};
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),storage=win.localStorage;
+ storage.clear();
+ const draft=id=>JSON.parse(storage.getItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]))||'null')?.tags??null;
+ const press=(target,k)=>target.dispatchEvent(new win.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
+ const pick=id=>[...$('tag-page').children].find(li=>li.dataset.contactId===id).querySelector('.tag-pick');
+ const offer=id=>$(id).hidden?'':$(id).textContent;
+ const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
+ press(pick('contact-a'),'1');
+ checks.triageOffer=offer('tag-household').startsWith('Tag household too? Add Choir for Cy <b>Fixture</b>.')&&
+   offer('tag-household').includes('Already tagged, skipped: Ben Fixture')&&draft('contact-c')===null;
+ press(pick('contact-a'),'h');
+ checks.triageTagged=draft('contact-c')?.join()==='Choir'&&$('tag-household').hidden&&!$('tag-toast').hidden&&
+   $('tag-status').textContent.includes('Tagged Cy <b>Fixture</b> with Choir')&&$('tag-status').textContent.includes('Already tagged, skipped: Ben Fixture');
+ $('tag-toast-undo').click();
+ checks.triageUndo=draft('contact-c')===null&&draft('contact-a')?.join()==='Choir';
+ press(pick('contact-a'),'2');
+ const dismiss=[...$('tag-household').querySelectorAll('button')].find(b=>b.textContent==='No thanks');
+ dismiss.click();press(pick('contact-a'),'h');
+ checks.triageDismiss=$('tag-household').hidden&&draft('contact-b')===null&&draft('contact-c')===null;
+ press(pick('contact-a'),'1');press(pick('contact-a'),'2');
+ checks.triageCleared=draft('contact-a')===null&&$('tag-household').hidden;
+ await go(()=>$('tag-quick-link').click());
+ $('tag-sync-banner').dataset.state='ready';
+ const key=k=>press($('quick-name'),k),name=()=>$('quick-name').textContent;
+ key('1');
+ checks.quickOffer=name()==='Ada Fixture'&&offer('quick-household-offer').startsWith('Tag household too? Add Choir for Cy <b>Fixture</b>.')&&
+   offer('quick-household-offer').includes('Already tagged, skipped: Ben Fixture')&&draft('contact-c')===null;
+ key('h');
+ checks.quickTagged=name()==='Ada Fixture'&&draft('contact-c')?.join()==='Choir'&&$('quick-household-offer').hidden&&
+   $('quick-message').textContent.startsWith('Tagged Cy <b>Fixture</b> with Choir.');
+ key('z');checks.quickUndo=name()==='Ada Fixture'&&draft('contact-c')===null&&draft('contact-a')?.join()==='Choir';
+ key('h');checks.offerEndsAfterUndo=draft('contact-c')===null;
+ key('2');key('s');
+ checks.skipClearsOffer=name()==='Cy <b>Fixture</b>'&&$('quick-household-offer').hidden&&draft('contact-c')===null&&draft('contact-b')===null;
+ key('z');key('2');key('1');key('1');key('h');key('Enter');
+ const bridge=win.heartbeatTriageSyncBridge,queued=()=>Object.keys(bridge.pending(10)?.keys??{}).sort().join();
+ checks.doneQueuesOnlyDone=name()==='Cy <b>Fixture</b>'&&queued()==='contact-a'&&draft('contact-c')?.join()==='Choir'&&
+   $('quick-chips').querySelector('[aria-pressed="true"]')?.dataset.quickTag==='choir';
+ key('Enter');checks.memberQueuesOnDone=queued()==='contact-a,contact-c';
+ finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
+});
+
 test('browser triage keeps drafts across reload, adopts applied values and flags Sheet conflicts', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
