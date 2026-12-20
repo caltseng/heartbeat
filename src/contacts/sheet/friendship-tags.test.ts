@@ -484,7 +484,11 @@ frame.onload=async()=>{
  const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
  const card=id=>$('tag-page').querySelector('[data-contact-id="'+id+'"]');
  const done=id=>win.heartbeatFriendshipTagChanges().completedContactIds?.includes(id);
- const draft=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id)?.after;
+ const exported=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id)?.after;
+ const draft=id=>JSON.parse(win.localStorage.getItem('heartbeat.friendshipTagDraft.v1:'+
+   JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id])))?.tags;
+ const exact=(tags,expected)=>tags?.slice().sort().join()===expected.slice().sort().join();
+ const strong=['Fixture Club','Workshop','Campus','Household Tag'];
  const name=()=>$('quick-name').textContent,quick=(k)=>key($('quick-name'),k),a='contact-a';
  const chip=tag=>$('quick-chips').querySelector('[data-quick-tag="'+tag+'"]');
  const suggestions=()=>$('quick-chips').querySelectorAll('.suggested');
@@ -495,7 +499,7 @@ frame.onload=async()=>{
      suggested().includes('Email domain fixture.invalid');
    await go(()=>$('tag-all-tab').click());
    const pick=card(a).querySelector('.tag-pick');
-   key(pick,'a');checks.triageAccept=done(a)&&draft(a)?.length===4;
+   key(pick,'a');checks.triageAccept=done(a)&&exact(exported(a),[...strong,'Peer Tag']);
    $('tag-undo').click();checks.triageUndo=!done(a)&&!draft(a);
    finishBrowserCheck(checks);return;
  }
@@ -544,7 +548,7 @@ frame.onload=async()=>{
  sd.querySelector('[data-contact-id="peer-c"] .tag-pick')
    .dispatchEvent(new sw.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
  quick('a');
- checks.acceptReadsBusinessBeforeEvent=!done(a)&&draft(a)?.length===3&&!draft(a).includes('Peer Tag');
+ checks.acceptReadsBusinessBeforeEvent=!done(a)&&!exported(a)&&exact(draft(a),strong);
  quick('z');
  await staged;
  checks.otherTabUpdatesEvidence=peer().title.includes('2 people tagged');
@@ -559,14 +563,13 @@ frame.onload=async()=>{
    !!peer().querySelector('svg')&&peer().querySelector('svg path').getAttribute('d')!==sparkle&&
    win.getComputedStyle(peer()).backgroundColor!==win.getComputedStyle(chip('workshop')).backgroundColor;
  quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));quick('a');
- checks.acceptHighOnly=!done(a)&&draft(a)?.length===5&&
-   ['Manual','Fixture Club','Campus','Peer Tag','Household Tag'].every(tag=>draft(a)?.includes(tag))&&name()==='Ada Fixture';
+ checks.acceptHighOnly=!done(a)&&!exported(a)&&exact(draft(a),[...strong,'Manual','Peer Tag'])&&name()==='Ada Fixture';
  quick('z');
  const manual=chip('manual');
  checks.singleUndo=name()==='Ada Fixture'&&!done(a)&&draft(a)?.join()==='Manual'&&manual.getAttribute('aria-pressed')==='true';
  quick('z');quick('s');checks.tieUsesRecency=name()==='Ben Fixture'&&suggested().includes('2 people tagged');
  quick('a');checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Ben Fixture'&&!done('contact-b');
- quick('d');checks.doneFinishesAcceptedTags=done('contact-b')&&name()==='Cy <b>Fixture</b>';
+ quick('d'); checks.doneFinishesAcceptedTags=done('contact-b')&&exported('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';
  checks.internationalCodeAndSubstringIgnored=!suggested().includes('Area code')&&!suggested().includes('Campus');
  quick('z');quick('z');quick('z');phase=1;win.location.reload();
 };
@@ -824,8 +827,9 @@ frame.onload=async()=>{
  checks.quickTagNav=activePage()==='triage.html#quick-tag';
  checks.opensOnePerson=$('friendship-tags').hidden&&!$('quick-card').hidden&&name()==='Ada Fixture'&&
    doc.activeElement===$('quick-name')&&$('quick-avatar').textContent==='AF';
- checks.directAndHint=$('quick-activity').textContent.includes('Last direct contact')&&
-   $('quick-activity').textContent.includes('Messages')&&doc.querySelector('#quick-details .quick-shared').textContent.includes('Group chats: Westside (WhatsApp)');
+ checks.directAndHint=$('quick-activity').textContent==='Last talked Nov 30 on Messages'&&
+   $('quick-chats').querySelector('summary').textContent==='In 1 group chat'&&
+   $('quick-chats').querySelector('li').textContent==='Westside (WhatsApp)';
  checks.catalogueOrder=chips().map(chip=>chip.getAttribute('aria-label').split(' for ')[0]).join()===${JSON.stringify(tags.slice(0, 18).join())};
  checks.noScore=!/XP|streak|game stats|daily goal|milestone|completed collections/i.test($('quick-tag').textContent)&&
    !$('quick-tag').querySelector('#quick-score,#quick-badges,#quick-reset,[role="progressbar"]')&&/left in this round$/.test($('quick-progress').textContent);
@@ -3249,19 +3253,25 @@ $('tag-queue-done').click();cardOf('contact-a').querySelector('[data-role="reope
 $('tag-revert').click();
 await new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});$('tag-quick-link').click();});
 const quick=text=>[...$('quick-chips').querySelectorAll('button')].find(b=>b.dataset.quickTag===text.toLowerCase());
+const quickInherited=(tag,via)=>{
+  const parent=quick(tag);
+  return pressed(parent)==='false'&&bg(parent)!==bg(quick('Community B'))&&style(parent).borderStyle==='dashed'&&
+    !parent.querySelector('svg')&&parent.title.includes('Inherited from '+via+'.')&&
+    parent.getAttribute('aria-description')===parent.title;
+};
 quick('Community A').click();
 checks.quickLit=$('quick-name').textContent==='Ada Fixture'&&
-  ['Region A','Area X'].every(text=>lit(quick(text),quick('Community A'),quick('Community B'),'Community A'));
+  ['Region A','Area X'].every(text=>quickInherited(text,'Community A')&&bg(quick(text))!==bg(quick('Community A')));
 quick('Community C').click();
-checks.quickBothSources=lit(quick('Region A'),quick('Community A'),quick('Community B'),'Community A, Community C');
+checks.quickBothSources=quickInherited('Region A','Community A, Community C');
 quick('Community A').click();
-checks.quickSecondChildKeepsParent=lit(quick('Region A'),quick('Community C'),quick('Community B'),'Community C');
+checks.quickSecondChildKeepsParent=quickInherited('Region A','Community C');
 quick('Community C').click();
 checks.quickLastChildClearsParent=off(quick('Region A'),quick('Community B'))&&off(quick('Area X'),quick('Community B'))&&stored('contact-a')===null;
 quick('Community A').click();quick('Region A').click();
 checks.quickExplicitParentKeepsChild=isExplicit(quick('Region A'))&&stored('contact-a').tags.join()==='Community A,Region A';
 quick('Region A').click();
-checks.quickUnselectParentFallsBackToInherited=lit(quick('Region A'),quick('Community A'),quick('Community B'),'Community A');
+checks.quickUnselectParentFallsBackToInherited=quickInherited('Region A','Community A');
 quick('Region A').click();quick('Community A').click();
 checks.quickExplicitParentStays=isExplicit(quick('Region A'))&&stored('contact-a').tags.join()==='Region A';
 finishBrowserCheck(checks);

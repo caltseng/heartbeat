@@ -736,15 +736,20 @@ function quickTagStateShots(folder: string): Shot[] {
           $('quick-round').dispatchEvent(new Event('change'));
         }
         document.activeElement?.blur();
-        scrollTo(0, 0);
         const card = $('quick-card');
         const line = $('quick-tag-line').textContent;
         if (card.hidden || line !== ${json(summary)} || $('quick-chats')?.querySelector('summary')?.textContent !== 'In 38 group chats') {
           throw new Error('Wrong Quick tag fixture for ${file}: ' + line);
         }
         await $('quick-avatar').querySelector('img').decode();
-        if (card.getBoundingClientRect().bottom > innerHeight || document.documentElement.scrollWidth > innerWidth) {
-          throw new Error('Quick tag ${file} is clipped at ${width}x${height}.');
+        scrollTo({ top: 0, behavior: 'instant' });
+        const { top, bottom } = card.getBoundingClientRect();
+        const header = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
+        const scrollWidth = document.documentElement.scrollWidth;
+        if (top < (${width} < 900 ? header : 0) || bottom > innerHeight || scrollWidth > innerWidth) {
+          throw new Error('Quick tag ${file} is clipped: ' + JSON.stringify({
+            top, bottom, header, scrollWidth, innerWidth, innerHeight, scrollY
+          }));
         }
       })()`
     }));

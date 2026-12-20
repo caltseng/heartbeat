@@ -73,7 +73,10 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-done{min-height:var(--control)}
 .quick-links{display:inline-flex;align-items:center;min-height:var(--control);padding:var(--space-1) var(--space-2)}
 #quick-message:not(:empty){color:var(--accent)}
-@media(max-width:899px){#quick-tag .tag-choice{min-height:44px;min-width:44px}}
+@media(max-width:899px){
+body[data-workspace-page="triage"]:has(#quick-tag:not([hidden])) .app-main-head{display:none}
+#quick-tag .tag-choice{min-height:44px;min-width:44px}
+}
 `;
 
 function quickTagPanel(faith: boolean): string {
