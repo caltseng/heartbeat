@@ -47,7 +47,7 @@ export function openEditStore(file: string) {
       if ('transfer' in line) {
         const record = line.transfer;
         requireValue(record && validSource(record.source) && typeof record.complete === 'boolean' && Array.isArray(record.handled) &&
-          record.handled.every(receipt => typeof receipt === 'string' && /^[\da-f]{64}$/.test(receipt)) && Array.isArray(record.additions),
+          record.handled.every((receipt: unknown) => typeof receipt === 'string' && /^[\da-f]{64}$/.test(receipt)) && Array.isArray(record.additions),
           'The edit store is damaged.', 'invalid_input');
         for (const pair of record.additions) {
           requireValue(Array.isArray(pair) && pair.length === 2 && isSharedEditKey(pair[0]) && validValue(pair[1]),
@@ -67,7 +67,7 @@ export function openEditStore(file: string) {
   const floor = revision;
   const kept: RecordBody[] = [
     ...[...entries].map(([key, value]) => ({ key, value })), ...[...imported].map(source => ({ imported: source })),
-    ...[...partial].map(([source, handled]) => ({ transfer: { source, additions: [], handled: [...handled], complete: false } }))];
+    ...[...partial].map(([source, handled]): RecordBody => ({ transfer: { source, additions: [], handled: [...handled], complete: false } }))];
   const compacted = kept.map((line, index) => ({ rev: revision - kept.length + index + 1, ...line }));
   const temp = `${file}.${process.pid}.tmp`;
   writeDurably(temp, compacted.map(line => JSON.stringify(line) + '\n').join(''), 'w');

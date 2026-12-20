@@ -1107,10 +1107,11 @@ async function captureHelper(output: string) {
       clips: [{ file: `save-recovery-${name}-${width}x${height}.png` }],
       script: `(async()=>{
         const $=selector=>document.querySelector(selector);
-        const wait=async selector=>{const end=Date.now()+4000;
-          while(Date.now()<end){const node=$(selector);if(node?.getClientRects().length)return node;
+        const until=async (read,description)=>{const end=Date.now()+4000;
+          while(Date.now()<end){const value=read();if(value)return value;
             await new Promise(resolve=>setTimeout(resolve,25));}
-          throw Error('Missing '+selector);};
+          throw Error('Missing '+description);};
+        const wait=selector=>until(()=>{const node=$(selector);return node?.getClientRects().length&&node;},selector);
         ${script}
         if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
       })()`
@@ -1125,10 +1126,20 @@ async function captureHelper(output: string) {
         if(text.getClientRects().length!==1)throw Error('Paused count wraps');`,
       `localStorage.setItem(${json(paused)},'1');`),
       shot('sources.html', 'household-unconfirmed', width, height, `
-        await wait('#workspace-save-ack');
+        const check=await wait('#workspace-save-ack');
+        if(check.textContent!=='Check status')throw Error('An interrupted save became acknowledgeable without checking');
+        const originalFetch=window.fetch;
+        let confirmRead;
+        window.fetch=(url,options)=>url==='/v1/households'?new Promise(resolve=>{
+          confirmRead=()=>resolve(originalFetch.call(window,url,options));}):originalFetch.call(window,url,options);
+        check.click();
+        await until(()=>confirmRead,'Household read-back');
+        if(check.textContent!=='Check status'||!check.disabled)throw Error('Acknowledgment was offered before read-back');
+        window.fetch=originalFetch;confirmRead();
+        await until(()=>check.textContent==='Acknowledge','Acknowledge after the helper checks');
         if(!$('#workspace-save-warning').textContent.includes('Household save not confirmed'))throw Error('Missing household warning');
         await wait('.app-saves-open');`,
-      `localStorage.setItem(${json(TRIAGE_SYNC_KEY + '.household.' + json(['example-sheet', 'Contacts']) + '.capture')},String(Date.now()-1));`),
+      `localStorage.setItem(${json(TRIAGE_SYNC_KEY + '.household.' + json(['example-sheet', 'Contacts']) + '.capture')},'sending');`),
       shot('sources.html?pending=1', 'column-approval', width, height, `
         await wait('#workspace-save-approve');
         const label=$('#workspace-save-label');
@@ -1157,13 +1168,17 @@ async function captureHelper(output: string) {
         };
         input.value='Unconfirmed household';
         form.requestSubmit();
+        await until(()=>release,'the household save request');
         if(label.textContent!=='Saving to Sheet')throw Error('Household incorrectly shown as saved while in progress');
         const next=document.createElement('iframe');next.hidden=true;next.src='dashboard.html';
         const load=()=>new Promise(resolve=>{next.onload=resolve;document.body.append(next);});
         await load();
         const other=id=>next.contentDocument.getElementById('workspace-save-'+id);
-        if(other('label').textContent!=='Saving to Sheet'||!other('ack').hidden)
+        if(other('label').textContent!=='1 change not saved'||other('ack').textContent!=='Check status')
           throw Error('Another page could acknowledge a household save in progress');
+        other('ack').click();
+        await until(()=>other('warning').textContent.includes('still in progress'),'the active household save warning');
+        if(other('ack').textContent!=='Check status')throw Error('Another page cleared an active household save');
         window.fetch=originalFetch;release();
         const warning=await wait('#workspace-save-warning');
         if(label.textContent!=='1 change not saved'||!warning.textContent.includes('Household save not confirmed'))
@@ -1175,7 +1190,10 @@ async function captureHelper(output: string) {
           throw Error('Household warning did not survive navigation');
         next.remove();
         (await wait('#workspace-save-ack')).click();
-        if(label.textContent!=='Saved to Sheet')throw Error('Acknowledgment did not clear the warning');
+        await until(()=>label.textContent==='No changes waiting','Neutral status after acknowledgment');
+        await load();
+        if(other('label').textContent!=='No changes waiting')throw Error('Reload reported the unconfirmed save as saved');
+        next.remove();
         (await wait('.app-household-edit')).click();
         input.value='Rivera household';
         form.requestSubmit();

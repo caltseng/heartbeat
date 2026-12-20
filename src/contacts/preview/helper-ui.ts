@@ -68,6 +68,10 @@ async function helperCall(path,body){
  if(!response.ok)throw new Error(value?.message||'The Sheet helper could not do this. Try again in a moment.');
  return value;
 }
+if(window.heartbeatSaving)window.heartbeatSaving.checkHouseholds=async()=>{
+ const current=await helperCall('/v1/households');
+ if(!Array.isArray(current?.households))throw Error('Heartbeat could not check households in the Sheet. Try again.');
+};
 const ago=at=>{const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(at))/1000));
  return !Number.isFinite(seconds)?'':seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
  seconds<86400?Math.floor(seconds/3600)+' hr ago':Math.floor(seconds/86400)+' days ago';};
@@ -181,14 +185,15 @@ householdForm.onsubmit=async event=>{
  event.preventDefault();
  if(savingHousehold)return;
  const submit=householdForm.querySelector('[type=submit]'),person=householdFor;
- let confirmed=false,started=false;
+ let confirmed=false;
  savingHousehold=submit.disabled=householdCancel.disabled=true;
  householdStatus.textContent='Saving to your Sheet…';legacyHouseholdStatus();
  try{
-  window.heartbeatSaving?.beginHousehold();started=true;
-  const result=await helperCall('/v1/households',{kind:'household-edit',householdId:shownHousehold?.id??null,
+  const body={kind:'household-edit',householdId:shownHousehold?.id??null,
    name:householdForm.elements.name.value,notes:householdForm.elements.notes.value,members:draftMembers,
-   ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})});
+   ...(shownHousehold?{before:{name:shownHousehold.name,notes:shownHousehold.notes,members:shownHousehold.members}}:{})};
+  const send=()=>helperCall('/v1/households',body);
+  const result=await (window.heartbeatSaving?window.heartbeatSaving.saveHousehold(send):send());
   confirmed=result.state==='saved';
   if(householdFor!==person)return;
   householdStatus.textContent=confirmed?'Saved to your Sheet and read back.':result.message;
@@ -199,7 +204,6 @@ householdForm.onsubmit=async event=>{
  }catch(error){if(householdFor===person)householdStatus.textContent=error.message;}
  finally{
   savingHousehold=submit.disabled=householdCancel.disabled=false;
-  if(started)window.heartbeatSaving?.finishHousehold(confirmed);
   householdFailed=!confirmed;legacyHouseholdStatus();
   if(confirmed)void sheetStatus();
  }

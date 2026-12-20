@@ -135,7 +135,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
         return typeof revision === 'number' && typeof already === 'boolean' && typeof added === 'number' &&
           typeof kept === 'number' && typeof unchanged === 'number' && Array.isArray(skippedKeys) &&
           typeof skipped === 'number' && skipped === skippedKeys.length &&
-          skippedKeys.every(key => typeof key === 'string' && Object.hasOwn(entries, key)) ?
+          skippedKeys.every((key: unknown) => typeof key === 'string' && Object.hasOwn(entries, key)) ?
           { revision, already, added, kept, unchanged, skipped, skippedKeys } : null;
       } catch { return null; }
     },
