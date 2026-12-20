@@ -10,6 +10,7 @@ const ENTRY = /^([1-9]\d{0,19})(?:_([1-9]\d{0,19}))?\/(conversation|message)\.js
 const PROFILE = 'profile/profile.json';
 const MAX_MEMBERS = 5000;
 const MAX_SECONDS = 253402300799;
+const MAX_AVATAR_URL = 4096;
 const AVATAR_FIELDS = ['image_url', 'avatar_url'] as const;
 const AVATAR_CDN = 'i.groupme.com';
 const PRIVATE_AVATAR_QUERY_KEY = /(?:token|auth|password|cookie|credential|secret|key|signature|(?:^|[-_])sig(?:$|[-_])|^x-(?:amz|goog)-|^policy$|^expires?$|^expiry$)/i;
@@ -43,7 +44,7 @@ function displayName(value: unknown): string | null {
 }
 
 function avatarUrl(value: unknown): URL | null {
-  if (typeof value !== 'string' || value.length > 4096 || value.trim() !== value ||
+  if (typeof value !== 'string' || value.length > MAX_AVATAR_URL || value.trim() !== value ||
       /[\u0000-\u0020\u007f\\#]/.test(value) || !/^https?:\/\/[^/?@]+(?:[/?]|$)/i.test(value)) return null;
   let url: URL;
   try { url = new URL(value); } catch (error) {
@@ -52,7 +53,10 @@ function avatarUrl(value: unknown): URL | null {
   }
   if (url.username || url.password || url.port ||
       [...url.searchParams.keys()].some(key => PRIVATE_AVATAR_QUERY_KEY.test(key))) return null;
-  if (url.protocol === 'http:' && url.hostname === AVATAR_CDN) url.protocol = 'https:';
+  if (url.protocol === 'http:' && url.hostname === AVATAR_CDN) {
+    url.protocol = 'https:';
+    if (url.href.length > MAX_AVATAR_URL) return null;
+  }
   return url.protocol === 'https:' ? url : null;
 }
 
@@ -121,7 +125,9 @@ function readRoster(value: unknown, folder: Folder): Roster {
   // Indefinite mutes use a far-future sentinel beyond any calendar date; it is only compared, never shown as a time.
   metaCheck(row.muted_until == null || Number.isSafeInteger(row.muted_until) && (row.muted_until as number) >= 0,
     'groupme_unsupported_shape');
-  return { members, muted, groupName: typeof row.name === 'string' && row.name.trim() === '' ? null : displayName(row.name),
+  const title = typeof row.name === 'string' && row.name.length <= 256 &&
+    !/[\u0000-\u001f\u007f]/.test(row.name) ? row.name.trim() : '';
+  return { members, muted, groupName: title || null,
     mutedUntil: row.muted_until == null ? null : row.muted_until as number };
 }
 

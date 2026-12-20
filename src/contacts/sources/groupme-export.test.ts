@@ -183,7 +183,7 @@ test('GroupMe avatar shapes normalize in both fields without changing import met
     null, '', { url: SECRET }, 'http://i.groupme.com.example.test/a1b2',
     `http://user:${SECRET}@i.groupme.com/a1b2`, `https://i.groupme.com/a1b2?access_token=${SECRET}`,
     `https://i.groupme.com/a1b2?X-Amz-Signature=${SECRET}`, `data:image/png;base64,${SECRET}`,
-    `https:/i.groupme.com/${SECRET}`
+    `https:/i.groupme.com/${SECRET}`, `http://i.groupme.com/${'\u00e9'.repeat(800)}`
   ];
   const raw = groupMeFolders(asOf, 1000), copy = groupMeFolders(asOf, 1000, true);
   let dropped = 0;
@@ -208,12 +208,22 @@ test('GroupMe avatar shapes normalize in both fields without changing import met
     }
     if (typeof expected === 'string') assert.deepEqual(copy.avatars().get(peer), [expected]);
   }
-  assert.equal(dropped, 42);
+  assert.equal(dropped, 48);
   assert.equal(raw.droppedAvatars(), dropped);
   assert.equal(copy.droppedAvatars(), dropped);
   assert.deepEqual(copy.shards(), raw.shards());
   assert.deepEqual(copy.shards().find(row => row.name === '11_216')?.shard.roster,
     [{ nativeId: '11', name: null }, { nativeId: '216', name: 'DM Account' }]);
+});
+
+test('unusable optional group names do not discard their members', () => {
+  const name = '1/conversation.json';
+  const raw = { name: 'Group\nFixture', members: [{ user_id: '11', name: 'Member Fixture' }] };
+  const slim = groupMeSlim(name, raw);
+  assert.deepEqual(slim, { members: [{ user_id: '11', name: 'Member Fixture' }] });
+  const [group] = project([[name, raw]]);
+  assert.equal(group.groupName, undefined);
+  assert.deepEqual(group.shard.roster, [{ nativeId: '11', name: 'Member Fixture' }]);
 });
 
 test('ambiguous IDs, times, endpoints and shapes fail closed without echoing content', () => {

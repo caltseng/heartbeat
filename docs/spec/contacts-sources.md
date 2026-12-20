@@ -344,7 +344,7 @@ nickname, then latest sender name). It keeps validated HTTPS avatar URLs on
 members, DM peers and message rows, plus group images, upgrading HTTP only for `i.groupme.com`.
 Invalid avatars become null without affecting the import; the slim report and
 protected run receipt count rejected fields, not missing or empty ones.
-Group nodes use the saved group name or fall back to member names. With `profile_photos`,
+Group nodes use the saved group name or fall back to member names if it is unavailable or invalid. With `profile_photos`,
 the cached GroupMe CDN group image takes precedence over member portraits.
 Group descriptions, message text and attachments are excluded. Original ZIPs stay local
 unless the owner deletes them. Only the

@@ -62,8 +62,8 @@ async function fetchAvatar(url: string, transport: typeof fetch, timeout: number
 }
 
 export async function saveGroupMeAvatars(members: ReadonlySet<string>, candidates: ReadonlyMap<string, string[]>,
-  cache: ReturnType<typeof nativePhotoCache>, transport: typeof fetch | undefined, maxUntil: number,
-  groups: ReadonlyMap<string, string>) {
+  cache: ReturnType<typeof nativePhotoCache>, transport: typeof fetch | undefined,
+  { maxUntil, groups }: { maxUntil: number; groups: ReadonlyMap<string, string> }) {
   const deadline = Math.min(Date.now() + DOWNLOAD_WINDOW, maxUntil);
   const requested = new Map<string, Promise<string | null>>();
   const saved = new Map<string, string>(), savedGroups = new Map<string, string>();

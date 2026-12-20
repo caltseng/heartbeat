@@ -318,11 +318,13 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
       const groups = records.filter(row => row.chatType === 'group');
       const avatarsResult = cache && avatars ? await saveGroupMeAvatars(
         new Set(records.flatMap(chat => chat.participants.flatMap(({ id }) => id === null ? [] : [id]))),
-        avatars, cache, transport, access.dataClass === 'private' ? Date.parse(request.authorityExpiresAt) : Infinity,
-        new Map(groups.flatMap(({ reportedChatId }) => {
-          const image = result.threads.get(reportedChatId)?.groupImage;
-          return image ? [[reportedChatId, image] as const] : [];
-        }))) : null;
+        avatars, cache, transport, {
+          maxUntil: access.dataClass === 'private' ? Date.parse(request.authorityExpiresAt) : Infinity,
+          groups: new Map(groups.flatMap(({ reportedChatId }) => {
+            const image = result.threads.get(reportedChatId)?.groupImage;
+            return image ? [[reportedChatId, image] as const] : [];
+          }))
+        }) : null;
       for (const group of groups) {
         const photo = avatarsResult?.savedGroups.get(group.reportedChatId);
         if (photo) group.groupPhoto = photo;
