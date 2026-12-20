@@ -87,21 +87,44 @@ function combineRowsBySource(rows: string[][]): Map<string, string[][]> {
 
 function applyCombineEdit(current: string[][], from: string[][], to: string[][]): string[][] {
   if (JSON.stringify(current) === JSON.stringify(from)) return to;
-  const result = applyChartListEdit(current, from, to);
-  if (to.length < 2) return result;
   const previous = combineRowsBySource(from);
   const next = combineRowsBySource(to);
   const live = combineRowsBySource(current);
-  // Replay uses the first valid mapping. Retain the writer's order only when
-  // another write has not changed that source's mappings.
-  const ordered = new Map<string, string[][]>();
-  for (const [source, rows] of next) {
+  const ordered = new Set<string>(), conflicted = new Set<string>();
+  for (const source of new Set([...previous.keys(), ...next.keys()])) {
     const before = JSON.stringify(previous.get(source));
-    if (rows.length > 1 && before !== JSON.stringify(rows) && before === JSON.stringify(live.get(source))) {
-      ordered.set(source, [...new Map(rows.map(row => [JSON.stringify(row), row])).values()].reverse());
-    }
+    if (before === JSON.stringify(next.get(source))) continue;
+    (before === JSON.stringify(live.get(source)) ? ordered : conflicted).add(source);
   }
-  return result.map(row => ordered.get(row[0])?.pop() ?? row);
+  const updated = applyChartListEdit(current.filter(row => conflicted.has(row[0])),
+    from.filter(row => conflicted.has(row[0])), to.filter(row => conflicted.has(row[0])));
+  const retained = new Set(updated.map(row => JSON.stringify(row)));
+  const untouched = current.filter(row => !ordered.has(row[0]) &&
+    (!conflicted.has(row[0]) || retained.delete(JSON.stringify(row))));
+  untouched.push(...updated.filter(row => retained.has(JSON.stringify(row))));
+  // Replay is order-sensitive across sources, so place restored rows against
+  // surviving rows instead of appending them behind concurrent changes.
+  const anchors = new Map<string, number[]>();
+  untouched.forEach((row, index) => {
+    const key = JSON.stringify(row);
+    const positions = anchors.get(key);
+    if (positions) positions.push(index);
+    else anchors.set(key, [index]);
+  });
+  const inserts = new Map<number, string[][]>();
+  let at = untouched.length;
+  for (let i = to.length - 1; i >= 0; i--) {
+    const row = to[i];
+    if (!ordered.has(row[0])) {
+      at = anchors.get(JSON.stringify(row))?.pop() ?? at;
+      continue;
+    }
+    const rows = inserts.get(at);
+    if (rows) rows.push(row);
+    else inserts.set(at, [row]);
+  }
+  return untouched.flatMap((row, index) => [...(inserts.get(index) ?? []).reverse(), row])
+    .concat((inserts.get(untouched.length) ?? []).reverse());
 }
 
 export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: ChartChoices): ChartChoices {

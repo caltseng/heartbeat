@@ -1064,12 +1064,22 @@ const writeCombines=combine=>{win.localStorage.setItem(KEY,JSON.stringify({hide:
 const savedCombines=()=>JSON.parse(win.localStorage.getItem(KEY)).combine;
 const undo=doc.getElementById('connection-undo');
 writeCombines(original);
+const visiblePeople=()=>[ada,bo,cy,dee].filter(n=>node(n.id)).map(n=>n.id).join('|');
+const peopleBefore=visiblePeople();
 const merged=[ada,bo].find(n=>node(n.id));
 combine(merged.id,dee.id);
 checks.undoAvailableForRewrittenRows=!undo.hidden&&
   JSON.stringify(savedCombines().filter(row=>row[0]===a))===JSON.stringify([[a,d],[a,c]]);
-undo.click();
-checks.undoRestoresRowOrder=JSON.stringify(savedCombines())===JSON.stringify(original);
+const storage=win.Storage.prototype,getItem=storage.getItem,race=['late source','late target'];
+let reads=0;
+storage.getItem=function(key){
+if(key===KEY&&++reads===2){
+const latest=JSON.parse(getItem.call(this,key));latest.combine.push(race);this.setItem(key,JSON.stringify(latest));}
+return getItem.call(this,key);};
+try{undo.click();}finally{storage.getItem=getItem;}
+const restored=savedCombines();
+checks.undoRestoresRowOrder=reads>=2&&JSON.stringify(restored.filter(row=>row[0]!==race[0]))===JSON.stringify(original)&&
+restored.some(row=>row[0]===race[0]&&row[1]===race[1])&&visiblePeople()===peopleBefore;
 writeCombines([]);
 combine(cy.id,dee.id);
 combine(ada.id,bo.id);
