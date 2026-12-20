@@ -18,7 +18,7 @@ import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
-import { exactLinkBatch, pendingLinkSuggestions, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses, tsx } from './fixtures.ts';
 
@@ -709,10 +709,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       ...data.contacts[original], photo: undefined, addresses: [], normalized: []
     };
     const contacts = [contact, { ...contact, id: 'c-elena-example', key: 'example-elena', businessTag: 'example-elena' }];
-    return { ...data, contacts, boundFacts: [[], []], boundObserved: [[], []], boundPrevious: [[], []],
+    const namesakes: LinkPeopleData = { ...data, contacts, boundFacts: [[], []], boundObserved: [[], []], boundPrevious: [[], []],
       rows: [{ ...candidate, label: contact.name, initials: contact.initials, nameMissing: undefined, warnings: [],
-        choices: contacts.map((_, contact) => ({ contact, evidence: ['Same normalized name'], warnings: [], blocked: false })),
+        choices: contacts.map((_, contact): LinkChoice => ({ contact, evidence: ['Same normalized name'], warnings: [], blocked: false })),
         bulkTarget: null }] };
+    return namesakes;
   });
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {

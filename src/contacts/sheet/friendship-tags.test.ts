@@ -3004,30 +3004,27 @@ frame.onload=async()=>{
    finishBrowserCheck(checks);return;
  }
  if(phase===1){
-   const closeGroupReview=async close=>{
-     if(!dialog.open)throw Error('Expected an open group review dialog');
-     const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
-     close();
-     await closed;
-   };
    checks.chartOpenedReview=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
    const groupHash=win.location.hash;
-   await closeGroupReview(()=>{win.location.hash='#quick-tag';});
-   checks.quickClosesGroup=!dialog.open&&!$('quick-tag').hidden;
-   await new Promise(resolve=>{
+   const go=hash=>new Promise(resolve=>{
      win.addEventListener('hashchange',resolve,{once:true});
-     win.location.hash=groupHash;
+     win.location.hash=hash;
    });
+   await go('#quick-tag');
+   checks.quickClosesGroup=!dialog.open&&!$('quick-tag').hidden;
+   await go(groupHash);
    checks.groupFromQuick=dialog.open&&!$('friendship-tags').hidden&&doc.activeElement===$('tag-group-find');
-   await closeGroupReview(()=>$('tag-group-cancel').click());
+   $('tag-group-cancel').click();await settle();
    const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
    groupDetails.click();
    const tagGroup=[...sheet.querySelectorAll('a')].find(a=>a.textContent==='Tag group');
+   // Match keyboard activation: a scripted click doesn't focus its opener.
+   tagGroup.focus();
    tagGroup.click();
    const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
    doc.activeElement.dispatchEvent(escape);
    checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
-   await closeGroupReview(()=>dialog.close());
+   dialog.close();
    checks.groupFocusReturns=doc.activeElement===tagGroup&&sheet.open;
    sheet.querySelector('[data-close]').click();
    $('tag-queue-all').click();
