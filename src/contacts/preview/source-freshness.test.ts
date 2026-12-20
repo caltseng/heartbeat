@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,14 +6,19 @@ import { pathToFileURL } from 'node:url';
 import { findBrowser } from '../../../scripts/fixtures.ts';
 import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { hash, scriptHash } from '../core/lib.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { contactSuggestions, projectGoogleCSV } from '../model/contact-data.ts';
+import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
+import { renderStoreDashboard } from './store-dashboard.ts';
 import { formatInstant, relativeAge, freshnessCards, freshnessSummary } from './source-freshness.ts';
 import { IMPORT_GUIDE } from './import-guide.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import type { MuseRecency, Observation } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
+import type { DashboardProjection } from '../store/dashboard-summary.ts';
 
 const built = '2026-12-06T18:00:00.000Z';
 const DAY = 86400000;
@@ -95,6 +100,40 @@ test('source labels do not determine icons or which families are present', () =>
   assert.match(sources, /id="source-text-messages"[^]*?Never imported[^]*?<strong>Missing<\/strong>/);
 });
 
+test('Home draws attention to failed imports and older saves without calling unknown dates stale', (t: TestContext) => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'home-source-attention-synthetic-');
+  const current = new Date().toISOString(), older = new Date(Date.now() - 20.5 * DAY).toISOString();
+  const batch = source('messages', current, { retrievals: [
+    { label: 'Older save', retrievedAt: older }, { label: 'Newer save', retrievedAt: current }
+  ] });
+  const cases = [
+    [source('unknown', null)],
+    [batch],
+    [batch, source('email', null, { usable: false })]
+  ];
+  const urls = cases.map((sources, index) => {
+    const file = path.join(folder, `home-${index}.html`);
+    fs.writeFileSync(file, workspace(sources).dashboard);
+    return pathToFileURL(file).href;
+  });
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe'),pages=${JSON.stringify(urls)};
+const expected=['','messages label has a save 20 days old','email label needs attention'];
+const checks={};let index=0;
+frame.onload=()=>{
+ const doc=frame.contentDocument,dot=doc.querySelector('.ui-attention'),tile=doc.querySelector('#home-source-tile');
+ const show=Boolean(expected[index]);
+ checks['sources-'+index]=dot.hidden===!show&&tile.hidden===!show&&
+   doc.getElementById('home-attention-empty').hidden===show&&
+   (!show||tile.querySelector('strong').textContent===expected[index]);
+ if(++index<pages.length)frame.src=pages[index];else finishBrowserCheck(checks);
+};
+frame.src=pages[0];document.body.append(frame);
+`);
+});
+
 test('every import card has actionable steps and one honest status and date', () => {
   const fromSaved = source('text-messages', '2026-11-22T12:00:00.000Z', { family: 'text-messages',
     retrievals: [{ label: 'Saved batch 1', retrievedAt: '2026-11-22T12:00:00.000Z' },
@@ -119,8 +158,8 @@ test('every import card has actionable steps and one honest status and date', ()
 
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
-  const dashboard = pages.dashboard;
-  const order = ['<header>', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
+  const dashboard = pages.connections;
+  const order = ['<header class="app-sidebar">', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   assert.match(dashboard, /class="page-title connections-heading"/);
@@ -130,14 +169,17 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.ok(!dashboard.includes(absent), absent);
   }
   for (const [name, html] of Object.entries(pages)) {
-    assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
-    assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
-    assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length, 1, name);
-    assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
-    assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, name === 'sources' ? 0 : 1, name);
-    if (name !== 'sources') assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
-    if (name !== 'dashboard') assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
+    const nav = html.match(/<nav id="app-nav"[^]*?<\/nav>/)[0];
+    assert.equal([...nav.matchAll(/aria-current="page"/g)].length, 1, name);
+    assert.deepEqual([...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
+      ['dashboard.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
+    assert.ok(!nav.includes('triage.html'), 'no triage link without a selected Sheet');
+    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
+    assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, ['dashboard', 'connections'].includes(name) ? 0 : 1, name);
+    const hasFooter = !['dashboard', 'sources'].includes(name);
+    assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, hasFooter ? 1 : 0, name);
+    if (hasFooter) assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
+    if (name !== 'dashboard' && name !== 'connections') assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
   }
   assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Import by source<\/h2>/);
   assert.match(pages.sources, /id="source-text-messages"[^]*?Last updated: Unknown/);
@@ -188,21 +230,44 @@ test('browser pages navigate locally, age retrievals against the device clock an
   const folder = tempFolder(t, 'workspace-pages-synthetic-');
   const pages = workspace(undefined, { account: 'owner@example.invalid', retrievedAt: now, coverage,
     observations: [{ timestamp: now, direction: 'sent', from: 'owner@example.invalid', to: ['raw-peer@example.invalid'], cc: [] }] });
-  for (const [name, file] of [['dashboard', 'dashboard.html'], ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
+  for (const [name, file] of [['dashboard', 'dashboard.html'], ['connections', 'connections.html'],
+    ['people', 'people.html'], ['activity', 'activity.html'], ['sources', 'sources.html']] as const) {
     fs.writeFileSync(path.join(folder, file), pages[name]);
   }
   const harness = path.join(folder, 'browser.html'), url = (file: string) => pathToFileURL(path.join(folder, file)).href;
   runChecks(harness, `
-const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
 const checks={};let phase=0,storage=null;
 const keys=win=>JSON.stringify(Object.keys(win.localStorage).sort().map(k=>[k,win.localStorage.getItem(k)]));
 frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 if(storage===null)storage=keys(win);
+if(phase===4){
+ if(doc.body.dataset.workspacePage==='home')return;
+ checks.legacyMap=doc.body.dataset.workspacePage==='connections'&&win.location.hash==='#connections-map'&&
+   !!doc.getElementById('connections-map');
+ checks.noStorage=keys(win)===storage;finishBrowserCheck(checks);return;
+}
+if(doc.body.dataset.workspacePage==='home'){
+checks.home=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html'&&
+  !!doc.querySelector('#home-greeting')&&win.location.hash==='#home-recent';
+doc.querySelector('.app-find').focus();
+doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
+const matches=doc.querySelectorAll('#app-results .ui-row');
+const search=doc.getElementById('app-search');
+checks.find=search.open&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
+if(!checks.find){finishBrowserCheck(checks);return;}
+matches[0].click();
+const selected=doc.querySelector('.app-side .app-selection');
+checks.selection=selected?.querySelector('h2').textContent==='Bo Fixture'&&
+  selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]')?.hidden===false;
+win.location.hash='graph-guide';return;}
 if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
-checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html';
+checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='connections.html'&&
+  win.location.hash==='#graph-guide'&&!!doc.getElementById('graph-guide');
 const heading=doc.querySelector('.connections-heading');
 checks.updated=heading.querySelector('time').textContent==='Nov 26, 2026'&&doc.querySelectorAll('main time').length===1;
 checks.sourceLink=heading.querySelector('a').getAttribute('href')==='sources.html'&&!doc.querySelector('.source-summary');
@@ -211,13 +276,13 @@ const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
 const find=doc.getElementById('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
 doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const review=doc.getElementById('connection-link-review');
-checks.reviewLink=!review.hidden&&review.getAttribute('href')==='sources.html#candidate-links';
+checks.reviewLink=!!review.closest('.app-side')&&!review.hidden&&review.getAttribute('href')==='sources.html#candidate-links';
 phase=1;frame.src=doc.querySelector('.site-nav a[href="people.html"]').href;return;}
 if(phase===1){
 const search=doc.getElementById('contact-search');search.value='bo';search.dispatchEvent(new win.Event('input'));
 checks.search=doc.getElementById('contact-count').textContent==='1 contact shown';
 doc.querySelector('[data-contact]:not([hidden]) .contact-select').click();
-checks.inspect=!doc.getElementById('contact-inspector').hidden&&doc.getElementById('contact-empty').hidden&&
+checks.inspect=!!doc.querySelector('.app-side #contact-inspector:not([hidden])')&&doc.getElementById('contact-empty').hidden&&
 doc.getElementById('selected-contact').textContent==='Bo Fixture';
 phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
 if(phase===2){
@@ -228,10 +293,241 @@ checks.cardAge=/^\\d+ (days?|months?|years?) ago$/.test(card.querySelector('[dat
 checks.cardUnknown=doc.getElementById('source-text-messages').textContent.includes('Last updated: Unknown');
 checks.technicalClosed=[...doc.querySelectorAll('#data-sources details')].every(detail=>!detail.open);
 const cardBox=doc.getElementById('data-sources').getBoundingClientRect();checks.sourcesProminent=cardBox.top<win.innerHeight/2;
-checks.noStorage=keys(win)===storage;
+phase=4;frame.src=${JSON.stringify(url('dashboard.html'))}+'#connections-map';
+};
+frame.src=${JSON.stringify(url('dashboard.html'))}+'#home-recent';document.body.append(frame);
+`);
+});
+
+test('mobile Find anyone returns focus through the search dialog and person sheet', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-mobile-search-');
+  const home = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(home, workspace().dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:390px;height:844px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const find=doc.querySelector('.app-mobile-search'),search=doc.getElementById('app-search'),query=doc.getElementById('app-query');
+const shortcut=()=>doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+const cancel=dialog=>dialog.dispatchEvent(new win.Event('cancel',{cancelable:true}));
+find.focus();shortcut();
+query.value='bo';query.dispatchEvent(new win.Event('input'));
+const matches=doc.querySelectorAll('#app-results .ui-row');
+checks.find=search.matches(':modal')&&doc.activeElement===query&&matches.length===1&&matches[0].textContent.includes('Bo Fixture');
+matches[0].click();
+const detail=doc.getElementById('app-mobile-details'),close=detail.querySelector('[data-close]');
+checks.selection=detail.matches(':modal')&&detail.querySelector('.app-selection h2').textContent==='Bo Fixture'&&doc.activeElement===close;
+shortcut();checks.searchOverDetails=search.matches(':modal')&&doc.activeElement===query;
+cancel(search);checks.returnToDetails=!search.open&&doc.activeElement===close;
+cancel(detail);checks.returnToFind=!detail.open&&doc.activeElement===find;
 finishBrowserCheck(checks);
 };
-frame.src=${JSON.stringify(url('dashboard.html'))};document.body.append(frame);
+frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
+test('an old chart bookmark opens the Connections empty state after a rebuild without chartable data', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-old-chart-bookmark-');
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now);
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [] });
+  const home = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(home, pages.dashboard);
+  fs.writeFileSync(path.join(folder, 'connections.html'), pages.connections);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+const doc=frame.contentDocument;
+if(doc.body.dataset.workspacePage==='home')return;
+finishBrowserCheck({destination:doc.body.dataset.workspacePage==='connections'&&frame.contentWindow.location.hash==='#connections-map',
+empty:!!doc.getElementById('connections-empty')&&!doc.getElementById('connections-map')});
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)}+'#connections-map';document.body.append(frame);
+`);
+});
+
+test('Home lists up to five recently active saved people, not newer unmatched conversations', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');
+  const names = Array.from({ length: 6 }, (_, index) => `Fixture ${index + 1}`);
+  const snapshot = projectGoogleCSV(Buffer.from(`Name,E-mail 1 - Value\n${names.map((name, index) =>
+    `${name},peer${index + 1}@example.invalid`).join('\n')}\n`), 'synthetic', now);
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: now, coverage,
+    observations: [...names.map((_, index) => `peer${index + 1}`), 'unlinked1', 'unlinked2', 'unlinked3', 'unlinked4', 'unlinked5']
+      .map<GmailSource['observations'][number]>((label, index) => ({ timestamp: `2026-11-${String(12 + index).padStart(2, '0')}T12:00:00Z`,
+        direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
+  assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
+  fs.writeFileSync(home, pages.dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+const rows=[...frame.contentDocument.querySelectorAll('#home-recent .ui-row-copy')];
+finishBrowserCheck({people:rows.map(row=>row.querySelector('strong').textContent).join('|')==='Fixture 6|Fixture 5|Fixture 4|Fixture 3|Fixture 2',
+sources:rows.every(row=>row.querySelector('small').textContent==='Gmail')});
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
+test('Find anyone and the sidebar wait for store business choices while Connections loads', (t: TestContext) => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-search-startup-'), file = path.join(folder, 'connections.html');
+  const workbookId = 'synthetic-search';
+  const html = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
+    people: ['Alpha', 'Beta'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], catalogue: [], sources: [],
+    direct: [{ personId: 'Alpha', platform: 'messenger', accountId: 'fixture-account', importId: 'fixture-import',
+      lastDay: '2026-12-06', latestDay: '2026-12-06', latestObservedAt: built, days: 1, medianGap: null,
+      observedAt: built, coverage: 'partial' }],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [chartTag('', dashboardChartKey('Beta'))],
+        person: [], combine: [], lines: { direct: true, text: true, group: false } } },
+    history: null, sourceDigest: hash('synthetic search'), peopleTab: 'Fixture people'
+  })['connections.html'];
+  const delay = `(()=>{const read=Response.prototype.text;let resume;
+const ready=new Promise(resolve=>{resume=resolve;});
+Response.prototype.text=function(){return ready.then(()=>read.call(this));};
+window.resumeConnections=()=>{Response.prototype.text=read;resume();};})();`;
+  fs.writeFileSync(file, html.replace('script-src ', `script-src ${scriptHash(delay)} `).replace('</head>', `<script>${delay}</script></head>`));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+const search=doc.getElementById('app-search'),status=doc.getElementById('app-search-status');
+const count=key=>doc.querySelector('[data-nav-count="'+key+'"]'),results=doc.getElementById('app-results');
+doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true}));
+const pending=search.open&&status.textContent.startsWith('Loading')&&!results.children.length;
+const countsPending=count('people').hidden&&count('triage').hidden;
+win.resumeConnections();
+await win.heartbeatConnectionsReady;
+finishBrowserCheck({pending,countsPending,ready:search.open&&results.querySelector('strong')?.textContent==='Alpha Fixture'&&
+  results.children.length===1&&status.textContent==='',counts:count('people').textContent==='1'&&count('triage').textContent==='1'});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+});
+
+test('Find anyone on Activity saves individual outreach and respects an exclusion', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-activity-actions-');
+  const activity = path.join(folder, 'activity.html');
+  fs.writeFileSync(activity, workspace().activity);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const $=id=>doc.getElementById(id);
+doc.querySelector('.app-find').click();
+const query=$('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
+$('app-results').querySelector('.ui-row').click();
+const selected=doc.querySelector('.app-side .app-selection');
+const mark=selected.querySelector('[aria-label="Mark reached out to Bo Fixture"]');
+const mail=()=>selected.querySelector('.app-methods a[href="mailto:bo@example.invalid"]');
+const status=selected.querySelector('.app-action-status');
+checks.methods=mail()?.title==='Email Bo Fixture'&&mark.hidden===false;
+mark.click();
+const reach=JSON.parse($('reach-out-data').textContent);
+const person=reach.candidates.find(candidate=>candidate.members.some(member=>member.name==='Bo Fixture'));
+const key=reach.namespace+person.id, saved=win.localStorage.getItem(key);
+checks.saved=JSON.parse(saved)?.kind==='reached-out'&&status.textContent.startsWith('Marked reached out');
+selected.querySelector('[aria-label="More actions for Bo Fixture"]').click();
+selected.querySelector('[aria-label="Exclude Bo Fixture from reach-out suggestions"]').click();
+checks.excluded=mark.hidden&&!mail()&&status.textContent.startsWith('Excluded');
+mark.click();
+checks.cannotSaveExcluded=win.localStorage.getItem(key)===saved&&status.textContent.includes('could not be saved');
+selected.querySelector('[aria-label="Restore Bo Fixture to reach-out suggestions"]').click();
+checks.restored=!mark.hidden&&!!mail()&&status.textContent.startsWith('Restored');
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(activity).href)};document.body.append(frame);
+`);
+});
+
+function taggedSheet() {
+  const sheet = { schemaVersion: 1, kind: 'google-sheets-contacts', dataClass: 'synthetic', spreadsheetId: 'fixture-sheet',
+    selectedTab: 'Fixture People', retrievedAt: built, asOf: built, tabs: [{ title: 'Fixture People', values: [
+      ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+        'Source CSV rows', 'Household (review)', 'friendship_tags'],
+      ['a', 'Ada Fixture', [], [{ label: 'Home', value: 'ada@example.invalid' }], [], [], [], '', []],
+      ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', ['Choir']]
+    ] }] };
+  return projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
+}
+
+test('Home and its open inspector reflect confirmed tags, not drafts or older Sheet read-backs', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-tag-counts-');
+  const home = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(home, renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [] }).dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const $=id=>doc.getElementById(id),key=(prefix,tab,id)=>'heartbeat.friendshipTag'+prefix+'.v1:'+JSON.stringify(['fixture-sheet',tab,id]);
+const put=(prefix,tab,id,value)=>win.localStorage.setItem(key(prefix,tab,id),JSON.stringify(value));
+const updated='2026-12-07T00:00:00Z',earlier='2026-12-05T00:00:00Z';
+const progress=()=>[$('home-tagged').textContent,$('home-tag-total').textContent,
+ doc.querySelector('[data-nav-count="triage"]').hidden?'0':doc.querySelector('[data-nav-count="triage"]').textContent].join('/');
+const refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-sheet-readback'));
+put('Draft','Fixture People','a',{base:[],tags:['Draft']});
+put('Saved','Other tab','a',{savedAt:updated,tags:['Wrong tab']});
+put('Saved','Fixture People','a',{savedAt:earlier,tags:['Old tag']});
+refresh();checks.scopedAndFresh=progress()==='1/2/1';
+doc.querySelector('.app-find').click();
+$('app-results').querySelector('.ui-row').click();
+const tags=doc.querySelector('.app-selection .app-tags'),close=doc.activeElement;
+checks.initial=tags.textContent.includes('No saved tags');
+put('Saved','Fixture People','a',{savedAt:updated,tagsSavedAt:earlier,tags:['Old tag']});
+refresh();checks.fieldTimestamp=progress()==='1/2/1'&&tags.textContent.includes('No saved tags');
+put('Saved','Fixture People','a',{savedAt:updated,tagsSavedAt:updated,tags:['Saved tag']});
+refresh();checks.confirmed=progress()==='2/2/0'&&tags.textContent.includes('Saved tag')&&doc.activeElement===close;
+put('Saved','Fixture People','b',{savedAt:updated,tags:[]});
+win.dispatchEvent(new win.StorageEvent('storage',{key:key('Saved','Fixture People','b')}));
+checks.removal=progress()==='1/2/1';
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(home).href)};document.body.append(frame);
+`);
+});
+
+test('Find anyone in Connections shows confirmed Sheet tags and refreshes the open graph inspector', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-chart-tags-'), page = path.join(folder, 'connections.html');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  fs.writeFileSync(page, renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' }).connections);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+const key='heartbeat.friendshipTagSaved.v1:'+JSON.stringify(['fixture-sheet','Fixture People','b']);
+const savedAt='2026-12-07T00:00:00Z';
+const put=tags=>win.localStorage.setItem(key,JSON.stringify({savedAt,tags}));
+put(['New choir']);
+doc.dispatchEvent(new win.Event('heartbeat-sheet-readback'));
+doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));
+const query=doc.getElementById('app-query');query.value='bo';query.dispatchEvent(new win.Event('input'));
+doc.querySelector('#app-results .ui-row').click();
+const panel=doc.querySelector('.app-side #connection-detail:not([hidden])');
+const tags=panel.querySelector('#connection-tags');
+checks.linked=panel.querySelector('#connection-name').textContent==='Bo Fixture'&&tags.textContent==='New choir';
+const close=panel.querySelector('[data-close]');close.focus();
+put([]);win.dispatchEvent(new win.StorageEvent('storage',{key}));
+checks.removal=tags.textContent==='No tags yet'&&doc.activeElement===close;
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);
 });
 
@@ -258,9 +554,9 @@ test('seven sources leave the Connections chart visible and all source details r
     source('facebook-photos', now, { family: 'facebook-photos' }), source('google-photos', now, { family: 'google-photos' })
   ];
   const pages = workspace(variedSources), folder = tempFolder(t, 'source-summary-layout-synthetic-');
-  fs.writeFileSync(path.join(folder, 'dashboard.html'), pages.dashboard);
+  fs.writeFileSync(path.join(folder, 'connections.html'), pages.connections);
   fs.writeFileSync(path.join(folder, 'sources.html'), pages.sources);
-  const dashboardFile = pathToFileURL(path.join(folder, 'dashboard.html')).href;
+  const dashboardFile = pathToFileURL(path.join(folder, 'connections.html')).href;
   const sourceIds = variedSources.map(row => `source-${row.source}`);
   const inspectLayout = `
   const ids=${JSON.stringify(sourceIds)},doc=document;
@@ -333,7 +629,7 @@ test('People fits narrow and desktop viewports with long unbroken contact method
   fs.writeFileSync(path.join(folder, 'people.html'), renderWorkspace({ snapshot, observations: null, suggestions, timeZone: 'UTC' }).people);
   const harness = path.join(folder, 'browser.html');
   runChecks(harness, `
-const widths=[320,375,797,1280],methods=${JSON.stringify(methods)},checks={};let index=0;
+const widths=[320,375,797,1280,1440],methods=${JSON.stringify(methods)},checks={};let index=0;
 const frame=document.createElement('iframe');
 const inside=(inner,outer)=>inner.left>=outer.left-0.5&&inner.right<=outer.right+0.5;
 function next(){if(index===widths.length){finishBrowserCheck(checks);return;}
@@ -357,8 +653,9 @@ const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden=
 checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;
 const heading=doc.getElementById('selected-contact');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
-const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect();
-checks['layout'+width]=width>900?a.right<b.left&&a.width>b.width:b.top>=a.bottom;
+const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect(),sheet=doc.getElementById('app-mobile-details');
+checks['layout'+width]=width>=1360?!!inspector.closest('.app-side')&&!sheet.open&&a.right<b.left:
+  sheet.open&&sheet.contains(inspector)&&sheet.matches(':modal')===(width<900)&&inside(sheet.getBoundingClientRect(),view);
 index++;next();
 };
 next();document.body.append(frame);

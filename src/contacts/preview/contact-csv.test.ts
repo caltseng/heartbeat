@@ -102,7 +102,7 @@ test('contacts:csv --gmail-names preserves private bytes, applies label fallback
   assert.deepEqual([report.gmailNames.applied, report.gmailNames.conflicting, report.gmailNames.empty], [2, 1, 1]);
   for (const field of ['window', 'retrievedAt', 'completeness', 'gaps', 'dataClass']) assert.equal(field in report.gmailNames, false);
   assert.deepEqual(fs.readFileSync(path.join(preview, report.gmailNames.file)), fs.readFileSync(names));
-  const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
+  const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   assert.ok(!html.includes('uninterpreted fixture header'));
   assert.ok(!html.includes('<Header> Fixture'));
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -423,7 +423,7 @@ test('versioned native Gmail evidence preserves provenance, collapses enrichment
   assert.equal(enrichedReport.gmail.records, 1);
   assert.equal(enrichedReport.gmail.nativeEvidence.duplicateProviderIdsCollapsed, 1);
   assert.deepEqual(enrichedReport.gmail.nativeEvidence.selectedProviderMessageIds, ['provider-message-1']);
-  const enrichedHtml = fs.readFileSync(enrichedImport.file, 'utf8');
+  const enrichedHtml = fs.readFileSync(path.join(path.dirname(enrichedImport.file), 'connections.html'), 'utf8');
   assert.equal(JSON.parse(enrichedHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1])
     .chats.length, 1);
 
@@ -1317,7 +1317,7 @@ test('CSV import builds one graph and reuses it for the dashboard', t => {
   // A zone no other test formats, so its first shared formatter construction is observable here.
   const result = importContactCSV({ input, output, gmailFile, timeZone: 'Pacific/Chatham' });
   assert.equal(graphFormats, 1, 'the graph calendar is initialized once, not again by dashboard rendering');
-  const html = fs.readFileSync(result.file, 'utf8');
+  const html = fs.readFileSync(path.join(path.dirname(result.file), 'connections.html'), 'utf8');
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.timeZone, 'Pacific/Chatham');
   const report = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
@@ -1396,9 +1396,12 @@ test('dashboard and import report retain every source pull separately from as-of
       gmailFile, googlePhotosFile: googleFile, contactsExportedAt: exportedAt });
     const preview = path.join(output, 'preview');
     assert.equal(result.file, path.join(preview, 'dashboard.html'), 'the stable landing page stays dashboard.html');
+    const home = fs.readFileSync(result.file, 'utf8');
+    assert.match(home, /data-workspace-page="home"[^]*id="home-greeting"[^]*id="reach-out-heading"[^]*id="home-tag-heading"[^]*id="home-recent-heading"[^]*id="home-attention-heading"/);
+    assert.doesNotMatch(home, /id="graph-heading"/);
     const html = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
     const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
-    assert.deepEqual(report.pageFiles, ['dashboard.html', 'people.html', 'activity.html', 'sources.html']);
+    assert.deepEqual(report.pageFiles, ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']);
     const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     assert.deepEqual(data.sources, report.sources);
     const visible = html.match(/<section class="panel" id="data-sources">([\s\S]*?)<\/section>/)[1];
@@ -1418,12 +1421,13 @@ test('dashboard and import report retain every source pull separately from as-of
     for (const file of report.pageFiles) {
       const page = fs.readFileSync(path.join(preview, file), 'utf8');
       const summary = page.match(/<p class="source-summary">[^]*?<\/p>/g);
-      assert.equal(summary?.length ?? 0, file === 'dashboard.html' ? 0 : 1, file);
+      assert.equal(summary?.length ?? 0, ['dashboard.html', 'connections.html'].includes(file) ? 0 : 1, file);
       if (summary) {
         assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
         assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Data sources<\/a>/);
       }
-      assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
+      assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
+        ['dashboard.html', 'link-people.html'].includes(file) ? 0 : 1, file);
     }
     return report;
   };

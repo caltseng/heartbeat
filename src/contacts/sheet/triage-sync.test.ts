@@ -448,7 +448,7 @@ test('the helper listens on loopback only and requires an allowed origin, its ho
   assert.equal((sheet.helper.server.address() as { address: string }).address, '127.0.0.1');
   const status = await request(port, {});
   assert.equal(status.status, 200);
-  assert.deepEqual(JSON.parse(status.body), { kind: 'heartbeat-triage-sync', spreadsheetId: ID, selectedTab: TAB, writes: true });
+  assert.deepEqual(JSON.parse(status.body), { kind: 'heartbeat-triage-sync', spreadsheetId: ID, selectedTab: TAB, writes: true, syncedAt: null });
   assert.equal(status.headers['access-control-allow-origin'], 'null');
   for (const origin of ['https://example.invalid', `${PANEL}.invalid`, `${PANEL}/`, PANEL.replace('http:', 'https:')]) {
     const rejected = await request(port, { headers: { origin } });
@@ -469,6 +469,8 @@ test('the helper listens on loopback only and requires an allowed origin, its ho
   assert.equal(posted.status, 200);
   assert.equal(posted.headers['access-control-allow-origin'], PANEL);
   assert.deepEqual(JSON.parse(posted.body).results.map((r: { state: string }) => r.state), ['saved']);
+  assert.equal(Date.parse(JSON.parse((await request(port, {})).body).syncedAt),
+    JSON.parse(posted.body).results[0].observedAt, 'only a verified Sheet readback advances the sync status');
   const wrong = await request(port, { method: 'POST', path: '/v1/changes', headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body([ada], { selectedTab: 'Other' })) });
   assert.deepEqual([wrong.status, JSON.parse(wrong.body)], [400, { error: 'wrong_target' }]);

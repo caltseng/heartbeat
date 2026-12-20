@@ -1,9 +1,10 @@
 # Connections
 
-The home page (`dashboard.html`) shows **Your connections**, **Reach out**,
-[Tag triage](tag-triage.md), **Last updated** and **Data sources**.
+Open **Connections** (`connections.html`) for the chart and more **Reach out**
+suggestions. Your `dashboard.html` bookmark now opens **Home**; bookmarks to a
+specific connection still open that connection.
 
-![Connections chart and Reach out cards with fictional contacts](../assets/screenshots/dashboard-connections.png)
+![Connections chart with fictional contacts](../assets/screenshots/dashboard-connections.png)
 
 ## Reading the chart
 
@@ -34,14 +35,15 @@ approval works as in [Tag triage](tag-triage.md).
 ## Same person choices
 
 **Same person as** combines two circles in this browser. **Undo** or
-**Separate again** reverses it. To change saved contacts, use [Link people](link-people.md).
+**Separate again** reverses it. To change saved contacts, use [Review links](link-people.md).
 
 ## Reach out
 
-Up to five cards show contact methods and dates, distinguishing shared from
-direct activity.
+Home shows up to three suggestions; **See all** opens the queue on Connections.
+Cards show contact methods and dates, distinguishing shared from direct activity.
 
-- **Mark reached out** hides the card for a month.
+- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions
+  for a month. Household cards let you choose who to mark or snooze.
 - **Snooze** for a week, month or quarter.
 - **Exclude** removes someone until you restore them under **Excluded people**.
 - **Undo** reverses the last choice.

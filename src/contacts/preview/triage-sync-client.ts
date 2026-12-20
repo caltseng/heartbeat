@@ -1,4 +1,4 @@
-import { TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
+import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
 import { QUICK_TAG_HASH } from './quick-tag.ts';
 
@@ -229,7 +229,7 @@ function createTriageSyncController(env: SyncEnvironment) {
 const TRIAGE_SYNC_SCRIPT = `
 (()=>{
 const bridge=window.heartbeatTriageSyncBridge;if(!bridge||!document.getElementById('tag-sync-banner'))return;
-const KEY='heartbeat.triageSync.v1',FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
+const KEY=${JSON.stringify(TRIAGE_SYNC_KEY)},FRAGMENT=${JSON.stringify(TRIAGE_SYNC_FRAGMENT)},quick=${JSON.stringify(QUICK_TAG_HASH)};
 const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);

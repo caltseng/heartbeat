@@ -16,7 +16,7 @@ import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
-import { REACH_OUT_SCRIPT } from './reach-out-panel.ts';
+import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
 import { FRESHNESS_SCRIPT } from './source-freshness.ts';
 import { sheetBusinessChoices } from './chart-preferences.ts';
 
@@ -358,7 +358,7 @@ test('browser reach-out cards display linked shared activity without changing th
   assert.match(pages.people, /Latest known one-to-one activity: 2026-11-14[^"]+Instagram/);
   assert.match(pages.people, /Shared activity \(not one-to-one\): 2026-11-13[^"]+Gmail/);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, pages.dashboard.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+  fs.writeFileSync(file, pages.connections.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
     .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');
@@ -416,10 +416,10 @@ const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc
 const rows=()=>[...list.children],ids=()=>rows().map(row=>row.dataset.reachOutId);
 const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.namespace));
 const panel=doc.querySelector('.reach-out-panel'),chart=doc.querySelector('.graph-panel');
-const above=()=>panel.nextElementSibling===chart,below=()=>chart.nextElementSibling===panel;
+const below=()=>chart.nextElementSibling===panel;
 if(phase===0){
 checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
-checks.nonemptyAboveGraph=above();
+checks.graphRemainsFirst=below();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<356);
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
 const business=id=>rowFor(id).querySelector('[data-reach-out-business]');
@@ -532,7 +532,7 @@ win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}
 checks.allHiddenAfterGraph=rows().length===0&&below();
 win.localStorage.removeItem('heartbeat.chartEdits.v1');
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
-checks.unhiddenAboveGraph=rows().length>0&&above();
+checks.unhiddenAfterGraph=rows().length>0&&below();
 for(const candidate of data.candidates)win.localStorage.setItem(data.namespace+candidate.id,
 JSON.stringify({kind:'snoozed',on:'2026-12-18',until:'2026-12-25'}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:data.namespace+data.candidates[0].id}));
@@ -542,7 +542,7 @@ if(phase===3){
 checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
 [...doc.getElementById('reach-out-decisions').querySelectorAll('button')]
 .find(button=>/<Fixture & Friend>|Renamed Fixture/.test(button.getAttribute('aria-label'))).click();
-checks.returnAboveGraph=rows().length===1&&above();
+checks.returnAfterGraph=rows().length===1&&below();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
 if(phase===4){
 checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
@@ -771,8 +771,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
 test('browser reach-out household card exposes scoped controls and keeps the decision journal', (t: TestContext) => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const workbookId = 'synthetic-household', folder = tempFolder(t, 'reach-out-household-synthetic-');
-  const file = path.join(folder, 'dashboard.html');
-  const html = renderStoreDashboard('synthetic', {
+  const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
     people: ['a', 'b'].map<DashboardProjection['people'][number]>(id =>
       ({ id, name: `${id.toUpperCase()} Fixture`, householdId: 'home', interval: null, isSelf: 0 })),
@@ -793,12 +792,20 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
       orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
-  })['dashboard.html'];
+  });
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, html.replace(FRESHNESS_SCRIPT, clock + FRESHNESS_SCRIPT)
-    .replace(scriptHash(FRESHNESS_SCRIPT), scriptHash(clock + FRESHNESS_SCRIPT)));
+  for (const [name, script] of [['dashboard.html', STORE_REACH_OUT_SCRIPT], ['connections.html', FRESHNESS_SCRIPT]] as const)
+    fs.writeFileSync(path.join(folder, name), pages[name].replace(script, clock + script)
+      .replace(scriptHash(script), scriptHash(clock + script)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
+const done='[data-reach-out-done]';
+frame.onload=()=>{
+const home=frame.contentDocument.querySelector('.reach-out-item'),homeDone=home.querySelector(done);
+const homeBoth=homeDone.textContent==='Mark both reached out';
+home.querySelector('.reach-out-more summary').click();
+home.querySelector('fieldset input').click();
+const homeNarrowed=homeDone.textContent==='Mark reached out (1)'&&homeDone.getAttribute('aria-label')==='Mark reached out to B Fixture';
 frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 await win.heartbeatConnectionsReady;
@@ -810,7 +817,7 @@ const labels=methods.length===3&&methods.every(visible)&&
 methods[0].getAttribute('aria-label')==='Email A Fixture (a@example.invalid)'&&methods[0].getAttribute('href')==='mailto:a@example.invalid'&&
 methods[2].getAttribute('aria-label')==='Email (shared household method)'&&methods[2].getAttribute('href')==='mailto:home@example.invalid'&&
 [...card().querySelectorAll('.reach-out-methods strong')].map(el=>el.innerText).join(',')==='A Fixture,B Fixture,Shared household methods';
-const later='[data-reach-out-snooze="quarter"]',done='[data-reach-out-done]';
+const later='[data-reach-out-snooze="quarter"]';
 const excludeA='[data-reach-out-exclude="a"]',excludeB='[data-reach-out-exclude="b"]';
 const more=()=>find('.reach-out-more summary').click(),snooze=()=>find('.reach-out-snooze summary').click();
 const collapsed=visible(find(done))&&[later,excludeA,excludeB,'[data-reach-out-business]','.reach-out-date']
@@ -876,10 +883,12 @@ const remainingCanBeChosen=!find(done).disabled&&find(done).getAttribute('aria-l
 doc.querySelector('[data-reach-out-restore="a"]').click();
 doc.dispatchEvent(new win.Event('visibilitychange'));
 const restoredScope=[...card().querySelectorAll('fieldset input')].map(input=>input.checked).join(',')==='false,true';
-finishBrowserCheck({labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
+finishBrowserCheck({homeBoth,homeNarrowed,labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
   narrowedScope,remainingCanBeChosen,restoredScope,movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
 };
-frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'connections.html')).href)};
+};
+frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
 });
 
 test('browser decision transitions and explicit local save survive a rebuild without browser storage', async t => {

@@ -281,6 +281,153 @@ test('a call budget smaller than discovery still reads found threads, fresh or r
   assert.equal(gmail.coverage.completeness, 'partial');
 });
 
+test('a second budgeted folder continues discovery and expansion without re-reading threads or losing messages', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seeded-synthetic-'), fake = busyMailbox(), now = clock();
+  const earlier = path.join(parent, 'first'), later = path.join(parent, 'second');
+  fs.mkdirSync(earlier);
+  fs.mkdirSync(later);
+  discoveryLedger(earlier);
+  const first = retrieveGmailMetadata(busyOptions(earlier, 35), { execute: fake.execute, now });
+  assert.equal(first.calls, 35);
+  assert.equal(first.exitCode, 2);
+  assert.deepEqual(asked(fake.calls), Array.from({ length: 32 }, (_, index) => `n${index}`));
+  assert.deepEqual(first.progress, { discovered: 55, expanded: 32, remaining: 23, searching: 1, months: 3, callsPerRun: 32,
+    minimumRuns: 1, beyondFolderLimit: false });
+  const originals = savedText(earlier);
+
+  const continuation = { ...busyOptions(later, 35), seedFrom: earlier };
+  const second = retrieveGmailMetadata(continuation, { execute: fake.execute, now });
+  assert.equal(second.exitCode, 0);
+  assert.equal(second.calls, 34, 'the new folder has its own call budget');
+  const newCalls = fake.calls.slice(32);
+  assert.deepEqual(asked(newCalls), [
+    ...Array.from({ length: 18 }, (_, index) => `n${index + 32}`), 'o0', 'o1', 'o2', 's0', 's1',
+    'search', ...Array.from({ length: 10 }, (_, index) => `n${index + 50}`),
+  ], 'all saved discoveries are read newest first before searching again');
+  assert.deepEqual(newCalls[23].flags.get('pageToken'), ['page-50']);
+  assert.deepEqual(second.progress, { discovered: 65, expanded: 65, remaining: 0, searching: 0, months: 3, callsPerRun: 35,
+    minimumRuns: 0, beyondFolderLimit: false });
+  assert.deepEqual(second.months.map(({ status, found, read }) => [status, found, read]),
+    [['complete', 60, 60], ['complete', 3, 3], ['complete', 2, 2]]);
+  assert.equal(retrieveGmailMetadata(continuation, { execute: fake.execute, now }).calls, second.calls,
+    'repeating the continuation command resumes the new folder, not the seed');
+  assert.equal(fake.calls.length, 66, '65 unique expansions and one search across the two invocations');
+  assert.equal(savedText(earlier), originals, 'the earlier manifest and provider response bytes are untouched');
+
+  const firstCopy = readGmailMetadata(first.file, 'synthetic'), secondCopy = readGmailMetadata(second.file, 'synthetic');
+  assert.equal(firstCopy.observations.length, 32);
+  assert.equal(secondCopy.observations.length, 33, 'a continuation contains only its own responses');
+  assert.throws(() => readGmailSnapshots([second.file], 'synthetic'), /include every run folder/);
+  const { gmail, files } = readGmailSnapshots([parent], 'synthetic');
+  assert.equal(files.length, 2);
+  assert.deepEqual(gmail.observations.map(row => row.providerMessageId).sort(),
+    ([['n', 60], ['o', 3], ['s', 2]] as const).flatMap(([prefix, count]) =>
+      Array.from({ length: count }, (_, index) => `${prefix}m${index}`)).sort());
+});
+
+test('a long chain stays importable and stores only changes from each folder', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-long-chain-synthetic-'), now = clock();
+  const fake = fakeGmail(Array.from({ length: 51 }, (_, index) => ({ id: `t${index}`,
+    messages: [sent(`m${index}`, '2026-11-03T09:00:00Z', 'person@example.invalid')] })));
+  let previous: string | undefined;
+  const files: string[] = [];
+  for (let index = 0; index < 53; index++) {
+    const output = fs.mkdtempSync(path.join(parent, 'run-'));
+    const result = retrieveGmailMetadata({ ...options(output, 1), start: '2026-11-01', seedFrom: previous },
+      { execute: fake.execute, now });
+    assert.equal(result.exitCode, index === 52 ? 0 : 2);
+    previous = output;
+    files.push(result.file);
+  }
+  const deltas: { partitions: { threadIds: string[] }[]; threads: unknown[] }[] =
+    files.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+  assert.equal(deltas.reduce((sum, ledger) => sum + ledger.partitions[0].threadIds.length, 0), 51);
+  assert.equal(deltas.reduce((sum, ledger) => sum + ledger.threads.length, 0), 102);
+  assert.throws(() => readGmailSnapshots(files.filter((_, index) => index !== 1), 'synthetic'), /include every run folder/);
+  const merged = readGmailSnapshots([parent], 'synthetic').gmail;
+  const expected = Array.from({ length: 51 }, (_, index) => `m${index}`).sort();
+  assert.deepEqual(merged.observations.map(row => row.providerMessageId).sort(), expected);
+  assert.equal(new Set(asked(fake.calls).filter(id => id !== 'search')).size, 51);
+  assert.equal(fake.calls.length, 53);
+});
+
+test('verification stops continuation at a missing or changed earlier response', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-response-synthetic-'), fake = busyMailbox(), now = clock();
+  const earlier = fs.mkdtempSync(path.join(parent, 'first-')), later = fs.mkdtempSync(path.join(parent, 'second-'));
+  const dependencies = { execute: fake.execute, now };
+  const first = retrieveGmailMetadata(busyOptions(earlier, 2), dependencies);
+  const continuation = { ...busyOptions(later, 1), seedFrom: earlier };
+  const { responses }: { responses: { file: string }[] } = JSON.parse(fs.readFileSync(first.file, 'utf8'));
+  for (const response of responses) {
+    const saved = path.join(earlier, response.file), bytes = fs.readFileSync(saved);
+    fs.unlinkSync(saved);
+    assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response is missing/);
+    fs.writeFileSync(saved, Buffer.concat([bytes, Buffer.from('\n')]));
+    assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response changed/);
+    fs.writeFileSync(saved, bytes);
+  }
+  assert.equal(fake.calls.length, 2, 'verification does not use an approved Gmail call');
+  assert.deepEqual(fs.readdirSync(later), []);
+});
+
+test('a fresh folder retries a discovered newer thread before unattempted older threads', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-retry-synthetic-'), fake = busyMailbox(), now = clock();
+  const first = fs.mkdtempSync(path.join(parent, 'first-')), second = fs.mkdtempSync(path.join(parent, 'second-'));
+  const firstRun = retrieveGmailMetadata(busyOptions(first, 2), { now, execute(args) {
+    if (args.includes('n0')) throw new CollectionError('gwscli_failed', 'Synthetic newest thread failure.');
+    return fake.execute(args);
+  } });
+  assert.equal(firstRun.progress.expanded, 0);
+  const next = retrieveGmailMetadata({ ...busyOptions(second, 1), seedFrom: first }, { execute: fake.execute, now });
+  assert.deepEqual(asked(fake.calls), ['search', 'n0']);
+  assert.equal(next.progress.expanded, 1);
+});
+
+test('a persistently unreadable thread cannot consume every new one-call budget', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-deferred-synthetic-'), fake = busyMailbox(), now = clock();
+  const run = (maxCalls: number, seedFrom?: string) => {
+    const output = fs.mkdtempSync(path.join(parent, 'run-'));
+    const result = retrieveGmailMetadata({ ...busyOptions(output, maxCalls), seedFrom }, { now, execute(args) {
+      if (args.includes('n0')) throw new CollectionError('gwscli_failed', 'Synthetic deleted thread.');
+      return fake.execute(args);
+    } });
+    return { output, result };
+  };
+  const first = run(2), second = run(1, first.output), third = run(1, second.output);
+  assert.equal(second.result.progress.expanded, 0, 'the first retry keeps its newest-first position');
+  assert.deepEqual(asked(fake.calls), ['search', 'n1']);
+  assert.equal(third.result.progress.expanded, 1);
+  const backlog = run(48, third.output), nextPage = run(1, backlog.output);
+  assert.equal(backlog.result.progress.expanded, 49);
+  assert.deepEqual(fake.calls.at(-1).flags.get('pageToken'), ['page-50'], 'the saved cursor also progresses despite the failure');
+  const later = run(1, nextPage.output);
+  assert.equal(asked(fake.calls).at(-1), 'n50');
+  assert.equal(later.result.progress.expanded, 50);
+  assert.match(later.result.gaps.join('\n'), /1 threads could not be read/);
+});
+
+test('seeding refuses a different scope, an active source or an unrelated existing destination before Gmail calls', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-guard-synthetic-'), fake = mailbox(), now = clock();
+  const earlier = path.join(parent, 'earlier'), later = path.join(parent, 'later');
+  fs.mkdirSync(earlier);
+  fs.mkdirSync(later);
+  const dependencies = { execute: fake.execute, now };
+  retrieveGmailMetadata(options(earlier, 2), dependencies);
+  const continuation = { ...options(later, 2), seedFrom: earlier };
+  assert.throws(() => retrieveGmailMetadata({ ...continuation, start: '2026-09-01' }, dependencies),
+    (error: unknown) => errorCode(error) === 'resume_mismatch');
+  const lock = path.join(earlier, 'gmail-gwscli.lock');
+  fs.writeFileSync(lock, 'synthetic active run');
+  assert.throws(() => retrieveGmailMetadata(continuation, dependencies), (error: unknown) => errorCode(error) === 'run_locked');
+  fs.unlinkSync(lock);
+  assert.deepEqual(fs.readdirSync(later), []);
+  retrieveGmailMetadata(options(later, 1), dependencies);
+  const originals = savedText(later);
+  assert.throws(() => retrieveGmailMetadata(continuation, dependencies), (error: unknown) => errorCode(error) === 'resume_mismatch');
+  assert.equal(savedText(later), originals);
+  assert.equal(fake.calls.length, 3, 'invalid invocations never call Gmail');
+});
+
 test('backoff and time-limited calls share the cumulative budget across reruns', t => {
   const folder = tempFolder(t, 'gmail-gwscli-time-synthetic-'), fake = mailbox();
   let at = Date.parse('2026-12-02T00:00:00Z');

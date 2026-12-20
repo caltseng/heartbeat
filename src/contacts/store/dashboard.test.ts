@@ -249,7 +249,8 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   const published = publishStoreDashboard(f.location, period, retention, 'a');
   const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
   assert.ok(html.includes(scriptHash(DECISION_TRANSFER_SCRIPT)));
-  assert.match(html, /connect-src 'none'/);
+  assert.match(html, /connect-src 'self'/);
+  assert.match(html, /data-workspace-page="home"[^]*id="home-greeting"/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   const [household] = queue.candidates;
   assert.equal(reachOutQueue(queue, {}, '2026-04-08')[0].review.a, 'Not suggested');
@@ -263,7 +264,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
-    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 5);
+    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 7);
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
@@ -290,7 +291,7 @@ test('a Facebook Accounts Center archive reaches the published Messenger filter 
     [['a', 'messenger', imported.id, 1]]);
   assert.ok(projection.sources.some(row => row.id === imported.id && row.profile === 'facebook-accounts-center-v1'));
   const published = publishStoreDashboard(f.location, window, retention, 'a');
-  const html = fs.readFileSync(published.entry, 'utf8');
+  const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
   assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="chip">[^<]*<svg[^>]*><use href="#badge-messenger"/);
@@ -361,7 +362,8 @@ test('exported WhatsApp and native Instagram stay distinct through the published
     ['group', '2026-03-21T19:00:00.000Z'], ['text', '2026-03-20T19:00:00.000Z']
   ]);
   const published = publishStoreDashboard(f.location, window, retention, 'a');
-  const html = fs.readFileSync(published.entry, 'utf8'), folder = path.dirname(published.entry);
+  const folder = path.dirname(published.entry), connections = path.join(folder, 'connections.html');
+  const html = fs.readFileSync(connections, 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   const people = model.nodes.filter(row => row.kind === 'direct');
   assert.equal(new Set(people.map(row => row.label)).size, 1);
@@ -406,7 +408,7 @@ checks.combined=!!node(wa)&&!!node(mixed)&&!node(other);
 checks.lineChoiceUnchanged=doc.querySelector('[data-line-filter][value="direct"]').checked;
 finishBrowserCheck(checks);
 };
-frame.src=${JSON.stringify(pathToFileURL(published.entry).href)};document.body.append(frame);`);
+frame.src=${JSON.stringify(pathToFileURL(connections).href)};document.body.append(frame);`);
   migrate('independent-overlap', [waSource('direct', 0, 'Different synthetic export bytes', '-overlap')]);
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
@@ -431,7 +433,7 @@ test('reviewed GroupMe DMs chart as their own platform while group activity stay
       members: [{ slot: 'owner', nativeId: '10', selfAccountId: 'gm' }, { slot: 'peer', nativeId: '20', personId: 'a' }] }] });
   assert.deepEqual(f.projection().direct.map(row => [row.personId, row.platform, row.days]), [['a', 'groupme', 1]]);
   const published = publishStoreDashboard(f.location, window, retention);
-  const html = fs.readFileSync(published.entry, 'utf8');
+  const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
   assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
@@ -450,7 +452,7 @@ test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bo
       lastDay: day, latestDay: day, days: 1, medianGap: null, observedAt: time, latestObservedAt: time, coverage: 'partial' as const };
   });
   const pages = renderStoreDashboard('synthetic', { ...projection, people, direct });
-  const html = pages['dashboard.html'];
+  const html = pages['connections.html'];
   const graph: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   const expected = [...direct].sort((a, b) => b.latestDay.localeCompare(a.latestDay) || a.personId.localeCompare(b.personId))
     .slice(0, 120).map(row => dashboardChartKey(row.personId));
@@ -470,7 +472,8 @@ frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 await win.heartbeatConnectionsReady;
 const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
-const expected=JSON.parse(doc.getElementById('connections-data').textContent).nodes.map(n=>n.id).sort();
+const chart=JSON.parse(doc.getElementById('connections-data').textContent).nodes;
+const expected=chart.map(n=>n.id).sort();
 const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
 const initial=before===JSON.stringify(expected)&&edges()===0;
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
@@ -485,7 +488,9 @@ const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;
 const saved=JSON.parse(win.heartbeatDecisions.get(['chart']).value);
-finishBrowserCheck({initial,badges,focused,toggled,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
+doc.getElementById('connection-clear').click();
+const found=win.heartbeatOpenWorkspacePerson(chart[0].editKey,null)&&doc.getElementById('connection-name').textContent===chart[0].label;
+finishBrowserCheck({initial,badges,focused,toggled,found,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -542,14 +547,15 @@ type Bridge = { save: (target: DecisionOperation['target'], action: string, valu
   get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[];
   reachOutSaveState: () => { saved: boolean; pending: boolean; readable: boolean } };
 
-function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false) {
+function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false, transferControls = true) {
   const status = { textContent: '' };
   const runtime: { heartbeatDecisions?: Bridge; heartbeatReachExclusions?: Bridge; addEventListener(): void } = { addEventListener() {} };
   const preview = ack ? undefined : { dataClass: 'synthetic', tab };
   let opNumber = 0, downloaded: DecisionTransfer, exportDecisions: () => void;
   const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack, preview }),
     closest: () => ({ classList: { toggle() {}, add() {} } }) },
-  'decision-transfer-status': status, 'decision-transfer-export': { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } };
+  'decision-transfer-status': transferControls ? status : undefined,
+  'decision-transfer-export': transferControls ? { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } : undefined };
   vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, TextEncoder, setTimeout() {},
     crypto: { randomUUID: () => opId(++opNumber) }, URL: { createObjectURL() { return 'blob:synthetic'; } },
     Blob: class { constructor([body]: string[]) { downloaded = JSON.parse(body); } },
@@ -562,21 +568,23 @@ function browser(ack: DecisionAcknowledgements | null, storage: Map<string, stri
 }
 
 test('preview exclusion and Restore transfer by exact person ID without interfering with Snooze', t => {
-  const f = fixture(t), storage = new Map<string, string>(), preview = browser(null, storage);
+  const f = fixture(t), storage = new Map<string, string>(), supportingPage = browser(null, storage, false, false);
   const target: DecisionOperation['target'] = ['reach-exclusion', 'a'];
   const flags = (bridge: Bridge) => new Set(bridge.all().filter(op => op.target[0] === 'reach-exclusion' && op.value === '1')
     .map(op => op.target[1]));
   const date = '2026-03-30', pause: DecisionOperation = {
     id: opId(100), previous: null, target: ['person', 'a'], action: 'snooze', value: snooze, on: '2026-03-01', zone: 'UTC'
   };
-  assert.equal(preview.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
-  assert.deepEqual([...flags(browser(null, storage).bridge)], ['a']);
+  assert.equal(supportingPage.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
+  const preview = browser(null, storage);
+  assert.deepEqual([...flags(preview.bridge)], ['a']);
   assert.match(preview.status.textContent, /pending SQLite acknowledgement/);
   const draft = browser(f.projection().decisions, storage);
   assert.match(draft.status.textContent, /1 preview exclusion change.*pending SQLite acknowledgement.*Export them from their preview/);
   assert.equal(flags(draft.bridge).size, 0, 'a preview draft is not yet applied to SQLite');
   assert.equal(draft.download().operations.length, 0, 'preview drafts require their own reviewed export');
   const first = preview.download();
+  assert.equal(first.operations[0].legacyTab, tab);
   first.operations.push(pause);
   const path = f.save('exclusion.json', JSON.stringify(first));
   assert.throws(() => importDecisionTransfer({ ...f.location, input: path }), { code: 'decision_directory_mismatch' });
@@ -595,8 +603,9 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(row.label, 'Synthetic B');
   assert.deepEqual(row.members.map(person => person.id), ['b']);
   assert.deepEqual(row.household.methods, []);
-  assert.equal(preview.bridge.save(target, 'restore', null, date, 'UTC'), true);
+  assert.equal(supportingPage.bridge.save(target, 'restore', null, date, 'UTC'), true);
   const second = preview.download();
+  assert.equal(second.operations.at(-1).legacyTab, tab);
   assert.equal(second.operations.at(-1).previous, first.operations[0].id);
   importDecisionTransfer({ ...f.location, legacy: f.legacy, input: f.save('restore.json', JSON.stringify(second)) });
   const rebuilt = browser(pageData(publish(), 'decision-transfer-data').acknowledgements, storage);
@@ -648,9 +657,11 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   assert.deepEqual(JSON.parse(pending.bridge.get(target).value), expected);
   importDecisionTransfer({ ...f.location, input: f.save('chart-edit.json', JSON.stringify(f.transfer({}, [op]))) });
   const published = publishStoreDashboard(f.location, window, retention);
-  const html = fs.readFileSync(published.entry, 'utf8');
+  const folder = path.dirname(published.entry), html = fs.readFileSync(path.join(folder, 'connections.html'), 'utf8');
   const { acknowledgements }: { acknowledgements: DecisionAcknowledgements } = pageData(html, 'decision-transfer-data');
   assert.deepEqual(acknowledgements.chart, expected);
+  for (const page of ['dashboard.html', 'sources.html', 'link-people.html'])
+    assert.deepEqual(pageData(fs.readFileSync(path.join(folder, page), 'utf8'), 'decision-transfer-data').acknowledgements.chart, expected);
   const regenerated = browser(acknowledgements, storage);
   assert.match(regenerated.status.textContent, /No unacknowledged/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
@@ -715,6 +726,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       children: Element[] = [];
       dataset = {};
       textContent = '';
+      classList = { contains: () => false };
       setAttribute() {}
       addEventListener() {}
       replaceChildren() { this.children = []; }
@@ -722,9 +734,9 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       prepend(...children: Element[]) { this.children.unshift(...children); }
     }
     const nodes = new Map<string, Element>([['reach-out-data',
-      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: (): null => null })]]);
+      Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: () => new Element() })]]);
     class Clock extends Date { constructor() { super(now); } }
-    vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element,
+    vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element, location: { hash: '' },
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
         createElementNS: () => new Element(),
@@ -747,7 +759,8 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE scope_id=?')
     .run(cutoff, expired.generation));
   assert.throws(() => f.projection(), { code: 'store_retention_required' });
-  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, 5);
+  const pageCount = fs.readdirSync(path.dirname(expired.entry)).length;
+  assert.equal(purgeStoreScope(f.location, { kind: 'dashboard', id: expired.generation }).removedCopies, pageCount);
   assert.equal(fs.existsSync(expired.entry), false);
   assert.equal(fs.existsSync(independent.entry), true);
 
@@ -766,7 +779,7 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE relative_path=?')
     .run(cutoff, first));
   assert.equal(inspectStoreRetention(f.location).usable, false);
-  assert.equal(purgeStoreScope(f.location, { kind: 'decision-journal', id: workbookId }).removedCopies, 7);
+  assert.equal(purgeStoreScope(f.location, { kind: 'decision-journal', id: workbookId }).removedCopies, pageCount + 2);
   for (const file of [first, second, dependent.relativeEntry]) assert.equal(fs.existsSync(path.join(f.location.root, file)), false);
   assert.throws(() => readDecisionTransfer(f.location, original.digest), { code: 'legacy_input_missing' });
   const rebuilt = f.projection();

@@ -2,6 +2,7 @@
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
+//   npm run docs:screenshots -- --connections-polish --output <directory>
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -91,7 +92,7 @@ function messages() {
     identities: [{ id: 'owner', idKind: 'local', isSelf: true }, ...direct.map(([thread, phone]) =>
       ({ id: `${thread}-peer`, idKind: 'local', isSelf: false, addresses: [{ type: 'phone', value: phone }] }))],
     memberships: [...direct.flatMap(([thread]) => [{ threadId: thread, identityId: 'owner' }, { threadId: thread, identityId: `${thread}-peer` }]),
-      ...group.map(thread => ({ threadId: thread, identityId: 'owner' }))],
+      ...group.flatMap(thread => ['owner', 't-amara-peer', 't-jun-peer', 't-tomas-peer'].map(identityId => ({ threadId: thread, identityId })))],
     events: [] as unknown[] };
   const source = { source: 'text-messages', account: 'example-messages', connector: 'example-ui',
     fields: ['threads.id', 'threads.idKind', 'threads.kind', 'identities.id', 'identities.idKind', 'identities.isSelf',
@@ -102,14 +103,17 @@ function messages() {
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'bounded-ui-metadata-observations',
     manualRun: { schemaVersion: 1, dataClass: DATA_CLASS, period: { preset: 'custom', timeZone: 'UTC', ...PERIOD, asOf: PERIOD.end },
       sources: [source] },
-    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[] } };
+    observedUiMetadata: { account: source.account, messages: rows, dateEvidence: [] as unknown[],
+      groupThreads: group.map(threadUiId => ({ threadUiId, groupName: 'Riverside Trail Club' })) } };
 }
 
 const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.com', retrievedAt: '2026-11-27T15:30:00.000Z', asOf: PERIOD.end,
   coverage: { ...PERIOD, completeness: 'partial', basis: 'Example sent-mail capture' },
-  observations: [['elena@example.com', 4], ['grace.liu@example.com', 9], ['lucia@example.net', 15], ['priya@example.com', 22],
+  observations: [...[['elena@example.com', 4], ['grace.liu@example.com', 9], ['lucia@example.net', 15], ['priya@example.com', 22],
     ['elena@example.com', 25]].map(([to, d]) => ({ timestamp: `2026-11-${String(d).padStart(2, '0')}T16:00:00Z`, direction: 'sent',
-    from: 'owner@example.com', to: [to], cc: [] as string[] })) };
+    from: 'owner@example.com', to: [to], cc: [] as string[] })),
+  { timestamp: '2026-11-23T16:00:00Z', direction: 'sent', from: 'owner@example.com', to: ['elena+books@example.com'], cc: [] as string[],
+    headerNames: [{ address: 'elena+books@example.com', name: 'Elena Petrova' }] }] };
 
 const BROWSER_TIMEOUT = 10_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
@@ -207,8 +211,8 @@ export class Browser {
   }
 }
 
-// Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
-type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
+// Without `to`, capture the viewport. Otherwise clip from `from` (or the page top) through `to`.
+type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to?: string }[] };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -246,15 +250,15 @@ async function capture(shots: Shot[], output: string) {
       }
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
-        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+        const clip = region.to ? await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
           const rect = selector => { const el = document.querySelector(selector); if (!el) throw new Error(selector); return el.getBoundingClientRect(); };
           const top = Math.max(0, ${region.from ? `rect(${json(region.from)}).top + scrollY - 16` : '0'});
           const bottom = rect(${json(region.to)}).bottom + scrollY + 16;
           return { x: 0, y: top, width: document.documentElement.clientWidth, height: bottom - top, scale: 1 }; })()` },
-        sessionId);
-        if (exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(exceptionDetails)}`);
+        sessionId) : undefined;
+        if (clip?.exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(clip.exceptionDetails)}`);
         const { data } = await browser.send('Page.captureScreenshot',
-          { format: 'png', captureBeyondViewport: true, clip: result.value }, sessionId);
+          { format: 'png', captureBeyondViewport: !!clip, ...(clip ? { clip: clip.result.value } : {}) }, sessionId);
         fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
         process.stdout.write(`Captured ${region.file}\n`);
       }
@@ -337,6 +341,7 @@ const TRIAGE_SCRIPT = `(async () => {
   tag('Amara Okafor', 'Riverside Choir').click(); await wait();
   tag('Owen Brooks', 'Climbing gym').click(); await wait();
   card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
+  $('tag-details').open = true; await wait();
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
 })()`;
 
@@ -385,15 +390,59 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
 
 export async function main() {
   const args = process.argv.slice(2);
-  if (args.length && !(args.length === 2 && args[0] === '--output')) {
-    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>]');
+  const polish = args[0] === '--connections-polish';
+  const outputArgs = polish ? args.slice(1) : args;
+  if ((polish || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
+    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>] or --connections-polish --output <directory>');
   }
-  const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
+  const output = path.resolve(outputArgs[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
   await withFictionalPreview(async preview => {
+    const checkConnections = `(() => {
+      const warning = document.getElementById('connections-error');
+      if (!warning?.hidden) throw new Error(warning?.textContent ?? 'Connections chart is missing.');
+      const controls = [...document.querySelectorAll('.gn-grid .gn-controls button')];
+      const counts = [...document.querySelectorAll('[data-platform-filter]')];
+      if (!document.querySelector('.gn-map [data-network-node]') ||
+        controls.length !== 3 || !controls.every(button => button.title && button.querySelector('svg')) ||
+        !counts.some(input => Number(input.nextElementSibling?.querySelector('span')?.textContent) > 0)) {
+        throw new Error('Connections chart controls or source counts did not initialize.');
+      }
+    })()`;
+    const connections = preview('connections.html');
+    if (polish) {
+      const shots: Shot[] = [['dashboard', 'home'], ['connections', 'connections']].flatMap(([route, name]) =>
+        [[1440, 900], [390, 844]].map(([width, height]) => ({
+          page: route === 'connections' ? connections : preview('dashboard.html'), width, height,
+          script: route === 'connections' ? checkConnections :
+            width === 1440 ? `document.querySelector('#home-recent .ui-row').click()` : undefined,
+          clips: [{ file: `${name}-${width}x${height}.png` }]
+        })));
+      shots.push({
+        page: connections, width: 390, height: 844, clips: [{ file: 'selected-person-390x844.png' }],
+        script: `${checkConnections};(() => {
+          const mark = document.querySelector('.gn-peer[data-network-node]:not([data-network-node="you"])');
+          if (!mark) throw new Error('Missing fictional chart person');
+          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          const detail = document.getElementById('connection-detail');
+          if (!detail || detail.hidden || !document.getElementById('app-mobile-details')?.open) {
+            throw new Error('Fictional person details sheet did not open');
+          }
+          const actions = detail.querySelector('.app-person-actions');
+          const primary = actions?.querySelector('button[aria-label^="Mark reached out to"]');
+          const headings = [...detail.querySelectorAll('h3')].filter(heading => !heading.closest('[hidden]'));
+          if (!primary || primary.hidden || primary.getBoundingClientRect().width < actions.getBoundingClientRect().width - 1 ||
+            !['Tags', 'Where you talk'].every(label => headings.some(heading => heading.textContent === label))) {
+            throw new Error('Fictional person details are missing the shared actions or sections');
+          }
+        })()`
+      });
+      await capture(shots, output);
+      return;
+    }
     const triage = preview('triage.html');
     await capture([
-      { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
+      { page: connections, width: 1280, height: 900, script: checkConnections, clips: [
         { file: 'dashboard-connections.png', to: '.graph-panel' }] },
       { page: preview('sources.html'), width: 1280, height: 900, clips: [
         { file: 'dashboard-sources.png', to: '#data-sources' }] },

@@ -1,15 +1,14 @@
 # Private dashboard refresh
 
-Use an owner-operated Windows terminal in a prepared Heartbeat checkout, with
-Node/npm and Chromium (`HEARTBEAT_BROWSER` if not discoverable). Sign in to
-official `gwscli` for approved live Sheet reads; handle other sign-ins,
-pairing and reauthentication in native clients.
+In an owner-operated Windows terminal, use a prepared checkout with Node/npm
+and Chromium (`HEARTBEAT_BROWSER`). Sign in to official `gwscli` for approved
+Sheet reads; use native clients for other sign-ins and pairing.
 
 Follow the [per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)
 and [private storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-Approve each run's source, window, fields, read budget and destinations. Keep
-unchanged originals and hashes, requests, reviews, state and targets outside
-Git, sync/sharing, agent-app storage, development, CI and review.
+Approve each run's source, window, fields, budget and destinations. Keep
+unchanged originals/hashes, requests, reviews, state and outputs outside Git,
+sync/sharing, agent-app storage, development, CI and review.
 
 ### Restore Graphiti without the npm registry
 
@@ -23,16 +22,16 @@ to `node_modules\graphiti` and start a new build. Do not overlay an installation
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | Run `npm run contacts:gmail-gwscli` (approved account/window/budget; reads newest found threads first; exit 2 reports threads/runs left; rerun resumes), one subfolder per run, all kept. Pass the parent folder as `--gmail` to [merge all runs](../spec/contacts-sources.md#official-gwscli-metadata-retrieval); refresh stops if saved Gmail would shrink. Approved names: `--gmail-names`. |
+| Gmail | [Continue across folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
-Use `sources.manualRuns` to validate and save handoffs, not replace importer-ready
-batches. List batches, catalogue, reviewed people-links and permitted photo
-manifests/links in `recipe.args` ([flags](../spec/contacts-preview.md)). Keep
-photos beside their manifests; don't infer identity links.
+Use `sources.manualRuns` to validate and save handoffs, not replace batches.
+List batches, catalogue, reviewed people-links and permitted photo manifests/links
+in `recipe.args` ([flags](../spec/contacts-preview.md)). Keep photos beside
+manifests; don't infer links.
 
 For GroupMe, use a fresh private preflight folder once to calculate the exact
 archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
@@ -47,38 +46,49 @@ path in the request. Use a separate, empty, approved native `outputRoot`. The
 refresh rebuilds the same metadata ZIP and verifies its digest before extraction.
 Keep the request's authority and retention valid; separately approve photo access.
 
+### Gmail across run folders
+
+For approved continuations, rerun `npm run contacts:gmail-gwscli` with the same
+account/window and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
+Exit 2 reports discovered, expanded, remaining and minimum further runs.
+Keep every folder unchanged outside Git; pass their parent as `--gmail`.
+
 ## 2. Run or resume
 
 Use the [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
-Config paths are relative to the config; requests retain their own path rules.
-Precreate separate non-nested run, native-output and target directories. Use an
-empty run directory or resume with the original config, directory and checkout
-revision. Don't edit inputs during verification.
+Config paths are relative to the config; requests keep their own path rules.
+Precreate separate non-nested run, native output and target directories.
+Resume with the original config, directory and revision. Don't edit inputs
+during verification.
 
-To migrate a private recipe, use its ordered `contacts:csv` argument array
-(bare array or `{"args":[...]}`); for other formats first map each field to a
-flag/value pair. Paths in the old array resolve from its file's directory.
-Create a private template with `recipe.args: []`, selected sources and targets:
+For migration, use an ordered `contacts:csv` array (bare or `{"args":[...]}`).
+Map other formats to flag/value pairs. Old paths resolve relative to the old
+file. Set `recipe.args: []`, sources and targets in the private template:
 
 ```powershell
 npm run contacts:refresh -- --convert-recipe "<legacy.json>" --template "<template.json>" --config "<new private refresh.json>"
 npm run contacts:refresh -- --config "<private refresh.json>"
 ```
 
-Conversion never overwrites a file. It replaces `--output`, `--native-meta`
-and, if using a Sheet request, old directory/baseline flags. Review those
-replacements before approving. Type the displayed approval phrase each time.
+Conversion never overwrites files. Review replacements for `--output`,
+`--native-meta` and old Sheet directory/baseline flags before typing the
+displayed approval phrase.
 
 In order: pin original bytes; verify Sheet schema/ranges and save the selected
 snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
 verify. CSV or saved People alone is outside this gate.
 Build and publish verify installed Graphiti against the lockfile's archive.
-Refresh checks the staged renderer before Chromium (**797 px** and **320 px**) and
-again before publish. The receipt records the pinned inline script's SHA-256
-(LF line endings) as `rendererDigest`. Publish prepares every recovery,
-backs up and removes obsolete optional pages, and copies verified photos and
-pages with `dashboard.html` last. No exports or manifests are published.
+Refresh verifies the staged `connections.html` renderer before Chromium
+(**797 px**, **320 px**) and again before publication. The receipt records
+the inline script's SHA-256 (LF line endings) as `rendererDigest`.
+Publish prepares recoveries, backs up and removes obsolete optional pages,
+and copies verified photos and pages, with `dashboard.html` (Home) last.
+Never publish exports or manifests.
+
+Old chart bookmarks redirect to `connections.html`. The sidebar shows
+"Using saved Sheet" until the helper confirms a matching sync. Store group tags
+and same-person links require reviewed evidence.
 
 ## 3. Failure or rollback
 

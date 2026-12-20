@@ -432,8 +432,6 @@ function routeQuick(){
 const on=location.hash.split('&',1)[0]===quickHash;quick.hidden=!on;$('friendship-tags').hidden=on;
 hideUndo();householdOffer=null;cancelCombo();ghost?.remove();
 if(on&&batchMode){batchMode=false;clearBatch();}
-for(const link of document.querySelectorAll('.site-nav a[href="triage.html"],.site-nav a[href="triage.html#quick-tag"]'))
-if(link.hash===quickHash?on:!on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
 if(on){if(!started)startQuick();else drawQuick(true);}
 else if(started){render();if(location.hash==='#tag-sync'){
 $('tag-sync').open=true;$('tag-sync').querySelector('summary').focus();}

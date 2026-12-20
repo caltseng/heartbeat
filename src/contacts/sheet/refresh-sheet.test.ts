@@ -274,7 +274,7 @@ test('refresh carries reviewed aliases and links across row and tag edits withou
     const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
     assert.match(sources, new RegExp(`Links needing attention: ${dropped ? 2 : 0}`));
     if (dropped) assert.match(sources, /People link: Same Fixture/);
-    const html = fs.readFileSync(result.file, 'utf8');
+    const html = fs.readFileSync(path.join(path.dirname(result.file), 'connections.html'), 'utf8');
     const graph: ConnectionModel = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     const gmail = graph.nodes.find(node => node.platforms.includes('gmail'));
     assert.equal(gmail?.sheetContactKey, dropped ? undefined : contact.sourceKey, scenario);
