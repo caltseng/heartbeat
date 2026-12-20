@@ -44,6 +44,8 @@ if(next===null||seen.has(tagKey(next)))return [];
 seen.add(tagKey(next));return [next];});}
 const describe=tags=>[...tags,...resolve(tags).inherited.map(e=>e.tag+' (inherited)')].join(', ');
 const inheritedByKey=tags=>new Map(resolve(tags).inherited.map(e=>[tagKey(e.tag),e.via]));
+const triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
+const triageOnly=tag=>triageOnlyTags.size>0&&resolve([tag]).effective.some(value=>triageOnlyTags.has(tagKey(value)));
 function markInheritedChoice(button,via){
 if(!via)return;
 const description='Inherited from '+via.join(', ')+'. Select to keep explicitly.';
@@ -546,8 +548,9 @@ if(failed||blocked||saved||excluded)status((saved?saved+' updated; choose Done o
 clearBatch();render();restoreAnchor();$('tag-batch-toggle').focus({preventScroll:true});
 }
 function saveGroupMember(id,tags){
-if(awaitingDone(id)||unsaved.has(id)||hasConflict(id)||!canEdit(id)||waitForReadback(id)||
+if(needsDone(id)||unsaved.has(id)||hasConflict(id)||!canEdit(id)||waitForReadback(id)||
 waitForUndo(id)||!currentDraft(id))return false;
+if(inline){try{if(hasOtherDraft(id))return false;}catch{status('Browser storage could not be checked. No draft changed.');return false;}}
 if(defaultForAdditions(id,explicit(id),tags))return editCard(id,{replacement:tags},true)==='saved';
 if(!persistReview(id,reviewOf(id)))return false;
 const before=snapshot(id),previous=previousDraftAction(id,before),d=state.drafts[id];
@@ -846,6 +849,7 @@ renderBatchActions();}
 function render(){
 rememberDraftTags(Object.values(state.drafts));
 const knownBusinesses=businessIds(true);
+if(inline)groupTags?.refresh();
 window.heartbeatRefreshConnectionTags?.();
 if(inline)return;
 indexSuggestions(knownBusinesses);renderQuick();
@@ -1260,9 +1264,9 @@ else if(key==='s'){hold(id);skipContact(id);}
 else return;e.preventDefault();
 });
 }
-function download(includeFaith,only=null){
+function download(includeFaith,only=null,groupKey){
 let groupTagging;
-try{const settings=preferences.read();if(!only)groupTagging=groupTags?.exportGroupTagging(settings);}
+try{const settings=preferences.read();if(!only||groupKey)groupTagging=groupTags?.exportGroupTagging(settings,groupKey);}
 catch{status('Saved business choices or chart tags could not be read. Nothing was downloaded.');return;}
 const result=changes(includeFaith,only,groupTagging);
 if(!result.changes.length&&!result.completedContactIds?.length&&!groupTagging){status('There are no drafts or completed reviews to download.');return;}

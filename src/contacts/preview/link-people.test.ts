@@ -247,7 +247,7 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     linkConflict, addressConflict, eligible), []);
 });
 
-test('bulk drafts survive reload with a competing row marked as a business', (t: TestContext) => {
+test('bulk drafts survive reload and block competing matches even when filtered', (t: TestContext) => {
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t), data = f.review();
@@ -258,28 +258,126 @@ test('bulk drafts survive reload with a competing row marked as a business', (t:
     { ...group, bulkTarget, observed: ['phone:+12025550101'] },
     { ...other, bulkTarget, observed: ['phone:+12025550102'] }
   ] };
+  assert.deepEqual(exactLinkBatch(review, [], undefined, undefined, row => row.id === other.id)
+    .map(decision => decision.person), [other.key]);
   const page = path.join(f.first, 'preview', 'business-link-people.html');
   fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify(review) + end));
-  const result: { resumed: boolean; exportable: boolean } = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
+  const result = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
 const frame=document.createElement('iframe');
-let reloading=false;
+const checks={};
+const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${review.draftScope}`)};
+let phase=0,saved;
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
-  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:');
-  if(reloading){finishBrowserCheck({resumed:confirmed(),exportable:!d.getElementById('link-export').disabled});return;}
+  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)})?.textContent.includes('Confirmed draft:');
   const bulk=d.getElementById('link-confirm-exact');
+  if(phase===2){
+    checks.hiddenConflictBlocked=!!d.getElementById(${JSON.stringify(other.id)})&&bulk.disabled;
+    bulk.click();
+    checks.draftIntact=w.localStorage.getItem(storage)===saved;
+    finishBrowserCheck(checks);return;
+  }
+  if(phase===1){
+    checks.resumed=confirmed()&&!d.getElementById('link-export').disabled;
+    saved=w.localStorage.getItem(storage);
+    w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(group.businessTag)},null).change(true);
+    w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(other.businessTag)},null).change(false);
+    phase++;frame.src=frame.src+'?group#'+new URLSearchParams([['member',${JSON.stringify(other.id)}]]);return;
+  }
   if(!bulk.disabled)throw new Error('Conflicting candidates must prevent bulk confirmation');
   w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(other.businessTag)},null).change(true);
   d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
   bulk.click();
   if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
-  reloading=true;w.location.reload();
+  phase++;w.location.reload();
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};
 document.body.append(frame);`));
-  assert.deepEqual(result, { resumed: true, exportable: true });
+  assert.deepEqual(result, { resumed: true, hiddenConflictBlocked: true, draftIntact: true });
+});
+
+test('group link review preserves drafts when reload filters a saved batch member', t => {
+  const read = browserResult(t);
+  if (!read) return;
+  const f = fixture(t), data = f.review();
+  const picks: [string, string | null][] = [
+    ['Group Fixture', 'group'], ['GroupMe Direct', 'groupme-direct'], ['GroupMe Shared', null]
+  ];
+  const rows = picks.map(([label, contact]) => {
+    const row = data.rows.find(row => row.label === label);
+    assert.ok(row, `Missing fixture row for ${label}`);
+    return { ...row, bulkTarget: contact === null ? null : data.contacts.findIndex(card => card.id === contact) };
+  });
+  const page = path.join(f.first, 'preview', 'link-people.html');
+  fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
+    /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
+    (_match, start: string, end: string) => start + JSON.stringify({ ...data, rows }) + end));
+  const result = JSON.parse(read(path.join(f.folder, 'scoped-undo.html'), `
+const frame=document.createElement('iframe');
+const [member,other,shared]=${JSON.stringify(rows.map(row => row.id))};
+const otherTag=${JSON.stringify(rows[1].businessTag)};
+const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+const url=${JSON.stringify(pathToFileURL(page).href)};
+const scoped=url+'?group#'+new URLSearchParams([['member',member],['member',shared]]);
+let phase=0,batch,single;
+const checks={};
+frame.onload=()=>{
+  const w=frame.contentWindow,d=frame.contentDocument,$=id=>d.getElementById(id);
+  const confirmed=id=>$(id)?.textContent.includes('Confirmed draft:');
+  const undo=$('link-undo'),undoBulk=$('link-undo-all');
+  if(phase===0){
+    $('link-confirm-exact').click();
+    checks.globalBatchSaved=confirmed(member)&&confirmed(other);
+    batch=w.localStorage.getItem(storage);
+    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(true);
+    phase++;frame.src=scoped;return;
+  }
+  if(phase===1){
+    checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&$('link-status').textContent.includes('no longer eligible');
+    checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&$('link-group-scope').textContent.includes('Show all people to undo');
+    undo.click();undoBulk.click();
+    checks.scopedBatchIntact=w.localStorage.getItem(storage)===batch;
+    $(shared).querySelector('[data-confirm="groupme-shared"]').click();
+    const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
+    checks.scopedConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
+      JSON.stringify(persisted.slice(0,original.length))===JSON.stringify(original);
+    phase++;$('link-group-scope').querySelector('a').click();return;
+  }
+  if(phase===2){
+    const withSingle=w.localStorage.getItem(storage),hint=$('link-undo-note');
+    undoBulk.click();
+    checks.globalBatchUndoBlocked=undoBulk.disabled&&!hint.hidden&&w.localStorage.getItem(storage)===withSingle;
+    undo.click();
+    checks.globalUndoKeepsHiddenBatch=!confirmed(shared)&&w.localStorage.getItem(storage)===batch;
+    undo.click();
+    checks.globalLastUndoBlocksPartialBatch=undo.disabled&&!hint.hidden&&w.localStorage.getItem(storage)===batch;
+    $(shared).querySelector('[data-confirm="groupme-shared"]').click();
+    const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
+    checks.globalConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
+      JSON.stringify(persisted.slice(0,original.length))===JSON.stringify(original);
+    const restore=w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(false);
+    w.dispatchEvent(new w.StorageEvent('storage',{storageArea:w.localStorage}));
+    checks.batchVisibleAgain=!!restore&&confirmed(member)&&confirmed(other)&&confirmed(shared)&&!undoBulk.disabled&&hint.hidden;
+    undoBulk.click();
+    checks.globalBatchUndo=!confirmed(member)&&!confirmed(other)&&confirmed(shared);
+    undo.click();
+    $(other).querySelector('[data-confirm="groupme-direct"]').click();
+    single=w.localStorage.getItem(storage);
+    phase++;frame.src=scoped;return;
+  }
+  undo.click();undoBulk.click();
+  checks.hiddenSingleIntact=undo.disabled&&undoBulk.disabled&&JSON.parse(single).length===1&&
+    w.localStorage.getItem(storage)===single;
+  finishBrowserCheck(checks);
+};
+frame.src=url;
+document.body.append(frame);`));
+  assert.deepEqual(result, { globalBatchSaved: true, batchFilteredOnReload: true, scopedBatchUndoDisabled: true,
+    scopedBatchIntact: true, scopedConfirmKeepsBatch: true, globalBatchUndoBlocked: true, globalUndoKeepsHiddenBatch: true,
+    globalLastUndoBlocksPartialBatch: true, globalConfirmKeepsBatch: true,
+    batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true });
 });
 
 test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
@@ -669,6 +767,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
   const chartURL = pathToFileURL(path.join(f.first, 'preview', 'connections.html')).href;
+  const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
   const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
 const frame=document.createElement('iframe');
 let phase=0;
@@ -700,11 +799,19 @@ frame.onload=()=>{
     check(row.textContent.includes('Nickname match')&&!row.querySelector('[data-confirm="nickname"]').disabled,
       'nickname is shown for individual review');
     check(fits(797),'797px layout fits');
+    frame.src=${JSON.stringify(groupReviewURL)};
+    return;
+  }
+  if(phase===2){
+    phase++;
+    check(!!card(${JSON.stringify(group.id)})&&!!card(${JSON.stringify(nickname.id)})&&
+      !card(${JSON.stringify(native.id)})&&!d.getElementById('link-group-scope').hidden,
+      'group link review shows only the requested members');
     frame.width='320';
     frame.src=${JSON.stringify(`${reviewURL}?compact#${direct.id}`)};
     return;
   }
-  if(phase===2){
+  if(phase===3){
     phase++;
     check(fits(320),'320px layout fits');
     const namesakes=${JSON.stringify(repeated.map(row => ({ id: row.id, tag: row.businessTag })))};

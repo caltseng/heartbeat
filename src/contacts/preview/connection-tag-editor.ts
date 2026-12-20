@@ -51,9 +51,9 @@ const home=document.body.dataset.workspacePage==='home';
 const dashboardChartKey=${dashboardChartKey.toString()};
 const contactsByKey=new Map(!inline?people.map(p=>[p.id,p.id]):data.storeBacked?
 people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionContacts));
-let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false;
+let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false,activeGroup=null;
 const householdOwner=new WeakMap(),triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
-const canUndo=action=>undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId;
+const canUndo=action=>action.groupId===undefined&&(undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId);
 function paintTags(){
 canTag=eligible&&selectedId!==null&&canEdit(selectedId)&&reviewOf(selectedId)!=='business';
 editButton.hidden=!canTag;
@@ -61,7 +61,12 @@ hint.hidden=!eligible||canTag||selectedId===null&&link&&!link.hidden;
 if(!hint.hidden)hint.textContent=selectedId!==null?'Restore this contact in Triage before editing tags.':
 combined?'Separate these people before editing tags.':'Link to a saved contact before editing tags.';
 if(!canTag&&!editor.hidden)closeEditor();
-saving.hidden=!canTag||editor.hidden&&!stateText(selectedId);
+const group=activeGroup!==null?groupTags?.chartState():null;
+saving.hidden=group?!group.ids.size&&!group.hasRules:!canTag||editor.hidden&&!stateText(selectedId);
+if(group){
+$('connection-tag-state').textContent=group.message;
+if(prepare)prepare.disabled=!group.exportable&&!group.hasRules;
+}
 window.heartbeatPaintChartTags?.();
 if(!eligible||selectedId===null)return;
 const explicitTags=explicit(selectedId);
@@ -114,7 +119,7 @@ status(result.text);
 function toggleTag(tag){
 if(!canTag||!canEdit(selectedId)||done(selectedId)||reviewOf(selectedId)==='business')return;
 const adding=!explicit(selectedId).some(value=>tagKey(value)===tagKey(tag));
-if(adding&&resolve([tag]).effective.some(value=>triageOnlyTags.has(tagKey(value)))){
+if(adding&&triageOnly(tag)){
 status('Add this tag in Triage to review all changes together.');return;
 }
 householdOffer=null;
@@ -130,16 +135,19 @@ editor.hidden=true;editButton.setAttribute('aria-expanded','false');
 if(householdOffer?.where==='connection')householdOffer=null;
 }
 window.heartbeatRefreshConnectionTags=paintTags;
+if(groupTags)window.heartbeatOpenTagGroup=button=>groupTags.openChart(button);
 window.heartbeatConnectionHasTags=key=>{
 const id=contactsByKey.get(key);
 return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
 };
-window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false)=>{
+window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false,groupId=null,links=null,memberSheetKey=null)=>{
 const id=contactsByKey.get(key)??null;
 if(node!==selectedNode||id!==selectedId||!taggable){
 closeEditor();search.value='';
 if(inline)status('');else $('selection-tag-status').textContent='';}
 selectedNode=node;selectedId=id;eligible=taggable;link=linkControl;chartOnlyTags=localTags;combined=isCombined;
+activeGroup=groupId;groupTags?.selectChart(groupId,links,memberSheetKey&&
+  (id=>contactsByKey.get(memberSheetKey(id))));
 paintTags();
 };
 editButton.addEventListener('click',()=>{
@@ -181,5 +189,8 @@ const finish=needsDone(selectedId);
 if(finish&&(!canChangeReview()||!saveDone(selectedId))){paintTags();return;}
 status(finish?'Done. Tag changes are ready to save.':'');closeEditor();editButton.focus({preventScroll:true});render();
 });
-prepare?.addEventListener('click',()=>{if(canTag&&canChangeReview())download(false,new Set([selectedId]));});
+prepare?.addEventListener('click',()=>{
+if(activeGroup!==null){const group=groupTags?.chartState();if(group)download(false,group.ids,group.key);}
+else if(canTag&&canChangeReview())download(false,new Set([selectedId]));
+});
 `;

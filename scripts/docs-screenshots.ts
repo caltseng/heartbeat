@@ -487,6 +487,41 @@ export async function main() {
           shot('triage', 'tag'), shot('triage', 'tag-person', tagPerson), shot('triage', 'tag-group', tagGroup)
         ];
       });
+      shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
+        page: connections, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }],
+        script: `${checkConnections};(() => {
+          const $ = id => document.getElementById(id);
+          const group = JSON.parse($('connections-data').textContent).groups.find(node => node.label === 'Riverside Trail Club');
+          const mark = document.querySelector('[data-network-node="' + group?.id + '"]');
+          if (!mark) throw new Error('Missing fictional chart group');
+          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          if (!$('connection-group-details').hidden) $('connection-group-details').click();
+          const triage = $('connection-tag-members');
+          if ($('connection-detail').hidden || triage.hidden ||
+            (${width} < 900 && triage.getBoundingClientRect().height < 44)) {
+            throw new Error('Group details or the Triage link are not usable');
+          }
+          const button = $('connection-tag-group');
+          const detail = $('connection-detail');
+          const mobile = $('app-mobile-details');
+          if (!button || button.hidden || !detail.contains(button) ||
+            (${width} < 900 && (!mobile?.open || !mobile.contains(detail)))) {
+            throw new Error('Tag group is unavailable in details');
+          }
+          button.click();
+          const search = $('tag-group-find');
+          if (document.activeElement !== search || button.getAttribute('aria-expanded') !== 'true' ||
+            !detail.contains($('tag-group-dialog'))) throw new Error('Group editor did not open inside details');
+          search.value = 'choir';
+          search.dispatchEvent(new Event('input'));
+          const tag = [...$('tag-group-choices').children].find(node => node.textContent === 'Riverside Choir');
+          if (!tag || $('tag-group-dialog').hidden || !$('tag-group-members').querySelector('input:checked')) {
+            throw new Error('Fictional group editor did not open with eligible members');
+          }
+          tag.click();
+          document.activeElement?.blur();
+        })()`
+      })));
       await capture(shots, output);
       return;
     }
