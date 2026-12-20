@@ -11,25 +11,21 @@ captures synthetic notes against these IDs.
 [Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
 never writes Sheet or canonical identities.
 
-Unique Sheet mailboxes bind; shared mailboxes don't. Gmail and Googlemail
-compare case-insensitively without local-part dots or plus suffixes. Other
-domains and stored values are unchanged. Older links contradicted by mailbox
-equivalence stay unbound pending review, including newly identified owner aliases.
-Rejection and unrelated exports do not release them.
-Refresh rechecks transferred literal addresses within shared mailboxes.
+Unique Sheet mailboxes bind. Gmail and Googlemail ignore case, local-part dots
+and plus suffixes. Other domains and stored values are unchanged. Contradicted
+approvals, including newly recognized owner aliases, stay unbound until reviewed.
+Refresh rechecks literal address transfers within shared mailboxes.
 
-The chart joins normalized full names unique per source and saved directory by default,
-including Gmail, identified Messages contacts and named GroupMe users. Distinct
-confirmations, household/Sheet IDs, conflicting addresses or profiles, same-chat
-namesakes and owner separations block joins. Inferred joins affect only the chart,
-not saved-contact activity, Triage collections or Wrapped.
-The private manifest's `identityReview` counts joined and kept-apart groups,
-suggestion rows and mailbox holds.
+The chart joins full names unique per source and directory, including Gmail,
+Messages and named GroupMe users. Conflicting addresses, profiles, saved IDs,
+households, confirmations, namesakes and owner separations block joins.
+Inferences never affect saved-contact activity, Triage collections or Wrapped.
+`identityReview` counts joins, separations, suggestion rows and mailbox holds.
 
-In Connections **Details**, **Same person as** prefills search. Confirm or reject
-inferred Sheet matches individually. Unique surname-plus-nickname or prefix
-(3+ letters), and unique first-name matches, need individual review. Bulk
-accepts only remaining safe exact names; stale bulk drafts are rechecked.
+**Same person as** in **Details** prefills search. Confirm or reject inferred
+Sheet links individually. Unique surname-plus-nickname or prefix (3+ letters)
+and unique first names are suggestions only. Bulk accepts remaining safe exact
+names and rechecks stale drafts.
 
 ## Request and workflow
 
@@ -228,8 +224,8 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   Status never affects identity or households and is omitted from other views,
   ordinary exports and synthetic transfers. Separate storage protects it from older tag editors.
 - **Business** is a local preference keyed by exact Sheet contact, shared with
-  Connections and reach-out. Done commits it. Businesses are excluded from both
-  Sheet columns; **Not a business** restores source-classified exclusions.
+  Connections and reach-out. Done commits it. [Businesses](contacts-preview.md#businesses)
+  are excluded from both Sheet columns; **Not a business** corrects classification.
 - Chips and 1–9 follow catalogue order, then other Sheet tags alphabetically
   ignoring case. New labels append in creation order across same-tab reloads.
   Selection, Undo and inheritance preserve chip order. C toggles Christian; B toggles Business.

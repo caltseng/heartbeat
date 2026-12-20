@@ -38,9 +38,10 @@ stay separate even in combined sources; coverage stays partial/unknown.
 Legacy window selection needs one exact copy per validated candidate, unordered,
 by conversation/message ID.
 
-**About this data** follows the main content. [Data sources](../import-data.md)
-shows the latest saved date; expand **Technical details** for separate saves
-and coverage. Requested periods prove neither retrieval nor completeness.
+After the main content, **About this data** links [Data sources](../import-data.md).
+Show each source's latest known save as its single **Last updated** date,
+without internal notes. **Technical details** separates individual saves from
+coverage; requested periods prove neither retrieval nor completeness.
 CSV export time defaults unknown; invalid instants fail.
 
 **People** filters by source and tag, sorts by recency or name and omits
@@ -140,7 +141,7 @@ The [pre-browser spec][before-spec] and [static panel][before-layout] predate
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people and all conversations by civil days before each source snapshot: snapshot day, 1–6, 7–13, 14–29, 30+, or unknown. Require evidenced dates and zone where applicable; no role, volume, ID, clock or membership proxies. | [Banded threads][adapter]; occupied bands use gutter labels or a numbered fallback legend. **Show older contacts** counts the older and undated marks allowed by the source, business and hidden filters and saves its setting in this browser. Off by default, it hides those bands without reassigning them. Search and selection can temporarily show older entries without changing the setting. Group focus still shows members regardless of recency. **Data as of** shows snapshot dates and ages. Viewer time affects only the notice. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Pause over, focus or select a group to preview its member ring and connectors without moving the chart. | [Map tests][map-tests]. Plain resting counts; details and picker distinguish listed, linked, unlinked and unknown. Cap at 40 with accessible overflow; details list all available members. |
-| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
+| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility; line toggles don't change nodes. Preserve exact/reviewed identity, photo bindings and source-qualified evidence. Solid direct, dashed unlinked, dotted group; membership implies no direct correspondence. | [Panel][panel], [filters][filters], [identity][identity]. Group focus dims unrelated marks, hides unrelated spokes, and mutes direct strokes to members without emphasizing their arrows. |
 | CP-06 | [Pan][before-pan], [choices][before-filters] | Fit every eligible mark onscreen on request, including narrow views. Preserve pointer/touch/keyboard navigation. In-place edits and the older-contacts toggle leave zoom and pan alone, even when a ring disappears. If the selected person is removed, clear the inspector without moving the chart. Search and source filters can fit their changed results. | **Implemented** for [tested inputs][map-tests] and [saved choices][filters]. Retain [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
@@ -225,31 +226,30 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 
 ## People across chats and sources
 
-`contacts:people-links` proposes ID-less same-name slots across chats and Gmail
-addresses bridged by one saved contact. Same-chat namesakes stay distinct.
+Nodes represent people. [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
+join unique full names by default. Same-chat namesakes and marked exceptions stay separate.
+`contacts:people-links` suggests ID-less same-name slots and addresses sharing a saved contact.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-The [guarded full-name rule](contacts-identity-review.md#separate-offline-preview-candidate-review)
-is on by default; previously saved separate names still apply.
-Save local chart choices to a new rule file:
+Save chart choices to a new rule file:
 
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Same-as works with the name rule off; no chains, owner or separated names.
+Same-as applies to the chart only; no chains, owner or separated names.
 Shapes: [`link-files.ts`](../../src/contacts/links/link-files.ts),
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
 ## Businesses
 
-Source classifications, business rules, and confirmed choices
-exclude businesses by default from triage, reach-out, Link people, People,
-Activity person summaries, and Sheet-sync drafts. Drafts and skips are kept
-locally. **Not a business** in **Businesses** restores eligibility.
+Exclude businesses everywhere using source classifications, business rules and
+confirmed choices. Connections' **Show businesses** toggle is an implementation
+gap, not an exception. Drafts and skips stay local. **Not a business** in
+**Businesses** corrects classification and restores eligibility.
 
 **Probably businesses** explains suggestions. Confirm individually or in bulk;
 unconfirmed suggestions never exclude anyone.

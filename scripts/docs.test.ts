@@ -32,6 +32,19 @@ test('documents stay within their word budgets', () => {
   assert.ok(total <= 25578, `docs/: ${total} words; limit 25578`);
 });
 
+test('Copilot instructions point to the Owner rules and preserve the critical fields', () => {
+  const ownerRules = read('AGENTS.md').split(/^#{1,2}[ \t]+/m).slice(1)
+    .find(section => /^Owner rules[ \t]*\r?\n/.test(section));
+  assert.ok(ownerRules, 'AGENTS.md: missing Owner rules heading');
+  const criticalFields = ownerRules.split(/\r?\n/).find(line => line.startsWith('- **Critical fields:** '));
+  assert.ok(criticalFields, 'AGENTS.md: missing Critical fields rule');
+  for (const field of ['person names', 'group chat names', 'dates', 'participants', 'direction', 'photos']) {
+    assert.match(criticalFields, new RegExp(`\\b${field}\\b`), `AGENTS.md: critical fields missing ${field}`);
+  }
+  assert.match(read(path.join('.github', 'copilot-instructions.md')), /\]\(\.\.\/AGENTS\.md#owner-rules\)/,
+    'Copilot instructions must link to the Owner rules');
+});
+
 test('skills stay short checklists that link to their specs', () => {
   const skills = markdownFiles(path.join(root, '.agents', 'skills')).map(file => path.relative(root, file));
   assert.ok(skills.length > 0);
@@ -76,7 +89,7 @@ function headingIds(text: string): Set<string> {
 }
 
 test('repository Markdown links resolve to local files and heading anchors', () => {
-  const files = ['README.md', 'AGENTS.md'].map(file => path.join(root, file))
+  const files = ['README.md', 'AGENTS.md', path.join('.github', 'copilot-instructions.md')].map(file => path.join(root, file))
     .concat(markdownFiles(path.join(root, 'docs')), markdownFiles(path.join(root, '.agents')));
   const broken: string[] = [];
   for (const file of files) {

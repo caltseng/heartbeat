@@ -19,7 +19,7 @@ npm run ci
   Runtime shape/privacy validation governs parsed input.
 - `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
   only `--test-name-pattern`. Keep helpers outside Node's test patterns.
-- `scripts/docs.test.ts` checks word budgets, the README script index and links.
+- `scripts/docs.test.ts` checks Owner rules, word budgets, script index and links.
   Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, never live endpoints, accounts, devices or
   exports. Feature specs define contracts; colocate tests with source.
@@ -101,8 +101,9 @@ connector. No real account access is authorized during implementation.
 3. Keep acquisition/conversion separate from the shared importer and reuse its
    versioned envelope, namespaced IDs, explicit self identities, roles,
    timestamps, cursors, coverage and provenance. Add no unneeded dependencies.
-4. Add focused synthetic cases covering pagination/expiry/failure, unknown
-   coverage, replay and format ambiguity. Never commit real-account exports.
+4. Mirror real export shapes in synthetic fixtures; list shapes only in importer PRs.
+   Cover pagination, expiry, failures, unknown coverage, replay and format ambiguity.
+   Import fixes require an authorized real-data pass of coverage gate `32a3abf9`.
 5. Update the relevant source skill, capability matrix and affected docs. A skill
    alone does not deliver a live connector; unavailable routes stay visibly
    unavailable. Deliver under [AGENTS.md](../AGENTS.md).
