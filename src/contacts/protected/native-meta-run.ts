@@ -46,10 +46,11 @@ export interface Canary {
 }
 
 type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; latest: string | null; parts: Set<number>;
-  conflict: boolean; undated: number; directEvents: NativeDirectEvent[]; groupImage?: string; photoConflict?: boolean };
+  conflict: boolean; undated: number; directEvents: NativeDirectEvent[]; groupName?: string;
+  groupImage?: string; photoConflict?: boolean };
 export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-  directEvents?: NativeDirectEvent[]; groupPhoto?: string };
+  directEvents?: NativeDirectEvent[]; groupName?: string; groupPhoto?: string };
 
 function runError(code: string): CollectionError {
   return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
@@ -219,13 +220,14 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAva
     }
   }
   const threads = new Map<string, ThreadData>();
-  for (const { location, shard } of projectedShards) {
+  for (const { location, shard, groupName, groupImage } of projectedShards) {
     messages += shard.messages.length;
     // Deleted stubs and system, event or bot rows never set activity.
     const activity = projectActivity(shard, shard.messages, input);
     // DM pair IDs use `+`, which projected chat IDs exclude.
     threads.set(location.thread, { nativeId: shard.nativeId === null ? null : shard.nativeId.replace('+', '_'),
-      marker: shard.marker, roster: shard.roster, ...activity, parts: new Set([location.part]), conflict: false, undated: 0 });
+      marker: shard.marker, roster: shard.roster, ...activity, parts: new Set([location.part]), conflict: false, undated: 0,
+      groupName, groupImage });
   }
   const failureCount = Object.values(failures).reduce((sum, count) => sum + count, 0);
   const canary: Canary = { profile: input.profile, layoutRecognized: selected > 0, selectedShards: selected, parsedShards: parsed,
@@ -263,6 +265,7 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
     const groupPhoto = chatType === 'group' && data.groupImage && !data.photoConflict ? groupPhotos?.get(data.groupImage) : undefined;
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
       reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && { directEvents: data.directEvents }),
+      ...(chatType === 'group' && data.groupName && { groupName: data.groupName }),
       ...(groupPhoto && { groupPhoto }) };
   });
   if (selfUnidentified) limitations.add('self_unidentified');
@@ -312,12 +315,21 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
       const { input, avatars } = result;
       const platform = PROTECTED_PROFILES[input.profile];
       const { records, limitations, selfUnidentified } = project(input, result);
+      const groups = records.filter(row => row.chatType === 'group');
       const avatarsResult = cache && avatars ? await saveGroupMeAvatars(
         new Set(records.flatMap(chat => chat.participants.flatMap(({ id }) => id === null ? [] : [id]))),
-        avatars, cache, transport, access.dataClass === 'private' ? Date.parse(request.authorityExpiresAt) : Infinity) : null;
-      const groups = records.filter(row => row.chatType === 'group');
+        avatars, cache, transport, access.dataClass === 'private' ? Date.parse(request.authorityExpiresAt) : Infinity,
+        new Map(groups.flatMap(({ reportedChatId }) => {
+          const image = result.threads.get(reportedChatId)?.groupImage;
+          return image ? [[reportedChatId, image] as const] : [];
+        }))) : null;
+      for (const group of groups) {
+        const photo = avatarsResult?.savedGroups.get(group.reportedChatId);
+        if (photo) group.groupPhoto = photo;
+      }
       const groupsWithPhoto = groups.filter(row => row.groupPhoto).length;
-      const photoCoverage = !cache ? null : avatarsResult ? avatarsResult.coverage :
+      const photoCoverage = !cache ? null : avatarsResult ? { ...avatarsResult.coverage, eligibleGroups: groups.length,
+        savedGroups: groupsWithPhoto, missingGroups: groups.length - groupsWithPhoto } :
         { eligibleGroups: groups.length, saved: groupsWithPhoto, missing: groups.length - groupsWithPhoto };
       projected.push({ ...result, platform, records, limitations, selfUnidentified, avatarsResult, photoCoverage });
     }
@@ -331,7 +343,8 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
         expiresAt: request.retention.expiresAt, retentionBasis: request.retention.basis, coverage: 'partial',
         limitations, gaps: [
           'Native export coverage is unverified; only conversations present in this saved archive are included.',
-          'Message text, reactions, message media, links and conversation titles are not retained in this file.',
+          platform === 'groupme' ? 'Message text, reactions, message media, links and group descriptions are not retained in this file.' :
+            'Message text, reactions, message media, links and conversation titles are not retained in this file.',
           ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : [],
           ...canary.missingNames ? ['Some GroupMe participants have no saved display name; re-run contacts:retrieve-save with a fresh GroupMe export.'] : []
         ], records, ...(avatarsResult && { avatarPhotos: [...avatarsResult.saved].sort(([a], [b]) => a.localeCompare(b)) }) };

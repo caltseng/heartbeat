@@ -318,7 +318,8 @@ and no group signal. Instagram also checks the title; Messenger ignores titles a
 approved names to participants and senders exactly after NFC normalization and trimming.
 Three distinct participants or an explicit group marker means shared-only; otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence keeps verified timestamps and direction, not
-content, sender identity or titles. IDs are native or opaque hashes; coverage is partial.
+content, sender identity or titles. GroupMe group names are separate display metadata, not
+direct evidence. IDs are native or opaque hashes; coverage is partial.
 Reproject older imports.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
@@ -327,7 +328,7 @@ activity; group photos require an exact chat ID. `contacts:native-meta-run -- pu
 
 With explicit owner approval, add `profile_photos` to `allowedFields`: cache
 thread-level images from the same archive thread (not message media) and bounded
-GroupMe roster/DM avatars from `i.groupme.com` without credentials or redirects.
+GroupMe group images and roster/DM avatars from `i.groupme.com` without credentials or redirects.
 Originals stay unchanged. The receipt counts saved/missing by source; the private
 preview lists people still missing portraits. Instagram DM `thread_path` usernames
 aren't photos; no supported partner-photo route. Messenger secure-storage exports
@@ -340,11 +341,13 @@ no scraping or access bypass.
 `groupme-export-v1` ([`groupme-export.ts`](../../src/contacts/sources/groupme-export.ts))
 projects IDs, times, roles, mute state and user-ID names (account name, latest
 nickname, then latest sender name). It keeps validated HTTPS avatar URLs on
-members, DM peers and message rows, upgrading HTTP only for `i.groupme.com`.
+members, DM peers and message rows, plus group images, upgrading HTTP only for `i.groupme.com`.
 Invalid avatars become null without affecting the import; the slim report and
 protected run receipt count rejected fields, not missing or empty ones.
-Profile photo caching remains limited to GroupMe CDN member/DM peer URLs.
-Text and attachments are excluded. Original ZIPs stay local unless the owner deletes them. Only the
+Group nodes use the saved group name or fall back to member names. With `profile_photos`,
+the cached GroupMe CDN group image takes precedence over member portraits.
+Group descriptions, message text and attachments are excluded. Original ZIPs stay local
+unless the owner deletes them. Only the
 [protected run](#protected-native-meta-run) imports
 it; old ID-only projections need fresh retrieval. Groups over 256 members omit members.
 People-links `{"source":"groupme","userId":"<id>"}` binds a reviewed ID; names never bind.

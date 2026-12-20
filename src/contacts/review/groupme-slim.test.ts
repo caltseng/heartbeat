@@ -15,7 +15,8 @@ const message = (id: string, sender: string, extra: Record<string, unknown> = {}
 const files: [string, unknown][] = [
   ['profile/profile.json', { id: '11', email: SECRET, phone_number: SECRET }],
   ['profile/directories.json', [SECRET]],
-  ['1/conversation.json', { id: '1', name: SECRET, members: [{ user_id: '11', nickname: 'Owner Nick' },
+  ['1/conversation.json', { id: '1', name: 'Group Fixture', description: SECRET, image_url: 'http://i.groupme.com/cafe',
+    members: [{ user_id: '11', nickname: 'Owner Nick' },
     { user_id: '12', name: 'Group Account', nickname: 'Group Nick', image_url: 'https://images.example/group.png' }] }],
   ['1/message.json', [message('1', '12', { group_id: '1', image_url: 'http://i.groupme.com/a1b2',
     avatar_url: `https://i.groupme.com/a1b2?token=${SECRET}` })]],
@@ -52,6 +53,8 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
     '2/conversation.json', '2/message.json', 'groupme-metadata.zip', 'groupme-slim-report.json', 'profile/profile.json']);
   for (const [name, original] of originals) assert.deepEqual(fs.readFileSync(path.join(input, name)), original);
   const savedGroup = JSON.parse(fs.readFileSync(path.join(output, '1/conversation.json'), 'utf8'));
+  assert.equal(savedGroup.name, 'Group Fixture');
+  assert.equal(savedGroup.image_url, 'https://i.groupme.com/cafe');
   assert.deepEqual(savedGroup.members[1], { user_id: '12', name: 'Group Account', nickname: 'Group Nick',
     image_url: 'https://images.example/group.png' });
   const savedDM = JSON.parse(fs.readFileSync(path.join(output, '11_12/conversation.json'), 'utf8'));

@@ -18,12 +18,13 @@ const SLIM_MESSAGE = ['id', 'created_at', 'group_id', 'conversation_id', 'sender
 
 interface Folder { kind: 'group' | 'direct'; threadId: string; pair: string[] }
 interface GroupMember { nativeId: string; name: string | null; nickname: string | null }
-interface Roster { members: GroupMember[]; muted: Set<string>; mutedUntil: number | null }
+interface Roster { members: GroupMember[]; muted: Set<string>; mutedUntil: number | null; groupName: string | null }
 interface OtherUser { nativeId: string; name: string | null }
 interface SavedFolder { roster?: Roster; otherUser?: OtherUser; messages?: MessageMetadata[];
-  avatars?: { id: string; urls: string[] }[] }
+  avatars?: { id: string; urls: string[] }[]; groupImage?: string }
 interface NameCandidate { name: string; at: string | null; thread: string }
-export interface GroupMeShard { name: string; location: ShardLocation; shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] } }
+export interface GroupMeShard { name: string; location: ShardLocation;
+  shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] }; groupName?: string; groupImage?: string }
 
 function groupMeId(value: unknown): string {
   const id = nativeId(value);
@@ -120,7 +121,7 @@ function readRoster(value: unknown, folder: Folder): Roster {
   // Indefinite mutes use a far-future sentinel beyond any calendar date; it is only compared, never shown as a time.
   metaCheck(row.muted_until == null || Number.isSafeInteger(row.muted_until) && (row.muted_until as number) >= 0,
     'groupme_unsupported_shape');
-  return { members, muted,
+  return { members, muted, groupName: typeof row.name === 'string' && row.name.trim() === '' ? null : displayName(row.name),
     mutedUntil: row.muted_until == null ? null : row.muted_until as number };
 }
 
@@ -184,7 +185,8 @@ export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: nu
         ...(otherUser.name === null ? {} : { name: otherUser.name }), ...slimAvatars(record(row.other_user), onDrop) } };
     }
     const roster = readRoster(row, folderOf(entry.folder));
-    return { ...pick(row, ['id', 'group_id', 'muted_until']),
+    return { ...pick(row, ['id', 'group_id', 'muted_until']), ...(roster.groupName && { name: roster.groupName }),
+      ...slimAvatars({ image_url: row.image_url }, onDrop),
       members: (row.members as unknown[]).map((value, index) => {
         const member = record(value), parsed = roster.members[index], slim: Record<string, unknown> = {
           user_id: parsed.nativeId
@@ -238,8 +240,10 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
         if (folder.kind === 'group') {
           saved.roster = readRoster(value, folder);
           records += saved.roster.members.length;
-          const members = saved.roster.members;
-          const avatars = (record(value).members as unknown[]).map((row, index) =>
+          const members = saved.roster.members, group = record(value);
+          [saved.groupImage] = readAvatars({ image_url: group.image_url,
+            dropped_avatar_urls: group.dropped_avatar_urls }, includeAvatars);
+          const avatars = (group.members as unknown[]).map((row, index) =>
             ({ id: members[index].nativeId, urls: readAvatars(record(row), includeAvatars) }));
           if (includeAvatars) saved.avatars = avatars;
         } else {
@@ -317,7 +321,9 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
         const folder = folderOf(name);
         const roster = folder.kind === 'direct' ? folder.pair.map((id): Member => ({ name: names.get(id) ?? null, nativeId: id })) :
           saved.roster?.members.map(member => ({ name: names.get(member.nativeId) ?? null, nativeId: member.nativeId })) ?? [];
-        return [{ name, location: { thread: name, part: 1 }, shard: { nativeId: folder.threadId,
+        return [{ name, location: { thread: name, part: 1 },
+          ...(saved.roster?.groupName && { groupName: saved.roster.groupName }),
+          ...(saved.groupImage && { groupImage: saved.groupImage }), shard: { nativeId: folder.threadId,
           marker: folder.kind, roster, messages: saved.messages ?? [] } }];
       });
     },

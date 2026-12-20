@@ -62,14 +62,19 @@ async function fetchAvatar(url: string, transport: typeof fetch, timeout: number
 }
 
 export async function saveGroupMeAvatars(members: ReadonlySet<string>, candidates: ReadonlyMap<string, string[]>,
-  cache: ReturnType<typeof nativePhotoCache>, transport: typeof fetch | undefined, maxUntil: number) {
+  cache: ReturnType<typeof nativePhotoCache>, transport: typeof fetch | undefined, maxUntil: number,
+  groups: ReadonlyMap<string, string>) {
   const deadline = Math.min(Date.now() + DOWNLOAD_WINDOW, maxUntil);
   const requested = new Map<string, Promise<string | null>>();
-  const pending = [...members].sort().flatMap(id => candidates.has(id) ? [{ id, urls: candidates.get(id)! }] : []);
-  const saved = new Map<string, string>();
+  const saved = new Map<string, string>(), savedGroups = new Map<string, string>();
+  const people = [...members].sort().flatMap(id => {
+    const urls = candidates.get(id);
+    return urls ? [{ id, urls, into: saved }] : [];
+  });
+  const pending = [...[...groups].map(([id, url]) => ({ id, urls: [url], into: savedGroups })), ...people];
   for (let offset = 0; offset < pending.length; offset += 8) {
     if (!transport || Date.now() >= deadline || cache.files.size >= MAX_NATIVE_PHOTOS) break;
-    await Promise.all(pending.slice(offset, offset + 8).map(async ({ id, urls }) => {
+    await Promise.all(pending.slice(offset, offset + 8).map(async ({ id, urls, into }) => {
       for (const url of urls) {
         const timeout = Math.min(AVATAR_TIMEOUT, deadline - Date.now());
         if (timeout <= 0) break;
@@ -80,10 +85,10 @@ export async function saveGroupMeAvatars(members: ReadonlySet<string>, candidate
           requested.set(url, result);
         }
         const file = await result;
-        if (file) { saved.set(id, file); break; }
+        if (file) { into.set(id, file); break; }
       }
     }));
   }
-  return { saved, coverage: { eligiblePeople: members.size, withAvatarReference: pending.length,
+  return { saved, savedGroups, coverage: { eligiblePeople: members.size, withAvatarReference: people.length,
     downloadsAttempted: requested.size, saved: saved.size, missing: members.size - saved.size } };
 }

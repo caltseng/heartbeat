@@ -26,7 +26,7 @@ test('groups and DMs project IDs, times, roles and sender names without message 
       { ...content, id: '3', created_at: at(4), sender_type: 'bot', sender_id: '555' },
       user('4', 5, '12', { event: { type: 'message.deleted', data: {} } })
     ]],
-    ['1001/conversation.json', { id: '1001', group_id: 1001, name: SECRET, description: SECRET, image_url: SECRET,
+    ['1001/conversation.json', { id: '1001', group_id: 1001, name: 'Group Fixture', description: SECRET, image_url: SECRET,
       share_url: SECRET, members: [{ user_id: '11', id: '9001', nickname: 'Owner Nick', name: 'Owner Account',
         image_url: SECRET, roles: ['admin'] },
         { user_id: 12 }, { user_id: '13' }] }],
@@ -126,7 +126,7 @@ test('owner-muted groups are excluded and counted; deleted stubs keep their send
 });
 
 test('slim copies keep allow-listed metadata and project identically', () => {
-  const conversation: Record<string, unknown> = { id: '1', group_id: '1', name: SECRET, description: SECRET,
+  const conversation: Record<string, unknown> = { id: '1', group_id: '1', name: 'Group Fixture', description: SECRET,
     share_url: SECRET, muted_until: null,
     members: [{ user_id: '11', id: '9001', nickname: 'Owner Nick', name: 'Owner Fixture',
       image_url: 'https://images.example/owner.png', avatar_url: 'https://images.example/owner-avatar.png',
@@ -144,7 +144,7 @@ test('slim copies keep allow-listed metadata and project identically', () => {
     ['1/message.json', groupMeSlim('1/message.json', messages)],
     ['11_12/message.json', groupMeSlim('11_12/message.json', dmMessages)]] as [string, unknown][];
   assert.doesNotMatch(JSON.stringify(slim), new RegExp(`${SECRET}|9001|admin|email|conversation_name|attachments|text`));
-  assert.deepEqual(slim[1][1], { id: '1', group_id: '1', muted_until: null, members: [
+  assert.deepEqual(slim[1][1], { id: '1', group_id: '1', muted_until: null, name: 'Group Fixture', members: [
     { user_id: '11', name: 'Owner Fixture', nickname: 'Owner Nick', image_url: 'https://images.example/owner.png',
       avatar_url: 'https://images.example/owner-avatar.png', muted: true }] });
   assert.deepEqual(slim[2][1], { other_user: { id: '12', name: 'DM Fixture',
