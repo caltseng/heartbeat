@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
-import { HOUSEHOLDS_RANGE, householdEdit, planHousehold } from './helper-households.ts';
+import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, type HouseholdEdit } from './helper-households.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
@@ -171,7 +171,8 @@ test('checking an interrupted household creation waits for the write, rejects a 
   const check = '/v1/households/check', commit = '/v1/households/commit';
   const target = { spreadsheetId: ID, selectedTab: TAB };
   const creationId = '22222222-2222-4222-8222-222222222222';
-  const editRequest = { kind: 'household-edit', householdId: null, name: 'New Fixtures', notes: '', members: ['contact-c'] };
+  const editRequest: Omit<HouseholdEdit, 'before'> & { kind: 'household-edit' } =
+    { kind: 'household-edit', householdId: null, name: 'New Fixtures', notes: '', members: ['contact-c'] };
   assert.equal((await api(port, 'GET', check)).status, 403);
   const first = (await call('GET', check)).body.generation;
   assert.equal(typeof first, 'string');
