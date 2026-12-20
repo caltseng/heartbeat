@@ -157,6 +157,8 @@ if(declined)declinedDefault.add(id);else declinedDefault.delete(id);
 unsaved.delete(id);
 if(syncing){const e=sync.get(id);if(e&&e.key!==snapshot(id))sync.delete(id);for(const f of listeners)f();}
 return true;}
+const storedSkip=id=>transfer?transfer.all(true).some(op=>op.target[0]==='skip'&&op.target[1]===id&&op.value):
+localStorage.getItem(keyOf(SKIP,id))!==null;
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
@@ -989,7 +991,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[]){
+function saveDone(id,add=[],comboEdits=[]){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1021,8 +1023,15 @@ if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(f
 else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
 }
 return null;}
-if(suggestionEdit)undo.pop();
-const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,suggestionEdit};
+let draftEdit=suggestionEdit;
+if(draftEdit)undo.pop();
+// Coalesce only the unchanged, consecutive draft actions from this automatic advance.
+else if(comboEdits.length&&comboEdits.every((u,i)=>u===undo[undo.length-comboEdits.length+i]&&
+u.kind==='draft'&&u.id===id&&(!i||u.previous===comboEdits[i-1]))){
+const first=comboEdits[0];
+draftEdit={...comboEdits.at(-1),before:first.before,previous:first.previous,reviewBefore:first.reviewBefore};
+undo.splice(-comboEdits.length);}
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}
@@ -1078,7 +1087,7 @@ selected.delete(id);}
 if(id!==null)current=id;advance(1);focusContact();}
 function saveSkip(id){
 if(state.skipped.includes(id)){status('This contact is already skipped.');return false;}
-if(!transfer)try{if(localStorage.getItem(keyOf(SKIP,id))!==null){
+try{if(storedSkip(id)){
 state.skipped.push(id);status('This contact is already skipped.');return false;}}
 catch{status('Could not check whether this contact was already skipped.');return false;}
 if(!persistSkip(id,true))return false;
@@ -1093,7 +1102,7 @@ function forgetDraftUndo(id,includeDone=false){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
 if(u.kind==='batch')u.actions=u.actions.filter(a=>a.id!==id);
-if((u.kind==='draft'||u.kind==='done'&&(includeDone||u.suggestionEdit))&&u.id===id||
+if((u.kind==='draft'||u.kind==='done'&&(includeDone||u.draftEdit))&&u.id===id||
 u.kind==='batch'&&!u.actions.length&&!u.restoreGroup)undo.splice(i,1);}
 pendingUndo.delete(id);}
 function restoreDone(u){
@@ -1101,16 +1110,16 @@ const resumed='restoredReviewRevision' in u;
 if(reviewRevision(u.id)!==(resumed?u.restoredReviewRevision:u.revision)||!resumed&&!done(u.id)){
 status('This contact’s review changed and was not undone.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
-if(u.suggestionEdit&&(!canEdit(u.id)||!draftRestorePath(u.suggestionEdit,syncState(u.id))))return false;
+if(u.draftEdit&&(!canEdit(u.id)||!draftRestorePath(u.draftEdit,syncState(u.id))))return false;
 if(!resumed){
 if(!persistReview(u.id,u.reviewBefore))return false;
 if(u.restoreBusiness&&!u.restoreBusiness()){
 persistReview(u.id,'done');status('Business could not be undone. Reload triage to check this contact.');return false;}
-if(u.suggestionEdit)u.restoredReviewRevision=reviewRevision(u.id);
+if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 }
-if(u.suggestionEdit&&!restoreDraft(u.suggestionEdit))return false;
+if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;
 kept.add(u.id);
-status(u.suggestionEdit?'Suggested tags undone; the contact is back in the queue.':'Done undone; the contact is back in the queue.');return true;}
+status(u.draftEdit?'Tags undone; the contact is back in the queue.':'Done undone; the contact is back in the queue.');return true;}
 function draftRestorePath(u,entry){
 const rebased='rebased' in u,expected=undoKey(u),current=snapshot(u.id);
 const sameEdit=key=>key===expected||!!key&&!!expected&&

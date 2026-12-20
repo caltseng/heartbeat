@@ -19,7 +19,7 @@ People or Tag triage when chat people still need a saved contact.
 | [Activity](activity.md) | `activity.html` | Saved one-to-one contact by month and source |
 | [Data sources](data-sources.md) | `sources.html` | When each source was last updated and how to import it |
 | [Tag triage](tag-triage.md) | `triage.html` | Choose where you know each person from |
-| [Quick tag](tag-triage.md#quick-tag) | `triage.html#quick-tag` | Tag one person at a time, as a game |
+| [Quick tag](tag-triage.md#quick-tag) | `triage.html#quick-tag` | Pick or repeat tags in short rounds |
 | [Link people](link-people.md) | `link-people.html` | Match chat people to saved contacts |
 
 ## Common tasks

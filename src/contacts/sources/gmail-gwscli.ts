@@ -35,7 +35,7 @@ interface Partition { start: string; end: string; query: string; pages: number; 
   capped: boolean; threadIds?: string[]; omittedCount?: number; searchFailed?: boolean }
 interface SavedResponse { file: string; command: 'search_threads' | 'get_thread'; partition: number | null; threadId: string | null;
   sha256: string; bytes: number; at: string }
-interface SavedThread { id: string; response: number | null; failed?: boolean; expandedPreviously?: true }
+interface SavedThread { id: string; response: number | null; failed?: boolean; failedAttempts?: number; expandedPreviously?: true }
 interface Manifest {
   schemaVersion: 2; dataClass: string; kind: typeof GWSCLI_GMAIL_KIND; source: 'email'; connector: typeof GWSCLI_GMAIL_CONNECTOR;
   account: string; accountEvidence: 'owner-confirmed';
@@ -59,6 +59,7 @@ interface RetrieveDependencies { execute?: Execute; now?: () => number; sleep?: 
 const iso = (day: string) => `${day}T00:00:00.000Z`;
 const gmailDay = (day: string) => day.replace(/-/g, '/');
 const isExpanded = (thread: SavedThread) => thread.response !== null || thread.expandedPreviously === true;
+const failedAttempts = (thread: SavedThread) => thread.failedAttempts ?? (thread.failed ? 1 : 0);
 const isFolderName = (value: unknown): value is string =>
   typeof value === 'string' && value.length > 0 && !/[. ]$|[/\\:\x00-\x1f]/.test(value);
 const validSeed = (value: { seedFolder?: unknown; seedDigest?: unknown }) =>
@@ -133,7 +134,8 @@ function addPartitionPage(partition: Partition, page: ReturnType<typeof searchPa
   partition.omittedCount = (partition.omittedCount ?? 0) + page.omitted.reduce((sum, item) => sum + item.count, 0);
 }
 
-function loadLedger(file: string, scope: { dataClass: string; account: string; start: string; end: string }) {
+function loadLedger(file: string, scope: { dataClass: string; account: string; start: string; end: string }):
+  { manifest: Manifest; inputDigest: string } {
   const { value, inputDigest } = readPrivateJSON(file, scope.dataClass, 'Gmail run ledger', MAX_BYTES,
     'Choose a bounded Gmail run ledger in its original folder.');
   requireValue(value?.schemaVersion === 2 && value.kind === GWSCLI_GMAIL_KIND && value.source === 'email' &&
@@ -156,7 +158,7 @@ function restorePartitionMembership(manifest: Manifest, folder: string) {
   for (const index of legacy) manifest.partitions[index].threadIds ??= [];
 }
 
-function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Partition[], folder: string) {
+function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Partition[], folder: string): Manifest {
   const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
   const invalid = 'The earlier Gmail run has an invalid discovery or expansion ledger.';
   requireValue(Array.isArray(run.partitions) && run.partitions.length === expected.length &&
@@ -173,18 +175,21 @@ function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Par
       (partition.searchFailed === undefined || typeof partition.searchFailed === 'boolean'), invalid);
   }
   restorePartitionMembership(run, folder);
-  run.partitions = run.partitions.map((partition, index) => ({ ...partition,
+  run.partitions = run.partitions.map((partition: Partition, index: number) => ({ ...partition,
     threadIds: [...new Set([...(prior?.partitions[index].threadIds ?? []), ...array(partition.threadIds, 'Gmail partition threads')])] }));
   const discovered = new Set(run.partitions.flatMap(partition => partition.threadIds ?? []));
   const threads = new Map<string, SavedThread>(prior?.threads.map(thread => [thread.id, { id: thread.id, response: null,
-    ...(isExpanded(thread) ? { expandedPreviously: true } : thread.failed ? { failed: true } : {}) }]));
+    ...(isExpanded(thread) ? { expandedPreviously: true } :
+      thread.failed ? { failed: true, failedAttempts: failedAttempts(thread) } : {}) }]));
   const known = new Set<string>();
   for (const thread of run.threads) {
-    object(thread, ['id', 'response', 'failed'], 'Gmail seed thread');
+    object(thread, ['id', 'response', 'failed', 'failedAttempts'], 'Gmail seed thread');
     const previous = threads.get(thread.id);
     requireValue(typeof thread.id === 'string' && thread.id.length > 0 && thread.id.length <= 200 &&
       discovered.has(thread.id) && !known.has(thread.id) && (!previous || !isExpanded(previous)) &&
-      (thread.failed === undefined || typeof thread.failed === 'boolean'), invalid);
+      (thread.failed === undefined || typeof thread.failed === 'boolean') &&
+      (thread.failedAttempts === undefined || thread.failed === true && count(thread.failedAttempts) && thread.failedAttempts > 0),
+    invalid);
     known.add(thread.id);
     if (thread.response !== null) {
       requireValue(count(thread.response), invalid);
@@ -202,7 +207,8 @@ function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Par
   return run;
 }
 
-function loadRunChain(folder: string, digest: string, scope: Parameters<typeof loadLedger>[1], remaining: number) {
+function loadRunChain(folder: string, digest: string, scope: Parameters<typeof loadLedger>[1], remaining: number):
+  Manifest | undefined {
   const chain: { folder: string; manifest: Manifest }[] = [];
   const visited = new Set<string>();
   while (true) {
@@ -221,8 +227,10 @@ function loadRunChain(folder: string, digest: string, scope: Parameters<typeof l
   }
   const expected = partitions(scope.start, scope.end);
   let prior: Manifest | undefined;
-  for (const { folder, manifest } of chain.reverse()) {
+  while (chain.length) {
+    const { folder, manifest } = chain.pop();
     prior = hydrateLedger(manifest, prior, expected, folder);
+    verifySearchResponses(manifest.responses, folder, scope.dataClass);
     for (const thread of manifest.threads) {
       if (thread.response !== null) readThreadResponse(thread.id, manifest.responses[thread.response], folder, scope.dataClass);
     }
@@ -231,12 +239,12 @@ function loadRunChain(folder: string, digest: string, scope: Parameters<typeof l
 }
 
 // Keep only each folder's discoveries and expansion changes on disk; the digest-linked chain owns the rest.
-function ledgerForSave(manifest: Manifest, prior: Manifest | undefined, priorIds: Map<string, boolean>): Manifest {
+function ledgerForSave(manifest: Manifest, prior: Manifest | undefined, priorIds: Map<string, number>): Manifest {
   if (!prior) return manifest;
   return { ...manifest, partitions: manifest.partitions.map((partition, index) => ({ ...partition,
     threadIds: partition.threadIds.slice(prior.partitions[index].threadIds.length) })),
   threads: manifest.threads.filter(thread => !thread.expandedPreviously &&
-    (thread.response !== null || !priorIds.has(thread.id) || Boolean(thread.failed) !== priorIds.get(thread.id))) };
+    (thread.response !== null || !priorIds.has(thread.id) || failedAttempts(thread) !== priorIds.get(thread.id))) };
 }
 
 function monthReport(manifest: Manifest) {
@@ -339,7 +347,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
       manifest.omitted = prior.omitted.map(omission => ({ ...omission }));
     }
     hydrateLedger(manifest, prior, expected, folder);
-    const priorIds = new Map<string, boolean>(prior?.threads.map(thread => [thread.id, Boolean(thread.failed)]));
+    const priorIds = new Map<string, number>(prior?.threads.map(thread => [thread.id, failedAttempts(thread)]));
     manifest.budget = { maxCalls: options.maxCalls, maxMinutes: options.maxMinutes };
     const callsPerRun = manifest.budget.maxCalls - manifest.calls > 0 ? manifest.budget.maxCalls - manifest.calls : manifest.budget.maxCalls;
     fs.mkdirSync(responses, { recursive: true });
@@ -392,12 +400,12 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
       const known = new Map(manifest.threads.map(thread => [thread.id, thread]));
       const attemptedThreads = new Set<string>();
       let failures = 0, failedMonths = 0;
-      const partitionThreads = (partition: Partition) =>
-        (partition.threadIds ?? []).map(id => {
-          const thread = known.get(id);
-          requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
-          return thread;
-        });
+      // Search order (newest first), whether or not a thread failed on an earlier run.
+      const partitionThreads = (partition: Partition) => (partition.threadIds ?? []).map(id => {
+        const thread = known.get(id);
+        requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
+        return thread;
+      });
       const expand = (threads: Manifest['threads']) => {
         for (const thread of threads) {
           if (run.stopped !== null) break;
@@ -409,6 +417,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
             result = call(['gmail', 'get_thread', '--threadId', thread.id, '--messageFormat', 'METADATA_ONLY']);
           } catch (error) {
             if (errorCode(error) !== 'gwscli_failed') throw error;
+            thread.failedAttempts = failedAttempts(thread) + 1;
             thread.failed = true;
             save();
             if (!retry && ++failures >= MAX_CONSECUTIVE_FAILURES) throw error;
@@ -419,12 +428,16 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           requireValue(result.value.id === thread.id, 'gwscli returned a different thread than requested.', 'gwscli_shape');
           thread.response = saveResponse(result.bytes, 'get_thread', null, thread.id);
           delete thread.failed;
+          delete thread.failedAttempts;
           save();
         }
       };
-      // Threads a saved ledger already found are read first, newest month first, before any new search.
-      for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--)
-        expand(partitionThreads(manifest.partitions[index]));
+      // A repeatedly unreadable thread cannot consume every small continuation; retry it after the rest of the backlog.
+      const backlog = manifest.partitions.slice().reverse().flatMap(partitionThreads).filter(thread => !isExpanded(thread));
+      const deferred = prior ? backlog.filter(thread => failedAttempts(thread) > 1) : [];
+      const deferredIds = new Set(deferred.map(thread => thread.id));
+      expand(backlog.filter(thread => !deferredIds.has(thread.id)));
+      expand(deferred.sort((a, b) => failedAttempts(a) - failedAttempts(b)));
       // Keep physical partition indexes stable for existing response records.
       for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--) {
         const partition = manifest.partitions[index];
@@ -500,6 +513,10 @@ function readThreadResponse(id: unknown, entry: unknown, folder: string, dataCla
   return saved.value;
 }
 
+function verifySearchResponses(saved: readonly unknown[], folder: string, dataClass: string) {
+  for (const entry of saved) if ((entry as SavedResponse)?.command === 'search_threads') readSavedResponse(entry, folder, dataClass);
+}
+
 // Decodes a saved gwscli run as first-class native v2 Gmail metadata. Original response bytes are verified by digest.
 function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, originalBytes: Buffer, inputDigest: string,
   dataClass: string): GmailSource {
@@ -527,8 +544,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const saved = array(value.responses, 'gwscli responses');
   requireValue(saved.length <= MAX_CALLS * 4, 'gwscli responses exceed the bounded run.');
   const folder = path.dirname(path.resolve(file));
-  const read = (index: number) => readSavedResponse(saved[index], folder, dataClass);
-  for (let index = 0; index < saved.length; index++) if ((saved[index] as SavedResponse)?.command === 'search_threads') read(index);
+  verifySearchResponses(saved, folder, dataClass);
   const threads = array(value.threads, 'Gmail threads');
   const observations = new Map<string, GmailRow>(), exclusions: GmailNativeExclusion[] = [];
   let duplicates = 0, undated = 0, futureDated = 0, droppedAddresses = 0, droppedNames = 0, unread = 0;
@@ -540,7 +556,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   const addresses = (raw: unknown, label: string) =>
     [...new Set((raw === undefined ? [] : array(raw, label)).map(address).filter((key): key is string => key !== null))];
   for (const thread of threads) {
-    object(thread, ['id', 'response', 'failed'], 'Gmail thread');
+    object(thread, ['id', 'response', 'failed', 'failedAttempts'], 'Gmail thread');
     if (thread.response === null) { unread++; continue; }
     requireValue(Number.isSafeInteger(thread.response) && (thread.response as number) >= 0 && (thread.response as number) < saved.length,
       'Gmail thread response is not saved.');

@@ -222,9 +222,10 @@ const busyOptions = (output: string, maxCalls: number) => ({ ...options(output, 
 const asked = (calls: { flags: Map<string, string[]> }[]) => calls.map(call => call.flags.get('threadId')?.[0] ?? 'search');
 
 // The earlier producer's discovery ledger: September and October searched, November's first page only, no thread read.
-function discoveryLedger(folder: string) {
+// Threads in `failed` are marked as failing on that earlier run.
+function discoveryLedger(folder: string, failed = new Set<string>()) {
   const fake = busyMailbox(), at = '2026-12-02T00:00:00.000Z', responses: unknown[] = [];
-  const threads: { id: string; response: number | null }[] = [];
+  const threads: { id: string; response: number | null; failed?: boolean }[] = [];
   fs.mkdirSync(path.join(folder, 'responses'));
   const partitions = [['2026-09-01', '2026-10-01'], ['2026-10-01', '2026-11-01'], ['2026-11-01', '2026-12-01']].map(([start, end], index) => {
     const query = `after:${start.replace(/-/g, '/')} before:${end.replace(/-/g, '/')}`;
@@ -235,7 +236,7 @@ function discoveryLedger(folder: string) {
       sha256: crypto.createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length, at });
     const page = JSON.parse(bytes.toString('utf8'));
     const threadIds: string[] = page.threads.map((thread: { id: string }) => thread.id);
-    for (const id of threadIds) threads.push({ id, response: null });
+    for (const id of threadIds) threads.push({ id, response: null, ...(failed.has(id) ? { failed: true } : {}) });
     return { start, end, query, pages: 1, nextPageToken: page.nextPageToken ?? null, done: !page.nextPageToken, capped: false,
       threadIds, omittedCount: 0 };
   });
@@ -257,11 +258,12 @@ test('a call budget smaller than discovery still reads found threads, fresh or r
   assert.deepEqual(first.progress, { discovered: 50, expanded: 2, remaining: 48, searching: 3, months: 3, callsPerRun: 3,
     minimumRuns: 17, beyondFolderLimit: false });
 
-  discoveryLedger(resumed);
+  // n1 failed on the earlier run and n2 did not; n1 is newer, so it is still read before n2.
+  discoveryLedger(resumed, new Set(['n1']));
   const fake = busyMailbox();
   const backlog = retrieveGmailMetadata(busyOptions(resumed, 3 + 20), { execute: fake.execute, now });
   assert.deepEqual(asked(fake.calls), Array.from({ length: 20 }, (_, index) => `n${index}`),
-    'a resume reads the ledger newest first and searches nothing while found threads remain');
+    'a resume reads the ledger newest first, previously failed or not, and searches nothing while found threads remain');
   assert.equal(backlog.stopped, 'call budget reached');
   assert.deepEqual(backlog.progress, { discovered: 55, expanded: 20, remaining: 35, searching: 1, months: 3, callsPerRun: 20,
     minimumRuns: 2, beyondFolderLimit: false });
@@ -337,7 +339,8 @@ test('a long chain stays importable and stores only changes from each folder', t
     previous = output;
     files.push(result.file);
   }
-  const deltas = files.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
+  const deltas: { partitions: { threadIds: string[] }[]; threads: unknown[] }[] =
+    files.map(file => JSON.parse(fs.readFileSync(file, 'utf8')));
   assert.equal(deltas.reduce((sum, ledger) => sum + ledger.partitions[0].threadIds.length, 0), 51);
   assert.equal(deltas.reduce((sum, ledger) => sum + ledger.threads.length, 0), 102);
   assert.throws(() => readGmailSnapshots(files.filter((_, index) => index !== 1), 'synthetic'), /include every run folder/);
@@ -353,13 +356,16 @@ test('verification stops continuation at a missing or changed earlier response',
   const earlier = fs.mkdtempSync(path.join(parent, 'first-')), later = fs.mkdtempSync(path.join(parent, 'second-'));
   const dependencies = { execute: fake.execute, now };
   const first = retrieveGmailMetadata(busyOptions(earlier, 2), dependencies);
-  const response = JSON.parse(fs.readFileSync(first.file, 'utf8')).responses[1];
-  const saved = path.join(earlier, response.file), bytes = fs.readFileSync(saved);
-  fs.unlinkSync(saved);
   const continuation = { ...busyOptions(later, 1), seedFrom: earlier };
-  assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response is missing/);
-  fs.writeFileSync(saved, Buffer.concat([bytes, Buffer.from('\n')]));
-  assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response changed/);
+  const { responses }: { responses: { file: string }[] } = JSON.parse(fs.readFileSync(first.file, 'utf8'));
+  for (const response of responses) {
+    const saved = path.join(earlier, response.file), bytes = fs.readFileSync(saved);
+    fs.unlinkSync(saved);
+    assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response is missing/);
+    fs.writeFileSync(saved, Buffer.concat([bytes, Buffer.from('\n')]));
+    assert.throws(() => retrieveGmailMetadata(continuation, dependencies), /response changed/);
+    fs.writeFileSync(saved, bytes);
+  }
   assert.equal(fake.calls.length, 2, 'verification does not use an approved Gmail call');
   assert.deepEqual(fs.readdirSync(later), []);
 });
@@ -375,6 +381,23 @@ test('a fresh folder retries a discovered newer thread before unattempted older 
   const next = retrieveGmailMetadata({ ...busyOptions(second, 1), seedFrom: first }, { execute: fake.execute, now });
   assert.deepEqual(asked(fake.calls), ['search', 'n0']);
   assert.equal(next.progress.expanded, 1);
+});
+
+test('a persistently unreadable thread cannot consume every new one-call budget', t => {
+  const parent = tempFolder(t, 'gmail-gwscli-seed-deferred-synthetic-'), fake = busyMailbox(), now = clock();
+  const run = (maxCalls: number, seedFrom?: string) => {
+    const output = fs.mkdtempSync(path.join(parent, 'run-'));
+    const result = retrieveGmailMetadata({ ...busyOptions(output, maxCalls), seedFrom }, { now, execute(args) {
+      if (args.includes('n0')) throw new CollectionError('gwscli_failed', 'Synthetic deleted thread.');
+      return fake.execute(args);
+    } });
+    return { output, result };
+  };
+  const first = run(2), second = run(1, first.output), third = run(1, second.output);
+  assert.equal(second.result.progress.expanded, 0, 'the first retry keeps its newest-first position');
+  assert.deepEqual(asked(fake.calls), ['search', 'n1']);
+  assert.equal(third.result.progress.expanded, 1);
+  assert.match(third.result.gaps.join('\n'), /1 threads could not be read/);
 });
 
 test('seeding refuses a different scope, an active source or an unrelated existing destination before Gmail calls', t => {

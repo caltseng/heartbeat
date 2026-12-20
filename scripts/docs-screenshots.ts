@@ -2,7 +2,6 @@
 // preview is generated in a temporary folder and captured with a throwaway headless browser
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
-//   npm run docs:screenshots -- --connections-polish --output <directory>
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -209,7 +208,7 @@ export class Browser {
 }
 
 // Each clip spans from the top of `from` (page top when omitted) to the bottom of `to`.
-type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to?: string }[] };
+type Shot = { page: string; width: number; height: number; script?: string; clips: { file: string; from?: string; to: string }[] };
 
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
@@ -247,15 +246,15 @@ async function capture(shots: Shot[], output: string) {
       }
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
-        const clip = region.to ? await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
+        const { result, exceptionDetails } = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
           const rect = selector => { const el = document.querySelector(selector); if (!el) throw new Error(selector); return el.getBoundingClientRect(); };
           const top = Math.max(0, ${region.from ? `rect(${json(region.from)}).top + scrollY - 16` : '0'});
           const bottom = rect(${json(region.to)}).bottom + scrollY + 16;
           return { x: 0, y: top, width: document.documentElement.clientWidth, height: bottom - top, scale: 1 }; })()` },
-        sessionId) : undefined;
-        if (clip?.exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(clip.exceptionDetails)}`);
+        sessionId);
+        if (exceptionDetails) throw new Error(`${region.file}: ${JSON.stringify(exceptionDetails)}`);
         const { data } = await browser.send('Page.captureScreenshot',
-          { format: 'png', ...(clip && { captureBeyondViewport: true, clip: clip.result.value }) }, sessionId);
+          { format: 'png', captureBeyondViewport: true, clip: result.value }, sessionId);
         fs.writeFileSync(path.join(output, region.file), Buffer.from(data, 'base64'));
         process.stdout.write(`Captured ${region.file}\n`);
       }
@@ -338,7 +337,6 @@ const TRIAGE_SCRIPT = `(async () => {
   tag('Amara Okafor', 'Riverside Choir').click(); await wait();
   tag('Owen Brooks', 'Climbing gym').click(); await wait();
   card('Maya Rivera').querySelector('button[data-role="pick"]').click(); await wait();
-  $('tag-details').open = true; await wait();
   document.activeElement?.blur(); scrollTo(0, 0); await wait();
 })()`;
 
@@ -355,7 +353,6 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   };
   choose('Climbing gym');
   $('quick-done').click();
-  choose('Riverside Choir');
   document.activeElement?.blur();
 })()`;
 
@@ -388,38 +385,15 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
 
 export async function main() {
   const args = process.argv.slice(2);
-  const polish = args[0] === '--connections-polish';
-  if (polish) args.shift();
-  if ((polish || args.length) && !(args.length === 2 && args[0] === '--output')) {
-    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>] or --connections-polish --output <directory>');
+  if (args.length && !(args.length === 2 && args[0] === '--output')) {
+    throw new Error('Usage: npm run docs:screenshots -- [--output <directory>]');
   }
   const output = path.resolve(args[1] ?? path.join(REPO_ROOT, 'docs', 'assets', 'screenshots'));
   fs.mkdirSync(output, { recursive: true });
   await withFictionalPreview(async preview => {
-    const dashboard = preview('dashboard.html');
-    if (polish) {
-      const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => [
-        { page: dashboard, width, height, clips: [{ file: `page-${width}x${height}.png` }] },
-        { page: dashboard, width, height, clips: [{ file: `connections-${width}x${height}.png` }],
-          script: `document.querySelector('.graph-panel').scrollIntoView()` }
-      ]);
-      shots.push({
-        page: dashboard, width: 390, height: 844, clips: [{ file: 'selected-person-390x844.png' }],
-        script: `(() => {
-          const mark = document.querySelector('.gn-peer[data-network-node]:not([data-network-node="you"])');
-          if (!mark) throw new Error('Missing fictional chart person');
-          mark.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-          const detail = document.getElementById('connection-detail');
-          if (!detail || detail.hidden) throw new Error('Fictional person details did not open');
-          detail.scrollIntoView();
-        })()`
-      });
-      await capture(shots, output);
-      return;
-    }
     const triage = preview('triage.html');
     await capture([
-      { page: dashboard, width: 1280, height: 900, clips: [
+      { page: preview('dashboard.html'), width: 1280, height: 900, clips: [
         { file: 'dashboard-connections.png', to: '.graph-panel' }] },
       { page: preview('sources.html'), width: 1280, height: 900, clips: [
         { file: 'dashboard-sources.png', to: '#data-sources' }] },
