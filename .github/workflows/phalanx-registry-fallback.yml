@@ -1,0 +1,153 @@
+name: Phalanx registry fallback
+run-name: Phalanx registry fallback (${{ inputs.ref || github.event.repository.default_branch }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Pushed commit SHA (or branch or tag) to check out
+        type: string
+      command:
+        description: One npm run command for ci, docs:screenshots, or docs:gifs (capture flags go after --)
+        required: true
+        type: string
+      review_artifacts:
+        description: Optional repository-relative capture directory (matches --output; excluded from patch)
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20.11.0'
+      - name: Set up Edge and FFmpeg
+        run: |
+          $browser = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+          if (!(Test-Path -LiteralPath $browser -PathType Leaf)) { throw 'Required installed Edge is unavailable.' }
+          "HEARTBEAT_BROWSER=$browser" >> $env:GITHUB_ENV
+          $ffmpeg = Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue
+          if (!$ffmpeg) {
+            choco install ffmpeg --version=8.0.1 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'FFmpeg installation failed.' }
+            $ffmpeg = Get-Command ffmpeg.exe -CommandType Application
+          }
+          "HEARTBEAT_FFMPEG=$($ffmpeg.Source)" >> $env:GITHUB_ENV
+      - run: npm ci
+      - name: Warm Windows PowerShell and CIM for browser teardown
+        shell: cmd
+        run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
+      - name: Run command and collect outputs
+        id: command
+        env:
+          COMMAND: ${{ inputs.command }}
+          REVIEW_ARTIFACTS: ${{ inputs.review_artifacts }}
+        run: |
+          function Get-OutputDirectory([string] $relative) {
+            $path = $env:GITHUB_WORKSPACE
+            foreach ($part in ($relative -split '[/\\]')) {
+              if ($part -notmatch '\A[A-Za-z0-9_.-]+\z' -or $part.EndsWith('.') -or
+                  $part -match '\A(?:\.git|CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(?:\.|\z)') {
+                throw 'Output directories must use simple repository-relative paths.'
+              }
+              $path = Join-Path $path $part
+              if (Test-Path -LiteralPath $path) {
+                $item = Get-Item -LiteralPath $path -Force
+                if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                  throw 'Output directories cannot be files, symbolic links or junctions.'
+                }
+              }
+            }
+            return $path
+          }
+
+          $command = ([string] $env:COMMAND).Trim()
+          $outputArg = ' --output [A-Za-z0-9_./\\-]+'
+          if ($command -cnotmatch "\Anpm run (?:ci|docs:gifs(?: --$outputArg)?|docs:screenshots(?: --(?: --connections-polish(?:$outputArg)?|$outputArg))?)\z") {
+            throw 'Use npm run ci, npm run docs:screenshots, or npm run docs:gifs with supported capture options.'
+          }
+          $tokens = $command.Split(' ')
+          $npmArgs = $tokens[1..($tokens.Length - 1)]
+
+          $reviewDir = ([string] $env:REVIEW_ARTIFACTS).Trim().Replace('\', '/')
+          if ($reviewDir) { $null = Get-OutputDirectory $reviewDir }
+          if ($npmArgs -ccontains '--output') {
+            $outputDir = $npmArgs[-1].Replace('\', '/')
+            $null = Get-OutputDirectory $outputDir
+            if ($outputDir -ne $reviewDir) {
+              git check-ignore --quiet --no-index -- "$outputDir/"
+              if ($LASTEXITCODE -eq 0) { throw 'For an ignored capture directory, set review_artifacts to match --output.' }
+              if ($LASTEXITCODE -ne 1) { throw 'Could not check whether the capture directory is ignored.' }
+            }
+          }
+
+          $artifacts = Join-Path $env:RUNNER_TEMP 'phalanx-fallback'
+          New-Item -ItemType Directory -Path $artifacts | Out-Null
+          $candidate = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the checked-out commit.' }
+          $log = Join-Path $artifacts 'command.log'
+          "Candidate: $candidate`nCommand: $command" | Tee-Object -FilePath $log
+          'log=true' >> $env:GITHUB_OUTPUT
+          npm.cmd @npmArgs 2>&1 | Tee-Object -FilePath $log -Append
+          $exitCode = $LASTEXITCODE
+          "Exit code: $exitCode" | Tee-Object -FilePath $log -Append
+          if ($exitCode -ne 0) { throw "Dispatched command failed (exit $exitCode)." }
+
+          $pathspec = @('.')
+          if ($reviewDir) {
+            $reviewRoot = Get-OutputDirectory $reviewDir
+            $reviewOutput = Join-Path $artifacts 'review'
+            $entries = Get-ChildItem -LiteralPath $reviewRoot -Force -Recurse
+            if ($entries | Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint }) {
+              throw 'The review directory must not contain symbolic links or junctions.'
+            }
+            $images = $entries | Where-Object { !$_.PSIsContainer -and $_.Extension -in '.png', '.gif' }
+            if (!$images) { throw 'The review directory contains no PNG or GIF files.' }
+            foreach ($image in $images) {
+              $relative = [IO.Path]::GetRelativePath($reviewRoot, $image.FullName)
+              $destination = Join-Path $reviewOutput $relative
+              [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($destination)) | Out-Null
+              [IO.File]::Copy($image.FullName, $destination)
+            }
+            $pathspec += ":(exclude,icase,literal)$reviewDir"
+            'review=true' >> $env:GITHUB_OUTPUT
+          }
+
+          git add -A
+          if ($LASTEXITCODE -ne 0) { throw 'Could not stage changes for the patch.' }
+          $patch = Join-Path $artifacts 'changes.patch'
+          git diff --cached --binary "--output=$patch" $candidate -- @pathspec
+          if ($LASTEXITCODE -ne 0) { throw 'Could not write the patch.' }
+      - name: Upload the command log
+        if: ${{ !cancelled() && steps.command.outputs.log == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: command-log
+          path: ${{ runner.temp }}/phalanx-fallback/command.log
+          if-no-files-found: error
+      - name: Upload the patch
+        uses: actions/upload-artifact@v4
+        with:
+          name: changes
+          path: ${{ runner.temp }}/phalanx-fallback/changes.patch
+          if-no-files-found: error
+      - name: Upload synthetic review media
+        if: steps.command.outputs.review == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: review-artifacts
+          path: ${{ runner.temp }}/phalanx-fallback/review
+          if-no-files-found: error
+          include-hidden-files: true
