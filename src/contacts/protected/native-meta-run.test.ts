@@ -970,8 +970,8 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
   fs.mkdirSync(rebuilt);
   run(2, csvScript, '--output', rebuilt, ...args, '--people-links', links);
   const readReach = (directory: string) => readData<ReachOutData>(directory, 'dashboard.html', 'reach-out-data')
-    .candidates.flatMap(candidate => candidate.members).find(member => member.exclusionId === 'insta').direct;
-  assert.deepEqual(readReach(dashboard), []);
-  assert.deepEqual(readReach(rebuilt).map(observation => [observation.day, observation.platform]),
-    [['2026-11-03', 'Instagram'], ['2026-11-01', 'Instagram']]);
+    .candidates.flatMap(candidate => candidate.members).find(member => member.exclusionId === 'insta').direct
+    .map(({ day, platform, nameMatched }) => [day, platform, nameMatched]);
+  assert.deepEqual(readReach(dashboard), [['2026-11-03', 'Instagram', true], ['2026-11-01', 'Instagram', true]]);
+  assert.deepEqual(readReach(rebuilt), [['2026-11-03', 'Instagram', undefined], ['2026-11-01', 'Instagram', undefined]]);
 });

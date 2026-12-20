@@ -263,7 +263,9 @@ ${observations ? `<p>${linkedTexts ?
     (snapshot.sheet ?
       'Saved one-to-one texts can be linked by exact number, your review, or a unique full name without conflicting evidence.' :
       'Saved one-to-one text activity requires an exact number or a link you confirmed.') :
-    'No link to a saved contact was captured for one-to-one text conversations.'}
+    (snapshot.sheet ?
+      'No link to a saved contact was captured for one-to-one text conversations.' :
+      'No verified participant-number link was captured for one-to-one text conversations.')}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
 ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
