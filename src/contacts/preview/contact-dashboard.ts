@@ -20,7 +20,7 @@ import { TRIAGE_SYNC_ORIGIN } from '../model/triage-sync-protocol.ts';
 import { messagesRosterActivity, prefersSharedActivity, triageActivity, triageGroups } from './triage-activity.ts';
 import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/friendship-tag-data.ts';
-import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
+import { ACTIVITY_SCRIPT, dashboardBrand } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstant, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
@@ -144,6 +144,7 @@ ${style}
 ${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")}; base-uri 'none'; form-action 'none'">
+<link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount)}
 <main${connections ? ' class="connections-main"' : ''}><div class="app-main-head">${heading || connectionsHeader}${workspaceFind()}</div>${body}
@@ -180,7 +181,7 @@ function workspaceActivity(options: DashboardOptions) {
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
-  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? options.linkPeopleIds?.length ?? 0,
+  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames,
     groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
@@ -405,7 +406,7 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data) : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,

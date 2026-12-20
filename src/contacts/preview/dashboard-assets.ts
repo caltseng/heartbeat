@@ -30,9 +30,15 @@ document.getElementById('observation-count').textContent=messages.length+' asses
 filter.addEventListener('change',update);update();
 `;
 
-// The bundled brand wordmark, embedded so the offline dashboard needs no external image.
-function wordmarkBase64(): string {
-  return fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', 'heartbeat-wordmark.png')).toString('base64');
+let brand: { wordmark: string; icon: string } | undefined;
+
+function brandImage(name: 'wordmark' | 'icon'): string {
+  const image = fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`));
+  return `data:image/webp;base64,${image.toString('base64')}`;
 }
 
-export { ACTIVITY_SCRIPT, wordmarkBase64 };
+function dashboardBrand() {
+  return brand ??= { wordmark: brandImage('wordmark'), icon: brandImage('icon') };
+}
+
+export { ACTIVITY_SCRIPT, dashboardBrand };
