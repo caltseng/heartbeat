@@ -455,7 +455,12 @@ function tagPolishShots(page: string): Shot[] {
     ['tag-batch', `${all}
       $('tag-batch-toggle').click();
       $('tag-page').querySelector('[data-role="select"]').click();
-      $('tag-batch-tags').querySelector('button').click();
+      const [chosen, unchosen] = $('tag-batch-tags').querySelectorAll('button');
+      chosen.click();
+      if (getComputedStyle(chosen.querySelector('svg')).visibility !== 'visible' ||
+          getComputedStyle(unchosen.querySelector('svg')).visibility !== 'hidden') {
+        throw new Error('Selected batch tags do not show a checkmark.');
+      }
       if ($('tag-batch-apply').disabled) throw new Error('Missing fictional batch preview.');
       const chips = $('tag-batch-tags');
       if ($('tag-batch-scroll').hidden === (chips.scrollHeight > chips.clientHeight)) {
@@ -496,6 +501,15 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-sheet-setup', sheetStatus('token')],
     ['tag-sheet-ready', sheetStatus('ready'), undefined, helper(true)],
+    ['tag-sheet-restarted', `
+      await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
+      window.fetch = async () => Response.json({}, { status: 401 });
+      window.dispatchEvent(new Event('focus'));
+      ${sheetStatus('token')}
+      if (!$('tag-sync-message').textContent.includes('The Sheet helper restarted')) {
+        throw new Error('Returning to Tag did not show the restarted helper.');
+      }
+    `, undefined, helper(true)],
     ['tag-sheet-read-only', sheetStatus('read-only'), undefined, helper(false)],
     ['tag-sheet-paused', sheetStatus('unverified'), undefined, `localStorage.setItem(${json(paused)}, 'unverified');`],
     ['tag-sheet-approval', `

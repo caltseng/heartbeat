@@ -15,7 +15,7 @@ For Sheet contacts, sidebar **Tag** opens **Quick tag**. Bookmarks still work:
   the details icon opens contact information.
 - **Done** finishes a person. Reopen them in **Done**, or find skipped people
   with **Show skipped contacts again**. **Undo** reverses your last change.
-- **Tag several at once** selects people (Shift-click for a range); **Apply to N** saves the drafts.
+- **Tag several at once** selects people (Shift-click for a range). Checkmarks show tags to add; **Apply to N** saves the drafts.
 - **Christian** and **Business** are private markers. [Businesses](businesses-and-hiding.md) are excluded.
 - **Accept proposed tags** copies the proposal into your draft.
 
@@ -38,7 +38,8 @@ Review household offers and Christian defaults before moving on.
 **Undo (Z)** also work. The recap shows changes and lets you **Keep going**.
 
 Both tabs share drafts and Undo. Open the Sheet status for setup, approval or
-retry instructions. Replace a key with **Use a different helper key** between
+retry instructions. Tag rechecks the helper when you return to the window.
+Replace a key with **Use a different helper key** between
 batches. With Sheet saving on, finishing a card queues terminal approval.
 **Prepare Sheet changes** only downloads a private file for manual review.
 

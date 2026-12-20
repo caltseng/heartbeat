@@ -28,7 +28,8 @@ interface SyncEnvironment {
 function createTriageSyncController(env: SyncEnvironment) {
   let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, showingPause = false;
   // Shorthand methods keep this serialized function independent of transform helpers.
-  const { wait, headers, detect, flush, send, slower, readyBanner, showPause, pause, retry, coordinationError, releaseUnwritten } = {
+  const { wait, headers, detect, flush, send, refreshStatus, finishFlight, slower, readyBanner, showPause, pause, retry,
+    showHelperNotice, coordinationError, releaseUnwritten } = {
     wait(ms: number): void { if (timer !== null) env.cancel(timer); timer = env.schedule(() => { timer = null; void flush(); }, ms); },
     headers(): Record<string, string> { return { [env.header]: env.token() ?? '' }; },
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
@@ -68,34 +69,53 @@ function createTriageSyncController(env: SyncEnvironment) {
         });
       } catch { coordinationError(); }
     },
+    showHelperNotice(token: string | null, kind: string, message: string): string {
+      if (token !== env.token()) return helper;
+      helper = kind;
+      if (!showPause()) env.banner(kind, message);
+      return helper;
+    },
     async detect(): Promise<string> {
-      if (!env.token()) {
-        helper = 'token';
-        env.banner('token', 'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
-        return helper;
-      }
+      const token = env.token();
+      if (!token) return showHelperNotice(token, 'token',
+        'Your drafts are in this browser. Connect the Sheet helper to save them to the Sheet.');
       try {
         const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
         if (response.status === 401) {
-          helper = 'token';
-          env.banner('token', 'The Sheet helper restarted. Open its new link or paste its key.');
-          return helper;
+          return showHelperNotice(token, 'token', 'The Sheet helper restarted. Open its new link or paste its key.');
         }
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
         if (!value || value.kind !== 'heartbeat-triage-sync' || value.spreadsheetId !== env.target.spreadsheetId ||
           value.selectedTab !== env.target.selectedTab) {
-          helper = 'other';
-          env.banner('other', 'The running Sheet helper is set up for a different Sheet or tab. Drafts stay in this browser.');
-          return helper;
+          return showHelperNotice(token, 'other',
+            'The running Sheet helper is set up for a different Sheet or tab. Drafts stay in this browser.');
         }
+        if (token !== env.token()) return helper;
         helper = 'ready';
         writes = value.writes === true;
         if (!showPause()) readyBanner();
       } catch {
-        helper = 'absent';
-        env.banner('absent', 'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
+        return showHelperNotice(token, 'absent',
+          'The Sheet helper is not running. Your drafts are safe in this browser and save once it starts.');
       }
       return helper;
+    },
+    finishFlight(): void {
+      inflight = false;
+      if (again) { again = false; wait(0); }
+    },
+    async refreshStatus(start = false): Promise<void> {
+      if (inflight) return;
+      inflight = true;
+      try {
+        if (showPause()) return;
+        await detect();
+        if (start && !showPause()) wait(0);
+      } catch {
+        coordinationError();
+      } finally {
+        finishFlight();
+      }
     },
     async flush(): Promise<void> {
       if (inflight) { again = true; return; }
@@ -106,8 +126,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       } catch {
         coordinationError();
       } finally {
-        inflight = false;
-        if (again) { again = false; wait(0); }
+        finishFlight();
       }
     },
     async send(): Promise<void> {
@@ -217,11 +236,8 @@ function createTriageSyncController(env: SyncEnvironment) {
   return {
     changed() { try { if (!inflight && showPause()) return; backoff = 0; wait(env.debounce); } catch { coordinationError(); } },
     reconnect() { helper = 'unknown'; backoff = 0; wait(0); },
-    retry,
-    start() {
-      try { if (!showPause()) void detect().then(() => { if (!showPause()) wait(0); }).catch(coordinationError); }
-      catch { coordinationError(); }
-    },
+    retry, refreshStatus,
+    start() { void refreshStatus(true); },
     flush, state() { return helper; }
   };
 }
@@ -276,6 +292,7 @@ $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key'
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}
 token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
 bridge.subscribe(()=>controller.changed());
+window.addEventListener('focus',()=>{if(mode)void controller.refreshStatus();});
 window.addEventListener('storage',event=>{if(event.key===PAUSE)void controller.flush();});
 controller.start();
 })();

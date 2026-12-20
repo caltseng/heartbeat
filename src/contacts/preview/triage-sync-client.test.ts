@@ -104,6 +104,36 @@ test('a restarted helper key, a helper for another Sheet and helper errors never
   assert.equal(pause.value, 'unverified');
 });
 
+test('refreshing a previously connected helper detects its restart without sending drafts', async () => {
+  let restarted = false;
+  const h = harness({ status: async () => ({
+    ok: !restarted, status: restarted ? 401 : 200,
+    json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true })
+  }) });
+  await h.controller.refreshStatus();
+  restarted = true;
+  await h.controller.refreshStatus();
+  assert.deepEqual(h.banners, ['ready', 'token']);
+  assert.deepEqual(h.requests, ['GET /v1/status', 'GET /v1/status']);
+  assert.deepEqual(h.tasks, []);
+  assert.deepEqual(h.settled, []);
+});
+
+test('a late status response cannot obscure a pause created in another tab', async () => {
+  const pause: { value: SyncPause } = { value: null };
+  let restart = () => {};
+  const status = new Promise<Awaited<ReturnType<SyncEnvironment['fetch']>>>(resolve => {
+    restart = () => resolve({ ok: false, status: 401, json: async () => ({}) });
+  });
+  const h = harness({ pause, status: () => status });
+  const refresh = h.controller.refreshStatus();
+  pause.value = 'unverified';
+  restart();
+  await refresh;
+  assert.deepEqual(h.banners, ['unverified']);
+  assert.equal(pause.value, 'unverified');
+});
+
 test('approval remains visible until the helper responds, and declined drafts do not retry automatically', async () => {
   let finish = () => {};
   const post = new Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>(resolve => {
@@ -115,7 +145,9 @@ test('approval remains visible until the helper responds, and declined drafts do
   const h = harness({ max: 1, post: () => post, pause });
   const sent = h.controller.flush();
   await new Promise(resolve => setImmediate(resolve));
+  await h.controller.refreshStatus();
   assert.equal(h.banners.at(-1), 'waiting-for-approval');
+  assert.deepEqual(h.requests, ['GET /v1/status', 'POST /v1/changes']);
   assert.deepEqual(h.settled, []);
   finish();
   await sent;

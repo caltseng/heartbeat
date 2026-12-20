@@ -5,7 +5,7 @@ import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
-import { avatarTone } from './workspace-ui.ts';
+import { avatarTone, icon } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
@@ -864,6 +864,7 @@ const chips=$('tag-batch-tags'),focused=chips.contains(document.activeElement)?d
 chips.replaceChildren();
 for(const t of all){
 const b=document.createElement('button'),key=tagKey(t);b.type='button';b.className='tag-choice';b.textContent=t;b.dataset.tagKey=key;
+b.insertAdjacentHTML('afterbegin',${JSON.stringify(icon('check'))});
 b.setAttribute('aria-pressed',String(batchTags.has(key)));
 b.addEventListener('click',()=>{if(!batchTags.delete(key))batchTags.add(key);
 b.setAttribute('aria-pressed',String(batchTags.has(key)));renderBatchActions();});

@@ -74,6 +74,9 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-undo-bar:has(button:disabled){display:none}
 .tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
+.tag-batch .tag-choice{display:inline-flex;align-items:center;gap:var(--space-1);text-align:left}
+.tag-batch .tag-choice .ui-icon{visibility:hidden}
+.tag-batch .tag-choice[aria-pressed="true"] .ui-icon{visibility:visible}
 .tag-batch-scroll{margin:0 0 var(--space-2);font-size:var(--text-small)}
 .tag-batch select{width:auto;max-width:100%}
 .tag-batch-actions{display:inline-flex;gap:var(--space-2)}
