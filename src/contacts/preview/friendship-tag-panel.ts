@@ -44,7 +44,7 @@ min-height:var(--control);background:var(--surface);font-size:var(--text-small);
 transition:background var(--motion) ease-out}
 .tag-choice.ui-chip{min-height:28px;border-radius:var(--radius-pill);text-align:left}
 .tag-choice[aria-pressed="true"],.tag-queue[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
-.tag-choice.inherited,.tag.inherited{border-style:dashed;color:var(--muted)}
+.tag-choice.inherited,.tag.inherited{background:var(--accent-soft);border-style:dashed;color:var(--muted)}
 .tag-choice.suggested[aria-pressed="false"]{background:var(--warm-soft);border-color:#c68e48}
 .tag-choice.suggested[aria-pressed="false"]::before{background:#9a531c}
 .tag-choice[data-key-hint]::after,.quick-tags kbd{min-width:16px;text-align:center;
@@ -75,6 +75,7 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
 .tag-batch select{width:auto;max-width:100%}
+.tag-batch-actions{display:inline-flex;gap:var(--space-2)}
 .tag-toast{position:fixed;bottom:12px;right:12px;z-index:3;max-width:calc(100% - 24px);padding:8px 12px;background:var(--surface);border:1px solid var(--accent-line);border-radius:var(--radius-input)}
 .tag-toast button{margin-left:8px}
 .tag-pick{scroll-margin-top:52px}
@@ -99,6 +100,8 @@ text-align:left;border:0;background:none;padding:var(--space-1);border-radius:va
 @media(max-width:899px){
 .tag-page{grid-template-columns:minmax(0,1fr)}.tag-sticky{top:57px}
 .tag-choice.ui-chip,.tag button{min-height:44px;min-width:44px}
+.tag-batch .tag-choices{max-height:calc(2 * var(--control) + var(--space-2));overflow:auto}
+#quick-tag:not([hidden]) + .tag-toast{position:static;width:fit-content;margin-block-start:var(--space-2)}
 }
 @media(prefers-reduced-motion:reduce){.tag-choice,.tag-button,.tag-queue{transition:none}}
 ${CONTACT_METHOD_STYLE}
@@ -180,12 +183,16 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };
 }
 
-function sheetSyncBanner(): string {
+function sheetSyncBanner(standalone = false): string {
+  const key = `<label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
+<button type="button" id="tag-sync-connect" class="tag-button">Connect</button>`;
+  const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button>';
   return `<div id="tag-sync-banner" class="notice" data-state="unknown" hidden><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
 <p id="tag-sync-start">Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
-<p class="tag-row"><label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
-<button type="button" id="tag-sync-connect" class="tag-button">Connect</button>
-<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button></p></div>`;
+${standalone ? `${retry}
+<details id="tag-sync-credentials" open><summary id="tag-sync-key-summary" hidden>Use a different helper key</summary>
+<p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}
+${retry}</p>`}</div>`;
 }
 
 function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & { groupReview?: string }): string {
@@ -202,7 +209,7 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
 ${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Using saved Sheet. Drafts stay in this browser until you export them.</p>` :
     `<details class="tag-sheet" id="tag-sheet-saving">
 <summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span></summary>
-${sheetSyncBanner()}</details>`}
+${sheetSyncBanner(true)}</details>`}
 <section class="panel" id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab">
 <template id="tag-card-icons"><span data-icon="look">${icon('users')}</span><span data-icon="skip">${icon('skip')}</span><span data-icon="undo">${icon('undo')}</span><span data-icon="remove">${icon('x')}</span></template>
 <div class="tag-intro"><div><h2 id="friendship-tags-title">Friendship tags</h2><p class="muted">Find people, review suggestions or tag several at once.</p></div>
@@ -224,8 +231,8 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <div id="tag-batch-tags" class="tag-choices" role="group" aria-label="Tags to add"></div>
 <div class="tag-row">${storeBacked ? '' : '<label>Christian <select id="tag-batch-faith"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>'}
 <label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
-<button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
-<button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></div></div>
+<span class="tag-batch-actions"><button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
+<button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></span></div></div>
 <div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button tag-icon-button" title="Undo" aria-label="Undo" disabled>${icon('undo')}</button></div>
 <div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p>

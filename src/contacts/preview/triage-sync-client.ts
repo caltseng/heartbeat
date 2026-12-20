@@ -240,8 +240,17 @@ function banner(kind,message){
 panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
 const label=summaryLabels[kind]||'Using saved Sheet';
 for(const node of [mode,sidebar])if(node&&node.textContent!==label)node.textContent=label;
-$('tag-sync-start').hidden=['ready','read-only','waiting-for-approval','not-sent','unverified'].includes(kind);
-$('tag-sync-retry').hidden=kind!=='not-sent'&&kind!=='unverified';
+const setup=!Object.hasOwn(summaryLabels,kind),retry=$('tag-sync-retry'),focused=document.activeElement;
+$('tag-sync-start').hidden=!setup;
+retry.hidden=kind!=='not-sent'&&kind!=='unverified';
+if(!mode)return;
+const credentials=$('tag-sync-credentials'),keySummary=$('tag-sync-key-summary'),waiting=kind==='waiting-for-approval';
+const mainSummary=panel.closest('details').querySelector('summary');
+if(keySummary.hidden!==setup||waiting)credentials.open=setup;
+credentials.hidden=waiting;keySummary.hidden=setup;
+if(setup&&focused===keySummary)$('tag-sync-key').focus();
+else if(retry.hidden&&focused===retry)mainSummary.focus();
+else if(credentials.contains(focused)&&!credentials.open)(waiting?mainSummary:retry.hidden?keySummary:retry).focus();
 }
 const PAUSE=KEY+'.paused.'+JSON.stringify([bridge.target.spreadsheetId,bridge.target.selectedTab]);
 let token=null;

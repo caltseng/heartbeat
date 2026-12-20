@@ -115,4 +115,5 @@ export const GROUP_TAG_STYLE = `
 #tag-group-members label{display:flex;gap:8px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
 #tag-group-members input{width:auto;min-height:0;accent-color:#416c4e}
 #tag-group-choices{max-height:22vh;overflow:auto}
+@media(max-width:899px){#tag-group-choices{max-height:calc(4 * var(--control) + 3 * var(--space-2))}}
 `;

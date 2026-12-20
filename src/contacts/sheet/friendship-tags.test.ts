@@ -1395,7 +1395,7 @@ phase=2;frame.src=${JSON.stringify(pathToFileURL(rebuilt).href)};return;}
 $('tag-queue-done').click();contactControl('reopen').click();
 $('tag-queue-done').click();contactControl('reopen','contact-a').click();
 checks.newTagKeepsNewerSheetStatus=contactControl('faith').checked===true&&
-  contactControl('pick').textContent.includes('New tag')&&bridge.pending(10)===null;
+  contactControl('pick').closest('.tag-item').querySelector('.tag-card-summary').textContent.includes('New tag')&&bridge.pending(10)===null;
 checks.delayedReadbackDoesNotOverrideSnapshot=contactControl('faith','contact-a').checked===false;
 finishBrowserCheck(checks);
 };
@@ -2256,6 +2256,7 @@ keypress(role('Person 21','pick'),'j');keypress(role('Person 22','pick'),'k');
 checks.nextPrev=who()==='Person 21'&&keys()===2;
 $('tag-search').value='nobody';$('tag-search').dispatchEvent(new win.Event('input'));
 checks.empty=names().length===0&&$('tag-page-label').textContent==='No contacts in this view'&&$('tag-card').hidden&&
+  $('tag-empty-text').textContent==='No contacts match your search in this view.'&&
   $('tag-page-prev').disabled&&$('tag-page-next').disabled;
 checks.fits=[$('friendship-tags'),...$('friendship-tags').querySelectorAll('*')].every(el=>el.getBoundingClientRect().right<=376);
 phase=2;frame.src=${JSON.stringify(pathToFileURL(page).href)};return;}
@@ -2541,7 +2542,7 @@ frame.onload=()=>{
   win.Storage.prototype.setItem=write;
   $('tag-queue-done').click();
   const retry=role(b,'retry'),unsaved=warned&&!!stored(a)?.exportedAt&&!stored(b)?.exportedAt&&
-    !!retry&&role(b,'pick').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
+    !!retry&&retry.closest('.tag-item').querySelector('.tag-card-summary').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
   retry?.click();
   finishBrowserCheck({unsaved,retried:!!stored(b)?.exportedAt&&!role(b,'retry')});
 };

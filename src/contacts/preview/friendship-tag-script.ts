@@ -653,6 +653,7 @@ const name=document.createElement('strong'),info=document.createElement('small')
 name.className=info.className='ui-ellipsis';name.title=name.textContent=p.name||'Unnamed contact';
 if(p.nameMissing){const mark=document.createElement('small');mark.className='muted no-name';mark.textContent='No name yet';copy.append(mark);}
 info.title=info.textContent=activityText(p)+(p.detail?' · '+p.detail:'');
+line.className='tag-card-summary';
 line.textContent=(mine.length?'Tags: '+describe(mine):'No tags yet')+(s?' · '+s:'')+
 (pr?' · proposed: '+pr.proposedTags.join(', '):'');
 copy.prepend(name);copy.append(info);
@@ -912,7 +913,7 @@ $('tag-page-prev').disabled=page===0;$('tag-page-next').disabled=page>=pages-1;
 const p=current===null?null:byId.get(current);
 $('tag-card').hidden=!p||queue==='businesses'||done(p.id)&&(businesses.has(p.id)||!hasConflict(p.id));$('tag-empty').hidden=!!p;$('tag-unskip').hidden=!counts.skipped;
 if(p&&$('tag-card').hidden)return;
-if(!p){$('tag-empty-text').textContent=queue==='uncategorized'?
+if(!p){$('tag-empty-text').textContent=$('tag-search').value.trim()?'No contacts match your search in this view.':queue==='uncategorized'?
 'No uncategorized contacts left in this view'+(counts.skipped?' ('+counts.skipped+' skipped).':'.'):
 queue==='proposals'?'No proposals left to review.':queue==='faith-unmarked'?'No unmarked Christian status in this view.':'No contacts in this view.';return;}
 $('tag-position').textContent=at<0?'No longer in this view; choose Next or Submit & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';

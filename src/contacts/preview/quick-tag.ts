@@ -95,6 +95,7 @@ ${faith ? `<button class="tag-button primary" type="button" id="quick-save">Prep
 const QUICK_TAG_SCRIPT = `
 const quick=$('quick-tag'),quickTab=$('tag-quick-link'),allTab=$('tag-all-tab'),allTags=$('friendship-tags');
 const tabs=[quickTab,allTab],quickHash=${JSON.stringify(QUICK_TAG_HASH)};
+let requestedTabHash=null;
 const syncBanner=$('tag-sync-banner'),helperReady=()=>syncBanner?.dataset.state==='ready';
 const helperWaiting=()=>syncBanner?.dataset.state==='waiting-for-approval';
 const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.state);
@@ -424,11 +425,14 @@ historyQuick.pop();drawQuick(true);message('Undone.');}
 function openSheetSaving(){
 const sheet=$('tag-sheet-saving');if(!sheet)return;
 sheet.open=true;
-const focus=syncBanner.hidden?sheet.querySelector('summary'):
-$(helperPaused()?'tag-sync-retry':'tag-sync-key');
+const credentials=$('tag-sync-credentials');
+const focus=syncBanner.hidden||credentials.hidden?sheet.querySelector('summary'):
+helperPaused()?$('tag-sync-retry'):$(credentials.open?'tag-sync-key':'tag-sync-key-summary');
 focus.focus();}
 function routeQuick(){
-const hash=location.hash.split('&',1)[0],on=hash===quickHash,fromTab=tabs.includes(document.activeElement);
+const hash=location.hash.split('&',1)[0],on=hash===quickHash;
+const fromTab=hash===requestedTabHash||tabs.includes(document.activeElement);
+requestedTabHash=null;
 const changed=quick.hidden===on;
 quick.hidden=!on;allTags.hidden=on;
 for(const tab of tabs){const selected=tab===(on?quickTab:allTab);
@@ -446,6 +450,9 @@ else if(hash==='#decision-transfer-export')$('decision-transfer')?.setAttribute(
 else if(changed&&started&&!fromTab&&hash==='#friendship-tags')allTab.focus();}
 if(fromTab&&!document.querySelector('dialog[open]')){(on?quickTab:allTab).focus();scrollTo(0,0);}}
 for(const tab of tabs){
+tab.addEventListener('click',e=>{
+if(document.activeElement===tab&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&tab.hash!==location.hash)requestedTabHash=tab.hash;
+});
 tab.addEventListener('keydown',e=>{
 const target=e.key==='Home'?quickTab:e.key==='End'?allTab:
 ['ArrowLeft','ArrowRight'].includes(e.key)?(tab===quickTab?allTab:quickTab):e.key===' '?tab:null;

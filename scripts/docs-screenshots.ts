@@ -393,6 +393,11 @@ function tagPolishShots(page: string): Shot[] {
     if ($('tag-sync-banner').hidden || document.querySelector('.app-sheet-status span').textContent !== mode) {
       throw new Error('Sheet status is missing or differs from the sidebar.');
     }
+    const credentials = $('tag-sync-credentials');
+    if (credentials.hidden !== ('${kind}' === 'waiting-for-approval') ||
+        credentials.open !== ('${kind}' === 'token')) {
+      throw new Error('The helper key controls do not match this Sheet state.');
+    }
   `;
   const target = { spreadsheetId: 'example-sheet', selectedTab: 'Contacts' };
   const helper = (writes: boolean) => `
@@ -417,21 +422,31 @@ function tagPolishShots(page: string): Shot[] {
     ['tag-empty', `
       $('tag-search').value = 'No such fictional contact';
       $('tag-search').dispatchEvent(new Event('input'));
-      if ($('tag-empty').hidden) throw new Error('Missing empty search state.');
+      if ($('tag-empty').hidden || !$('tag-empty-text').textContent.includes('match your search')) {
+        throw new Error('Missing empty search state.');
+      }
     `, '#tag-empty'],
     ['tag-batch', `${all}
       $('tag-batch-toggle').click();
       $('tag-page').querySelector('[data-role="select"]').click();
       $('tag-batch-tags').querySelector('button').click();
       if ($('tag-batch-apply').disabled) throw new Error('Missing fictional batch preview.');
+      if ($('tag-batch-clear').getBoundingClientRect().bottom > $('tag-batch').getBoundingClientRect().bottom) {
+        throw new Error('Batch actions are clipped.');
+      }
     `, '#tag-batch'],
     ['tag-group', `
       $('tag-groups').open = true;
       await waitFor(() => $('tag-group-list').querySelector('button'));
       $('tag-group-list').querySelector('button').click();
       if (!$('tag-group-dialog').open) throw new Error('Missing fictional group review.');
+      const choices = $('tag-group-choices');
+      if (choices.lastElementChild?.getBoundingClientRect().bottom > choices.getBoundingClientRect().bottom) {
+        throw new Error('The fictional group tag choices are clipped.');
+      }
     `],
     ['tag-sheet-setup', sheetStatus('token')],
+    ['tag-sheet-ready', sheetStatus('ready'), undefined, helper(true)],
     ['tag-sheet-read-only', sheetStatus('read-only'), undefined, helper(false)],
     ['tag-sheet-paused', sheetStatus('unverified'), undefined, `localStorage.setItem(${json(paused)}, 'unverified');`],
     ['tag-sheet-approval', `
