@@ -346,8 +346,13 @@ frame.onload=()=>{
     phase++;$('link-group-scope').querySelector('a').click();return;
   }
   if(phase===2){
+    const withSingle=w.localStorage.getItem(storage),hint=$('link-undo-note');
+    undoBulk.click();
+    checks.globalBatchUndoBlocked=undoBulk.disabled&&!hint.hidden&&w.localStorage.getItem(storage)===withSingle;
     undo.click();
     checks.globalUndoKeepsHiddenBatch=!confirmed(shared)&&w.localStorage.getItem(storage)===batch;
+    undo.click();
+    checks.globalLastUndoBlocksPartialBatch=undo.disabled&&!hint.hidden&&w.localStorage.getItem(storage)===batch;
     $(shared).querySelector('[data-confirm="groupme-shared"]').click();
     const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
     checks.globalConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
@@ -372,7 +377,8 @@ frame.onload=()=>{
 frame.src=url;
 document.body.append(frame);`));
   assert.deepEqual(result, { globalBatchSaved: true, batchFilteredOnReload: true, scopedBatchUndoDisabled: true,
-    scopedBatchIntact: true, scopedConfirmKeepsBatch: true, globalUndoKeepsHiddenBatch: true, globalConfirmKeepsBatch: true,
+    scopedBatchIntact: true, scopedConfirmKeepsBatch: true, globalBatchUndoBlocked: true, globalUndoKeepsHiddenBatch: true,
+    globalLastUndoBlocksPartialBatch: true, globalConfirmKeepsBatch: true,
     batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true });
 });
 

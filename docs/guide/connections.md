@@ -26,9 +26,9 @@
 **Tag household too** shares a draft. Use **Done**, then **Reopen for tagging**
 to edit again. Confirm name matches with **Link to a saved contact**.
 
-**Tag group** shows the eligible count and each member's tags. Eligible members
-start checked; you and businesses are excluded. Apply once, **Undo** once, or
-export with **Prepare Sheet changes**. Review missing links from the editor.
+**Tag group** shows member tags and how many can be tagged. Eligible members
+start checked; you and businesses are excluded. Separate people combined here
+first. Apply, **Undo**, **Prepare Sheet changes**, or review links in place.
 **Tag members in Triage** opens [full review](tag-triage.md) for chart-only and
 Christian-default tags.
 

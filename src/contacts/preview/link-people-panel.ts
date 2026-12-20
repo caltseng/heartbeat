@@ -31,6 +31,7 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 <button type="button" id="link-undo-all" disabled>Undo all exact matches</button></div>
 <div class="link-actions"><button type="button" id="link-export" disabled>Export reviewed links</button>
 <button type="button" id="link-undo" disabled>Undo last decision</button></div>
+<p id="link-undo-note" class="muted" hidden>To undo a batch, all its decisions must be available. Restore any people or contacts marked as a business first.</p>
 <p id="link-status" role="status">Loading the saved review…</p></section><div id="link-rows"></div></div>`,
     data: `<script id="link-people-data" type="application/json">${jsonForHtml(data)}</script>`,
     scripts: [LINK_PEOPLE_SCRIPT]
@@ -147,6 +148,10 @@ function append(added,message,focus){
 }
 const canUndo=()=>canSave&&!groupMembers.size;
 const latestBatch=entries=>entries.findLast(d=>d?.kind==='confirmed'&&Number.isSafeInteger(d.batch)&&d.batch>0)?.batch;
+function canUndoBatch(batch,edits){
+  const active=new Set(decisions);
+  return stored.every(d=>d?.batch!==batch||active.has(d)&&eligible(edits,d));
+}
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
   const name=el('div');name.className='avatar-heading';
@@ -176,7 +181,12 @@ function render(){
   const working=workingRows(edits).filter(inScope);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
-  undo.disabled=!canUndo()||!decisions.length;
+  const last=stored.at(-1),latest=latestBatch(stored);
+  const bulkReady=latest!==undefined&&canUndoBatch(latest,edits);
+  const lastReady=last&&(last.batch===undefined?decisions.includes(last)&&eligible(edits,last):bulkReady);
+  undo.disabled=!canUndo()||!lastReady;
+  undoBulk.disabled=!canUndo()||!bulkReady;
+  document.getElementById('link-undo-note').hidden=!canUndo()||latest===undefined||bulkReady;
   download.disabled=!canSave||!decisions.some(d=>eligible(edits,d));
   const batch=shownBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
@@ -184,7 +194,6 @@ function render(){
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
     el('li',rowByKey.get(d.person).label+' → '+data.contacts[contactByKey.get(d.contact)].name)));
   bulk.disabled=!canSave||!batch.length;
-  undoBulk.disabled=!canUndo()||latestBatch(decisions)===undefined;
   rows.replaceChildren();
   if(!working.length)rows.append(el('p',edits?(groupMembers.size?'No members in this group can be linked from the saved data.':
     'No eligible unlinked chart people with dated activity in this snapshot.'):
@@ -246,14 +255,17 @@ bulk.onclick=()=>{
   append(added,batch.length+' exact matches saved as drafts.',undoBulk.id);
 };
 function undoBatch(batch){
+  if(!canUndoBatch(batch,readChoices())){render();return;}
   save(decisions.filter(d=>d.batch!==batch),stored.filter(d=>d?.batch!==batch),'Exact-match batch undone.',bulk.id);
 }
-undoBulk.onclick=()=>{const batch=latestBatch(decisions);if(canUndo()&&batch!==undefined)undoBatch(batch);};
+undoBulk.onclick=()=>{const batch=latestBatch(stored);if(canUndo()&&batch!==undefined)undoBatch(batch);};
 undo.onclick=()=>{
   if(!canUndo())return;
-  const last=decisions.at(-1);
+  const last=stored.at(-1);
   if(last?.batch!==undefined)undoBatch(last.batch);
-  else if(last)save(decisions.slice(0,-1),stored.filter(d=>d!==last),'Last decision undone.',rowByKey.get(last.person).id);
+  else if(last&&decisions.includes(last)&&eligible(readChoices(),last))
+    save(decisions.slice(0,-1),stored.filter(d=>d!==last),'Last decision undone.',rowByKey.get(last.person).id);
+  else render();
 };
 download.onclick=()=>{
   const edits=readChoices(),working=decisions.filter(d=>eligible(edits,d));

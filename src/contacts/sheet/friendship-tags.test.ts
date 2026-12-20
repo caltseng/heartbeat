@@ -2885,11 +2885,35 @@ frame.onload=async()=>{
        $('tag-group-apply').hidden&&!$('tag-group-link').hidden;
      dialog.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
      checks.groupEscape=dialog.hidden&&doc.activeElement===groupButton;
-     selectGroup('Fixture Circle');
+     const selectNode=id=>{
+       const node=doc.querySelector('[data-network-node="'+id+'"]');
+       if(!node)throw new Error('Visible Connections node not found: '+model.nodes.find(n=>n.id===id)?.label);
+       node.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+     };
+     const edit=$('connection-edit-tags'),search=$('connection-tag-filter');
+     const tags=$('connection-tags'),unlinked=model.nodes.find(n=>n.label==='Unlinked Fixture');
+     selectNode(unlinked.id);await settle();
+     const picker=$('connection-same');picker.value='Ada Fixture';picker.dispatchEvent(new win.Event('input'));
+     doc.querySelector('#connection-same-options [data-choice="'+adaId+'"]').click();await settle();
+     const merged=[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('Ada Fixture'));
+     const combinedId=merged.dataset.networkNode;
+     selectNode(combinedId);await settle();
+     const combineLink=$('link-person');
+     checks.combineCannotEditSheet=edit.hidden&&!$('connection-separate').hidden&&
+       !combineLink.hidden&&combineLink.hash==='#'+unlinked.id;
+     selectGroup('Fixture Circle');groupButton.click();
+     choice('Neighbors').click();
+     checks.groupCombineNotEligible=member('Ada Fixture').disabled&&!member('Ada Fixture').checked&&
+       member('Ada Fixture').parentElement.textContent.includes('Separate these people')&&member('Ben Fixture').checked;
+     $('tag-group-apply').click();
+     checks.groupCombineQueuesOnlyVerified=bridge.pending(10)?.body.changes.map(c=>c.contactId).join()==='contact-b';
+     $('tag-group-undo').click();
+     selectNode(combinedId);await settle();$('connection-separate').click();await settle();
+     selectGroup('Fixture Circle');groupButton.click();
+     checks.groupSeparationRestoresEligibility=member('Ada Fixture').checked&&bridge.pending(10)===null;
      const ada=[...$('connection-members').querySelectorAll('button')].find(b=>b.textContent==='Ada Fixture');
      ada.click();
-     const edit=$('connection-edit-tags'),search=$('connection-tag-filter');
-     const tags=$('connection-tags');
+     checks.separationRestoresEdit=!edit.hidden&&tags.textContent==='No tags yet';
      checks.inlineEmpty=!$('connection-tag-row').hidden&&tags.textContent==='No tags yet'&&!edit.hidden;
      edit.click();
      checks.inlineFocus=doc.activeElement===search&&edit.getAttribute('aria-expanded')==='true';
@@ -2946,23 +2970,6 @@ frame.onload=async()=>{
      await write(key('TagDraft','contact-a'),JSON.stringify({base:[],tags:['Neighbors']}));
      checks.inlineExternalDraft=tags.textContent==='Neighbors'&&$('connection-tag-undo').disabled&&roster()?.classList.contains('connection-member-tagged');
      peer.remove();
-     const selectNode=id=>{
-       const node=doc.querySelector('[data-network-node="'+id+'"]');
-       if(!node)throw new Error('Visible Connections node not found: '+model.nodes.find(n=>n.id===id)?.label);
-       node.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-     };
-     const unlinked=model.nodes.find(n=>n.label==='Unlinked Fixture');
-     selectNode(unlinked.id);await settle();
-     const picker=$('connection-same');picker.value='Ada Fixture';picker.dispatchEvent(new win.Event('input'));
-     doc.querySelector('#connection-same-options [data-choice="'+adaId+'"]').click();await settle();
-     const merged=[...doc.querySelectorAll('[data-network-node]')].find(el=>el.querySelector('title')?.textContent?.startsWith('Ada Fixture'));
-     merged.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));await settle();
-     const combineLink=$('link-person');
-     checks.combineCannotEditSheet=edit.hidden&&!$('connection-separate').hidden&&
-       !combineLink.hidden&&combineLink.hash==='#'+unlinked.id;
-     $('connection-separate').click();selectNode(group.id);await settle();
-     roster().click();await settle();
-     checks.separationRestoresEdit=!edit.hidden&&tags.textContent==='Neighbors';
      selectNode(group.id);await settle();
      win.localStorage.clear();
      phase=1;link.click();return;

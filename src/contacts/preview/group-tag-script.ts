@@ -15,7 +15,7 @@ if(!find)return null;
 const editButton=(text,run)=>{const b=document.createElement('button');b.type='button';b.className='tag-button';
 b.textContent=text;b.addEventListener('click',run);return b;};
 let group=null,chosen=new Map(),manual=new Map(),custom=new Map(),edits=null,initial=null,rule=null,opener=null;
-let chartGroup=null,linkable=null;
+let chartGroup=null,linkable=null,liveContact=null;
 let chartTags=new Map();
 const chartBusiness=(member,settings)=>preferences.businessState(settings,member.businessTag,member.businessBasis).active;
 const isBusiness=(member,settings)=>chartBusiness(member,settings)||
@@ -32,6 +32,7 @@ if(raw()!==expected)throw new Error('Group drafts changed');
 localStorage.setItem(scope,key);return key;}
 const chartTagsOf=(m,records)=>[...new Map(m.chartIds.flatMap(id=>(records.get(id)??[]).map(tag=>[tagKey(tag),tag]))).values()];
 const linked=m=>byId.has(m.contactId);
+const verified=m=>m.nodes.length>0&&m.nodes.every(id=>liveContact?.(id)===m.contactId);
 const tagsOf=m=>linked(m)?explicit(m.contactId):chartTagsOf(m,chartTags);
 const missing=(tags,added)=>{const have=new Set(resolve(tags).effective.map(tagKey));return added.filter(t=>!have.has(tagKey(t)));};
 const pending=(m,tags)=>missing(tagsOf(m),tags);
@@ -39,7 +40,7 @@ const newcomer=(m,rule)=>m.roster.length>0&&!m.roster.some(key=>rule.reviewed.ha
 const deferred=m=>linked(m)&&(needsDone(m.contactId)||hasConflict(m.contactId)||
 unsaved.has(m.contactId)||verifying(m.contactId)||inline&&(hasOtherDraft(m.contactId)||restoringAction(m.contactId)));
 const baseReason=(m,settings)=>m.owner?'You':isBusiness(m,settings)?'Business':
-inline&&!linked(m)?'Not linked to the Sheet':!m.id?'Identity not available':
+inline&&!linked(m)?'Not linked to the Sheet':inline&&!verified(m)?'Separate these people before tagging.':!m.id?'Identity not available':
 deferred(m)?'Finish or resolve the individual review in Triage':'';
 const reviewRows=()=>[...members.querySelectorAll('input:not(:disabled)')].map(box=>{
 const index=Number(box.dataset.memberIndex);return {box,index,member:group.members[index]};});
@@ -175,12 +176,16 @@ if(!rows.length){const row=document.createElement('li');row.textContent=term?'No
 list.replaceChildren(...rows);}
 function applyGroup(){
 if(!initial||!group||apply.disabled)return;
+const selectedGroup=group,rows=reviewRows();
 let currentEdits,previousRules,next;
-try{if(raw()!==initial.key)throw new Error('Group drafts changed');currentEdits=preferences.read();
+try{
+if(inline&&(!window.heartbeatRefreshChart?.(false)||group!==selectedGroup||!initial))
+throw new Error('Group member choices changed');
+if(raw()!==initial.key)throw new Error('Group drafts changed');currentEdits=preferences.read();
 previousRules=indexRules(initial.state.rules);
 next={chartTags:new Map(initial.state.chartTags),rules:new Map(previousRules)};}
 catch{issue.textContent='Saved group drafts or business choices changed. Reopen this review before applying.';return;}
-const rows=reviewRows(),targets=rows.filter(({box})=>box.checked).map(({member})=>member);
+const targets=rows.filter(({box})=>box.checked).map(({member})=>member);
 const tags=[...chosen.values()],start=undo.length;
 if(inline&&tags.some(triageOnly)){issue.textContent='Use Tag members in Triage to review all changes for this tag.';return;}
 let sheets=0,charts=0,blocked=0,rememberFailed=false,restoreGroup=null;
@@ -282,12 +287,12 @@ try{initial=read();refreshChart();}catch{issue.textContent='Saved group drafts c
 if(groupUndo.hidden)(find.closest('[hidden]')?opener:find).focus({preventScroll:true});
 });
 return {refresh,exportGroupTagging,importGroupTagging,isGroupTagDrafts,
-selectChart(id,links){chartGroup=groupsById.get(id)??null;linkable=links;
+selectChart(id,links,contactForNode){chartGroup=groupsById.get(id)??null;linkable=links;liveContact=contactForNode;
 if(chartGroup!==group){group=null;initial=null;}else refreshChart();},
 openChart(from){if(chartGroup)open(chartGroup,from);},
 chartState(){
 if(!chartGroup)return null;
-try{const settings=preferences.read(),ids=new Set(chartGroup.members.filter(m=>linked(m)&&!m.owner&&
+try{const settings=preferences.read(),ids=new Set(chartGroup.members.filter(m=>linked(m)&&verified(m)&&!m.owner&&
 !isBusiness(m,settings)&&!hasOtherDraft(m.contactId)).map(m=>m.contactId));
 const pending=exportable(false).filter(id=>ids.has(id)).length,saved=[...ids].filter(id=>syncState(id)?.state==='saved').length;
 const hasRules=!!chartGroup.key&&!!exportGroupTagging(settings,chartGroup.key);

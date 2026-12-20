@@ -15,8 +15,8 @@ are.
 - **Export reviewed links** downloads `people-links.json`. Save it in your
   private folder and rebuild with `--people-links "<that file>"`.
 
-Choices are drafts in this browser until you export them. Linking never edits
-your Sheet. In group review, use **Show all people** before undoing decisions.
+Drafts stay in this browser and never edit the Sheet. Use **Show all people**
+to undo. Restore excluded people or contacts before undoing a batch.
 
 ## Same person or not
 

@@ -288,6 +288,12 @@ age.title=calendarDay(day);item.append(age);}
 return item;
 }
 let paintFrame=0,lastPerson=null;
+const verifiedSheetKey=n=>n?.inferredSheetLink?null:n?.sheetContactKey;
+function livePersonId(id){
+while(absorbed.has(id))id=absorbed.get(id);
+return id;
+}
+const memberSheetKey=id=>verifiedSheetKey(byId.get(livePersonId(id)));
 function drawTags(n,person,link){
 const tags=document.getElementById('connection-tags');
 tags.replaceChildren();
@@ -303,8 +309,8 @@ tags.lastElementChild.title='Inherited from '+via.join(', ');}}
 catch{personStatus.textContent='Saved chart tags could not be read.';}}
 document.getElementById('connection-tag-row').hidden=!!threadOnly(n);
 if(!tags.childElementCount&&!threadOnly(n))tags.textContent='No tags yet';
-window.heartbeatShowConnectionTags?.(n.id,n.inferredSheetLink?null:n.sheetContactKey,taggable,
-link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'});
+window.heartbeatShowConnectionTags?.(n.id,verifiedSheetKey(n),taggable,
+link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'},memberSheetKey);
 }
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
@@ -713,7 +719,7 @@ if(document.activeElement===document.body||detail.contains(document.activeElemen
 try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
-if(id){while(absorbed.has(id))id=absorbed.get(id);
+if(id){id=livePersonId(id);
 const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
 if(focusConnection(id,true))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
@@ -735,7 +741,7 @@ if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('h
 catch(error){message.textContent='The connections chart could not open. People, Activity and Data sources remain available.';throw error;}
 window.heartbeatRefreshChart=refreshChartEdits;
 window.heartbeatOpenGraphPerson=(id,from)=>{
- while(absorbed.has(id))id=absorbed.get(id);
+ id=livePersonId(id);
  const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
  if(!focusConnection(id,false))return false;
  window.heartbeatShowWorkspaceInspector?.(detail,from);return true;

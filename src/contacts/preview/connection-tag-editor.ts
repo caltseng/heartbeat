@@ -135,11 +135,12 @@ window.heartbeatConnectionHasTags=key=>{
 const id=contactsByKey.get(key);
 return id!==undefined&&reviewOf(id)!=='business'&&explicit(id).length>0;
 };
-window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false,groupId=null,links=null)=>{
+window.heartbeatShowConnectionTags=(node,key,taggable,linkControl,localTags=[],isCombined=false,groupId=null,links=null,memberSheetKey=null)=>{
 const id=contactsByKey.get(key)??null;
 if(node!==selectedNode||id!==selectedId||!taggable){closeEditor();search.value='';status('');}
 selectedNode=node;selectedId=id;eligible=taggable;link=linkControl;chartOnlyTags=localTags;combined=isCombined;
-activeGroup=groupId;groupTags?.selectChart(groupId,links);
+activeGroup=groupId;groupTags?.selectChart(groupId,links,memberSheetKey&&
+  (id=>contactsByKey.get(memberSheetKey(id))));
 paintTags();
 };
 editButton.addEventListener('click',()=>{
