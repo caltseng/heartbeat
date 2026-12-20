@@ -2205,8 +2205,8 @@ test('browser store triage preserves newer journal drafts and distinguishes lega
   const workbookId = 'synthetic-journal-triage';
   const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
-    people: ['a', 'b', 'c', 'd', 'e', 'f'].map<DashboardProjection['people'][number]>(id =>
-      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: ['d', 'e', 'f'].includes(id) ? 'fixture-home' : null,
+    people: ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: ['d', 'e', 'f', 'g'].includes(id) ? 'fixture-home' : null,
         interval: null, isSelf: 0 })),
     households: [{ id: 'fixture-home', label: 'Fixture home', interval: null }], methods: [], tags: [], sources: [],
     direct: [{ personId: 'd', platform: 'messenger', accountId: 'fixture-account', importId: 'synthetic-messenger', lastDay: now.slice(0, 10),
@@ -2312,9 +2312,23 @@ chart.onload=async()=>{
   undo.click();
   checks.storeInlineUndo=draft()?.value===null&&$(chart,'connection-tags').textContent==='No tags yet'&&
     !mark.querySelector('.connection-tag-mark');
+  const peer=document.createElement('iframe');
+  await new Promise(resolve=>{peer.onload=resolve;peer.src=chart.src;document.body.append(peer);});
+  await peer.contentWindow.heartbeatConnectionsReady;
+  const other=peer.contentWindow.heartbeatDecisions;
+  const observe=write=>new Promise(resolve=>{
+    win.addEventListener('storage',resolve,{once:true});
+    if(!write())throw new Error('Peer draft or review was not stored');
+  });
   $(chart,'connection-tag-choices').querySelector('button').click();
   pressH($(chart,'connection-tag-choices').querySelector('button'));
+  const thirdDraft=()=>journal.get(['draft','g']);
+  const newValue=JSON.stringify({base:[],tags:['Beta']});
+  await observe(()=>other.save(['draft','e'],'draft',newValue));
+  const peerHead=otherDraft().id;
+  checks.storeHouseholdOtherDraft=JSON.parse(thirdDraft().value).tags.join()==='Alpha';
   undo.click();
+  checks.storeHouseholdPartialUndo=thirdDraft().value===null&&otherDraft().id===peerHead&&otherDraft().value===newValue&&JSON.parse(draft().value).tags.join()==='Alpha';
   $(chart,'connection-tag-done').click();
   checks.storeInlineDone=journal.get(['tag-review','d'])?.value==='done'&&
     journal.get(['tag-review','e'])?.value==='pending'&&JSON.parse(otherDraft().value).tags.join()==='Beta'&&
@@ -2329,17 +2343,9 @@ chart.onload=async()=>{
   checks.storeDoneUndo=journal.get(['tag-review','d']).value==='pending'&&!choices.querySelector('button').disabled;
   $(chart,'connection-tag-done').click();
   edit.click();reopen.click();
-  checks.storeReopensExplicitly=journal.get(['tag-review','d']).value==='reopened'&&!choices.querySelector('button').disabled;
+  checks.storeReopensExplicitly=journal.get(['tag-review','d']).value==='pending'&&!choices.querySelector('button').disabled;
   $(chart,'connection-tag-done').click();
   edit.click();
-  const peer=document.createElement('iframe');
-  await new Promise(resolve=>{peer.onload=resolve;peer.src=chart.src;document.body.append(peer);});
-  await peer.contentWindow.heartbeatConnectionsReady;
-  const other=peer.contentWindow.heartbeatDecisions;
-  const observe=write=>new Promise(resolve=>{
-    win.addEventListener('storage',resolve,{once:true});
-    if(!write())throw new Error('Peer draft or review was not stored');
-  });
   const firstDone=journal.get(['tag-review','d']).id;
   await observe(()=>other.save(['tag-review','d'],'tag-review','reopened'));
   checks.storeExternalReopen=reopen.hidden&&!choices.querySelector('button').disabled;
@@ -2697,14 +2703,22 @@ frame.onload=async()=>{
      checks.inlineDone=edit.getAttribute('aria-expanded')==='false'&&pending?.body.changes.length===1&&
        pending.body.changes[0].contactId==='contact-a'&&pending.body.changes[0].after.join()==='Community A'&&
        pending.body.changes[0].inheritedAfter.includes('Region A');
+     const peer=document.createElement('iframe');
+     await new Promise(resolve=>{peer.onload=resolve;peer.src='triage.html';document.body.append(peer);});
+     const staleBridge=peer.contentWindow.heartbeatTriageSyncBridge;
+     const prepared=staleBridge.pending(10);
      edit.click();$('connection-tag-reopen').click();
      checks.inlineReopenWaitsForDone=bridge.pending(10)===null&&$('connection-tag-download').disabled&&doc.activeElement===search;
+     checks.inlineReopenHoldsOpenTriage=prepared?.body.changes[0]?.contactId==='contact-a'&&
+       staleBridge.pending(10)===null&&!staleBridge.begin(prepared.keys);
+     await new Promise(resolve=>{peer.onload=resolve;peer.contentWindow.location.reload();});
+     const triage=peer.contentWindow;
+     checks.inlineReopenHoldsTriage=triage.heartbeatTriageSyncBridge.pending(10)===null&&
+       triage.heartbeatFriendshipTagChanges().changes.length===0;
      $('connection-tag-done').click();
      const data=JSON.parse($('friendship-tag-data').textContent);
      const key=(kind,id)=>'heartbeat.friendship'+kind+'.v1:'+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
-     const peer=document.createElement('iframe');
-     await new Promise(resolve=>{peer.onload=resolve;peer.src=frame.src;document.body.append(peer);});
-     const storage=peer.contentWindow.localStorage,write=(k,v)=>new Promise(resolve=>{
+     const storage=triage.localStorage,write=(k,v)=>new Promise(resolve=>{
        win.addEventListener('storage',resolve,{once:true});storage.setItem(k,v);
      });
      await write(key('StatusDraft','contact-b'),JSON.stringify({faith:{before:false,after:true}}));

@@ -162,8 +162,9 @@ catch{status('Browser storage could not be checked. No reviews changed.');}
 return false;
 }
 reopenButton.addEventListener('click',()=>{
+// Use the shared pending state so every page waits for Done before offering a Sheet write.
 if(!canTag||!canEdit(selectedId)||!done(selectedId)||waitForReadback(selectedId)||waitForUndo(selectedId)||
-!currentDraft(selectedId)||!canChangeReview()||!reopenReview(selectedId))return;
+!currentDraft(selectedId)||!canChangeReview()||!reopenReview(selectedId,'pending'))return;
 status('Reopened for tagging.');paintTags();search.focus({preventScroll:true});
 });
 doneButton.addEventListener('click',()=>{

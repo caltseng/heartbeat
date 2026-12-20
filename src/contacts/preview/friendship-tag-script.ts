@@ -1045,10 +1045,10 @@ action.replacedBy=next;
 if(next!==undefined&&held.tops.has(id)){held.tops.set(next,held.tops.get(id));held.id=next;}
 status(action.restoreBusiness?'Done; business excluded from Sheet changes.':'Done; review saved.');
 focusContact();showUndo(add.length?'Accepted suggestions and marked done.':'Marked done.',action);}
-function reopenReview(id){
+function reopenReview(id,next='reopened'){
 const skipped=state.skipped.includes(id);
 if(skipped&&!persistSkip(id,false))return false;
-if(!persistReview(id,'reopened')){
+if(!persistReview(id,next)){
 if(skipped)persistSkip(id,true);
 return false;}
 if(skipped)state.skipped=state.skipped.filter(x=>x!==id);
@@ -1089,11 +1089,11 @@ u.kind==='batch'?u.actions.some(a=>a.id===id):u.id===id;
 function restoreSkip(u){
 if(!persistSkip(u.id,false))return false;
 state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');return true;}
-function forgetDraftUndo(id){
+function forgetDraftUndo(id,includeDone=false){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
 if(u.kind==='batch')u.actions=u.actions.filter(a=>a.id!==id);
-if((u.kind==='draft'||u.kind==='done'&&u.suggestionEdit)&&u.id===id||
+if((u.kind==='draft'||u.kind==='done'&&(includeDone||u.suggestionEdit))&&u.id===id||
 u.kind==='batch'&&!u.actions.length&&!u.restoreGroup)undo.splice(i,1);}
 pendingUndo.delete(id);}
 function restoreDone(u){
@@ -1357,7 +1357,7 @@ changedTags=true;
 if(draft)state.drafts[id]=draft;else delete state.drafts[id];
 if(transfer)draftRevisions.set(id,actual);else storedDrafts.set(draftKey,actual);
 if(revision===null)reviews.delete(id);else reviews.set(id,{value,revision});
-for(let i=undo.length-1;i>=0;i--)if(undoIncludes(undo[i],id))undo.splice(i,1);
+forgetDraftUndo(id,true);
 }
 state.skipped=[...skippedIds];
 if(changedTags)render();
