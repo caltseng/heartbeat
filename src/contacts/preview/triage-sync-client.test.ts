@@ -119,6 +119,23 @@ test('refreshing a previously connected helper detects its restart without sendi
   assert.deepEqual(h.settled, []);
 });
 
+test('a refresh requested during the initial helper check runs after it finishes', async () => {
+  let finish = () => {};
+  const initial = new Promise<Awaited<ReturnType<SyncEnvironment['fetch']>>>(resolve => {
+    finish = () => resolve({ ok: true, status: 200,
+      json: async () => ({ kind: 'heartbeat-triage-sync', spreadsheetId: 'sheet', selectedTab: 'tab', writes: true }) });
+  });
+  let attempts = 0;
+  const h = harness({ status: async () => ++attempts === 1 ? initial : { ok: false, status: 401, json: async () => ({}) } });
+  h.controller.start();
+  await h.controller.refreshStatus();
+  assert.deepEqual(h.requests, ['GET /v1/status']);
+  finish();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.requests, ['GET /v1/status', 'GET /v1/status']);
+  assert.equal(h.banners.at(-1), 'token');
+});
+
 test('a late status response cannot obscure a pause created in another tab', async () => {
   const pause: { value: SyncPause } = { value: null };
   let restart = () => {};

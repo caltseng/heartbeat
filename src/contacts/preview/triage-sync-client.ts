@@ -27,6 +27,7 @@ interface SyncEnvironment {
 // Edits are debounced and sent in bounded batches, one request at a time; drafts change only through `settle`.
 function createTriageSyncController(env: SyncEnvironment) {
   let timer: unknown = null, inflight = false, again = false, helper = 'unknown', backoff = 0, writes = false, showingPause = false;
+  let refreshRequested = false;
   // Shorthand methods keep this serialized function independent of transform helpers.
   const { wait, headers, detect, flush, send, refreshStatus, finishFlight, slower, readyBanner, showPause, pause, retry,
     showHelperNotice, coordinationError, releaseUnwritten } = {
@@ -103,9 +104,10 @@ function createTriageSyncController(env: SyncEnvironment) {
     finishFlight(): void {
       inflight = false;
       if (again) { again = false; wait(0); }
+      if (refreshRequested) { refreshRequested = false; void refreshStatus(); }
     },
     async refreshStatus(start = false): Promise<void> {
-      if (inflight) return;
+      if (inflight) { refreshRequested = true; return; }
       inflight = true;
       try {
         if (showPause()) return;
