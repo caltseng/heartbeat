@@ -48,7 +48,8 @@ const BASE_STYLE = `.cards.three{display:grid;grid-template-columns:repeat(3,min
 .source-id{font-size:var(--text-caption);overflow-wrap:anywhere}
 .limits{padding-left:20px;font-size:var(--text-small)}.limits li{margin:var(--space-2) 0}
 .source-summary{margin:var(--space-card) 0 0}.footer{margin:var(--space-2) 0 0}
-@media(max-width:899px){.cards.three{grid-template-columns:1fr}.toolbar{flex-wrap:wrap}}`;
+@media(max-width:899px){.cards.three{grid-template-columns:1fr}.toolbar{flex-wrap:wrap}
+.review-links-action{display:inline-flex;align-items:center;min-width:44px;min-height:44px}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
 import { connectionPhotoURLs, contactPhotoFor } from './connection-network.ts';

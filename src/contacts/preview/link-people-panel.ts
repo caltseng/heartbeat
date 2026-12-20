@@ -9,7 +9,7 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person with activity is' : 'people with activity are'} not linked to a Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
+  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person with activity is' : 'people with activity are'} not linked to a Sheet contact.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
 function linkPeoplePanel(data: LinkPeopleData) {

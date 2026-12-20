@@ -422,6 +422,12 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   scrollTo(0, 0);
 })()`;
 
+const CHECK_REVIEW_NOTICE_TARGET = `(() => {
+  if (innerWidth >= 900) return;
+  const box = document.querySelector('.notice .review-links-action')?.getBoundingClientRect();
+  if (!box || box.width < 44 || box.height < 44) throw new Error('Review links notice touch target is too small.');
+})()`;
+
 // Home, People and Activity empty states use a fictional directory with its only contact removed.
 function peopleActivityShots(preview: (name: string) => string): Shot[] {
   const folder = path.dirname(preview('people.html'));
@@ -693,7 +699,7 @@ function tagPolishShots(page: string): Shot[] {
       };
       ${setup}
       await new Promise(resolve => setTimeout(resolve, 200));
-      ${name === 'tag-quick-undo' ? CHECK_QUICK_UNDO : ''}
+      ${name === 'tag-quick-undo' ? `${CHECK_QUICK_UNDO}\n${CHECK_REVIEW_NOTICE_TARGET};` : ''}
       if (!['tag-tab-focus', 'tag-group-return'].includes(${json(name)})) document.activeElement?.blur();
       scrollTo(0, 0);
       const selector = ${json(focus ?? '')};
@@ -1066,7 +1072,7 @@ export async function main() {
           ...(width === 390 ? [shot('dashboard', 'home-recent',
             `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
           shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
-          shot('connections', 'connections', checkConnections),
+          shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
@@ -1074,7 +1080,7 @@ export async function main() {
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
           ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
-          shot('people', 'people'), shot('people', 'people-person', peoplePerson),
+          shot('people', 'people', CHECK_REVIEW_NOTICE_TARGET), shot('people', 'people-person', peoplePerson),
           shot('triage', 'tag-all-details', inspect(tagPerson)),
           shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
           shot('triage', 'tag-group-details', tagGroup)

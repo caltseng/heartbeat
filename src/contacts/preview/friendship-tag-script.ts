@@ -949,12 +949,14 @@ const completed=done(p.id);
 fill($('tag-draft'),mine,'No tags selected',completed?null:t=>setTags(p.id,mine.filter(x=>x!==t)));
 $('tag-new').disabled=$('tag-add').disabled=$('tag-save').disabled=$('tag-skip').disabled=completed;
 const s=draftState(p.id),d=state.drafts[p.id];
+const verifyDraft=data.storeBacked?'Rebuild from a fresh Sheet read to verify it, or discard the draft.':
+'Open Review Sheet changes to verify it, or discard the draft.';
 $('tag-state').textContent=(syncText(p.id)?syncText(p.id)+'. ':'')+(s===null?'New changes stay in this browser until saved to the Sheet.':
 s==='conflict'?(missingTagColumn(p.id)||missingFaithColumn(p.id)?'A draft column is missing, so the Sheet value is unknown. Rebuild from a Sheet read that includes it, or discard the draft.':
 d.faith&&data.faithColumn&&p.christianStatus===d.faith.after&&!p.christianStatusNative?
-'The saved Sheet shows the same checkbox state but does not confirm the change was written. Open Review Sheet changes to verify it, or discard the draft.':
+'The saved Sheet shows the same checkbox state but does not confirm the change was written. '+verifyDraft:
 unconfirmedMatch(p.id)?'The saved Sheet shows part of your draft but does not confirm it. Rebuild with a newer Sheet export before resolving the conflict.':
-mayMatch(p.id)?'The saved Sheet already shows your draft, but the export may be older than the draft. Open Review Sheet changes to verify it, or discard the draft.':
+mayMatch(p.id)?'The saved Sheet already shows your draft, but the export may be older than the draft. '+verifyDraft:
 'Conflict: the Sheet changed since this draft. Keep your draft against the new Sheet value, or discard it.'):
 unsaved.has(p.id)?'Not saved: this browser could not store this draft. Download the changes before closing this page.':
 d.exportedAt?'Downloaded for the Sheet at '+d.exportedAt+': pending until applied and read back from the Sheet.':
