@@ -1080,7 +1080,7 @@ async function captureHelper(output: string) {
         res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
           state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
       case 'GET /v1/households':
-        res.end(json({ households: [household] })); break;
+        res.end(json({ households: household.members.includes(url.searchParams.get('contact') ?? '') ? [household] : [] })); break;
       case 'GET /v1/households/check':
         res.end(json({ generation: 'synthetic', spreadsheetId: 'example-sheet', selectedTab: 'Contacts' })); break;
       case 'POST /v1/households/check':
@@ -1089,8 +1089,12 @@ async function captureHelper(output: string) {
         req.setEncoding('utf8');
         let body = '';
         req.on('data', (chunk: string) => { body += chunk; });
-        req.on('end', () => res.end(json(JSON.parse(body).edit.name === household.name ? { state: 'saved', household } :
-          { state: 'unverified', message: 'Could not confirm the household in the Sheet.' })));
+        req.on('end', () => {
+          const { creationId, edit } = JSON.parse(body);
+          if (edit.name === 'New household') res.end(json({ state: 'saved', household: { ...edit, id: 'hh-' + creationId } }));
+          else res.end(json(edit.name === household.name ? { state: 'saved', household } :
+            { state: 'unverified', message: 'Could not confirm the household in the Sheet.' }));
+        });
         break;
       case 'POST /v1/changes':
         req.resume(); res.end(json({ results: [{ contactId: 'c-maya', state: 'not-sent', notWritten: true,
@@ -1168,7 +1172,8 @@ async function captureHelper(output: string) {
         const dialog=$('#app-saves'),close=dialog.querySelector('[data-close]');
         if(!dialog.open||document.activeElement!==close)throw Error('Recent saves is missing focus');`),
       shot('people.html', 'household-edit', width, height, `
-        [...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Maya Rivera')).click();
+        const select=name=>[...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes(name)).click();
+        select('Maya Rivera');
         await wait('.app-household-view strong');
         (await wait('.app-household-edit')).click();
         const input=await wait('.app-household-form input[name=name]');
@@ -1220,8 +1225,33 @@ async function captureHelper(output: string) {
         (await wait('.app-household-edit')).click();
         input.value='Rivera household';
         form.requestSubmit();
-        (await wait('.app-household-edit')).click();
+        await wait('.app-household-edit');
         if(label.textContent!=='Saved to Sheet')throw Error('Confirmed household save did not clear the warning');
+        select('Priya Natarajan');
+        const create=await wait('.app-household-edit'),firstId=crypto.randomUUID(),random=crypto.randomUUID;
+        crypto.randomUUID=()=>firstId;create.click();crypto.randomUUID=random;
+        let releasePreflight,releaseSave,created;
+        window.fetch=(url,options)=>{
+          if(url==='/v1/households/check'&&options?.method==='GET')return new Promise(resolve=>{
+            releasePreflight=()=>resolve(originalFetch.call(window,url,options));});
+          if(url==='/v1/households/commit')return new Promise(resolve=>{
+            created=JSON.parse(options.body);releaseSave=()=>resolve(originalFetch.call(window,url,options));});
+          return originalFetch.call(window,url,options);
+        };
+        input.value='New household';form.requestSubmit();
+        await until(()=>releasePreflight,'the first form preflight');
+        select('Tomas Lindqvist');(await wait('.app-household-edit')).click();
+        releasePreflight();
+        await until(()=>releaseSave,'the first form commit');
+        if(created.creationId!==firstId||created.edit.householdId!==null||created.edit.members.join()!=='c-priya')
+          throw Error('The pending create used a different form identity or draft');
+        select('Priya Natarajan');(await wait('.app-household-edit')).click();
+        input.value='A newer draft';
+        window.fetch=originalFetch;releaseSave();
+        await until(()=>!form.querySelector('[type=submit]').disabled,'settled first form');
+        if(form.hidden||input.value!=='A newer draft'||$('.app-household-status').textContent)
+          throw Error('An old save response changed the newer form for the same person');
+        select('Maya Rivera');(await wait('.app-household-edit')).click();
         input.closest('.app-household-form').scrollIntoView({block:'nearest'});`)
     ]), output);
   } finally {
