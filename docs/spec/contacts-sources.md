@@ -127,23 +127,22 @@ month first, it runs `gmail search_threads --query "after:YYYY/MM/DD
 before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
 adds subjects/snippets), following cursors; each page's threads get `gmail
 get_thread --messageFormat METADATA_ONLY` (never `PLAIN_TEXT`) before the next
-search, and reruns first read threads already found, newest first, once each.
-Runs report threads found/read/left and minimum further runs.
+search. Reruns read known unexpanded threads first, newest first, and report
+threads found/read/left and minimum further runs.
 
-Responses with subject, snippet or body stop the run unsaved; others save
-verbatim. `gmail-gwscli-metadata.json` records account, window, cursors, threads
-and response digests. Failed searches retry twice, then older
-months continue; two consecutive failed months stop it. The call/time budget
-spans reruns in one folder. `--seed-from` starts a separately approved run in
-an empty sibling folder from a stopped run's ledger with the same account and
-window. It verifies earlier search and thread responses and saves only new discoveries and
-expansion changes, linking earlier ledgers by digest without copying responses.
-Keep all folders unchanged; merges reject missing or changed predecessors.
-A partial run (exit 2) lists complete/partial/missing months.
-Unreadable threads remain gaps. After two failed attempts, a continuation tries
-them after other discovered threads and pending searches so they cannot stall progress.
-A full page without a cursor is capped; `omittedContent` counts can't be
-retried, never through MBOX, Muse, a broader API or another account.
+Subjects, snippets or bodies stop the run unsaved; other responses save verbatim.
+`gmail-gwscli-metadata.json` records account, window, cursors, threads and digests.
+Retry failed searches twice before older months; stop after two consecutive failed
+months. Reruns share their folder's call/time budget.
+
+With separate approval, `--seed-from` continues a stopped run in an empty sibling
+folder for the same account/window. Keep earlier folders unchanged: continuations
+verify saved search/thread responses, link ledgers by digest and save only new
+discoveries and expansion changes. Merges reject missing or changed predecessors.
+Exit 2 lists complete/partial/missing months. Unreadable threads remain gaps;
+after two failures, continuations retry them after other discoveries and pending
+searches. A cursorless full page is capped; never retry `omittedContent`, including
+via MBOX, Muse, broader APIs or other accounts.
 
 Pass those files, or their parent folder, as repeatable `--gmail`: digests are
 verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
