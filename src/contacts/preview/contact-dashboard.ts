@@ -248,7 +248,8 @@ ${observations ? `<p>${linkedTexts ?
 ${linkedGroups ? 'Observed group members link only by exact number or your review, as current members without direct activity.' : ''}</p>` : ''}`,
     body: `<div class="page-title"><h1>People</h1></div>
 ${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
-    triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor })}
+    triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
+    addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
 <details><summary>${suggestions.length} shared-address candidates</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} separate contacts share this address. They haven't been merged.</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
@@ -340,7 +341,7 @@ function renderTriagePage(options: TriageOptions): string {
   const panel = friendshipTagPanel({ snapshot, catalogue, proposals,
     activity: options.triageActivityByContact ?? triageActivity(snapshot, graph, observations, options.gmail ?? null),
     groups: triageGroups(snapshot, graph, catalogue?.tags ?? []),
-    business });
+    business, addressNames: graph.addressNames });
   const sources = options.sources ?? dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const transfer = snapshot.dataClass === 'synthetic' ? decisionTransferPanel(snapshot.sheet.spreadsheetId, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet.selectedTab }) : '';

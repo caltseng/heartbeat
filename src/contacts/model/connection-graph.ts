@@ -10,6 +10,7 @@ import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, review
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, nameParts, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
+import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 
 // Shared by the offline browser and synthetic tests; never upgrades a calendar day to a timestamp.
@@ -81,10 +82,11 @@ function createConnectionContext(options: ConnectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string }[] = [];
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string) =>
-    entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}) });
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string) =>
+    entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}),
+      ...(gmailName ? { gmailName } : {}) });
   const parent = new Map<string, string>();
   const businessKeys = new Map<string, string>();
   const businessAnchors = new Set<string>();
@@ -115,6 +117,7 @@ function createConnectionContext(options: ConnectionOptions) {
     textProjection: { dated: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
     linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
+    addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
     namedGroupChats: new Set<string>(),
@@ -449,14 +452,18 @@ function collectGmailEntries(context: ConnectionContext) {
       if (!name) continue;
       for (const address of contact.addresses) {
         const key = address.type === 'email' ? contactAddressKey(address.value) : null;
-        if (key) named.set(key, (named.get(key) ?? new Map()).set(name, label));
+        // A saved name that is the address or its bare local part (as exports fill it in) does not name it.
+        if (key && !label.includes('@') && label !== address.value.trim().split('@')[0])
+          named.set(key, (named.get(key) ?? new Map()).set(name, label));
       }
     }
     const contactOf = (address: string) => {
       if (context.mailboxReviewRefs.has(memberRef({ source: 'gmail', address }))) return null;
       if (providerContacts) {
         const exact = contactFor('email', address);
-        return comparableName(exact?.displayName) ? [comparableName(exact.displayName), exact.displayName] : null;
+        const label = exact?.displayName?.trim();
+        return comparableName(label) && !label.includes('@') && label !== address.split('@')[0] ?
+          [comparableName(exact.displayName), exact.displayName] : null;
       }
       const names = named.get(contactAddressKey(address) ?? '');
       return names?.size === 1 ? [...names][0] : null;
@@ -468,11 +475,14 @@ function collectGmailEntries(context: ConnectionContext) {
       .filter(address => ownMailboxes?.has(mailboxKey(address)) ||
         selfLinks?.ownerName !== undefined && contactOf(address)?.[0] === selfLinks.ownerName);
     const people = gmailPeople(gmail, [...selfLinks?.ownerAddresses ?? [], ...ownContact]);
+    // Addresses no saved contact names take their Google name: Contacts, the latest header display name, then Other contacts.
+    const googleNames = gmailAddressNames(gmail, gmailNames);
+    context.addressNames = new Map([...googleNames].map(([address, found]) => [address, found.name]));
     for (const address of people.correspondents) {
       // Conflicting Contacts names are still Contacts evidence, not permission to choose a Gmail name.
       if (named.has(contactAddressKey(address))) continue;
-      const names = gmailNames?.names.get(emailKey(address));
-      if (names?.size === 1) headerNames.set(address, [...names.values()][0]);
+      const found = googleNames.get(emailKey(address));
+      if (found) headerNames.set(address, found.name);
     }
     const asOf = gmail.coverage.end === null ? null : dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
@@ -486,9 +496,9 @@ function collectGmailEntries(context: ConnectionContext) {
       context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
-        const contact = contactOf(address)?.[1];
-        add(`gmail|${address}`, contact ?? address, 'gmail', chat, contact ? 'contact' : 'address', null,
-          { source: 'gmail', address }, address, contact);
+        const contact = contactOf(address)?.[1], google = contact ? undefined : headerNames.get(address);
+        add(`gmail|${address}`, contact ?? google ?? address, 'gmail', chat, contact ? 'contact' : 'address', null,
+          { source: 'gmail', address }, address, contact, google);
       }
     });
     // A unique Sheet address can identify a contact even when the contact has no display name.
@@ -685,7 +695,8 @@ function joinExplicitNames(context: ConnectionContext, exactIdentitiesOnly?: boo
       facts.set(root, fact);
     }
     // A Gmail entry's own name is the contact name its address is saved under, if any; chat entries use their chat name.
-    const nameOf = (entry: typeof entries[number]) => entry.platform === 'gmail' ? comparableName(entry.contactName) : comparableName(entry.name);
+    const nameOf = (entry: typeof entries[number]) => entry.platform === 'gmail' ?
+      comparableName(entry.contactName ?? entry.gmailName) : comparableName(entry.name);
     const groups = new Map<string, typeof entries>();
     for (const entry of entries) {
       // Sheet identities may be joined by reviewed source keys, never by a display-name rule.
@@ -837,8 +848,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const gmail = entry.platform === 'gmail', messages = entry.platform === 'messages';
     const textPhones = context.textNamePhones.get(entry.key);
     const fallback = entry.contactName ?? (textPhones ? entry.label : gmail || messages ? null : entry.name);
-    const headerEvidence = gmail ? gmailLabels.get(mailboxKey(entry.name)) : null;
-    const header = headerEvidence?.size === 1 ? headerEvidence.values().next().value : null;
+    const headerEvidence = gmail && !entry.gmailName ? gmailLabels.get(mailboxKey(entry.name)) : null;
+    // A resolved Google name (Contacts, else the latest human header name) is the address's one name.
+    const header = entry.gmailName ?? (headerEvidence?.size === 1 ? headerEvidence.values().next().value : null);
     addName(root, fact, fallback ?? header);
     addName(root, fact, personOf.get(root));
     if (headerEvidence?.size > 1 || header && fallback && comparableName(header) !== comparableName(fallback)) fact.blocked = true;
@@ -957,7 +969,7 @@ function buildConnectionNodes(context: ConnectionContext) {
     if (entry.profile === 'reported') node.reported.add(entry.key);
     if (entry.platform === 'gmail') node.mail.add(entry.name);
     if (entry.platform !== 'gmail' || entry.contactName) node.named = true;
-    const naming = displayNaming(person ?? entry.contactName ?? entry.name);
+    const naming = displayNaming(person ?? entry.contactName ?? entry.gmailName ?? entry.name);
     const priority = { unknown: 0, 'raw-address': 1, named: 2 };
     if (node.naming === undefined || priority[naming] > priority[node.naming]) {
       node.naming = naming;
@@ -1124,7 +1136,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     if (names.some(name => personNames.has(name))) return 'person';
     if (names.some(name => businessNames.has(name))) return 'rule';
     if (names[0] && contactBusiness.has(names[0])) return 'name-guess';
-    return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'guess' : null;
+    return !named && mail.size > 0 && [...mail].every(automatedAddress) ? 'automated' : null;
   };
   const appliedNames = new Set<string>();
   const chatsById = new Map(chats.map(chat => [chat.id, chat]));
@@ -1148,7 +1160,9 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     }
     const ring = last === null ? RINGS.at(-1) : RINGS.find(r => last.age <= r.maxAge);
     const age = last?.age;
-    return { ...node, ...(headerName === undefined ? {} : { label: headerName, initials: initials(headerName),
+    const nameMissing = headerName === undefined && node.naming !== 'named' && emailKey(node.label) !== null;
+    return { ...node, ...(nameMissing ? { nameMissing: true as const } : {}),
+      ...(headerName === undefined ? {} : { label: headerName, initials: initials(headerName),
       naming: displayNaming(headerName), editLabel: address,
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
@@ -1178,7 +1192,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
         profile === 'reported' && node.platforms.includes('groupme') ? 'Matched across GroupMe chats by saved user ID, not name.' :
         profile ? `Muse-reported profile ID; unverified.${node.photoSource === 'facebook' ? ' Photo attached by exact profile ID match.' : ''}` :
           'No profile ID; not joined with any other entry.') +
-        (headerName === undefined ? '' : ` Display name came from saved Gmail headers for ${address}.`) +
+        (headerName === undefined ? '' : ` Name came from Google (Gmail headers or your Google contacts) for ${address}.`) +
         (googleAttached.has(node.id) ? ' Google photo attached by unique exact connection email/phone evidence, not by name or image.' : ''),
       ...(reportedOn.length ? { reportedOn } : {}), ...(hiddenNames.has(comparableName(node.label)) ? { hidden: true } : {}),
       ...(business === 'person' ? { personRule: true as const } : business ? { business } : {}) };
@@ -1220,7 +1234,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
-    contactPhotos: context.contactPhotos, photoCoverage,
+    contactPhotos: context.contactPhotos, photoCoverage, addressNames: context.addressNames,
     nameMatches: context.nameMatches,
     textThreadChats: context.textThreadChats, gmailDirect: context.gmailDirect, latestSnapshotDays: context.latestSnapshotDays,
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
