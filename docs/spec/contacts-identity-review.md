@@ -287,8 +287,8 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
 ### Sheet helper
 
 `npm run contacts:triage-sync -- --config "<private triage-sync.json>"` binds
-`127.0.0.1:47613`, serves the published pages beside `triageFile` read-only by
-exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
+`127.0.0.1:47613`, serves the published pages and photos beside `triageFile`
+read-only by exact name and prints `http://127.0.0.1:47613/triage.html#heartbeat-sync=<key>`;
 open that, as app panels block cross-origin loopback. Other origins need
 `Origin: null` or exact `allowedOrigins`; all calls need the key. Carry drafts
 over with **Prepare Sheet changes**, then **Load saved Sheet changes**.

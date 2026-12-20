@@ -495,14 +495,18 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (req.headers.host !== `127.0.0.1:${port}` || site !== undefined && site !== 'none' && site !== 'same-origin') {
       plain(403); return;
     }
-    const name = pathname.slice(1);
-    if (!TRIAGE_SYNC_PAGES.includes(name)) { plain(404); return; }
+    // Pages by exact name; linked photos only as `photos/<plain name>.png|.jpg|.webp`, the names the publish step writes.
+    const photo = /^\/photos\/([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.(png|jpg|webp))$/.exec(pathname);
+    const name = photo ? `photos/${photo[1]}` : pathname.slice(1);
+    if (!photo && !TRIAGE_SYNC_PAGES.includes(name)) { plain(404); return; }
     let bytes: Buffer;
     try {
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
         'Published page unavailable.');
     } catch { plain(404); return; }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-length': bytes.length, 'cache-control': 'no-store',
+    const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
+      'text/html; charset=utf-8';
+    res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, 'cache-control': 'no-store',
       'x-content-type-options': 'nosniff', 'x-frame-options': 'SAMEORIGIN', 'content-security-policy': "frame-ancestors 'self'",
       'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin' });
     res.end(req.method === 'HEAD' ? undefined : bytes);

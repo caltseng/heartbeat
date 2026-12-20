@@ -454,6 +454,9 @@ function rawRequest(port: number, method: string, urlPath: string, headers: Reco
 function publishFolder(t: { after: (cleanup: () => void) => void }) {
   const folder = fs.realpathSync.native(tempFolder(t, 'heartbeat-triage-publish-synthetic-'));
   for (const page of TRIAGE_SYNC_PAGES) fs.writeFileSync(path.join(folder, page), `<!doctype html><title>${page}</title>`);
+  fs.mkdirSync(path.join(folder, 'photos'));
+  fs.writeFileSync(path.join(folder, 'photos', 'profile-photo-synthetic.png'), 'synthetic-png');
+  fs.writeFileSync(path.join(folder, 'photos', 'notes.svg'), 'synthetic-svg');
   fs.writeFileSync(path.join(folder, 'people.json'), '{"synthetic":true}');
   fs.writeFileSync(path.join(path.dirname(folder), 'outside-synthetic.html'), 'outside');
   t.after(() => fs.rmSync(path.join(path.dirname(folder), 'outside-synthetic.html'), { force: true }));
@@ -474,11 +477,14 @@ test('the helper serves only the allowlisted published pages, read-only, on its 
     assert.equal(served.headers['content-security-policy'], "frame-ancestors 'self'");
     assert.equal(served.headers['access-control-allow-origin'], undefined, 'pages are never readable cross-origin');
   }
+  const photo = await rawRequest(port, 'GET', '/photos/profile-photo-synthetic.png', { 'sec-fetch-site': 'same-origin' });
+  assert.deepEqual([photo.status, photo.headers['content-type'], photo.body], [200, 'image/png', 'synthetic-png']);
   const head = await rawRequest(port, 'HEAD', '/triage.html', { 'sec-fetch-site': 'same-origin' });
   assert.deepEqual([head.status, head.body], [200, '']);
   for (const denied of ['/', '/people.json', '/triage-sync.json', '/../outside-synthetic.html', '/%2e%2e/outside-synthetic.html',
     '/..%2Foutside-synthetic.html', '/.%2Ftriage.html', '/TRIAGE.HTML', '/triage.html/', '//triage.html', '/sub/triage.html',
-    '/link-people.html']) {
+    '/photos/', '/photos/notes.svg', '/photos/missing.png', '/photos/../triage.html', '/photos/sub/x.png', '/photos/.png',
+    '/photos/%2e%2e.png', '/photos/profile-photo-synthetic.PNG']) {
     const response = await rawRequest(port, 'GET', denied, {});
     assert.equal(response.status, 404, denied);
     assert.ok(!response.body.includes('synthetic') && !response.body.includes('outside'), denied);
@@ -517,7 +523,7 @@ test('triage opened from the helper link connects same-origin and imports drafts
   const snapshot = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: rows() }] }));
   fs.writeFileSync(path.join(folder, 'triage.html'),
-    renderTriagePage({ snapshot: projectPreviewSheet(snapshot, 'synthetic', NOW), observations: null }));
+    renderTriagePage({ snapshot: projectPreviewSheet(snapshot, 'synthetic', NOW), observations: null, linkPeopleCount: 1 }));
   // The browser harness blocks this process, so the helper (report-only, with an offline fake gwscli) runs in a child.
   const script = `const { createTriageSync } = require(${JSON.stringify(path.join(__dirname, 'triage-sync.ts'))});
 const helper = createTriageSync({ sheetBytes: Buffer.from(${JSON.stringify(snapshot.toString())}), spreadsheetId: ${JSON.stringify(ID)},
@@ -548,9 +554,12 @@ checks.keyRemovedFromAddress=!win.location.hash.includes('heartbeat-sync');
 win.heartbeatLoadFriendshipTagChanges(${JSON.stringify(JSON.stringify(draft))});
 checks.imported=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&
 (changes=>changes.length===1&&changes[0].contactId==='contact-a'&&changes[0].after.join()==='Work')(win.heartbeatFriendshipTagChanges().changes);
-checks.linksStayOnOrigin=[...doc.querySelectorAll('a[href]')].filter(a=>!a.getAttribute('href').startsWith('#'))
-.every(a=>new URL(a.href).origin===location.origin||a.href.startsWith('https://'));
-finishBrowserCheck(checks);});}};
+const links=[...doc.querySelectorAll('a[href]')].filter(a=>!a.getAttribute('href').startsWith('#'));
+checks.linksStayOnOrigin=links.every(a=>new URL(a.href).origin===location.origin||a.href.startsWith('https://'));
+const local=[...new Set(links.filter(a=>new URL(a.href).origin===location.origin).map(a=>a.href.split('#')[0]))];
+checks.linkPeopleLinked=local.some(href=>href.endsWith('/link-people.html'));
+Promise.all(local.map(href=>fetch(href).then(response=>response.ok))).then(ok=>{checks.linksServed=ok.every(Boolean);
+finishBrowserCheck(checks);});});}};
 frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
 });
