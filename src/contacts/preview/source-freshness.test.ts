@@ -120,11 +120,12 @@ test('every import card has actionable steps and one honest status and date', ()
 test('the graph is the Connections hero; capture counts, sources and people live on their own pages', () => {
   const pages = workspace();
   const dashboard = pages.dashboard;
-  const order = ['<header>', '<main', '<h1>Connections</h1>', 'class="panel graph-panel"', 'class="panel about-data"', 'class="source-summary"', '</main>']
+  const order = ['<header>', '<main', '<h1 id="graph-heading">Your connections</h1>', 'Last updated', 'class="panel graph-panel"', 'class="panel about-data"', '</main>']
     .map(mark => dashboard.indexOf(mark));
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
-  assert.match(dashboard, /<div class="page-title"><h1>Connections<\/h1><\/div>/);
-  assert.match(dashboard, /<details class="panel about-data"><summary>About this data<\/summary>[^]*Reading the chart/);
+  assert.match(dashboard, /class="page-title connections-heading"/);
+  assert.doesNotMatch(dashboard, /class="source-summary"/);
+  assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
   }
@@ -132,10 +133,11 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.equal([...html.match(/<nav class="site-nav"[^]*?<\/nav>/)[0].matchAll(/aria-current="page"/g)].length, 1, name);
     assert.match(html, /<a href="dashboard.html"[^>]*>Connections<\/a>[^]*<a href="people.html"[^>]*>People<\/a>[^]*<a href="activity.html"[^>]*>Activity<\/a>[^]*<a href="sources.html"[^>]*>Data sources<\/a>/);
     assert.ok(!html.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<details class="panel about-data"><summary>About this data<\/summary>/g)?.length, 1, name);
-    assert.equal(html.match(/<p class="source-summary">/g)?.length, 1, name);
+    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length, 1, name);
+    assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
+    assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, name === 'sources' ? 0 : 1, name);
     if (name !== 'sources') assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
-    assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
+    if (name !== 'dashboard') assert.ok(html.indexOf('<h1>') < html.indexOf('class="source-summary"'), name);
   }
   assert.match(pages.sources, /<section class="panel" id="data-sources"><h2>Import by source<\/h2>/);
   assert.match(pages.sources, /id="source-text-messages"[^]*?Last updated: Unknown/);
@@ -201,9 +203,9 @@ if(phase===0){
 const panel=doc.querySelector('.graph-panel').getBoundingClientRect();
 checks.heroVisible=panel.top<win.innerHeight/2&&panel.height>400;
 checks.activeNav=doc.querySelector('.site-nav [aria-current="page"]').getAttribute('href')==='dashboard.html';
-const summary=doc.querySelector('.source-summary'),age=summary.querySelector('[data-age]');
-checks.deviceAge=age.textContent.endsWith(' ago')&&!age.textContent.includes('built');
-checks.mixedSaves=summary.textContent.includes('oldest dated save')&&summary.querySelector('a').getAttribute('href')==='sources.html';
+const heading=doc.querySelector('.connections-heading');
+checks.updated=heading.querySelector('time').textContent==='Nov 26, 2026'&&doc.querySelectorAll('main time').length===1;
+checks.sourceLink=heading.querySelector('a').getAttribute('href')==='sources.html'&&!doc.querySelector('.source-summary');
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const peer=model.nodes.find(node=>node.label==='raw-peer@example.invalid');
 const find=doc.getElementById('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
@@ -280,14 +282,13 @@ test('seven sources leave the Connections chart visible and all source details r
   const chart=doc.querySelector('.gn-map');
   const box=chart.getBoundingClientRect(),center=chart.querySelector('[data-network-node="you"] .gn-node-shape').getBoundingClientRect();
   const checks={viewport:innerWidth===${width}&&innerHeight===${height},documentFits:pageFits()};
-  const summary=doc.querySelector('.about-data > summary'),status=doc.querySelector('.source-summary');
+  const summary=doc.querySelector('.about-data > summary'),status=doc.querySelector('.connections-heading');
   checks.closed=!summary.parentElement.open;
   summary.focus({preventScroll:true});
   checks.focusable=doc.activeElement===summary;
   summary.click();
   checks.expanded=summary.parentElement.open&&pageFits();
-  checks.mixed=status.textContent.includes('Data from 7 sources')&&status.textContent.includes('oldest dated save')&&
-    status.querySelector('[data-age]').dataset.age==='2026-11-20T00:00:00.000Z';
+  checks.singleDate=status.querySelectorAll('time').length===1&&!doc.querySelector('.source-summary');
   summary.click();
   checks.reclosed=!summary.parentElement.open&&chart.getBoundingClientRect().top===box.top;
   return {checks,sourceLink:status.querySelector('a').href,panelTop:doc.querySelector('.graph-panel').getBoundingClientRect().top,

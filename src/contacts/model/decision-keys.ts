@@ -75,13 +75,65 @@ function applyChartListEdit<T>(current: T[], from: T[], to: T[]): T[] {
   return [...result.values()];
 }
 
+function combineRowsBySource(rows: string[][]): Map<string, string[][]> {
+  const groups = new Map<string, string[][]>();
+  for (const row of rows) {
+    const group = groups.get(row[0]);
+    if (group) group.push(row);
+    else groups.set(row[0], [row]);
+  }
+  return groups;
+}
+
+function applyCombineEdit(current: string[][], from: string[][], to: string[][]): string[][] {
+  if (JSON.stringify(current) === JSON.stringify(from)) return to;
+  const previous = combineRowsBySource(from);
+  const next = combineRowsBySource(to);
+  const live = combineRowsBySource(current);
+  const ordered = new Set<string>(), conflicted = new Set<string>();
+  for (const source of new Set([...previous.keys(), ...next.keys()])) {
+    const before = JSON.stringify(previous.get(source));
+    if (before === JSON.stringify(next.get(source))) continue;
+    (before === JSON.stringify(live.get(source)) ? ordered : conflicted).add(source);
+  }
+  const updated = applyChartListEdit(current.filter(row => conflicted.has(row[0])),
+    from.filter(row => conflicted.has(row[0])), to.filter(row => conflicted.has(row[0])));
+  const retained = new Set(updated.map(row => JSON.stringify(row)));
+  const untouched = current.filter(row => !ordered.has(row[0]) &&
+    (!conflicted.has(row[0]) || retained.delete(JSON.stringify(row))));
+  untouched.push(...updated.filter(row => retained.has(JSON.stringify(row))));
+  // Replay is order-sensitive across sources, so place restored rows against
+  // surviving rows instead of appending them behind concurrent changes.
+  const anchors = new Map<string, number[]>();
+  untouched.forEach((row, index) => {
+    const key = JSON.stringify(row);
+    const positions = anchors.get(key);
+    if (positions) positions.push(index);
+    else anchors.set(key, [index]);
+  });
+  const inserts = new Map<number, string[][]>();
+  let at = untouched.length;
+  for (let i = to.length - 1; i >= 0; i--) {
+    const row = to[i];
+    if (!ordered.has(row[0])) {
+      at = anchors.get(JSON.stringify(row))?.pop() ?? at;
+      continue;
+    }
+    const rows = inserts.get(at);
+    if (rows) rows.push(row);
+    else inserts.set(at, [row]);
+  }
+  return untouched.flatMap((row, index) => [...(inserts.get(index) ?? []).reverse(), row])
+    .concat((inserts.get(untouched.length) ?? []).reverse());
+}
+
 export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: ChartChoices): ChartChoices {
   return {
     hide: applyChartListEdit(base.hide, before.hide, after.hide),
     show: applyChartListEdit(base.show, before.show, after.show),
     business: applyChartListEdit(base.business, before.business, after.business),
     person: applyChartListEdit(base.person, before.person, after.person),
-    combine: applyChartListEdit(base.combine, before.combine, after.combine),
+    combine: applyCombineEdit(base.combine, before.combine, after.combine),
     lines: {
       direct: before.lines.direct === after.lines.direct ? base.lines.direct : after.lines.direct,
       text: before.lines.text === after.lines.text ? base.lines.text : after.lines.text,
@@ -91,6 +143,8 @@ export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: 
 }
 
 export const CHART_EDIT_SOURCE = `const applyChartListEdit=${applyChartListEdit.toString()};
+const combineRowsBySource=${combineRowsBySource.toString()};
+const applyCombineEdit=${applyCombineEdit.toString()};
 const applyChartEdit=${applyChartEdit.toString()};`;
 
 export interface DecisionAcknowledgements {

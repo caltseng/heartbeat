@@ -716,9 +716,8 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
   assert.match(messagesCard, new RegExp(`Last updated <time datetime="${times[1]}">`));
   assert.doesNotMatch(messagesCard.split('<details>')[0], /Saved batch/);
   assert.match(messagesCard, /<li>Saved batch 1: [^<]+\(<span data-age=[^]*<li>Saved batch 2: /, 'each batch keeps its own retrieval time');
-  const summary = fs.readFileSync(result.file, 'utf8').match(/<p class="source-summary">[^]*?<\/p>/)[0];
-  assert.match(summary, new RegExp(`oldest dated save <span data-age="${times[0]}">`));
-  assert.ok(!summary.includes(times[1]), 'individual saves stay on Data sources');
+  assert.doesNotMatch(fs.readFileSync(result.file, 'utf8'), /class="source-summary"|<span data-age=/,
+    'retrieval dates stay on Data sources rather than the chart');
   const tooMany = path.join(folder, 'too-many'); fs.mkdirSync(tooMany);
   assert.throws(() => importContactCSV({ input, output: tooMany, observationsFile: Array(51).fill(files[0]) }), /between one and 50/);
   assert.deepEqual(fs.readdirSync(tooMany), []);
@@ -1356,9 +1355,11 @@ test('dashboard and import report retain every source pull separately from as-of
     for (const file of report.pageFiles) {
       const page = fs.readFileSync(path.join(preview, file), 'utf8');
       const summary = page.match(/<p class="source-summary">[^]*?<\/p>/g);
-      assert.equal(summary?.length, 1, file);
-      assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
-      assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Data sources<\/a>/);
+      assert.equal(summary?.length ?? 0, file === 'dashboard.html' ? 0 : 1, file);
+      if (summary) {
+        assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
+        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Data sources<\/a>/);
+      }
       assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length, 1, file);
     }
     return report;
