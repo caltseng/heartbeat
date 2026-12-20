@@ -2701,7 +2701,7 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   const { contacts } = snapshot, [{ sourceKey }] = contacts;
   const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
     completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: '2026-11-24T12:00:00Z', direction: 'sent' as const,
-    from: 'owner@example.invalid', to: [address], cc: [] }] };
+    from: 'owner@example.invalid', to: [address], cc: [] as string[] }] };
   const build = (file: string, peopleLinks?: PeopleLinks, directory: SavedContact[] = contacts, exactIdentitiesOnly = false) => connectionModel({
     observations: null, muse, contacts: directory, gmail, timeZone: 'UTC', selfLinks: readSelfLinks(file, 'synthetic'),
     peopleLinks, collectLinkEvidence: true, exactIdentitiesOnly
