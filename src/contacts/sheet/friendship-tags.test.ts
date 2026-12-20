@@ -3016,21 +3016,23 @@ frame.onload=async()=>{
    checks.groupFromQuick=dialog.open&&!$('friendship-tags').hidden&&doc.activeElement===$('tag-group-find');
    $('tag-group-cancel').click();await settle();
    // Start from another Tag hash so Tag group can't rely on matching the group route.
-   await go('#friendship-tags');
+   if(win.location.hash!=='#friendship-tags')await go('#friendship-tags');
    const sheet=$('app-mobile-details'),groupDetails=[...circle().querySelectorAll('button')].find(b=>b.textContent==='Group details');
    groupDetails.click();
    const tagGroup=[...sheet.querySelectorAll('a')].find(a=>a.textContent==='Tag group');
    // Match keyboard activation: a scripted click doesn't focus its opener.
    tagGroup.focus();
    tagGroup.click();
+   checks.groupOpensInPlace=dialog.open&&$('tag-group-title').textContent==='Fixture Circle';
    const escape=new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
    doc.activeElement.dispatchEvent(escape);
    checks.groupEscapeNotIntercepted=sheet.open&&!sheet.matches(':modal')&&dialog.matches(':modal')&&!escape.defaultPrevented;
-   const closed=new Promise(resolve=>dialog.addEventListener('close',resolve,{once:true}));
+   // Bound the wait so a missing close event fails the checks below instead of hanging the harness.
+   const closed=new Promise(resolve=>{dialog.addEventListener('close',resolve,{once:true});win.setTimeout(resolve,100);});
    $('tag-group-cancel').click();
    const focusedOnCancel=doc.activeElement===tagGroup;
    await closed;
-   checks.groupFocusReturns=focusedOnCancel&&doc.activeElement===tagGroup&&sheet.open;
+   checks.groupFocusReturns=focusedOnCancel&&!dialog.open&&doc.activeElement===tagGroup&&sheet.open;
    sheet.querySelector('[data-close]').click();
    $('tag-queue-all').click();
    const detailsButton='[data-selection-contact][aria-label="View details for Ada Fixture"]';
