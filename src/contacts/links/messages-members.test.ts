@@ -105,6 +105,8 @@ test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from 
   const [a, b] = ['g1@capture-1', 'g1@capture-2'].map(id => model.chats.find(chat => chat.id === model.textThreadChats.get(id)));
   assert.deepEqual([a.members.length, a.unlinkedMembers, b.members, b.membersKnown, b.unresolved], [2, 0, [], false, true],
     'the other run\'s identical opaque thread and participant stay unlinked');
+  assert.deepEqual(a.observedMemberNames, ['Cy old phone'], 'a reviewed roster slot shows only its saved contact');
+  assert.deepEqual(b.observedMemberNames, ['Cy old phone', 'Bo'], 'the independent capture keeps its observed roster labels');
   assert.equal(model.messagesGroupMembers.linkedByReview, 2);
   const muse = [{ source: 'messenger' as const, retrievedAt: runA, records: [{ chatType: 'direct', reportedChatId: 'm1',
     participants: [{ name: 'Cy Chat', id: null as string | null }], reportedLatestSentAt: null as string | null }] }];
@@ -372,7 +374,8 @@ test('reviewed Details-name bindings link only genuinely direct conversations; n
     { thread: 'd-cy', name: 'Cy Saved' }, { thread: 'd-pair', index: 1, name: 'Second Person' },
     { thread: 'd-self', name: 'Owner Details', isSelf: true }, { thread: 'd-bo', name: 'Bobby' }, { thread: 'g1', index: 1, name: 'Gee' }]));
   const plain = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', participantIdentities: evidence });
-  assert.deepEqual(plain.nodes.map(node => node.label), ['Bo Saved'], 'a Details name equal to a saved name is not matched');
+  assert.deepEqual(plain.nodes.filter(node => node.sheetContactKey).map(node => node.label), ['Bo Saved'],
+    'a Details name equal to a saved name is not matched');
   assert.deepEqual(plain.messagesDirectIdentities, { identities: 6, linkedByReview: 0 });
   const candidates = messagesMemberCandidates(snapshot, observations, evidence).candidates;
   assert.deepEqual(candidates.filter(row => row.conversation === 'direct').map(row => [row.threadUiId, row.member, row.exactNumberContactId]),

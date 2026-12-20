@@ -298,6 +298,8 @@ for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='chip';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
 item.append(button);members.append(item);}
+for(const label of gc.observedMemberNames??[]){const item=document.createElement('li');
+item.textContent=label+' · displayed name, not linked to a saved contact';members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
 item.textContent=gc.unlinkedMembers===null?'Other observed members are not linked to a saved contact; the number is unknown.':
 gc.unlinkedMembers+(gc.unlinkedMembers===1?' observed member is':' observed members are')+' not linked to a saved contact';members.append(item);}}
@@ -390,7 +392,7 @@ if(group){member=id;paint();}
 if(!wasDrawn||group)graph.revealSelection();return true;}
 olderNote.hidden=false;olderNote.textContent='This entry is not available with the current chart filters.';
 }
-function filter(){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
+function filter(navigate=false){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
 const term=search.value.trim().toLocaleLowerCase();let total=0,hid=0,firms=0,olderCount=0,olderShown=false;
 const focused=document.activeElement,wasInDetail=detail.contains(focused);
 const visible=[],rosters=new Map(),memberMatches=[],olderOptions=[];
@@ -420,7 +422,7 @@ if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 drawnIds=new Set(visible.map(n=>n.id));
 const next=projectNetwork(visible,bands,edits.lines,photos,{rosters,icons:selectedSources?icons.filter(i=>selectedSources.has(i.platform)):icons});
 const nextLayout=JSON.stringify(next.nodes.map(({id,role,bandId})=>[id,role,bandId]));
-const refit=graph&&layoutKey!==nextLayout;
+const refit=navigate&&graph&&layoutKey!==nextLayout;
 if(graph){const update=graph.update(next);
 if(!update.ok){
 message.textContent='The connections chart could not update. Change a filter to try again, or use People or Activity.';
@@ -431,7 +433,9 @@ else {
 graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
 if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
-if(!updated||id!==selection||!group||!member||!groupMembers(chats.get(group)).some(n=>n.id===member))member=null;
+if(updated&&id===selection&&group&&member&&!groupMembers(chats.get(group)).some(n=>n.id===member)){
+member=null;graph.clearSelection();return;}
+if(!updated||id!==selection||!group)member=null;
 selection=id;paint();},(groupId,id)=>{
 graph.select({kind:'node',id:groupId});member=id;paint();
 });
@@ -447,7 +451,7 @@ paintPortraits(rosters);
 if(refit)graph.fit();
 const matchedGroup=memberMatches.includes(selection)?selection:memberMatches[0];
 const memberSearch=matchedGroup?JSON.stringify([term,matchedGroup]):'';
-if(!focusId&&memberSearch&&memberSearch!==lastMemberSearch){
+if(navigate&&!focusId&&memberSearch&&memberSearch!==lastMemberSearch){
 // Reopen a pinned group with the matching members first.
 if(matchedGroup===selection)graph.clearSelection();
 graph.select({kind:'node',id:matchedGroup});
@@ -457,7 +461,7 @@ lastMemberSearch=memberSearch;
 layoutKey=nextLayout;
 if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
-(detail.hidden?search:replacement||name).focus();}
+(detail.hidden?search:replacement||name).focus({preventScroll:true});}
 document.getElementById('business-count').textContent=String(firms);
 document.getElementById('older-count').textContent=String(olderCount);
 olderNote.hidden=showOlder.checked||!olderShown;
@@ -472,8 +476,9 @@ const current=byId.get(node.id);
 if(current&&businessTag(current)===businessTag(node)&&bizNow(current)!==on){
 if(preferences.directoryChoice(businessTag(current),sourceBasis(current)).change(on))notifyIdentities();
 else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
-for(const c of [...checks,showBiz])c.addEventListener('change',filter);
-search.addEventListener('input',()=>{focusId=null;filter();});
+for(const c of checks)c.addEventListener('change',()=>filter(true));
+showBiz.addEventListener('change',()=>filter());
+search.addEventListener('input',()=>{focusId=null;filter(true);});
 document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);if(save()){filter();notifyIdentities();}});
@@ -513,7 +518,7 @@ try{
 replayCombines();filter();message.hidden=true;notifyIdentities();
 const followLink=()=>{let id=new URLSearchParams(location.hash.slice(1)).get('connection');
 if(id){while(absorbed.has(id))id=absorbed.get(id);
-const filtered=!!search.value.trim();search.value='';if(filtered)filter();
+const filtered=!!search.value.trim();search.value='';if(filtered)filter(true);
 if(focusConnection(id))name.focus();}};
 followLink();window.addEventListener('hashchange',followLink);
 document.addEventListener('click',event=>{
@@ -601,7 +606,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="chip" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
 <p>Rings use the latest activity recorded in each saved source. Dates can be missing. Solid lines are one-to-one chats, dashed lines are unlinked conversations, and dotted lines go to group chats. Group activity doesn't count as direct contact.</p>
-<p>Hover, focus or select a group to show up to 40 members and their links to the group. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
+<p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
     'This chart uses saved contact and conversation data. Activity has more detail.' :
