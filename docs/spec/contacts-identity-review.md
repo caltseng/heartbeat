@@ -209,8 +209,8 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   Status never affects identity or households and is omitted from other views,
   ordinary exports and synthetic transfers. Separate storage protects it from older tag editors.
 - **Business** is a local preference keyed by exact Sheet contact, shared with
-  Connections and reach-out. Done commits it. Businesses are excluded from both
-  Sheet columns; **Not a business** restores source-classified exclusions.
+  Connections and reach-out. Done commits it. [Businesses](contacts-preview.md#businesses)
+  are excluded from both Sheet columns; **Not a business** corrects classification.
 - Chips and 1–9 follow catalogue order, then other Sheet tags alphabetically
   ignoring case. New labels append in creation order across same-tab reloads.
   Selection, Undo and inheritance preserve chip order. C toggles Christian; B toggles Business.
