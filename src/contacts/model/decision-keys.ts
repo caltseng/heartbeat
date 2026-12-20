@@ -35,8 +35,8 @@ export function decisionJournalId(workbookId: string): string {
 
 export type DecisionTarget =
   ['person', string] | ['household', string, string[], string[]] |
-  ['draft' | 'skip' | 'reach-exclusion', string] | ['chart'];
-export type DecisionAction = 'snooze' | 'reached_out' | 'return' | 'undo' | 'draft' | 'skip' | 'chart' | 'exclude' | 'restore';
+  ['draft' | 'skip' | 'tag-review' | 'reach-exclusion', string] | ['chart'];
+export type DecisionAction = 'snooze' | 'reached_out' | 'return' | 'undo' | 'draft' | 'skip' | 'tag-review' | 'chart' | 'exclude' | 'restore';
 
 export interface DecisionOperation {
   id: string;

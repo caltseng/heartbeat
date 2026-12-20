@@ -120,7 +120,7 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   const html = fs.readFileSync(path.join(preview, 'dashboard.html'), 'utf8');
   const page = (file: string) => fs.readFileSync(path.join(preview, file), 'utf8');
   assert.deepEqual(report.pageFiles, ['dashboard.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
-  assert.match(page('sources.html'), /Offline Sheet snapshot/);
+  assert.match(page('sources.html'), /id="source-google-sheets"[^]*?Last updated <time/);
   assert.doesNotMatch(page('people.html'), /Unknown \(blank link\)/);
   assert.match(page('people.html'), /class="contact-household">Household: Explicit fixture household/);
   assert.match(page('people.html'), /id="contact-source"[^]*id="contact-tag"/);
@@ -129,7 +129,7 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
     const content = page(file);
     assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
     assert.equal(content.match(/<details class="panel about-data"><summary>About this data<\/summary>/g)?.length, 1, file);
-    assert.ok(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`), file);
+    assert.equal(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`), file !== 'sources.html', file);
   }
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(graph.nodes.length, 2, 'distinct Sheet people retain their separate saved interactions');
