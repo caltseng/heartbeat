@@ -2004,8 +2004,8 @@ return [...document.querySelectorAll('#connection-finder-options [role=option] s
 })()` }, sessionId);
     const labels = options.value as string[];
     assert.equal(labels.length, 2);
-    assert.match(labels[0], /^Messenger · Oct 1(?:, 2026)?$/);
-    assert.match(labels[1], /^Messenger · Oct 2(?:, 2026)?$/);
+    assert.match(labels[0], /^Group chat · Messenger · Oct 1(?:, 2026)?$/);
+    assert.match(labels[1], /^Group chat · Messenger · Oct 2(?:, 2026)?$/);
   });
 });
 
