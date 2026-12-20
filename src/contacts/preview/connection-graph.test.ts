@@ -1598,7 +1598,9 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.equal(direct.photo, photoName);
   assert.equal(direct.chats.length, 2, 'exact profile ID joins the person across chats');
   assert.equal(ada.find(node => node.kind === 'group').photo, null, 'same name with another profile never gets the photo');
-  assert.equal(model.nodes.filter(node => node.label === 'Name Only').length, 2, 'ID-less participants stay chat-local');
+  const nameOnly = model.nodes.filter(node => node.label === 'Name Only');
+  assert.equal(nameOnly.length, 1);
+  assert.equal(nameOnly[0].chats.length, 2, 'an ID-less full name without conflicts joins across chats');
   assert.equal(model.linkedPhotos.length, 1);
   assert.deepEqual(direct.reportedOn, ['messenger'], 'the page refuses combining two reported profiles on one platform');
   assert.equal(model.nodes.find(node => node.label === 'Name Only').reportedOn, undefined);
@@ -2368,8 +2370,9 @@ test('self review hides only owner-approved same-name slots from the graph', t =
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
     retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic gap'], records: [
       record('g1', [{ name: 'Owner  FIXTURE', id: null }, { name: 'Ada Fixture', id: null }]),
-      record('g2', [{ name: 'Owner Fixture', id: null }, { name: 'Bo Fixture', id: null }]),
-      record('g3', [{ name: 'Owner Fixture', id: null }, { name: 'Owner Fixture', id: 'https://www.facebook.com/owner.other' }])] }));
+      record('g2', [{ name: 'Owner Fixture', id: null }, { name: 'Bo Fixture', id: null },
+        { name: 'Owner Fixture', id: 'https://www.facebook.com/owner.other' }]),
+      record('g3', [{ name: 'Owner Fixture', id: null }])] }));
   assert.deepEqual(selfLinkCandidates(museFile, 'owner fixture', review), { candidates: 3, withoutChatId: 0 });
   assert.ok(!fs.readFileSync(path.join(review, 'review.html'), 'utf8').includes('<script'));
   const candidates = path.join(review, 'self-link-candidates.json'), self = path.join(folder, 'self.json');
@@ -2381,7 +2384,7 @@ test('self review hides only owner-approved same-name slots from the graph', t =
     selfLinks: readSelfLinks(self, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2], 'name-based hiding never claims the owner account is identified');
   assert.equal(model.nodes.filter(node => node.label.toLowerCase().replace(/\s+/g, ' ') === 'owner fixture').length, 2,
-    'an unapproved same-name slot and a different reported profile both stay');
+    'the two co-occurring same-name participants stay separate and visible');
   assert.equal(model.chats[0].members.length, 1);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
@@ -2492,7 +2495,8 @@ test('Gmail shows only addresses you wrote to, and approved people join entries 
   assert.equal(newsletter.kind, 'shared-email', 'mail that also went to a hidden address is never one-to-one');
   assert.deepEqual(unjoined.chats.filter(c => c.platform === 'gmail' && c.kind === 'one-to-one').map(c => c.latest),
     ['2026-11-24T12:00:00.000Z'], 'one-to-one keeps the latest message with only them');
-  assert.equal(unjoined.nodes.filter(n => /ada/i.test(n.label)).length, 3, 'without approval nothing joins by name or address');
+  assert.equal(unjoined.nodes.filter(n => /ada/i.test(n.label)).length, 2,
+    'the two Messenger slots join, but the unlabeled Gmail address stays separate until approval');
   const model = connectionModel({ observations: null, muse: [muse], photos: null, timeZone: 'UTC', photoLinks: null,
     selfLinks: self, gmail, peopleLinks: readPeopleLinks(links, 'private') });
   const ada = model.nodes.filter(n => /ada/i.test(n.label));
@@ -2762,11 +2766,12 @@ test('a confirmed person never carries two different photos', () => {
   assert.deepEqual(connectionModel({ observations: null, muse: [viaPhoto], photos: two, timeZone: 'UTC',
     photoLinks: photoLink, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
     'a first-name match cannot bridge distinct photo pairings through a shared profile');
-  const viaLink = chain([['d1', 'Ada', null], ['d2', 'Ada', '33333'], ['d3', 'Ada L', null], ['d4', 'Ada L', '44444']]);
+  const viaLink = chain([['d1', 'Ada', null], ['d2', 'Ada', '33333'], ['d3', 'Ada L', null],
+    ['d4', 'Ada L', 'https://www.facebook.com/other.fixture']]);
   const shared = new Map([['messenger|d1|0', { name: 'Ada', key: 'user:pp.fixture' }], ['messenger|d3|0', { name: 'Ada L', key: 'user:pp.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaLink], photos: null, timeZone: 'UTC',
     photoLinks: shared, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
-    'a first-name match cannot bridge distinct reported profiles through a shared pairing');
+    'a full-name match cannot override a distinct username in a confirmed pairing');
 });
 
 test('dense Connections selection paints the header first and only fills the latest person', async t => {

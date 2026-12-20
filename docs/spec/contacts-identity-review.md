@@ -1,32 +1,29 @@
 # Heartbeat identity review: CONTACTS-022
 
-Local synthetic-only canonical identity overlay, operated through the
+Synthetic-only canonical overlays use the
 [`contacts-identity-review` skill](../../.agents/skills/contacts-identity-review/SKILL.md).
-It has no live acquisition, note editor,
-aggregation or graph renderer. [CONTACTS-027](contacts-curated-records.md) separately
-captures synthetic notes against these IDs.
+No live acquisition, aggregation, rendering or note editing.
+[CONTACTS-027](contacts-curated-records.md) captures notes against these IDs.
 
 ## Separate offline preview candidate review
 
 [Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
 never writes Sheet or canonical identities.
 
-Unique Sheet mailboxes bind. Gmail and Googlemail ignore case, local-part dots
-and plus suffixes. Other domains and stored values are unchanged. Contradicted
-approvals, including newly recognized owner aliases, stay unbound until reviewed.
-Refresh rechecks literal address transfers within shared mailboxes.
+Unique Sheet mailboxes bind. Gmail and Googlemail ignore case, dots and plus
+suffixes in the local part; other domains and stored values are unchanged.
+Refresh rechecks shared-mailbox transfers. Contradicted approvals, including
+owner aliases, stay unbound pending review.
 
-Full-name joins fold case, accents, punctuation and parenthetical qualifiers.
-Same-name entries without distinguishing IDs are one person on a platform,
-including across Muse and native copies. Safe platform matches can then join
-each other and a unique Sheet contact. Distinct platform IDs or usernames, two
-same-name participants in one chat, distinct Sheet contact IDs, conflicting
-addresses or households, and owner-marked separations can block a join. For an
-ID-less one-to-one Instagram export, a recognized username in the DM folder
-provides a private comparison key; the folder path is not retained.
-The private gate records surviving pairs, reasons, Sheet Reach out gaps
-(including Messages roster names), joins and nickname suggestions. Name-only
-links never attribute direct activity or affect Triage collections or Wrapped.
+Full-name joins fold case, accents, punctuation and parentheticals. ID-less
+same-name entries join within a platform (including Muse/native copies), then
+across platforms and to a unique Sheet contact. Distinct platform IDs or
+usernames, same-name participants in one chat, distinct Sheet IDs, conflicting
+addresses or households, and owner exceptions block joins. Instagram DM folder usernames
+provide hashed keys for ID-less direct chats; paths are discarded.
+The private gate records surviving pairs and reasons, Sheet Reach out gaps
+(including Messages rosters), joins and nickname suggestions. Name-only links
+never attribute direct activity or affect Triage or Wrapped.
 
 **Same person as** prefills search. Review inferred links individually.
 Unique nicknames, prefixes (3+ letters) and first names only suggest links.
@@ -34,27 +31,24 @@ Bulk accepts safe exact names and rechecks drafts.
 
 ## Request and workflow
 
-The source-registration workflow below applies until explicit Sheet adoption;
-then the [Sheet directory](#sheet-backed-canonical-directory) owns canonical people/contact details and household membership.
+After explicit adoption, the [Sheet directory](#sheet-backed-canonical-directory)
+owns canonical people, contact details and households.
 
 `npm run contacts:review -- --inspect <request.json>` is read-only.
 `npm run contacts:review -- --request <request.json>` commits one transaction.
 
-Request and operation shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts)
-runnable examples:
-[`identity-review.test.ts`](../../src/contacts/review/identity-review.test.ts).
-Mutations need the inspected `expectedRevision` (`0` for a new mapping), the
-exact snapshot `collectionDigest` and a nonempty `reason` citing explicit review,
-not an inferred match. Output inside this checkout must be under
-`.private/contacts/`. Empty `operations` registers new identities or reaffirms
-links for a new snapshot digest; repeated no-change transactions fail.
+Shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts).
+Examples: [`identity-review.test.ts`](../../src/contacts/review/identity-review.test.ts).
+Mutations need inspected `expectedRevision` (`0` for new), exact
+`collectionDigest` and a nonempty `reason` citing explicit review. Checkout
+output belongs under `.private/contacts/`. Empty `operations` registers new
+identities or reaffirms a new snapshot digest; no-change repeats fail.
 
-Unknown fields, raw payloads, message bodies and note fields fail.
-An existing complete or partial collection exposing CONTACTS-021's version-1
-`reconciliation` projection is required; missing input and malformed JSON fail
-rather than imply no people. Replay legacy synthetic snapshots through
-the current collector. Private requests, including inspection, fail closed with
-`private_collection_disabled` before reading any collection path. Apply the
+Unknown fields, payloads, bodies, notes, missing inputs and malformed JSON fail.
+Complete or partial collections must expose CONTACTS-021's version-1
+`reconciliation`; replay legacy synthetic snapshots through the current collector.
+Private requests fail with `private_collection_disabled` before reading
+collection paths, even on inspection. Apply the
 [shared operating rules](contacts-technical-spec.md#shared-operating-rules).
 
 Person IDs are

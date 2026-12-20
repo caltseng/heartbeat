@@ -945,7 +945,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       ids.add(id);
       fact.identities.set(namespace, ids);
     };
-    if (entry.profile === 'reported') {
+    if (entry.profile === 'reported' || entry.profile === 'confirmed') {
       // A username and a numeric ID on the same platform are not comparable.
       addIdentity(entry.key.slice(0, entry.key.indexOf(':')), entry.key);
     }
