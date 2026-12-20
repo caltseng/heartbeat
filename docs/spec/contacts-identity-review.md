@@ -230,9 +230,9 @@ and `person_id` in synthetic managed workbooks. Schemas: [`friendship-tags.ts`](
   changes for the helper or **Prepare Sheet changes**, a private handoff
   with commands. Writes require owner approval. Completion persists by Sheet,
   tab and contact ID across reload/rebuild; handoffs carry `completedContactIds`.
-  Import preserves local reopens. No Sheet writes for completion or Business.
-  Newer matching snapshots clear drafts; legacy status cannot confirm booleans.
-  Resolve changed baselines before handoff, which omits conflicts and orphans.
+  Import preserves reopens. Completion and Business write no cells.
+  Matching newer snapshots clear drafts; legacy status cannot confirm booleans.
+  Reload after edits elsewhere. Handoffs omit conflicts and orphans.
 - For a selected Sheet, `contacts:csv --friendship-tag-catalogue` or
   `contacts:refresh`'s `friendshipTagCatalogueFile` accepts private JSON (64 KiB limit):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.

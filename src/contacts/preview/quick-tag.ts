@@ -289,7 +289,7 @@ const businesses=businessIds(true),ids=roundDrafts(businesses),notice=$('quick-s
 if(!businesses){notice.textContent=statusMessage;return;}
 if(helperReady()){
 if(!ids.length){notice.textContent='There are no eligible drafts to save.';return;}
-const saved=ids.map(saveCard).every(Boolean);
+const saved=ids.map(id=>saveCard(id)).every(Boolean);
 notice.textContent=saved?'Approve the batch in the helper terminal when prompted. Check read-back below.':statusMessage;
 render();
 }else{download(true,new Set([...ids,...roundDone()]));notice.textContent=statusMessage;}});

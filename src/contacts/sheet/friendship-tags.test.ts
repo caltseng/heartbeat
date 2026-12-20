@@ -5,12 +5,14 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runBrowserChecks, cli, tempFolder } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
+import { resolvePeriod } from '../core/period.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB, MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH,
   friendshipTagKey, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
+import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
@@ -1744,6 +1746,98 @@ checks.undoRemovalPending=stored('contact-10').tags.join()==='Beta'&&button('Per
 win.Storage.prototype.removeItem=removeItem;button('Person 10','retry').click();
 checks.undoRemovalRetried=stored('contact-10')===null&&cardOf('Person 10')===undefined;
 finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
+`);
+});
+
+test('browser store triage preserves newer journal drafts and distinguishes legacy heads and tombstones', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-journal-synthetic-'), triage = path.join(folder, 'triage.html');
+  const workbookId = 'synthetic-journal-triage';
+  const pages = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: now, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: now }),
+    people: ['a', 'b', 'c'].map(id => ({ id, name: `Fixture ${id.toUpperCase()}`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], sources: [], direct: [],
+    catalogue: ['Alpha', 'Beta'].map((label, i) => ({ label, parents: [], location: { sheetId: 'tags', row: i + 2 } })),
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], priorTargets: 0, orphans: 0,
+      legacyHeads: [{ id: hash('legacy draft'), previous: null, target: ['draft', 'c'], action: 'draft',
+        value: '{"base":[],"tags":["Legacy"]}', on: null, zone: null }],
+      chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: true } } },
+    history: null, sourceDigest: hash('synthetic journal triage'), peopleTab: 'Fixture people'
+  });
+  fs.writeFileSync(triage, pages['triage.html']);
+  runChecks(path.join(folder, 'browser.html'), `
+const src=${JSON.stringify(pathToFileURL(triage).href)},stale=document.createElement('iframe'),fresh=document.createElement('iframe');
+const checks={};
+const $=(frame,id)=>frame.contentDocument.getElementById(id);
+const role=(frame,id,name)=>frame.contentDocument.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
+const chip=(frame,id,label)=>[...frame.contentDocument.querySelectorAll('[data-contact-id="'+id+'"] [data-role="tag"]')]
+  .find(button=>button.textContent===label);
+stale.onload=()=>{fresh.src=src;document.body.append(fresh);};
+fresh.onload=()=>{
+  const journal=fresh.contentWindow.heartbeatDecisions,head=id=>journal.get(['draft',id]);
+  const review=id=>journal.get(['tag-review',id]);
+  const value=JSON.stringify({base:[],tags:['Beta']});
+  journal.save(['draft','a'],'draft',value);
+  const newer=head('a');
+  journal.save(['draft','b'],'draft',value);
+  journal.save(['draft','b'],'draft',null);
+  const removed=head('b');
+  $(fresh,'tag-queue-all').click();
+  chip(fresh,'c','Alpha').click();
+  const first=head('c');
+  chip(fresh,'c','Beta').click();
+  const second=head('c');
+  checks.legacyThenJournal=first?.previous===null&&second?.previous===first?.id&&
+    JSON.parse(second.value).tags.join()==='Legacy,Alpha,Beta';
+  $(stale,'tag-batch-toggle').click();
+  role(stale,'a','select').click();
+  $(stale,'tag-batch-tags').querySelector('button').click();
+  $(stale,'tag-batch-business').value='true';
+  $(stale,'tag-batch-apply').click();
+  checks.staleBatch=head('a')?.id===newer?.id&&head('a')?.value===value&&review('a')===null&&
+    !role(stale,'a','business').checked&&$(stale,'tag-status').textContent.includes('changed in another page');
+  role(stale,'b','done').click();
+  checks.staleDone=!!role(stale,'b','done')&&review('b')===null&&removed?.value===null&&
+    $(stale,'tag-status').textContent.includes('changed in another page');
+  stale.onload=()=>{
+    role(stale,'b','done').click();
+    checks.currentTombstone=review('b')?.value==='done'&&head('b')?.id===removed?.id&&!role(stale,'b','done');
+    finishBrowserCheck(checks);
+  };
+  stale.contentWindow.location.reload();
+};
+stale.src=src;document.body.append(stale);
+`);
+});
+
+test('browser handoff leaves a failed second draft save visible and retryable', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'friendship-handoff-retry-synthetic-'), triage = path.join(folder, 'triage.html');
+  const value = sheet(['', '', '', '']);
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: ['Alpha'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+  const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),a='contact-a',b='contact-b';
+  const role=(id,name)=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
+  const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify([${JSON.stringify(value.spreadsheetId)},${JSON.stringify(value.selectedTab)},id]);
+  const stored=id=>JSON.parse(win.localStorage.getItem(key(id)));
+  for(const id of [a,b]){role(id,'tag').click();role(id,'done').click();}
+  const write=win.Storage.prototype.setItem;
+  win.Storage.prototype.setItem=function(k,v){if(k===key(b))throw new Error('quota');return write.call(this,k,v);};
+  win.HTMLAnchorElement.prototype.click=()=>{};
+  $('tag-download-private').click();
+  const warned=$('tag-status').textContent.includes('Some drafts could not be saved');
+  win.Storage.prototype.setItem=write;
+  $('tag-queue-done').click();
+  const retry=role(b,'retry'),unsaved=warned&&!!stored(a)?.exportedAt&&!stored(b)?.exportedAt&&
+    !!retry&&role(b,'pick').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
+  retry?.click();
+  finishBrowserCheck({unsaved,retried:!!stored(b)?.exportedAt&&!role(b,'retry')});
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);
 `);

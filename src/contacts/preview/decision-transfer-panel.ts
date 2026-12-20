@@ -25,6 +25,7 @@ const storedHeads=new Map((ack?.heads||[]).map(op=>[key(op.target),op])),legacyH
 const accepted=new Map((ack?.operations||[]).map(op=>[op.id,op]));
 ${CHART_EDIT_SOURCE}
 const same=(a,b)=>a&&b&&['id','previous','action','value','on','zone','legacyTab'].every(k=>a[k]===b[k])&&key(a.target)===key(b.target);
+const visibleHead=(target,heads)=>heads.get(key(target))||legacyHeads.get(key(target))||null;
 const previous=(target,heads)=>heads.get(key(target))?.id||
 (['person','household'].includes(target[0])?legacyHeads.get(key(target))?.id:null)||null;
 const maxBytes=${TRANSFER_BYTES},maxRows=${TRANSFER_ROWS},bytes=value=>new TextEncoder().encode(JSON.stringify(value)).length;
@@ -84,6 +85,20 @@ return 'Download requested; import and regenerate to save to Heartbeat.';
 'Browser decisions could not be exported; state was not cleared.';}}
 document.getElementById('decision-transfer-export')?.addEventListener('click',()=>{
 const message=exportDecisions();update();status.textContent+=' '+message;});
+function saveOperation(target,action,value,on,zone,expected,draft=false){
+try{const s=readStorage(),k=key(target);
+if(s.conflicts.has(k)||preview&&target[0]!=='reach-exclusion')return null;
+const parent=previous(target,s.next);
+// A legacy draft is visible but is not a parent in the operation journal.
+const revision=draft?(visibleHead(target,s.next)?.id??null):parent;
+if(expected!==undefined&&expected!==revision)return null;
+const op={id:crypto.randomUUID(),previous:parent,target,action,value,on,zone,...(preview?.tab&&status?{legacyTab:preview.tab}:{})};
+if(accepted.has(op.id)||localStorage.getItem(journal+op.id)!=null)return null;
+const x=envelope(s);
+x.operations.push(op);
+if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)return null;
+localStorage.setItem(journal+op.id,JSON.stringify(op));update();return op.id;
+}catch(e){update();return null;}}
 const bridge={
 exportDecisions,
 reachOutSaveState(){
@@ -93,7 +108,7 @@ try{const s=readStorage();
 return {saved,pending:s.pending.some(isReachOut)||unacknowledged(s.entries).some(([k])=>k.startsWith(reach)),readable:true};}
 catch(e){return {saved:false,pending:true,readable:false};}},
 get(target){let state;try{state=readStorage();}catch(e){update();}
-const head=(state?.next??storedHeads).get(key(target))||legacyHeads.get(key(target))||null;
+const head=visibleHead(target,state?.next??storedHeads);
 if(target[0]!=='chart')return head;
 let chart=ack.chart;
 for(const op of state?.applied??[])if(op.target[0]==='chart'){
@@ -101,18 +116,13 @@ const {before,after}=JSON.parse(op.value);chart=applyChartEdit(chart,before,afte
 return {...head,value:JSON.stringify(chart)};},
 all(requireReadable=false){let heads=storedHeads;try{heads=readStorage().next;}catch(e){update();if(requireReadable)throw e;}
 return [...new Map([...legacyHeads,...heads]).values()];},
+draftIsCurrent(id,expected){
+const s=readStorage(),target=['draft',id];
+return !s.conflicts.has(key(target))&&(visibleHead(target,s.next)?.id??null)===expected;},
+saveDraft(id,value,expected){
+return saveOperation(['draft',id],'draft',value,null,null,expected,true);},
 save(target,action,value,on=null,zone=null,expected){
-try{const s=readStorage(),k=key(target);
-if(s.conflicts.has(k)||preview&&target[0]!=='reach-exclusion')return false;
-const parent=previous(target,s.next);
-if(expected!==undefined&&expected!==parent)return false;
-const op={id:crypto.randomUUID(),previous:parent,target,action,value,on,zone,...(preview?.tab&&status?{legacyTab:preview.tab}:{})};
-if(accepted.has(op.id)||localStorage.getItem(journal+op.id)!=null)return false;
-const x=envelope(s);
-x.operations.push(op);
-if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)return false;
-localStorage.setItem(journal+op.id,JSON.stringify(op));update();return true;
-}catch(e){update();return false;}}};
+return saveOperation(target,action,value,on,zone,expected)!==null;}};
 if(ack)window.heartbeatDecisions=bridge;
 else if(preview)window.heartbeatReachExclusions=bridge;
 update();

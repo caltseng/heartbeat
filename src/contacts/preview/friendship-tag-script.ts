@@ -39,7 +39,7 @@ button.title=description;
 button.setAttribute('aria-description',description);}
 // Older triage pages can still edit tags without reading or replacing private status drafts.
 const keyOf=(prefix,id)=>prefix+JSON.stringify([data.spreadsheetId,data.selectedTab,id]);
-const storedDrafts=new Map();
+const storedDrafts=new Map(),draftRevisions=new Map();
 let state={drafts:Object.create(null),skipped:[]},current=null,unreadable=0,queue='uncategorized',page=0;
 // Edited contacts remain visible until the queue or search changes, without changing the underlying order.
 const unsaved=new Set(),undo=[],kept=new Set(),PAGE=10;
@@ -60,7 +60,9 @@ function status(message){statusMessage=message;statusLine.textContent=message+(c
 function idOf(key,prefix){if(!key||!key.startsWith(prefix))return null;try{const v=JSON.parse(key.slice(prefix.length));
 return Array.isArray(v)&&v.length===3&&v[0]===data.spreadsheetId&&v[1]===data.selectedTab&&typeof v[2]==='string'?v[2]:null;}catch(e){return null;}}
 function load(){const drafts=Object.create(null),statuses=new Map(),skipped=[];
-if(transfer){for(const op of transfer.all()){const [kind,id]=op.target;if(!op.value)continue;
+if(transfer){for(const op of transfer.all()){const [kind,id]=op.target;
+if(kind==='draft')draftRevisions.set(id,op.id);
+if(!op.value)continue;
 if(kind==='draft'){const d=JSON.parse(op.value);if(validTags(d.base)&&validTags(d.tags))drafts[id]={base:d.base,tags:d.tags};}
 if(kind==='tag-review'&&byId.has(id)&&reviewValues.includes(op.value))reviews.set(id,op.value);
 if(kind==='skip'&&byId.has(id))skipped.push(id);}
@@ -85,15 +87,19 @@ drafts[id]={base,tags:base,...d,faith:entry.faith,editedAt,exportedAt:typeof ent
 state={drafts,skipped};}
 const draftKeys=id=>data.faithReview?[keyOf(DRAFT,id),keyOf(FAITH,id)]:[keyOf(DRAFT,id)];
 const changedElsewhere=id=>draftKeys(id).some(key=>localStorage.getItem(key)!==(storedDrafts.get(key)??null));
+const draftRevision=id=>draftRevisions.get(id)??null;
 function currentDraft(id){
-try{if(transfer||!changedElsewhere(id))return true;
-status('A saved draft changed in another page. Reload triage before editing or downloading this draft.');}
+try{if(transfer?transfer.draftIsCurrent(id,draftRevision(id)):!changedElsewhere(id))return true;
+status('A saved draft changed in another page. Reload triage before continuing.');}
 catch{status('Browser storage could not be read. The draft was not saved.');}
 return false;}
 // Returns true only when stored; a draft this browser could not store stays visible as unsaved.
-function persistDraft(id,rollback=false){const d=state.drafts[id],writes=[];
+function persistDraft(id,{rollback=false}={}){const d=state.drafts[id],writes=[];
 if(!currentDraft(id)){if(!rollback)unsaved.add(id);return false;}
-try{if(transfer){if(!transfer.save(['draft',id],'draft',d?JSON.stringify(d):null))throw new Error('Draft not persisted');}
+try{if(transfer){
+const revision=transfer.saveDraft(id,d?JSON.stringify(d):null,draftRevision(id));
+if(revision===null)throw new Error('Draft not persisted');
+draftRevisions.set(id,revision);}
 else{
 const keys=draftKeys(id);
 const values=d?[
@@ -233,7 +239,7 @@ const matchesAfter=(p,d)=>(!tagChange(d)||data.column&&same(p.tags,d.tags))&&
 const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&!awaitingDone(id)&&matchesAfter(byId.get(id),d)&&
 isNewer(d)&&!verifying(id);}):[];
 for(const id of applied)delete state.drafts[id];
-if(applied.length&&applied.map(persistDraft).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
+if(applied.length&&applied.map(id=>persistDraft(id)).every(Boolean))status(applied.length+' saved draft(s) appear in this newer Sheet snapshot and were cleared as applied.');
 function rememberTag(tag){const key=tagKey(tag);
 if(tagChoices.has(key))return false;
 tagChoices.set(key,tag);return true;}
@@ -310,7 +316,7 @@ if(current!==null&&!matches(byId.get(current),businesses))current=null;}
 // Returns true only when the change is stored in this browser.
 function setTags(id,tags){const p=byId.get(id),d=state.drafts[id],base=d&&tagChange(d)?d.base:p.tags;
 if(done(id)){status('Reopen this contact before making changes.');return false;}
-if(!canEdit(id)||waitForReadback(id)||waitForUndo(id))return false;
+if(!canEdit(id)||waitForReadback(id)||waitForUndo(id)||!currentDraft(id))return false;
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
 // Inherited tags count toward the limit too, but an existing contact above it can still remove tags.
 const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
@@ -333,10 +339,7 @@ function canReplaceDraft(id,marker){
 if(!canEdit(id))return false;
 if(marker&&marker!==storedConflict(id)?.marker){status('Sheet review changed. Reload triage before resolving it.');return false;}
 if(!marker&&waitForReadback(id))return false;
-try{if(transfer||!changedElsewhere(id))return true;
-status('A saved draft changed in another page. Reload triage before resolving it.');}
-catch{status('Browser storage could not be read. The conflict was not resolved.');}
-return false;}
+return currentDraft(id);}
 const syncText=id=>syncState(id)?.message??(state.drafts[id]&&verifying(id)?'Waiting for Sheet read-back':'');
 const stateText=id=>{const s=draftState(id),synced=syncText(id);return unsaved.has(id)?'NOT saved in this browser':synced?synced:
 s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
@@ -375,7 +378,7 @@ const base=d&&tagChange(d)?d.base:p.tags;
 if(same(base,tags)&&!faith)delete state.drafts[target];
 else state.drafts[target]={base,tags,exportedAt:null,editedAt:new Date().toISOString(),...(faith?{faith}:{})};
 }
-const saved=saveCard(target,batch);
+const saved=saveCard(target,{rollback:batch});
 if(saved||!batch||unsaved.has(target))kept.add(target);
 if(!saved&&batch){
 if(!unsaved.has(target)){
@@ -456,9 +459,9 @@ const after=snapshot(id);
 const reviewAfter=reviewOf(id);
 if(before!==after||reviewBefore!==reviewAfter)
 undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter});}
-function saveCard(id,rollback=false){
+function saveCard(id,options){
 if(waitForReadback(id))return false;
-if(!persistDraft(id,rollback))return false;
+if(!persistDraft(id,options))return false;
 if(pendingUndo.has(id)){const {before,previous,reviewBefore}=pendingUndo.get(id);pendingUndo.delete(id);recordDraftUndo(id,before,previous,reviewBefore);}
 return true;
 }
@@ -889,7 +892,7 @@ kept.add(u.id);
 status('Done undone; the contact is back in the queue.');return true;}
 function restoreDraft(u){
 if(unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');return false;}
-if(waitForReadback(u.id))return false;
+if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 const review=reviewOf(u.id);
 if(review!==u.reviewAfter&&review!=='reopened'){
 status('This contact’s review changed after that action, so it was not undone.');return false;}
@@ -1014,7 +1017,7 @@ const a=document.createElement('a');a.href=url;a.download='friendship-tag-change
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 const at=new Date().toISOString(),ids=result.changes.filter(c=>includeFaith||!state.drafts[c.contactId].faith).map(c=>c.contactId);
 for(const id of ids)state.drafts[id].exportedAt=at;
-const stored=ids.map(persistDraft).every(Boolean);render();
+const stored=ids.map(id=>persistDraft(id)).every(Boolean);render();
 status('Downloaded '+result.changes.length+' Sheet change(s) and '+(result.completedContactIds?.length??0)+
 ' completed review(s) as friendship-tag-changes.json. The Sheet is unchanged until updates are applied and read back.'+
 (stored?'':' Some drafts could not be saved in this browser; keep the downloaded file.'));}
