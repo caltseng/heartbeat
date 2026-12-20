@@ -9,6 +9,7 @@ import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, errorCode } from '../core/lib.ts';
@@ -342,8 +343,8 @@ export function main() {
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     return result.exitCode;
   }, error => {
-    // The coverage gate's message holds only source, field and counts.
-    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people', 'gmail_coverage_dropped'].includes(errorCode(error)))
+    // These diagnostics name gates and package versions without printing private inputs.
+    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people', 'gmail_coverage_dropped', RENDERER_MISMATCH].includes(errorCode(error)))
       process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
     process.stderr.write(`Contact preview not saved (${errorCode(error) ?? 'contact_preview_failed'}); inspect local inputs/output. No contact details printed.\n`);
     return 1;

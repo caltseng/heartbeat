@@ -1,16 +1,22 @@
 # Private dashboard refresh
 
-Use an owner-operated Windows terminal, Node/npm and Chromium (set
-`HEARTBEAT_BROWSER` if not discoverable). For a live Sheet read, sign in to
-official `gwscli` with the approved account and scope. Handle other sign-ins,
-pairing and reauthentication in the native clients.
+Use an owner-operated Windows terminal in a prepared Heartbeat checkout, with
+Node/npm and Chromium (`HEARTBEAT_BROWSER` if not discoverable). Sign in to
+official `gwscli` for approved live Sheet reads; handle other sign-ins,
+pairing and reauthentication in native clients.
 
 Follow the [per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)
 and [private storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-Approve the exact source, window, fields, read budget and local destinations.
-Keep unchanged originals and hashes, requests, reviews, run state and all
-targets outside Git, sync/sharing and agent-app storage. No private files in
-development, CI or review. One config doesn't authorize another run.
+Approve each run's source, window, fields, read budget and destinations. Keep
+unchanged originals and hashes, requests, reviews, state and targets outside
+Git, sync/sharing, agent-app storage, development, CI and review.
+
+### Restore Graphiti without the npm registry
+
+With other dependencies installed, stop builds and move `node_modules\graphiti`
+aside. Run `tar.exe -xf <locked-vendor-tgz> -C <empty-folder>` using the Graphiti
+archive named in `package-lock.json`. On success, move `<empty-folder>\package`
+to `node_modules\graphiti` and start a new build. Do not overlay an installation.
 
 ## 1. Prepare approved inputs
 
@@ -23,10 +29,10 @@ development, CI or review. One config doesn't authorize another run.
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
-Put projected handoffs in `sources.manualRuns`; they don't replace saved
-importer-ready batches. Pass batches, catalogue, people-links and permitted
-photo manifests/links via [preview flags](../spec/contacts-preview.md) in
-`recipe.args`. Keep photos beside their manifests. Review bindings; don't infer links.
+Use `sources.manualRuns` to validate and save handoffs, not replace importer-ready
+batches. List batches, catalogue, reviewed people-links and permitted photo
+manifests/links in `recipe.args` ([flags](../spec/contacts-preview.md)). Keep
+photos beside their manifests; don't infer identity links.
 
 For GroupMe, use a fresh private preflight folder once to calculate the exact
 archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
@@ -65,23 +71,26 @@ displayed approval phrase.
 In order: pin original bytes; verify Sheet schema/ranges and save the selected
 snapshot; validate handoffs; slim GroupMe; run protected extraction and bind its
 receipt; build once. The critical-field gate must pass and its manifest must
-verify. CSV or saved People alone has no fields covered by this gate. Chromium
-checks the offline workspace at **797 px** and **320 px**.
-Each target gets a recovery journal before publication, with `dashboard.html`
-(Home) copied last. Old connection bookmarks redirect to `connections.html`.
-The sidebar says "Using saved Sheet" until the matching helper confirms a sync.
-The store view needs reviewed evidence for group tags and same-person links.
-Obsolete optional pages are backed up and removed. Coverage can still be partial;
-original exports and manifests aren't copied to targets.
+verify. CSV or saved People alone is outside this gate.
+Build and publish verify installed Graphiti against the lockfile's archive.
+Refresh checks the staged renderer in `connections.html` before Chromium
+(**797 px** and **320 px**) and again before publish. The receipt records the
+pinned inline script's SHA-256 (LF line endings) as `rendererDigest`.
+Publish prepares every recovery, backs up and removes obsolete optional pages,
+and copies verified photos and pages with `dashboard.html` (Home) last. No
+exports or manifests are published.
+
+Old connection bookmarks redirect to `connections.html`. The sidebar says
+"Using saved Sheet" until the matching helper confirms a sync. The store view
+needs reviewed evidence for group tags and same-person links.
 
 ## 3. Failure or rollback
 
-Read `private-refresh-receipt.json`, per-step checkpoints and target recoveries
-locally; don't paste them into chat. Retry transient local failures with the
-same config: completed steps and committed Sheet bundles are verified, not
-replayed. An uncommitted Sheet or protected run needs reconciliation before a
-fresh approval and run. Check the private run/preflight parent for scratch
-extractions after a crash; remove only the stopped run's confirmed scratch.
+Inspect `private-refresh-receipt.json`, checkpoints and recoveries locally;
+don't paste them into chat. Resume transient failures with the same config:
+completed steps and committed Sheet bundles aren't replayed. Reconcile an
+uncommitted Sheet or protected run before fresh approval. After a crash,
+remove only confirmed scratch belonging to the stopped run.
 Changed inputs or code need a fresh run. On a gate failure, fix the
 projection for the named source and field. Use `--exclude-critical-field
 source:field` in `recipe.args` only for an explicit owner exclusion, never to

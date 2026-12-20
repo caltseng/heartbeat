@@ -4,7 +4,7 @@ import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { findBrowser } from '../../../scripts/fixtures.ts';
-import { CollectionError, hash, REPO_ROOT } from '../core/lib.ts';
+import { CollectionError, hash, REPO_ROOT, scriptHash } from '../core/lib.ts';
 import { handoff, period } from '../dev/demo.ts';
 import { cli, tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
@@ -208,6 +208,29 @@ test('a CSV-only refresh accepts the gate report without covered sources', async
   assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'dashboard.html'))));
 });
 
+test('private refresh rejects a changed built renderer even with a matching CSP hash', async t => {
+  const f = fixture(t), now = '2026-12-02T00:00:00.000Z';
+  const muse = f.write('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'messenger', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'fixture-chat', reportedLatestSentAt: '2026-12-01T11:00:00.000Z',
+      nativeEvidenceVerified: false, participants: [{ id: null, name: 'Other Fixture' }] }] });
+  f.config.recipe.args.push('--muse', muse, '--time-zone', 'UTC');
+  const configFile = f.configFile();
+  for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve, readSheet: f.readSheet, browser: async preview => {
+    const file = path.join(preview, 'connections.html'), page = fs.readFileSync(file, 'utf8');
+    const bundle = page.match(/<script id="graphiti-renderer">([^]*?)<\/script>/);
+    assert.ok(bundle, 'the synthetic Connections chart bundles Graphiti');
+    const stale = `${bundle[1]}\n/* different renderer bytes */`;
+    fs.writeFileSync(file, page.replace(bundle[1], () => stale).replace(scriptHash(bundle[1]), scriptHash(stale)));
+  } }), { code: 'renderer_mismatch', message: /Graphiti script in connections\.html/ });
+  assert.deepEqual(f.receipts().failure, { step: 'publish', code: 'renderer_mismatch' });
+  for (const target of f.targets) {
+    assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
+    assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');
+  }
+});
+
 test('private refresh resumes after browser failure, verifies both targets and rolls them back', async t => {
   const f = fixture(t), configFile = f.configFile();
   for (const target of f.targets) fs.writeFileSync(path.join(target, 'dashboard.html'), 'prior dashboard');
@@ -237,10 +260,14 @@ test('private refresh resumes after browser failure, verifies both targets and r
   assert.equal(f.receipts().steps.sheet.digest, staged.sheet.digest);
   for (const key of ['manual-1', 'build']) assert.deepEqual(f.receipts().steps[key], staged[key]);
   assert.deepEqual(f.receipts().targets, { 1: 'published', 2: 'published' });
+  const pinnedScript = fs.readFileSync(require.resolve('graphiti/network-browser-classic.js'), 'utf8').replace(/\r\n?/g, '\n');
+  assert.equal(f.receipts().rendererDigest, hash(pinnedScript));
   assert.equal(f.receipts().status, 'published');
   assert.deepEqual(fs.readFileSync(f.sheetFile), f.original);
   for (const target of f.targets) {
-    assert.deepEqual(fs.readFileSync(path.join(target, 'dashboard.html')), fs.readFileSync(path.join(f.run, 'build', 'preview', 'dashboard.html')));
+    for (const page of ['dashboard.html', 'connections.html']) {
+      assert.deepEqual(fs.readFileSync(path.join(target, page)), fs.readFileSync(path.join(f.run, 'build', 'preview', page)));
+    }
     assert.ok(!fs.existsSync(path.join(target, 'contact-import.json')));
   }
   await runPrivateRefresh(configFile, 'rollback', { approve });

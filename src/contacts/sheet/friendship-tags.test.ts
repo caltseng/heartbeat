@@ -412,7 +412,7 @@ test('contacts:friendship-tags CLI only plans and reports readback without overw
   assert.deepEqual(fs.readFileSync(file('sheet.json')), encode(value));
 });
 
-const scriptHashes = (page: string) => [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+const scriptHashes = (page: string) => [...page.matchAll(/<script(?: id="graphiti-renderer")?>([\s\S]*?)<\/script>/g)]
   .map(match => `'sha256-${crypto.createHash('sha256').update(match[1]).digest('base64')}'`);
 const csp = (page: string) => page.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
 
@@ -574,7 +574,7 @@ test('triage lives only on triage.html: it embeds tag text as inert data and pin
   const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
   assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, Sheet helper, decision export and freshness scripts run');
-  assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${pinned.join(' ')}; `) &&
+  assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${[...pinned].sort().join(' ')}; `) &&
     csp(page).includes(`connect-src 'self' ${TRIAGE_SYNC_ORIGIN};`), 'triage may connect only to the Sheet helper or its own origin');
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
   assert.deepEqual([...TRIAGE_SYNC_SCRIPT.matchAll(/https?:\/\/[^'"\s)]+/g)].map(match => match[0]).filter((url, index, all) => all.indexOf(url) === index),
