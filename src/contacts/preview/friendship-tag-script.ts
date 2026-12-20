@@ -1,8 +1,9 @@
-import { MAX_FRIENDSHIP_TAGS, MAX_FRIENDSHIP_TAG_LENGTH, friendshipTagKey, isLegacyChristianStatus, isFriendshipTag } from '../model/sheet-tables.ts';
+import { isLegacyChristianStatus } from '../model/sheet-tables.ts';
 import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
 import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
+import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
@@ -10,10 +11,8 @@ import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
 const FRIENDSHIP_TAGS_SCRIPT = `
 (()=>{
 const DRAFT='heartbeat.friendshipTagDraft.v1:',FAITH='heartbeat.friendshipStatusDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
-const SAVED='heartbeat.friendshipTagSaved.v1:';
 const REVIEW='heartbeat.friendshipTagReview.v1:',reviewValues=['pending','business','done','reopened'];
-const MAX_FRIENDSHIP_TAG_LENGTH=${MAX_FRIENDSHIP_TAG_LENGTH},MAXLEN=MAX_FRIENDSHIP_TAG_LENGTH,MAX=${MAX_FRIENDSHIP_TAGS};
-const tagKey=${friendshipTagKey.toString()},validTag=${isFriendshipTag.toString()};
+${SHEET_TAG_CACHE_SOURCE}
 const parentMap=${parentMap.toString()},createFriendshipTagResolver=${createFriendshipTagResolver.toString()};
 const data=JSON.parse(document.getElementById('friendship-tag-data').textContent);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
@@ -21,7 +20,6 @@ const $=id=>document.getElementById(id);
 const inline=$('connection-tag-editor')!==null;
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Browser decision transfer is unavailable; no drafts or skips can be saved.';return;}
 const same=(a,b)=>a.length===b.length&&a.every((t,i)=>t===b[i]);
-const validTags=v=>Array.isArray(v)&&v.length<=MAX&&v.every(validTag)&&new Set(v.map(tagKey)).size===v.length;
 const legacyStatus=${isLegacyChristianStatus.toString()},booleanStatus=v=>typeof v==='boolean';
 function readFaith(f,valid){
 if(!data.faithReview||!f||!valid(f.before)||!valid(f.after)||f.before===f.after)return null;
@@ -31,6 +29,7 @@ f.onlyIfBlank!==true||f.before!==false||f.after!==true||!validTags(f.expectedTag
 return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
+const initialTags=inline&&!data.storeBacked?new Map(people.map(p=>[p.id,p.tags])):null;
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
 const resolve=createFriendshipTagResolver((Array.isArray(data.relationships)?data.relationships:[])
@@ -244,7 +243,7 @@ else if(result.state==='conflict'&&request.previous){
 // Keep ambiguous submissions on hold across reloads until the owner reviews this exact draft.
 replaceVerification(id,request.marker,JSON.stringify({...JSON.parse(request.marker),conflict:sheetConflict(result,request.observedAfter)}));}
 else if(result.state==='saved'||result.state==='conflict')replaceVerification(id,request.marker,null);}
-function remember(id,value,observedAfter=Date.now()){try{const key=keyOf(SAVED,id),raw=JSON.parse(localStorage.getItem(key)||'null');
+function remember(id,value,observedAfter=Date.now()){try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id),raw=JSON.parse(localStorage.getItem(key)||'null');
 const old=raw&&typeof raw==='object'?raw:{},observed=new Date(observedAfter).toISOString();
 // A partial read-back must not advance another field's observation, including legacy cache entries.
 for(const [stamp,fields] of [['tagsSavedAt',['tags']],['faithSavedAt',['christianStatus','unconfirmedChristianStatus']]]){
@@ -253,7 +252,7 @@ if(!Object.hasOwn(value,fields[0])||Date.parse(old[stamp])>observedAfter)continu
 for(const field of fields)old[field]=value[field];old[stamp]=observed;}
 if(value.verified)old.verified=value.verified;
 if(!(Date.parse(old.savedAt)>observedAfter))old.savedAt=observed;
-localStorage.setItem(key,JSON.stringify(old));}
+localStorage.setItem(key,JSON.stringify(old));document.dispatchEvent(new Event('heartbeat-sheet-readback'));}
 catch{status('Could not remember the Sheet read-back in browser storage.');}}
 function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verified?{verified}:{};
 if(validTags(value.tags)){p.tags=value.tags;data.column=true;next.tags=value.tags;}
@@ -264,18 +263,14 @@ if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}
 next.christianStatus=p.christianStatusNative?value.christianStatus:null;
 next.unconfirmedChristianStatus=p.christianStatusNative?null:value.christianStatus;}
 remember(id,next,observedAfter);}
-function savedTags(value){
-const at=Date.parse(value?.tagsSavedAt??value?.savedAt);
-return Number.isFinite(at)&&!(retrieved>at)&&validTags(value?.tags)?value.tags:null;}
 if(syncing){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
 for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;let v=null;try{v=JSON.parse(localStorage.getItem(key));}catch(e){}
 if(!v||!byId.has(id)||typeof v.savedAt!=='string'){localStorage.removeItem(key);continue;}
 if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
 if(retrieved>Date.parse(v.savedAt)){localStorage.removeItem(key);continue;}
-const fresh=stamp=>{const at=Date.parse(v[stamp]??v.savedAt);return Number.isFinite(at)&&!(retrieved>at);};
-const p=byId.get(id),tags=savedTags(v);if(tags){p.tags=tags;data.column=true;}
+const p=byId.get(id),tags=confirmedSheetTags(v,retrieved);if(tags){p.tags=tags;data.column=true;}
 const faith=v.christianStatus??v.unconfirmedChristianStatus;
-if(data.faithReview&&booleanStatus(faith)&&fresh('faithSavedAt')){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
+if(data.faithReview&&booleanStatus(faith)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
 if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}}}}
 catch{status('Could not check pending Sheet verification in browser storage.');}}
 load();
@@ -1356,14 +1351,16 @@ const raw=transfer?op('draft')?.value??null:actual;
 const draft=changed?tagDraft(JSON.parse(raw),!!transfer):null;
 if(changed&&(raw!==null&&!draft||value!==null&&!reviewValues.includes(value)))throw new Error('Invalid saved draft or review');
 const skipped=transfer?!!op('skip')?.value:localStorage.getItem(keyOf(SKIP,id))!==null;
-const saved=transfer?null:savedTags(JSON.parse(localStorage.getItem(keyOf(SAVED,id))));
+const saved=transfer?null:confirmedSheetTags(JSON.parse(localStorage.getItem(keyOf(SAVED,id))),retrieved);
 next.push({id,draftKey,actual,revision,value,changed,draft,skipped,saved});
 }
 const skippedIds=new Set(state.skipped);
 let changedTags=false;
 for(const {id,draftKey,actual,revision,value,changed,draft,skipped,saved} of next){
 if(skipped)skippedIds.add(id);else skippedIds.delete(id);
-if(saved&&!same(byId.get(id).tags,saved)){byId.get(id).tags=saved;data.column=true;changedTags=true;}
+const tags=saved??initialTags?.get(id);
+if(tags&&!same(byId.get(id).tags,tags)){byId.get(id).tags=tags;changedTags=true;}
+if(saved)data.column=true;
 if(!changed)continue;
 changedTags=true;
 if(draft)state.drafts[id]=draft;else delete state.drafts[id];
@@ -1374,7 +1371,8 @@ forgetDraftUndo(id,true);
 state.skipped=[...skippedIds];
 if(changedTags)render();
 }catch{status('Saved tag changes could not be read. Reload before editing.');}}
-window.addEventListener('focus',refreshBusinesses);
+window.addEventListener('focus',()=>{if(initialTags)refreshInlineDrafts(null);refreshBusinesses();});
+if(initialTags)document.addEventListener('heartbeat-sheet-readback',()=>refreshInlineDrafts(null));
 window.addEventListener('storage',e=>{
 if(inline)refreshInlineDrafts(e.key);
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});

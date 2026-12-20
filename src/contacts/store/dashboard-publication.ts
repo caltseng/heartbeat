@@ -16,7 +16,8 @@ export function publishStoreDashboard(location: StoreLocation, period: PeriodReq
   requireValue(retention.expiresAt > new Date().toISOString(), 'Dashboard retention has expired.', 'invalid_store_retention');
   const generation = materializeDashboard(location, period, historyPerson);
   const projection = readDashboardProjection(location, generation);
-  const pages = Object.entries(renderStoreDashboard(location.dataClass, projection));
+  const { 'dashboard.html': home, ...supportingPages } = renderStoreDashboard(location.dataClass, projection);
+  const pages = [...Object.entries(supportingPages), ['dashboard.html', home] as const];
   requireValue(pages.reduce((total, [, html]) => total + Buffer.byteLength(html), 0) <= MAX_WORKSPACE_BYTES,
     'Static workspace exceeds its byte budget; no page was published.', 'dashboard_budget_exhausted');
   const directory = `heartbeat-${generation}`, entry = `${directory}/dashboard.html`;
@@ -39,8 +40,7 @@ export function publishStoreDashboard(location: StoreLocation, period: PeriodReq
       requireValue(tx.metadata.generation === registeredAt, 'Store changed before dashboard publication.', 'store_dashboard_conflict');
       fs.mkdirSync(folder, { mode: 0o700 });
       created = true;
-      const graphLast = [...pages.filter(([file]) => file !== 'dashboard.html'), pages.find(([file]) => file === 'dashboard.html')];
-      for (const [file, html] of graphLast) {
+      for (const [file, html] of pages) {
         const target = artifactPath(location, `${directory}/${file}`, true);
         publishText(target, html);
         written.push(target);

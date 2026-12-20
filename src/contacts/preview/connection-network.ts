@@ -124,7 +124,10 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     legend.setAttribute('aria-label', 'Activity dates');
     const { useDateLabels } = {
       useDateLabels() {
-        for (const item of legend.children) item.textContent = item.textContent.replace(/^Ring \d+: /, '');
+        for (const item of legend.children) {
+          const label = item.textContent.replace(/^Ring \d+: /, '');
+          if (label !== item.textContent) item.textContent = label;
+        }
       }
     };
     // Graphiti rebuilds this list when the visible people or chats change.

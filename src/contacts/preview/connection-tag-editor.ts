@@ -1,8 +1,7 @@
 import { jsonForHtml } from '../core/lib.ts';
 import { dashboardChartKey } from '../model/decision-keys.ts';
 import { friendshipTagData, sheetSyncBanner } from './friendship-tag-panel.ts';
-
-export const CONNECTION_TAG_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h8l10 10-7 7L3 10z"/><circle cx="7.5" cy="8" r="1"/></svg>';
+import { icon } from './workspace-ui.ts';
 
 export function connectionTagData(options: Parameters<typeof friendshipTagData>[0]) {
   const data = friendshipTagData({ ...options, includeFaith: false });
@@ -16,27 +15,27 @@ export function connectionTagData(options: Parameters<typeof friendshipTagData>[
 }
 
 export function connectionTagEditor(sheet: boolean, storeBacked: boolean, reviewLink: string) {
-  return `<div id="connection-tag-row" class="connection-tag-row" role="group" aria-label="Tags" hidden>
-<strong>Tags</strong>
-${sheet ? `<button type="button" id="connection-edit-tags" class="graph-icon-button" aria-label="Edit tags" title="Edit tags"
-aria-expanded="false" aria-controls="connection-tag-editor" hidden>${CONNECTION_TAG_ICON}</button>` : ''}
-<div id="connection-tags" class="connection-badges"></div>
-${reviewLink}<span id="connection-tag-hint" class="muted" hidden></span></div>
-${sheet ? `<section id="connection-tag-editor" class="connection-inline-editor" aria-label="Edit tags" hidden>
+  return `<section id="connection-tag-row" aria-labelledby="connection-tags-heading" hidden>
+<div class="connection-tag-heading"><h3 id="connection-tags-heading">Tags</h3>
+${sheet ? `<button type="button" id="connection-edit-tags" class="ui-icon-button" aria-label="Edit tags" title="Edit tags"
+aria-expanded="false" aria-controls="connection-tag-editor" hidden>${icon('tag')}</button>` : ''}</div>
+<div id="connection-tags" class="app-tags ui-chip-list"></div>
+${reviewLink}<span id="connection-tag-hint" class="muted" hidden></span></section>
+${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 <label for="connection-tag-filter">Find a tag</label>
 <input id="connection-tag-filter" type="search" autocomplete="off">
 <p class="muted">On a tag button, press 1–9 to toggle a choice.</p>
 <div id="connection-tag-choices" class="tag-choices" role="group" aria-label="Tag choices"></div>
 <div id="connection-tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 <div class="tag-actions">
-<button type="button" id="connection-tag-done" class="tag-button primary">Done</button>
-<button type="button" id="connection-tag-reopen" class="tag-button" hidden>Reopen for tagging</button>
-<button type="button" id="connection-tag-undo" class="tag-button" disabled>Undo</button>
+<button type="button" id="connection-tag-done" class="ui-button ui-primary">Done</button>
+<button type="button" id="connection-tag-reopen" class="ui-button" hidden>Reopen for tagging</button>
+<button type="button" id="connection-tag-undo" class="ui-button" disabled>Undo</button>
 </div></section>
 <div id="connection-tag-saving" hidden>
 <p id="connection-tag-state" class="muted" role="status"></p>
-${storeBacked ? '<a href="triage.html#decision-transfer-export">Review and export drafts</a>' :
-  '<button type="button" id="connection-tag-download" class="tag-button">Prepare Sheet changes</button>'}
+${storeBacked ? '<a class="ui-button" href="triage.html#decision-transfer-export">Review and export drafts</a>' :
+  '<button type="button" id="connection-tag-download" class="ui-button">Prepare Sheet changes</button>'}
 ${storeBacked ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
 </div><p id="tag-status" class="muted" role="status"></p>` : ''}`;
 }
@@ -72,9 +71,9 @@ const displayedTags=reviewOf(selectedId)==='business'?[]:[...new Map([...chartOn
 const tags=resolve(displayedTags);
 tagList.replaceChildren();
 for(const [tag,via] of [...displayedTags.map(tag=>[tag,null]),...tags.inherited.map(({tag,via})=>[tag,via])]){
-const chip=document.createElement('span');chip.className='connection-badge'+(via?' inherited':'');
+const chip=document.createElement('span');chip.className='ui-chip'+(via?' inherited':'');
 chip.textContent=tag+(via?' (inherited)':'');
-if(via)chip.title='Inherited from '+via.join(', ');
+chip.title=via?'Inherited from '+via.join(', '):tag;
 tagList.append(chip);}
 if(!tagList.childElementCount)tagList.textContent='No tags yet';
 $('connection-tag-state').textContent=stateText(selectedId)||'';

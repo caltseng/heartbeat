@@ -127,7 +127,7 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
     return JSON.parse(match[1]);
   };
   const review = (dir = first) => data<LinkPeopleData>(dir, 'link-people.html', 'link-people-data');
-  const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'dashboard.html', 'connections-data');
+  const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'connections.html', 'connections-data');
   const triage = (dir = first) => data<{ contacts: { id: string; activity: TriageActivity | null }[] }>(
     dir, 'triage.html', 'friendship-tag-data').contacts;
   const reach = (dir = first) => reachOutQueue(data<ReachOutData>(dir, 'dashboard.html', 'reach-out-data'), {}, '2026-11-26', {}, 20)
@@ -247,7 +247,7 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     linkConflict, addressConflict, eligible), []);
 });
 
-test('bulk drafts survive reload with a competing row marked as a business', (t: TestContext) => {
+test('bulk drafts survive reload and block competing matches even when filtered', (t: TestContext) => {
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t), data = f.review();
@@ -258,28 +258,44 @@ test('bulk drafts survive reload with a competing row marked as a business', (t:
     { ...group, bulkTarget, observed: ['phone:+12025550101'] },
     { ...other, bulkTarget, observed: ['phone:+12025550102'] }
   ] };
+  assert.deepEqual(exactLinkBatch(review, [], undefined, undefined, row => row.id === other.id)
+    .map(decision => decision.person), [other.key]);
   const page = path.join(f.first, 'preview', 'business-link-people.html');
   fs.writeFileSync(page, f.page(f.first, 'link-people.html').replace(
     /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
     (_match, start: string, end: string) => start + JSON.stringify(review) + end));
-  const result: { resumed: boolean; exportable: boolean } = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
+  const result = JSON.parse(read(path.join(f.folder, 'business-reload.html'), `
 const frame=document.createElement('iframe');
-let reloading=false;
+const checks={};
+const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${review.draftScope}`)};
+let phase=0,saved;
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
-  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:');
-  if(reloading){finishBrowserCheck({resumed:confirmed(),exportable:!d.getElementById('link-export').disabled});return;}
+  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)})?.textContent.includes('Confirmed draft:');
   const bulk=d.getElementById('link-confirm-exact');
+  if(phase===2){
+    checks.hiddenConflictBlocked=!!d.getElementById(${JSON.stringify(other.id)})&&bulk.disabled;
+    bulk.click();
+    checks.draftIntact=w.localStorage.getItem(storage)===saved;
+    finishBrowserCheck(checks);return;
+  }
+  if(phase===1){
+    checks.resumed=confirmed()&&!d.getElementById('link-export').disabled;
+    saved=w.localStorage.getItem(storage);
+    w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(group.businessTag)},null).change(true);
+    w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(other.businessTag)},null).change(false);
+    phase++;frame.src=frame.src+'?group#'+new URLSearchParams([['member',${JSON.stringify(other.id)}]]);return;
+  }
   if(!bulk.disabled)throw new Error('Conflicting candidates must prevent bulk confirmation');
   w.heartbeatChartPreferences.directoryChoice(${JSON.stringify(other.businessTag)},null).change(true);
   d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
   bulk.click();
   if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
-  reloading=true;w.location.reload();
+  phase++;w.location.reload();
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};
 document.body.append(frame);`));
-  assert.deepEqual(result, { resumed: true, exportable: true });
+  assert.deepEqual(result, { resumed: true, hiddenConflictBlocked: true, draftIntact: true });
 });
 
 test('group link review preserves drafts when reload filters a saved batch member', t => {
@@ -322,10 +338,19 @@ frame.onload=()=>{
     const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
     checks.scopedConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
       JSON.stringify(persisted.slice(0,original.length))===JSON.stringify(original);
-    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(false);
     phase++;$('link-group-scope').querySelector('a').click();return;
   }
   if(phase===2){
+    undo.click();
+    checks.globalUndoKeepsHiddenBatch=!confirmed(shared)&&w.localStorage.getItem(storage)===batch;
+    $(shared).querySelector('[data-confirm="groupme-shared"]').click();
+    const persisted=JSON.parse(w.localStorage.getItem(storage)),original=JSON.parse(batch);
+    checks.globalConfirmKeepsBatch=confirmed(shared)&&persisted.length===original.length+1&&
+      JSON.stringify(persisted.slice(0,original.length))===JSON.stringify(original);
+    w.heartbeatChartPreferences.directoryChoice(otherTag,null).change(false);
+    phase++;w.location.reload();return;
+  }
+  if(phase===3){
     checks.batchVisibleAgain=confirmed(member)&&confirmed(other)&&confirmed(shared);
     undoBulk.click();
     checks.globalBatchUndo=!confirmed(member)&&!confirmed(other)&&confirmed(shared);
@@ -342,7 +367,8 @@ frame.onload=()=>{
 frame.src=url;
 document.body.append(frame);`));
   assert.deepEqual(result, { globalBatchSaved: true, batchFilteredOnReload: true, scopedBatchUndoDisabled: true,
-    scopedBatchIntact: true, scopedConfirmKeepsBatch: true, batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true });
+    scopedBatchIntact: true, scopedConfirmKeepsBatch: true, globalUndoKeepsHiddenBatch: true, globalConfirmKeepsBatch: true,
+    batchVisibleAgain: true, globalBatchUndo: true, hiddenSingleIntact: true });
 });
 
 test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
@@ -420,7 +446,7 @@ test('default full-name matching joins across saved sources without confusing na
   assert.ok(inferred);
   assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
   assert.equal(inferred.bulkTarget, null);
-  assert.match(f.page(output, 'dashboard.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
+  assert.match(f.page(output, 'connections.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
   assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
@@ -731,7 +757,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const number = data.rows.find(row => row.label === phone);
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const reviewURL = pathToFileURL(path.join(f.first, 'preview', 'link-people.html')).href;
-  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'dashboard.html')).href;
+  const chartURL = pathToFileURL(path.join(f.first, 'preview', 'connections.html')).href;
   const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
   const result: { file: ReturnType<typeof linkPeopleFile> } = JSON.parse(read(path.join(f.folder, 'harness.html'), `
 const frame=document.createElement('iframe');

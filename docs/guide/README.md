@@ -1,31 +1,31 @@
 # Heartbeat user guide
 
-Heartbeat turns your contact list and saved message dates into a small set of
-offline pages on your own computer. It never sends messages, never runs on a
-schedule and never uploads anything. A missing date means "not in the saved
-data", not "no contact".
+Heartbeat shows contacts and saved message dates offline. It never sends
+messages, runs on a schedule or uploads data. Missing dates mean "unknown",
+not "no contact".
 
-Every page shares one menu: **Connections**, **People**, **Activity** and
-**Data sources**, plus **Tag triage** and **Quick tag** when your contacts come
-from the Google Sheet. **Link people** opens from a notice on Connections,
-People or Tag triage when chat people still need a saved contact.
+The sidebar groups **Activity** and **Sources** under **Data**. On narrow
+screens, open the top bar menu. **Find anyone** (`Ctrl+K`) shows saved details
+and available reach-out actions on any page. Tagging needs saved Sheet
+contacts. Home and the sidebar count saved tags, not drafts.
 
 ## Pages
 
 | Page | File | What it's for |
 | --- | --- | --- |
-| [Connections](connections.md) | `dashboard.html` | See who you've been in touch with, plus **Reach out** suggestions |
+| Home | `dashboard.html` | Reach out, tagging progress, recently active people and what needs a look |
+| [Connections](connections.md) | `connections.html` | See who you've been in touch with and browse more **Reach out** suggestions |
 | [People](people.md) | `people.html` | Search and sort everyone in your contacts |
+| [Tag](tag-triage.md) | `triage.html` | Choose where you know each person from |
+| [Review links](link-people.md) | `link-people.html` | Match chat people to saved contacts |
 | [Activity](activity.md) | `activity.html` | Saved one-to-one contact by month and source |
-| [Data sources](data-sources.md) | `sources.html` | When each source was last updated and how to import it |
-| [Tag triage](tag-triage.md) | `triage.html` | Choose where you know each person from |
-| [Quick tag](tag-triage.md#quick-tag) | `triage.html#quick-tag` | Pick or repeat tags in short rounds |
-| [Link people](link-people.md) | `link-people.html` | Match chat people to saved contacts |
+| [Sources](data-sources.md) | `sources.html` | When each source was last updated and how to import it |
 
 ## Common tasks
 
 - [Reach out to someone](connections.md#reach-out)
-- [Tag people](tag-triage.md), including [suggestions](tag-triage.md#suggestions),
+- [Tag people](tag-triage.md), pick or repeat tags in short rounds with
+  [Quick tag](tag-triage.md#quick-tag), and see [suggestions](tag-triage.md#suggestions),
   [groups and households](tag-triage.md#group-and-household-tagging) and
   [parent tags](tag-triage.md#parent-tags)
 - [Link people and choose who is the same person](link-people.md)

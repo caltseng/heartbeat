@@ -8,7 +8,7 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person has' : 'people have'} dated activity but no Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Link people</a></p>` : '';
+  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'person has' : 'people have'} dated activity but no Sheet contact.</strong> <a href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
 function linkPeoplePanel(data: LinkPeopleData) {
@@ -20,7 +20,7 @@ border:1px solid #ded8ce;border-radius:9px;background:#fffdf9}.link-actions [dat
 .link-choices{margin:0;padding-left:22px}.link-choices li+li{margin-top:12px}.link-row details{margin-bottom:0}
 .link-row input{display:block;max-width:100%}
 .link-row:target,.link-row:focus{outline:2px solid #9c3f2f}.link-warning{color:#824330}`,
-    body: `<div class="link-people"><div class="page-title"><h1>Link people</h1>
+    body: `<div class="link-people"><div class="page-title"><h1>Review links</h1>
 <p>People with recent one-to-one activity come first, followed by other dated activity. Shared activity is not one-to-one contact.</p>
 <p id="link-group-scope" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo link decisions.</p></div>
 <section class="panel"><h2>Local link drafts</h2>
@@ -66,7 +66,7 @@ const business=(edits,item)=>!edits||preferences.businessState(edits,item.busine
 function readChoices(){try{return preferences.read();}catch{return null;}}
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&!business(edits,data.contacts[contactByKey.get(d.contact)]);
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const exactBatch=(edits,pending=decisions)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
+const exactBatch=(edits,pending=stored)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
 const shownBatch=edits=>exactBatch(edits).filter(d=>inScope(rowByKey.get(d.person)));
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
@@ -119,7 +119,7 @@ function load(){
       (current.length===next.length?'':' Some old bulk drafts are no longer eligible and were not loaded.');
   }catch(error){canSave=false;status.textContent='This browser could not read local drafts. No decisions were changed.';}
 }
-function save(next,message,focus,persisted=next){
+function save(next,persisted,message,focus){
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
   if(persisted.length>10500){status.textContent='Too many saved decisions. No draft changed.';return;}
   const edits=readChoices();
@@ -137,18 +137,16 @@ function save(next,message,focus,persisted=next){
   render();status.textContent=message;document.getElementById(focus)?.focus();
 }
 function append(added,message,focus){
-  const next=[...decisions,...added];
-  if(!groupMembers.size){save(next,message,focus);return;}
   // Keep filtered drafts in order; they may become eligible again.
   const active=new Set(decisions),filtered=stored.filter(d=>!active.has(d)&&rowByKey.has(d?.person));
   if(added.some(d=>filtered.some(prior=>prior.person===d.person)||
     d.kind==='confirmed'&&detailsFor(rowByKey.get(d.person),contactByKey.get(d.contact),filtered).blocked)){
     status.textContent='This choice conflicts with a saved draft. Show all people to review it.';return;
   }
-  save(next,message,focus,[...stored,...added]);
+  save([...decisions,...added],[...stored,...added],message,focus);
 }
 const canUndo=()=>canSave&&!groupMembers.size;
-const latestBatch=(entries=decisions)=>entries.findLast(d=>d?.kind==='confirmed'&&Number.isSafeInteger(d.batch)&&d.batch>0)?.batch;
+const latestBatch=entries=>entries.findLast(d=>d?.kind==='confirmed'&&Number.isSafeInteger(d.batch)&&d.batch>0)?.batch;
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
   const name=el('div');name.className='avatar-heading';
@@ -186,7 +184,7 @@ function render(){
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
     el('li',rowByKey.get(d.person).label+' → '+data.contacts[contactByKey.get(d.contact)].name)));
   bulk.disabled=!canSave||!batch.length;
-  undoBulk.disabled=!canUndo()||latestBatch()===undefined;
+  undoBulk.disabled=!canUndo()||latestBatch(decisions)===undefined;
   rows.replaceChildren();
   if(!working.length)rows.append(el('p',edits?(groupMembers.size?'No members in this group can be linked from the saved data.':
     'No eligible unlinked chart people with dated activity in this snapshot.'):
@@ -197,7 +195,7 @@ function render(){
     if(row.nameMissing){const mark=el('small','No name yet');mark.className='muted no-name';name.append(' ',mark);}
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.append(name,el('p',row.day+' · '+row.activity+' · '+row.samples+' observed '+(row.samples===1?'day':'days')+' · '+row.sources.join(', ')));
-    const connection=el('a','View in Connections');connection.href='dashboard.html#connection='+encodeURIComponent(row.id);card.append(connection);
+    const connection=el('a','View in Connections');connection.href='connections.html#connection='+encodeURIComponent(row.id);card.append(connection);
     if(current){card.append(el('p','Confirmed draft: '+data.contacts[contactByKey.get(current)].name+'. Export and rebuild to apply.'));rows.append(card);continue;}
     const available=i=>(row.inferredTarget===undefined||row.inferredTarget===i)&&
       !business(edits,data.contacts[i])&&!rejected.some(d=>same(d,row,data.contacts[i]));
@@ -242,20 +240,20 @@ function render(){
 bulk.onclick=()=>{
   const edits=readChoices(),batch=shownBatch(edits);
   if(!batch.length)return;
-  const group=(latestBatch(groupMembers.size?stored:decisions)??0)+1,added=batch.map(d=>({...d,batch:group}));
+  const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
   try{linkPeopleFile(data,[...decisions,...added],new Date().toISOString(),memberRef);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
   append(added,batch.length+' exact matches saved as drafts.',undoBulk.id);
 };
 function undoBatch(batch){
-  save(decisions.filter(d=>d.batch!==batch),'Exact-match batch undone.',bulk.id);
+  save(decisions.filter(d=>d.batch!==batch),stored.filter(d=>d?.batch!==batch),'Exact-match batch undone.',bulk.id);
 }
-undoBulk.onclick=()=>{const batch=latestBatch();if(canUndo()&&batch!==undefined)undoBatch(batch);};
+undoBulk.onclick=()=>{const batch=latestBatch(decisions);if(canUndo()&&batch!==undefined)undoBatch(batch);};
 undo.onclick=()=>{
   if(!canUndo())return;
   const last=decisions.at(-1);
   if(last?.batch!==undefined)undoBatch(last.batch);
-  else if(last)save(decisions.slice(0,-1),'Last decision undone.',rowByKey.get(last.person).id);
+  else if(last)save(decisions.slice(0,-1),stored.filter(d=>d!==last),'Last decision undone.',rowByKey.get(last.person).id);
 };
 download.onclick=()=>{
   const edits=readChoices(),working=decisions.filter(d=>eligible(edits,d));

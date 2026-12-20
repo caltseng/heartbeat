@@ -5,7 +5,8 @@ Friendship tags record where you know someone from, like "Book club" or
 them; your choices stay as **drafts** in this browser until you
 [save them to the Sheet](save-to-sheet.md).
 
-Tag triage and Quick tag appear only when your contacts come from the Sheet.
+Open **Tag** from the sidebar. Tag triage and Quick tag are available when your
+contacts come from the Sheet. A `triage.html#quick-tag` bookmark still opens Quick tag directly.
 
 ## Tag triage
 
