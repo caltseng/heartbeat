@@ -710,7 +710,7 @@ checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').text
 rows[0].querySelector('.contact-select').click();
 doc.querySelectorAll('details').forEach(details=>{details.open=true;});
 checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
-const aside=doc.querySelector('.workspace>.panel'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
+const aside=doc.querySelector('.people-directory'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);

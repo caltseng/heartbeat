@@ -41,14 +41,14 @@ import { WORKSPACE_STYLE } from './workspace-style.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `.cards.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-grid);margin-bottom:var(--space-section)}
-.metric{font-size:34px;font-weight:750;letter-spacing:-1px}.label{font-size:var(--text-caption);text-transform:uppercase;letter-spacing:1px;color:var(--muted)}.workspace{display:grid;grid-template-columns:360px minmax(0,1fr);gap:22px;overflow-wrap:anywhere}.workspace>*{min-width:0}
+.metric{font-size:34px;font-weight:750;letter-spacing:-1px}.label{font-size:var(--text-caption);text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:var(--text-caption);color:var(--muted)}.directions{display:flex;flex-wrap:wrap;gap:var(--space-edge);padding-top:var(--space-card);border-top:1px solid var(--line-soft);margin-top:var(--space-3)}.directions strong{font-size:var(--text-title);display:block}
 .notice{padding:var(--space-grid) var(--space-card);background:var(--sunken);border-radius:var(--radius-input);color:var(--text-2)}
 .source-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
 .source-id{font-size:var(--text-caption);overflow-wrap:anywhere}
 .limits{padding-left:20px;font-size:var(--text-small)}.limits li{margin:var(--space-2) 0}
 .source-summary{margin:var(--space-card) 0 0}.footer{margin:var(--space-2) 0 0}
-@media(max-width:899px){.cards.three{grid-template-columns:1fr}.workspace{grid-template-columns:minmax(0,1fr)}.toolbar{flex-wrap:wrap}}`;
+@media(max-width:899px){.cards.three{grid-template-columns:1fr}.toolbar{flex-wrap:wrap}}`;
 
 import type { SheetReviewReceipt } from '../model/preview-sheet.ts';
 import { connectionPhotoURLs, contactPhotoFor } from './connection-network.ts';

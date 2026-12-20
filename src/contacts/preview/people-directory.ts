@@ -77,7 +77,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;
   const empty = `<div class="ui-empty-state">${icon('users')}<p>People you save will appear here.</p><a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>`;
-  return `<div class="workspace people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
+  return `<div class="people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
 ${rows.length ? `<div class="people-toolbar">
 <label class="people-search" for="contact-search"><span class="ui-sr">Find a person</span>${icon('search')}<input id="contact-search" type="search" placeholder="Name, email or phone" autocomplete="off"></label>
 <label class="people-select" for="contact-sort"><span class="ui-sr">Sort</span><select id="contact-sort"><option value="recent">Recent contact first</option><option value="name">Name A to Z</option></select></label>
@@ -100,7 +100,7 @@ const $=id=>document.getElementById(id),list=document.querySelector('.contact-li
 if(!list)return;
 const data=JSON.parse($('preview-data').textContent);
 const search=$('contact-search'),sort=$('contact-sort'),source=$('contact-source'),tag=$('contact-tag'),untagged=$('contact-untagged');
-const workspace=list.closest('.workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
+const workspace=list.closest('.people-workspace'),parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
 const shortAge=${shortAge.toString()};
@@ -158,7 +158,7 @@ household:household?.textContent||(reference?'Household link needs review: '+ref
 for(const row of rows)row.button.addEventListener('click',()=>window.heartbeatOpenWorkspacePerson?.(row.person,row.button,details(row)));
 })();`;
 
-const PEOPLE_STYLE = `.people-workspace{display:block}.panel.people-directory{padding:0;overflow:hidden}
+const PEOPLE_STYLE = `.people-workspace{overflow-wrap:anywhere}.panel.people-directory{padding:0;overflow:hidden}
 .people-toolbar,.people-filters{display:flex;align-items:center;gap:var(--space-3);padding:var(--space-card) var(--space-card) 0}
 .people-filters{flex-wrap:wrap;padding-top:var(--space-3)}
 .people-search{position:relative;flex:1;min-width:0}.people-search .ui-icon{position:absolute;left:12px;top:50%;translate:0 -50%;color:var(--muted);pointer-events:none}
