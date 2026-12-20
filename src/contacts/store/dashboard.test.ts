@@ -14,6 +14,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import type { connectionData } from '../preview/connection-network.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
+import { STORE_REACH_OUT_SCRIPT } from '../preview/reach-out-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { CHART_PREFERENCES_SCRIPT } from '../preview/chart-preferences.ts';
 import { renderStoreDashboard } from '../preview/store-dashboard.ts';
