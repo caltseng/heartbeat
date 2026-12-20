@@ -3,7 +3,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import type { ActivityRow } from './activity-summary.ts';
 import type { groupTagData } from './group-tag-panel.ts';
-import { QUICK_TAG_HASH } from './quick-tag.ts';
+import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
 import { icon, type WorkspaceChrome } from './workspace-ui.ts';
 
 export function homePage(snapshot: ContactSnapshot, chrome: WorkspaceChrome, activity: ActivityRow[], reach: string,

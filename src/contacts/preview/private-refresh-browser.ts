@@ -13,7 +13,7 @@ export async function checkRefreshBrowser(preview: string, profileRoot: string) 
     for (const width of REFRESH_WIDTHS) {
       for (const name of pages) {
         const file = pathToFileURL(path.join(preview, name)).href;
-        const { sessionId, targetId } = await openPage(browser, file, width, 900, true);
+        const { sessionId, targetId } = await openPage(browser, file, width, 900, { offline: true });
         try {
           const check = await browser.send('Runtime.evaluate', {
             expression: `(async () => {

@@ -5,11 +5,10 @@ import { initials } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
-import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
+import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { contactName } from './contact-name.ts';
-import { QUICK_TAG_HASH } from './quick-tag.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 
 const ICONS = {
@@ -33,6 +32,9 @@ const ICONS = {
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
   bolt: '<path d="M13 2.5 4.5 13.5H12L11 21.5l8.5-11H12z"/>',
+  skip: '<path d="M5 4l12 8L5 20zM19 4v16"/>',
+  undo: '<path d="m9 5-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-3"/>',
+  repeat: '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   filter: '<path d="M4 6h16M7 12h10m-7 6h4"/>'
 };
@@ -498,7 +500,7 @@ const sync=$('.app-sheet-status');
 const syncLabel=sync.lastElementChild;
 const savedSheetLabel=syncLabel.textContent;
 async function sheetStatus(){
- if(!data.sheet||location.origin!==${JSON.stringify(TRIAGE_SYNC_ORIGIN)})return;
+ if(!data.sheet||$('[data-tag-sheet-mode]')||location.origin!==${JSON.stringify(TRIAGE_SYNC_ORIGIN)})return;
  try{
  const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)});if(!key){syncLabel.textContent=savedSheetLabel;return;}
  const response=await fetch('/v1/status',{headers:{${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}:key},credentials:'omit',cache:'no-store'});
