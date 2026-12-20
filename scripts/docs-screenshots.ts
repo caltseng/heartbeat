@@ -700,6 +700,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     if (exactLinkBatch(exact, []).length !== 1) throw new Error('Fictional exact match is not eligible for bulk confirmation');
     return exact;
   });
+  const namesakeWarning = 'Multiple Sheet contacts have this name.';
   const reviewNamesakes = reviewWith('polish-review-namesakes', data => {
     const original = data.contacts.findIndex(candidate => candidate.id === 'c-elena');
     const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length &&
@@ -711,7 +712,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     const contacts = [contact, { ...contact, id: 'c-elena-example', key: 'example-elena', businessTag: 'example-elena' }];
     const namesakes: LinkPeopleData = { ...data, contacts, boundFacts: [[], []], boundObserved: [[], []], boundPrevious: [[], []],
       rows: [{ ...candidate, label: contact.name, initials: contact.initials, nameMissing: undefined, warnings: [],
-        choices: contacts.map((_, contact): LinkChoice => ({ contact, evidence: ['Same normalized name'], warnings: [], blocked: false })),
+        choices: contacts.map((_, contact): LinkChoice => ({
+          contact, evidence: ['Same normalized name'], warnings: [namesakeWarning], blocked: false
+        })),
         bulkTarget: null }] };
     return namesakes;
   });
@@ -786,8 +789,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       const ids=['c-elena','c-elena-example'];
       if(matches.length!==2||ids.some((id,i)=>!Array.from(matches[i].querySelectorAll('small')).some(
         line=>line.textContent==='Contact ID: '+id)))throw Error("Missing distinguishable namesakes");
+      if(Array.from(matches).some(match=>match.querySelector('.link-warning')?.textContent!==${json(namesakeWarning)}))
+        throw Error("Namesakes should show only the duplicate-name warning");
       if(matches[0].textContent.replace('Contact ID: '+ids[0],'')!==matches[1].textContent.replace('Contact ID: '+ids[1],'')||
-        Array.from(matches).some(match=>match.querySelector('.link-warning,[data-confirm]:disabled')||
+        Array.from(matches).some(match=>match.querySelector('[data-confirm]:disabled')||
           match.querySelector('.link-evidence').textContent!=='The names match, ignoring case and punctuation.'))
         throw Error("Namesake matches should differ only by contact ID");` +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
