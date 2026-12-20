@@ -140,6 +140,7 @@ const PEOPLE_STYLE = `.people-workspace{display:block;margin-bottom:20px}
 .directory-controls label{min-width:0}.directory-controls input,.directory-controls select{display:block;margin-top:3px}
 .contact-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 0}
 .contact-chips>span{padding:1px 7px;border-radius:12px;background:#f0eee6;font-size:var(--text-caption);overflow-wrap:anywhere}
+.contact-chips>[data-contact-source]{white-space:nowrap}
 .contact-list [data-contact]+[data-contact]{border-top:1px solid #eee8de}
 .contact-select .contact-methods{margin-bottom:3px}.contact-select .contact-copy{display:block}
 ${CONTACT_METHOD_STYLE}

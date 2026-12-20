@@ -291,6 +291,7 @@ function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
 const browseGroup=mobile.matches&&!member&&!!byId.get(selection)?.groupChat&&!openGroupDetails;
 groupDetails.hidden=!browseGroup;
+if(browseGroup)groupDetails.textContent='Group details: '+byId.get(selection).label;
 if(browseGroup){detail.hidden=true;empty.hidden=true;
 window.heartbeatShowConnectionTags?.(null,null,false);
 window.heartbeatHideWorkspaceInspector?.(detail);return;}
@@ -768,6 +769,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-grid>div:has(>.gn-band-overflow){position:relative}
 #connections-map .gn-controls{position:absolute;top:8px;right:8px;z-index:2;gap:4px}
 #connections-map .gn-caption:not(.gn-caption-band,.gn-caption-count)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
+#connections-map .gn-caption-count>span{width:max-content;white-space:nowrap;overflow-wrap:normal}
+#connections-map .gn-focus-view .gn-caption-count{opacity:1!important}
 #connections-map .gn-band-overflow{position:absolute;bottom:8px;left:8px;right:8px;width:fit-content;margin:0;padding:3px 6px;border-radius:6px;background:#fffdf9ed;pointer-events:none}
 #connections-map .gn-band-overflow:has(>li[hidden])::before{content:"More ranges";font-weight:600}
 @media(max-width:360px){
@@ -819,6 +822,7 @@ padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
 @media(max-width:899px){
 .graph-platform .chip,.graph-filters summary,#connection-detail .connection-quiet{min-height:44px;align-content:center}
+.graph-filters-menu label{min-height:44px}
 .graph-platform .chip{min-width:44px;justify-content:center}
 a.connection-quiet{display:inline-flex;align-items:center}
 .dismiss{width:var(--icon-button);height:var(--icon-button)}

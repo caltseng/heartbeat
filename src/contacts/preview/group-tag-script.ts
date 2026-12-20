@@ -113,8 +113,9 @@ row.dataset.route=g.route;
 title.textContent=g.name;small.textContent=label(g);row.append(title,small);
 if(reviewable(g)){
 const button=editButton('Tag members',()=>open(g,button));row.append(button);}
-const inspect=editButton('Group details',()=>window.heartbeatOpenWorkspaceGroup?.(g.route,inspect));
-row.append(inspect);
+if(window.heartbeatHasWorkspaceGroup?.(g.route)){
+const inspect=editButton('Group details',()=>window.heartbeatOpenWorkspaceGroup(g.route,inspect));
+row.append(inspect);}
 for(const rule of rules.get(g.key)??[]){
 if(!settings||!g.members.some(m=>m.id&&!m.owner&&!isBusiness(m,settings)&&!deferred(m)&&newcomer(m,rule)&&
 missing(m.contactId===undefined?chartTagsOf(m,records):explicit(m.contactId),[rule.tag]).length))continue;
@@ -193,6 +194,10 @@ view.open=true;
 const target=groups.find(g=>g.route===id);
 if(!dialog.open&&target&&reviewable(target))open(target,view.querySelector('summary'));
 else if(!target)notice.textContent='That group is no longer in this view.';}
+window.heartbeatReopenGroupTagReview=(id,from)=>{
+const target=groups.find(g=>g.route===id);
+if(!target||dialog.open||!reviewable(target))return false;
+open(target,from);return true;};
 dialog.addEventListener('close',()=>{if(opener?.isConnected)opener.focus();});
 search.addEventListener('input',refresh);view.addEventListener('toggle',()=>{if(view.open)refresh();});
 find.addEventListener('input',()=>drawChoices());

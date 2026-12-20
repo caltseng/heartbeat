@@ -351,6 +351,9 @@ function showSelection(item,from,extra=null,returning=false){
      members.append(el('p',item.unlinked?item.unlinked+' other members not listed':'Member count unknown','muted'));
    if(item.canTag){
      const tagGroup=el('a','Tag group','ui-button');tagGroup.href='triage.html#tag-group='+encodeURIComponent(item.route);
+     tagGroup.onclick=event=>{
+       if(location.hash===tagGroup.hash&&window.heartbeatReopenGroupTagReview?.(item.route,tagGroup))event.preventDefault();
+     };
      members.querySelector('h3').after(tagGroup);
    }
  }
@@ -398,6 +401,7 @@ function closeSearch(person){
 }
 window.heartbeatOpenWorkspacePerson=(id,from,extra)=>{
 const person=visiblePeople.find(item=>item.id===id||item.key===id);if(person)selectPerson(person,from,extra);return !!person;};
+window.heartbeatHasWorkspaceGroup=id=>groupsByRoute.has(id);
 window.heartbeatOpenWorkspaceGroup=(id,from)=>{
 const group=groups.get(id)??groupsByRoute.get(id);if(readable&&group){showSelection(group,from);return true;}return false;};
 window.heartbeatCloseWorkspacePerson=()=>{if(inspector===detail)closeSelection();};

@@ -284,11 +284,11 @@ checks.search=doc.getElementById('contact-count').textContent==='1 contact shown
 const selectedRow=doc.querySelector('[data-contact]:not([hidden]) .contact-select');
 selectedRow.click();
 const details=doc.querySelector('.app-side #contact-inspector:not([hidden])');
-const hasSharedSections=['Tags','Where you talk'].every(title=>
-  [...details.querySelectorAll('h3')].some(heading=>heading.textContent===title));
+const showsSavedTags=[...details.querySelectorAll('h3')].some(heading=>heading.textContent==='Tags');
+const hasNoChatHistory=!details.querySelector('.app-chats:not([hidden])');
 const opened=doc.getElementById('contact-empty').hidden&&doc.getElementById('selected-contact').textContent==='Bo Fixture';
 details.querySelector('[data-close]').click();
-checks.inspect=opened&&hasSharedSections&&details.hidden&&doc.activeElement===selectedRow;
+checks.inspect=opened&&showsSavedTags&&hasNoChatHistory&&details.hidden&&doc.activeElement===selectedRow;
 phase=2;frame.src=${JSON.stringify(url('activity.html'))};return;}
 if(phase===2){
 checks.counts=doc.getElementById('unknown-count').textContent==='1'&&doc.getElementById('inside-count').textContent==='0';

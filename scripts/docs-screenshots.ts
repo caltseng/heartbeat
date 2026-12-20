@@ -441,7 +441,6 @@ export async function main() {
           click(panel.querySelector('#connection-edit-tags'));
           const input = panel.querySelector('#connection-tag-filter');
           if (document.activeElement !== input || !panel.querySelector('.tag-choice')) throw new Error('Tag editing did not open');
-          input.scrollIntoView({ block: 'center' });
         }
         if (document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth + 1) {
           throw new Error('Details overflow the viewport');
