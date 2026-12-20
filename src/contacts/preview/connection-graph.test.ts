@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { hash, scriptHash, PNG_SIGNATURE } from '../core/lib.ts';
+import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
@@ -1632,14 +1632,21 @@ test('profile keys use exact native Facebook references and never derive identit
   }
 });
 
-test('Connections uses the shared sidebar and inline Heartbeat mark without a companion asset', () => {
-  const html = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+test('workspace pages embed the approved responsive brand and favicon without companion assets', () => {
+  const pages = renderWorkspace({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [] });
-  const header = html.match(/<header class="app-sidebar">(.*?)<\/header>/s)?.[1];
-  assert.ok(header);
-  assert.match(header, /<a class="app-brand" href="dashboard.html"><svg[^>]* aria-hidden="true">[^]*?<\/svg>Heartbeat<\/a>/);
-  assert.match(header, /href="connections.html" aria-current="page"/);
-  assert.match(html, /img-src 'self' data:; connect-src 'none'/);
+  const approved = (name: string) =>
+    fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}.png`)).toString('base64');
+  const icon = approved('icon'), wordmark = approved('wordmark');
+  for (const [page, html] of Object.entries(pages)) {
+    const brand = html.match(/<a class="app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
+    assert.ok(brand, page);
+    assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/png;base64,([^"]+)"/)?.[1], icon, page);
+    assert.equal(brand.match(/<img src="data:image\/png;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
+    assert.equal(html.match(/<link rel="icon" type="image\/png" href="data:image\/png;base64,([^"]+)">/)?.[1], icon, page);
+    assert.match(html, /img-src 'self' data:; connect-src 'none'/);
+  }
+  assert.match(pages.connections, /href="connections.html" aria-current="page"/);
 });
 
 test('concentric graph keeps group membership spoke-free, excludes self IDs and attaches faces only by exact profile ID', () => {

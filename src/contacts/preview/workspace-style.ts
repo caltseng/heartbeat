@@ -56,9 +56,10 @@ button.ui-row:hover{background:var(--sunken)}.ui-row:last-child{border-bottom-co
 .app-sidebar{position:sticky;top:0;min-width:0;height:100vh;height:100dvh;overflow:auto;align-self:start;display:flex;flex-direction:column;
 padding:var(--space-3);border-right:1px solid var(--line);background:#faf7f1;z-index:4}
 .app-brand-row{display:flex;align-items:center;gap:var(--space-2);padding:6px 12px 16px}
-.app-brand{display:inline-flex;align-items:center;gap:var(--space-3);min-height:38px;color:var(--text);
-text-decoration:none;font-size:var(--text-heading);font-weight:700;white-space:nowrap}
-.app-brand .ui-icon{width:20px;height:20px;color:#aa4b65;fill:#f3dfe5}
+.app-brand{display:inline-flex;align-items:center;justify-content:center;min-width:0;min-height:38px;border-radius:var(--radius-button)}
+.app-brand:hover{background:var(--sunken)}.app-brand:active{background:var(--accent-soft)}
+.app-brand picture{min-width:0}
+.app-brand img{display:block;width:162px;max-width:100%;height:auto}
 .app-mobile-title,.app-menu,.app-mobile-search{display:none}
 .site-nav ul{display:grid;gap:2px;padding:0;margin:0;list-style:none}
 .app-sidebar nav a,.app-nav-unavailable{display:flex;min-height:40px;gap:var(--space-3);background:none;
@@ -189,7 +190,7 @@ border-radius:var(--radius-pill);background:var(--surface);color:var(--text-2);f
 html{scroll-padding-top:57px}
 body{display:block}main{padding:var(--space-card)}.app-main-head:not(:has(.home-heading,.connections-heading,.tag-heading,.app-page-heading)){display:none}.app-find{display:none}
 .app-sidebar{height:auto;max-height:100dvh;padding:0 var(--space-card);border-right:0;border-bottom:1px solid var(--line)}
-.app-brand-row{padding:var(--space-2) 0}.app-brand{gap:var(--space-2);min-height:44px}
+.app-brand-row{padding:var(--space-2) 0}.app-brand{flex:none;width:44px;min-height:44px}.app-brand img{width:28px}
 .app-mobile-title{display:block;margin-inline:auto;font-weight:600}
 .app-menu,.app-mobile-search{display:inline-flex}.site-nav,.app-sheet-status{display:none}
 .app-nav-open .site-nav,.app-nav-open .app-sheet-status{margin-bottom:var(--space-3)}
