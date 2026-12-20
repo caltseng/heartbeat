@@ -67,6 +67,7 @@
 - **Businesses:** Exclude businesses everywhere ([business spec](docs/spec/contacts-preview.md#businesses)).
 - **Copy:** Use plain user-facing language, at most one `Last updated` date and no internal notes or jargon such as `snapshot`, `Ring N` or `end exclusive` ([preview spec](docs/spec/contacts-preview.md#csv-preview-and-exits)).
 - **Buttons:** Use icon-only buttons with a tooltip and an accessible name for common actions with a clear standard icon (zoom, fit, close, edit, delete, snooze, more actions and contact methods). Keep text only for primary actions or when no clear icon exists ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
+- **UI polish:** Every UI change follows the [UI language](docs/design/ui-language.md), attaches synthetic screenshots at 1440x900 and 390x844, records a pass of the [polish checklist](docs/design/polish-checklist.md) in the PR, and gets an independent visual review against the [reference](docs/design/reference/a-calm-home.png) that actually views the screenshots. Re-review after every fix until no polish issue remains; tests passing is not enough.
 - **Chart camera:** Never auto-zoom or pan on hover or edits ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
 - **Pickers:** Make long pickers searchable ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
 - **Flaky tests:** Quarantine flaky tests immediately and fix them separately ([CI guidance](docs/development.md#checks-and-ci)).

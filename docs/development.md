@@ -65,7 +65,8 @@ See the [Windows quarantine registry](../.github/quarantine.json).
 
 ## README screenshots
 
-Regenerate and review `docs/assets/screenshots/` after preview changes:
+UI changes follow the [UI language](design/ui-language.md) and
+[polish checklist](design/polish-checklist.md). Regenerate and review `docs/assets/screenshots/` after preview changes:
 
 ```powershell
 npm run docs:screenshots
