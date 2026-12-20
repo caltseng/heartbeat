@@ -75,13 +75,39 @@ function applyChartListEdit<T>(current: T[], from: T[], to: T[]): T[] {
   return [...result.values()];
 }
 
+function applyCombineEdit(current: string[][], from: string[][], to: string[][]): string[][] {
+  const bySource = (rows: string[][]) => {
+    const groups = new Map<string, string[][]>();
+    for (const row of rows) {
+      const group = groups.get(row[0]);
+      if (group) group.push(row);
+      else groups.set(row[0], [row]);
+    }
+    return groups;
+  };
+  const previous = bySource(from);
+  const next = bySource(to);
+  const live = bySource(current);
+  const result = applyChartListEdit(current, from, to);
+  // Replay uses the first valid mapping. Retain the writer's order only when
+  // another write has not changed that source's mappings.
+  const ordered = new Map<string, string[][]>();
+  for (const [source, rows] of next) {
+    const before = JSON.stringify(previous.get(source));
+    if (rows.length > 1 && before !== JSON.stringify(rows) && before === JSON.stringify(live.get(source))) {
+      ordered.set(source, [...new Map(rows.map(row => [JSON.stringify(row), row])).values()].reverse());
+    }
+  }
+  return result.map(row => ordered.get(row[0])?.pop() ?? row);
+}
+
 export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: ChartChoices): ChartChoices {
   return {
     hide: applyChartListEdit(base.hide, before.hide, after.hide),
     show: applyChartListEdit(base.show, before.show, after.show),
     business: applyChartListEdit(base.business, before.business, after.business),
     person: applyChartListEdit(base.person, before.person, after.person),
-    combine: applyChartListEdit(base.combine, before.combine, after.combine),
+    combine: applyCombineEdit(base.combine, before.combine, after.combine),
     lines: {
       direct: before.lines.direct === after.lines.direct ? base.lines.direct : after.lines.direct,
       text: before.lines.text === after.lines.text ? base.lines.text : after.lines.text,
@@ -91,6 +117,7 @@ export function applyChartEdit(base: ChartChoices, before: ChartChoices, after: 
 }
 
 export const CHART_EDIT_SOURCE = `const applyChartListEdit=${applyChartListEdit.toString()};
+const applyCombineEdit=${applyCombineEdit.toString()};
 const applyChartEdit=${applyChartEdit.toString()};`;
 
 export interface DecisionAcknowledgements {

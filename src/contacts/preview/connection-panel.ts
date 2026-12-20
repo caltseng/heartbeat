@@ -434,12 +434,13 @@ if(why){combineNote.textContent='Not combined: '+why+'.';combineNote.hidden=fals
 const t=(edits.combine.find(x=>x[0]===pick)||[pick,pick])[1];if(a===t)return;
 const before=combineRows(edits.combine);
 edits.combine=[...edits.combine.filter(x=>x[0]!==a).map(x=>x[1]===a?[x[0],t]:x),[a,t]];
-const after=combineRows(edits.combine);
+const expected=combineRows(edits.combine);
 if(!saveCombines())return;
-undoCombine=new Map([...new Set([...before.keys(),...after.keys()])]
-.filter(from=>JSON.stringify(before.get(from))!==JSON.stringify(after.get(from)))
+const after=combineRows(edits.combine);
+undoCombine=new Map([...new Set([...before.keys(),...expected.keys()])]
+.filter(from=>JSON.stringify(before.get(from))!==JSON.stringify(expected.get(from)))
 .map(from=>[from,{before:before.get(from),after:after.get(from)}]));
-if(!undoCombine.size)undoCombine=null;
+if(!undoCombine.size||[...undoCombine.keys()].some(from=>JSON.stringify(expected.get(from))!==JSON.stringify(after.get(from))))undoCombine=null;
 syncUndo();});
 undo.addEventListener('click',()=>{
 if(!refreshChartEdits())return;

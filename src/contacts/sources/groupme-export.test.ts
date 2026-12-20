@@ -163,15 +163,16 @@ test('slim copies keep allow-listed metadata and project identically', () => {
   assert.throws(() => groupMeSlim('1/likes/mine.json', []), { code: 'groupme_unsupported_shape' });
 });
 
-test('slim still rejects malformed names', () => {
-  assert.throws(() => groupMeSlim('1/conversation.json', { id: '1',
-    members: [{ user_id: '11', name: { text: SECRET } }] }), { code: 'native_meta_invalid_identity' });
-  assert.throws(() => groupMeSlim('11_12/conversation.json', {
+test('unusable optional names are omitted without losing IDs or activity', () => {
+  assert.deepEqual(groupMeSlim('1/conversation.json', { id: '1',
+    members: [{ user_id: '11', name: { text: SECRET }, nickname: ' Peer\t Name ' }] }),
+  { id: '1', members: [{ user_id: '11', nickname: 'Peer Name' }] });
+  assert.deepEqual(groupMeSlim('11_12/conversation.json', {
     other_user: { id: '12', name: { text: SECRET } }
-  }), { code: 'native_meta_invalid_identity' });
-  assert.throws(() => groupMeSlim('1/message.json', [
-    user('1', 2, '11', { name: { text: SECRET } })
-  ]), { code: 'native_meta_invalid_identity' });
+  }), { other_user: { id: '12' } });
+  const [group] = project([['1/message.json', [user('1', 2, '11', { name: { text: SECRET } })]]]);
+  assert.deepEqual(group.shard.messages[0].sender, { name: null, nativeId: '11' });
+  assert.equal(group.shard.messages[0].kind, 'message');
 });
 
 test('GroupMe avatar shapes normalize in both fields without changing import metadata', () => {
@@ -216,13 +217,13 @@ test('GroupMe avatar shapes normalize in both fields without changing import met
     [{ nativeId: '11', name: null }, { nativeId: '216', name: 'DM Account' }]);
 });
 
-test('unusable optional group names do not discard their members', () => {
+test('group names normalize without changing their members', () => {
   const name = '1/conversation.json';
   const raw = { name: 'Group\nFixture', members: [{ user_id: '11', name: 'Member Fixture' }] };
   const slim = groupMeSlim(name, raw);
-  assert.deepEqual(slim, { members: [{ user_id: '11', name: 'Member Fixture' }] });
+  assert.deepEqual(slim, { name: 'Group Fixture', members: [{ user_id: '11', name: 'Member Fixture' }] });
   const [group] = project([[name, raw]]);
-  assert.equal(group.groupName, undefined);
+  assert.equal(group.groupName, 'Group Fixture');
   assert.deepEqual(group.shard.roster, [{ nativeId: '11', name: 'Member Fixture' }]);
 });
 

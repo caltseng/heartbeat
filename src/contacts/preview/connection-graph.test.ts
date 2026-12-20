@@ -429,11 +429,7 @@ failures, fits:document.documentElement.scrollWidth<=innerWidth, saved:localStor
   });
 });
 
-test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', {
-  skip: process.platform === 'win32' && process.env.HEARTBEAT_RUN_QUARANTINED !== '1'
-    ? 'quarantined: Phalanx item 057eb5d08c024f348986460747bb9c2e'
-    : false
-}, async t => {
+test('dense offline Connections paints captions and opens real circular group portraits without adding spokes', async t => {
   if (!findBrowser()) {
     t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
     return;
@@ -972,10 +968,22 @@ if(phase===0){
 doc.getElementById('older-filter').click();
 const ada=model.nodes.find(n=>n.label==='Ada Fixture');
 const cy=model.nodes.find(n=>n.label==='Cy Fixture'),dee=model.nodes.find(n=>n.label==='Dee Fixture');
+const [a,b,c,d]=${JSON.stringify(['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Dee Fixture'].map(name => chartTag(name)))};
+const original=[[a,b],[a,c]];
+const writeCombines=combine=>{win.localStorage.setItem(KEY,JSON.stringify({hide:[],show:[],combine}));win.heartbeatRefreshChart();};
+const savedCombines=()=>JSON.parse(win.localStorage.getItem(KEY)).combine;
+const undo=doc.getElementById('connection-undo');
+writeCombines(original);
+const merged=[ada,bo].find(n=>node(n.id));
+combine(merged.id,dee.id);
+checks.undoAvailableForRewrittenRows=!undo.hidden&&
+  JSON.stringify(savedCombines().filter(row=>row[0]===a))===JSON.stringify([[a,d],[a,c]]);
+undo.click();
+checks.undoRestoresRowOrder=JSON.stringify(savedCombines())===JSON.stringify(original);
+writeCombines([]);
 combine(cy.id,dee.id);
 combine(ada.id,bo.id);
 checks.combinedInPlace=[node(ada.id),node(bo.id)].filter(Boolean).length===1;
-const undo=doc.getElementById('connection-undo');
 click(dee.id);doc.getElementById('connection-separate').click();
 checks.undoAvailable=!undo.hidden&&!!node(cy.id)&&!!node(dee.id);
 const unrelated=[['unrelated source','first target'],['unrelated source','second target']];
