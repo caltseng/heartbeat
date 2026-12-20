@@ -124,7 +124,7 @@ test('guarded backfill checks its tag basis at preflight and after approval', as
 test('declining a guarded tag addition leaves both drafts retryable', async () => {
   let deny = true;
   const sheet = fakeSheet({ approval: async () => deny ? 'deny' : 'allow' });
-  const draft = { ...ada, christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: [] } };
+  const draft = { ...ada, christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: ada.before } };
   const [declined] = await sheet.helper.sync(body([draft]));
   const [verified] = await sheet.helper.sync(body([{ ...draft, verifyOnly: true }]));
   for (const result of [declined, verified])
