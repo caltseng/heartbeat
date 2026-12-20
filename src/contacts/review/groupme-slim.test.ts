@@ -6,7 +6,7 @@ import { hash } from '../core/lib.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import { META_ZIP_LIMITS, scanMetaArchive } from '../sources/native-meta-zip.ts';
-import { slimGroupMeExport } from './groupme-slim.ts';
+import { checkGroupMeExport, slimGroupMeExport } from './groupme-slim.ts';
 
 const SECRET = 'SYNTHETIC-GROUPME-SLIM-BODY';
 const message = (id: string, sender: string, extra: Record<string, unknown> = {}) => ({ id, created_at: 1772452800,
@@ -27,7 +27,7 @@ const files: [string, unknown][] = [
   ['11_12/message.json', [message('3', '11', { recipient_id: '12', conversation_id: '11+12' })]]
 ];
 const counts = { files: 7, importCheck: 'ok', groups: 1, directs: 1, messages: 2, countedMessages: 2, mutedExcluded: 1,
-  droppedAvatarUrls: 1, ownerKnown: true };
+  droppedAvatarUrls: 1, normalizedNames: 0, ownerKnown: true };
 
 function slimOutput(t: TestContext) {
   const parent = tempFolder(t, 'heartbeat-groupme-slim-'), output = path.join(parent, 'metadata');
@@ -108,4 +108,45 @@ test('downloaded ZIP parts are slimmed in one step with digests, no leftover ext
   assert.throws(() => slimGroupMeExport([one.file, overlap.file], again), { code: 'groupme_part_overlap' });
   assert.deepEqual(fs.readdirSync(parent).sort(), ['again', 'metadata']);
   assert.deepEqual(fs.readdirSync(again), []);
+});
+
+test('GroupMe check counts independent errors in the same row and in later ZIP parts without writing', async t => {
+  const folder = tempFolder(t, 'heartbeat-groupme-check-');
+  const part = (index: number, entries: { name: string; data: string }[]) => {
+    const file = path.join(folder, `0000${index}.zip`);
+    fs.writeFileSync(file, fixtureZip(entries));
+    return file;
+  };
+  const first = part(1, [{ name: '1/conversation.json', data: JSON.stringify({
+    id: '9', name: 'Group\r\nName', members: [{ user_id: '0', muted: 'yes', name: 'First\tLast', nickname: 'First\tNickname' }]
+  }) }, { name: '1/message.json', data: '{' }]);
+  const second = part(2, [{ name: '2/message.json', data: JSON.stringify([
+    message('bad', '12', { created_at: -1, system: 'yes', event: 'no', sender_type: 1, sender_id: '0', deleted_at: 'no',
+      name: SECRET + '\x7f' }),
+    message('1', '12', { group_id: '3', name: 'x'.repeat(257) })
+  ]) }]);
+  const { report, exitCode } = await checkGroupMeExport([first, second]);
+  assert.equal(exitCode, 2);
+  assert.equal(report.normalizedNames, 5);
+  assert.deepEqual(Object.fromEntries(report.issues.map(({ field, rule, count }) => [`${field}:${rule}`, count])), {
+    'conversation.id:groupme_thread_mismatch': 1,
+    'conversation.name:name_whitespace': 1,
+    'members.muted:groupme_unsupported_shape': 1,
+    'members.name:name_whitespace': 1,
+    'members.nickname:name_whitespace': 1,
+    'members.user_id:groupme_invalid_id': 1,
+    'message:invalid_input': 1,
+    'messages.created_at:groupme_timestamp': 1,
+    'messages.deleted_at:groupme_unsupported_shape': 1,
+    'messages.event:groupme_unsupported_shape': 1,
+    'messages.group_id:groupme_thread_mismatch': 1,
+    'messages.id:groupme_invalid_id': 1,
+    'messages.name:name_control': 1,
+    'messages.name:name_length': 1,
+    'messages.sender_id:groupme_invalid_id': 1,
+    'messages.sender_type:groupme_unsupported_shape': 1,
+    'messages.system:groupme_unsupported_shape': 1
+  });
+  assert.doesNotMatch(JSON.stringify(report), new RegExp(SECRET));
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['00001.zip', '00002.zip']);
 });

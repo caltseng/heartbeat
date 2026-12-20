@@ -13,10 +13,11 @@ import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
-import { slimGroupMeExport } from '../review/groupme-slim.ts';
+import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
-import { diskEncryptionNote, protectionNote, purgeProtectedRun, rehearseProtectedNativeMeta } from './native-meta-run.ts';
+import { diskEncryptionNote, MAX_PROJECTED_CHATS, protectionNote, purgeProtectedRun, rehearseNativeMetaCheck,
+  rehearseProtectedNativeMeta } from './native-meta-run.ts';
 import { encryptionFromEvidence, liveProtectionProbes, POWERSHELL_SYNC, verifyProtectedLocations,
   type AclEvidence, type EncryptionState, type ProtectionProbes } from './protection.ts';
 import { ALLOWED_FIELDS, parseRunRequest, PHOTO_FIELD, RUN_REQUEST_KIND } from './run-request.ts';
@@ -443,6 +444,37 @@ test('secure storage matches approved names after normalization but never guesse
   assert.ok(messenger.limitations.includes('self_unidentified'));
 });
 
+test('secure storage repairs display names without merging distinct attribution names', windows, async t => {
+  const bytes = fixtureZip([{ name: 'Direct_1.json', data: JSON.stringify({
+    participants: ['Lee Ann', 'Friend  Peer'], threadName: 'Fixture',
+    messages: [{ senderName: 'Lee Ann', timestamp: millis(1), type: 'text' },
+      { senderName: 'Lee  Ann', timestamp: millis(2), type: 'text' },
+      { senderName: 'Friend  Peer', timestamp: millis(3), type: 'text' },
+      { senderName: 'Friend Peer', timestamp: millis(4), type: 'text' },
+      { senderName: '\tLee Ann', timestamp: millis(5), type: 'text' }]
+  }) }]);
+  const fixture = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes, self: { names: ['Lee Ann'] } }]);
+  await fixture.run();
+  const [record] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json'), 'synthetic', NOW).records;
+  assert.equal(record.chatType, 'one_to_one');
+  assert.deepEqual(record.participants, [{ name: 'Friend Peer', id: null }]);
+  assert.deepEqual(record.directEvents, [[millis(1), 'outgoing'], [millis(3), 'incoming']]);
+});
+
+test('Instagram preserves direct activity with an exact peer title after display repair', windows, async t => {
+  const peer = 'Friend\tPeer';
+  const bytes = fixtureZip([{ name: 'messages/inbox/exact/message_1.json', data: JSON.stringify({
+    participants: [{ id: 'owner', name: 'Owner' }, { id: 'peer', name: peer }],
+    title: peer, messages: [{ sender_id: 'peer', sender_name: peer, timestamp_ms: millis(1), recipient_ids: ['owner'] }]
+  }) }]);
+  const fixture = rehearsal(t, [{ profile: 'instagram-accounts-center-v1', bytes, self: { nativeIds: ['owner'] } }]);
+  await fixture.run();
+  const [record] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
+  assert.equal(record.chatType, 'one_to_one');
+  assert.deepEqual(record.participants, [{ name: 'Friend Peer', id: 'peer' }]);
+  assert.deepEqual(record.directEvents, [[millis(1), 'incoming']]);
+});
+
 test('name-only rosters cannot override explicit owner sender IDs', windows, async t => {
   const bytes = fixtureZip([{ name: 'your_instagram_activity/messages/inbox/fixture/message_1.json', data: JSON.stringify({
     participants: [{ name: 'Owner' }, { name: 'Friend' }], title: 'Friend', messages: [
@@ -538,6 +570,120 @@ test('legacy ID-only GroupMe slim output imports with explicit missing-name guid
   assert.ok(groupMe.records.some(row => row.participants.some(person => person.name === null)));
   assert.ok(groupMe.gaps.some(gap => /display name.*fresh GroupMe export/i.test(gap)));
   assert.doesNotMatch(JSON.stringify(groupMe), /DO-NOT-KEEP-(?:BODY|MEDIA)/);
+});
+
+test('native GroupMe check reports all name repairs and the protected import retains them and their count', windows, async t => {
+  const source = tempFolder(t, 'heartbeat-groupme-names-'), input = path.join(source, 'raw.zip'),
+    output = path.join(source, 'slim');
+  fs.mkdirSync(output);
+  const group = { name: '\r\n Group \v Fixture ', members: [
+    { user_id: '11' }, { user_id: '12', name: 'Account\tTwelve', nickname: 'Peer\tNickname' },
+    { user_id: '13', name: { ignored: 'DO-NOT-KEEP-SECRET' }, nickname: 'Fallback\x7f Nick' },
+    { user_id: '14', name: 'x'.repeat(257) }, { user_id: '15', name: '\t\x00' }
+  ] };
+  const raw = fixtureZip([
+    { name: 'profile/profile.json', data: JSON.stringify({ id: '11' }) },
+    { name: '1/conversation.json', data: JSON.stringify(group) },
+    { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '16', { name: 'Sender\nSixteen' })]) }
+  ]);
+  fs.writeFileSync(input, raw);
+  const rawCheck = await checkGroupMeExport([input]);
+  assert.equal(rawCheck.exitCode, 0);
+  assert.equal(rawCheck.report.normalizedNames, 8);
+  assert.deepEqual(Object.fromEntries(rawCheck.report.issues.map(({ field, rule, count }) => [`${field}:${rule}`, count])), {
+    'conversation.name:name_whitespace': 1,
+    'members.name:name_control': 1, 'members.name:name_empty': 1, 'members.name:name_length': 1,
+    'members.name:name_type': 1, 'members.name:name_whitespace': 2,
+    'members.nickname:name_control': 1, 'members.nickname:name_whitespace': 1,
+    'messages.name:name_whitespace': 1
+  });
+  assert.doesNotMatch(JSON.stringify(rawCheck), /Account|Nickname|DO-NOT-KEEP/);
+  assert.deepEqual(fs.readdirSync(output), []);
+  const original = rehearsal(t, [{ profile: 'groupme-export-v1', bytes: raw, self: { nativeIds: ['11'] } }]);
+  const originalCheck = await rehearseNativeMetaCheck(original.requestFile, probes(), NOW);
+  assert.deepEqual(originalCheck.sources, [rawCheck.report]);
+  assert.deepEqual(fs.readdirSync(original.outputRoot), []);
+
+  const { report, exitCode } = slimGroupMeExport([input], output);
+  assert.equal(exitCode, 0);
+  assert.equal(report.normalizedNames, 8);
+  const slim = JSON.parse(fs.readFileSync(path.join(output, '1', 'conversation.json'), 'utf8'));
+  assert.equal(slim.members[1].nickname, 'Peer Nickname');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(output, '1', 'message.json'), 'utf8'))[0].name, 'Sender Sixteen');
+  const fixture = rehearsal(t, [{ profile: 'groupme-export-v1',
+    bytes: fs.readFileSync(path.join(output, 'groupme-metadata.zip')), self: { nativeIds: ['11'] } }]);
+  const check = await rehearseNativeMetaCheck(fixture.requestFile, probes(), NOW);
+  assert.deepEqual(check.sources, [{ source: 'groupme', blocking: false, normalizedNames: 8, issues: [] }]);
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+  await fixture.run();
+  const run = path.join(fixture.outputRoot, 'run');
+  const [record] = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW).records;
+  assert.equal(record.groupName, 'Group Fixture');
+  assert.deepEqual(record.participants.map(({ name }) => name), ['Account Twelve', 'Fallback Nick', 'x'.repeat(255) + '\u2026', null]);
+  const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
+  assert.equal(receipt.inputs[0].canary.normalizedNames, report.normalizedNames);
+});
+
+test('native check scans all profiles and readable rows even after a malformed shard', windows, async t => {
+  for (const member of [{}, { name: '' }, { name: false }]) {
+    assert.throws(() => readMetaShard('instagram-accounts-center-v1', { participants: [member], messages: [] }),
+      { code: 'native_meta_unsupported_shape' });
+  }
+  assert.equal(readMetaShard('instagram-accounts-center-v1', {
+    participants: [{ name: false }, { id: 'peer' }], messages: []
+  }).roster[0].name, null);
+  const fixture = rehearsal(t, [
+    { profile: 'instagram-accounts-center-v1', self: { names: ['Owner'] }, bytes: fixtureZip([
+      { name: 'messages/inbox/test/message_1.json', data: '{' },
+      { name: 'messages/inbox/test/message_2.json', data: JSON.stringify({
+        participants: [{ name: 'Owner' }, { id: 'bad id', name: 'Friend\tPeer' }, {}],
+        messages: [{ sender_name: 'Friend\tPeer', timestamp_ms: -1, is_unsent: 'no', recipient_ids: [null, 'bad id'] },
+          { sender_name: true, timestamp_ms: -1 }]
+      }) },
+      { name: 'messages/inbox/test/message_3.json', data: JSON.stringify({ participants: [{ name: false }], messages: [] }) }
+    ]) },
+    { profile: 'messenger-secure-storage-v1', self: { names: ['Owner'] }, bytes: fixtureZip([
+      { name: 'test_1.json', data: JSON.stringify({ threadName: 'Fixture',
+        participants: ['Owner', ' \r\n ', 'Friend\x7f'], messages: [{ senderName: 'Friend\x7f', timestamp: -1 }] }) }
+    ]) }
+  ]);
+  const { sources } = await rehearseNativeMetaCheck(fixture.requestFile, probes(), NOW);
+  assert.equal(sources.every(source => source.blocking), true);
+  const index = (source: typeof sources[number]) => Object.fromEntries(
+    source.issues.map(({ field, rule, count }) => [`${field}:${rule}`, count]));
+  assert.deepEqual(sources.map(source => [source.source, source.normalizedNames]), [['instagram', 4], ['messenger', 3]]);
+  assert.deepEqual(index(sources[0]), {
+    'participants:native_meta_unsupported_shape': 1,
+    'json:native_meta_invalid_json': 1, 'participants.id:native_meta_invalid_id': 1, 'participants.name:name_whitespace': 1,
+    'participants.identity:native_meta_unsupported_shape': 1, 'participants.name:name_type': 1,
+    'is_unsent:native_meta_unsupported_shape': 1, 'recipient_ids:native_meta_invalid_id': 2,
+    'sender_name:name_type': 1, 'sender_name:name_whitespace': 1, 'timestamp_ms:native_meta_timestamp': 2
+  });
+  assert.deepEqual(index(sources[1]), { 'participants.name:name_control': 1, 'participants.name:name_empty': 1,
+    'participants.name:name_whitespace': 1, 'senderName:name_control': 1, 'timestamp:native_meta_timestamp': 1 });
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+});
+
+test('native check bounds distinct projected chats rather than counting shards as separate chats', windows, async t => {
+  const data = JSON.stringify({ participants: [{ name: 'Owner' }], messages: [] });
+  const entries = Array.from({ length: MAX_PROJECTED_CHATS }, (_, index) => ({
+    name: `messages/inbox/thread_${index}/message_1.json`, data
+  }));
+  entries.push({ name: 'messages/inbox/thread_0/message_2.json', data });
+  const fixture = rehearsal(t, [
+    { profile: 'instagram-accounts-center-v1', self: { names: ['Owner'] }, bytes: fixtureZip(entries) },
+    { profile: 'groupme-export-v1', self: { nativeIds: ['1'] }, bytes: fixtureZip([
+      { name: 'profile/profile.json', data: '{"id":"1"}' },
+      ...Array.from({ length: MAX_PROJECTED_CHATS + 1 }, (_, index) => ({
+        name: `${index + 1}/message.json`, data: '[]'
+      }))
+    ]) }
+  ]);
+  const { sources } = await rehearseNativeMetaCheck(fixture.requestFile, probes(), NOW);
+  assert.deepEqual(sources.map(source => [source.blocking, source.issues]), [
+    [false, []], [true, [{ field: 'threads', rule: 'native_meta_record_limit', count: 1 }]]
+  ]);
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
 });
 
 test('profile mismatches, unverified protection and occupied outputs stop before any record is written', windows, async t => {
