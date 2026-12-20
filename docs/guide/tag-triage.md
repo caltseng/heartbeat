@@ -52,9 +52,10 @@ in this browser.
 
 ## Group and household tagging
 
-- **Tag members** in **Groups** or [Connections](connections.md) tags eligible
-  group members after review. It skips you, businesses, unidentified members
-  and people who already have the tag.
+- **Tag members** in **Groups** tags eligible group members after review.
+  It skips you, businesses, unidentified members and people already tagged.
+  In [Connections](connections.md), use **Tag group** without leaving the
+  chart, or **Tag members in Triage** for the full review.
 - **Tag household too** (**H**) offers a new tag to the household. Undo reverses the batch.
 
 ![Tagging Riverside Choir adds inherited, dashed Choir as a draft](../assets/gifs/triage.gif)
