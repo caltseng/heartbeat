@@ -21,7 +21,7 @@ interface MuseSource {
   avatarPhotos?: ReadonlyMap<string, Photo>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
     participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo }[];
+    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo; nativeLocalGroupKey?: string }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
@@ -69,6 +69,7 @@ interface GraphNode {
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
 // date. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
+  groupReviewKey?: string;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
@@ -78,6 +79,7 @@ interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedBy
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
+interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
@@ -96,6 +98,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
+  groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
@@ -129,5 +132,5 @@ interface ConnectionOptions {
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
   NameSeparation, NameGuard, ConnectionModel, ConnectionOptions };

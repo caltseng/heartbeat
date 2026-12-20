@@ -42,6 +42,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }) : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
+    friendshipTagRelationships: tagCatalogue?.relationships,
     reachOutRecord: reachOutRecordFile ? readPrivateJSON(reachOutRecordFile, snapshot.dataClass,
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined };
   const activity = workspaceActivity(workspace);
@@ -66,10 +67,10 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const { activityByContact: triageActivityByContact } = activity;
   const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
   const html = pages.dashboard;
-  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
+  const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources, timeZone: timeZone ?? null,
     linkPeopleCount: linkReview?.rows.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
-      friendshipTagRelationships: tagCatalogue?.relationships ?? null,
+    friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
   const pageFiles: [string, string][] = [['dashboard.html', html], ['people.html', pages.people],

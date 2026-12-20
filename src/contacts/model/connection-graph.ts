@@ -3,7 +3,7 @@ import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddr
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import { threadActivityDays } from '../links/messages-observations.ts';
-import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
+import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation } from './connection-types.ts';
 import { memberRef, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
@@ -131,7 +131,7 @@ function createConnectionContext(options: ConnectionOptions) {
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
-    namedGroupChats: new Set<string>(),
+    namedGroupChats: new Set<string>(), groupReviewMembers: new Map<string, GroupReviewMember[]>(),
     // Source slot to entry key and source record to chat, so the field-coverage gate can follow each raw field to the chart.
     fieldTrace: { entries: new Map<string, string>(), self: new Set<string>(), chats: new Map<string, string>(),
       savedNamed: new Set<string>() },
@@ -154,7 +154,10 @@ function collectMuseEntries(context: ConnectionContext) {
     let selfMatched = false;
     source.records.forEach((row, index) => {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
+      const groupReviewKey = kind === 'group' ? row.nativeLocalGroupKey ??
+        (row.reportedChatId && !row.reportedChatId.startsWith('local-') ? hashJSON([platform, row.reportedChatId]) : null) : null;
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
+        ...(groupReviewKey && { groupReviewKey }),
         ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
@@ -437,12 +440,14 @@ function collectTextEntries(context: ConnectionContext) {
     const end = evidence?.observedThrough ?? observations.period?.end;
     const latestEntry = latest.get(thread), latestDay = latestEntry?.day ?? null;
     const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'messages', kind: group ? 'group' : linked || unlinked ? 'one-to-one' : 'text',
+      ...(group && evidence?.scope && evidence.sourceThreadUiId &&
+        { groupReviewKey: hashJSON(['messages', evidence.scope, evidence.sourceThreadUiId]) }),
       members: [], label: shown?.label ?? (group ? 'Unresolved group conversation' :
         linked?.contact.displayName ?? name ?? `Text conversation ${index + 1}`),
       ...(group && !members.linked.length && !roster.length ? { membersKnown: false as const } : {}),
       ...(group ? { memberDatesUnknown: true as const } : {}),
       // The count of observed but unlinked members is kept even when none link, so the chart still shows participants.
-      ...(members && (members.linked.length || members.unlinked || roster.length) ? {
+      ...(members && (members.linked.length || members.unlinked !== null || roster.length) ? {
         unlinkedMembers: members.slots === null ? null : Math.max(0, members.slots - members.linked.length -
           roster.filter(row => !row.contact).length)
       } : {}),
@@ -1036,7 +1041,24 @@ function joinUniqueFullNames(context: ConnectionContext) {
   }
 }
 
-function buildConnectionNodes(context: ConnectionContext) {
+function groupReviewEvidence(context: ConnectionContext) {
+  const entries = context.entries.filter(entry => entry.chat.kind === 'group');
+  const evidence = new Map<ConnectionContext['entries'][number], Omit<GroupReviewMember, 'nodeId'>>();
+  if (!entries.length || !context.contacts?.some(contact => contact.sheet)) return evidence;
+  const exact = sheetKeysByRoot(context);
+  for (const entry of entries) {
+    const contactKey = exact.get(context.find(entry.key));
+    // A reported or confirmed member keeps its roster identity when its tag destination changes.
+    const rosterKeys: string[] = [];
+    if (entry.profile === 'reported' || entry.profile === 'confirmed') rosterKeys.push(hashJSON(['member', entry.key]));
+    if (contactKey) rosterKeys.push(hashJSON(['sheet', contactKey]));
+    const chartKey = hashJSON(['group-chart', context.businessKeys.get(entry.key) ?? entry.key]);
+    evidence.set(entry, { contactKey, rosterKeys, chartKey });
+  }
+  return evidence;
+}
+
+function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnType<typeof groupReviewEvidence>) {
   const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, contactFor, linkEvidence } = context;
   const sheetKeys = sheetKeysByRoot(context);
   const refs = new Map<string, Set<string>>();
@@ -1051,6 +1073,12 @@ function buildConnectionNodes(context: ConnectionContext) {
         lastActivity: null, lastNote: '', platforms: [], platformLabels: [], chats: [], photo: null, identityNote: '',
         kinds: new Set(), reported: new Set(), mail: new Set(), named: false, ...(linkedPeople.has(key) ? { confirmed: true } : {}), profile: sameAsJoined.has(key) ? 'sameAs' : sameNameJoined.has(key) ? 'sameName' : person ? 'joined' : entry.profile };
       nodes.set(key, node);
+    }
+    const groupMember = groupEvidence.get(entry);
+    if (groupMember) {
+      const roster = context.groupReviewMembers.get(entry.chat.id) ?? [];
+      roster.push({ nodeId: node.id, ...groupMember });
+      context.groupReviewMembers.set(entry.chat.id, roster);
     }
     if (linkEvidence && entry.member) {
       const facts = linkEvidence.get(node.id) ?? { members: [], profiles: [], legacyPhotoDigest: undefined };
@@ -1345,6 +1373,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
   }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, photoCoverage, addressNames: context.addressNames,
+    groupReviewMembers: context.groupReviewMembers,
     nameMatches: { ...context.nameMatches, guards: new Map([...context.nameGuards].map(([name, guards]) => {
       const ids = (roots: Iterable<string>) => [...new Set([...roots].map(key => nodes.get(context.find(key))?.id).filter(Boolean))];
       return [name, guards.map(guard => ({ reason: guard.reason, scope: guard.scope, contactKeys: guard.contactKeys,
@@ -1381,9 +1410,11 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
     // Recollect address evidence without the held members before validating any other approvals.
     return connectionModel({ ...options, peopleLinks, mailboxReviewRefs }, { onSheetConflict: conflicts.onSheetConflict });
   }
+  // Keep the group's link evidence separate from display-name joins in the chart.
+  const groupEvidence = groupReviewEvidence(context);
   joinExplicitNames(context, options.exactIdentitiesOnly);
   if (!options.exactIdentitiesOnly) joinUniqueFullNames(context);
-  buildConnectionNodes(context);
+  buildConnectionNodes(context, groupEvidence);
   attachConnectionPhotos(context);
   return finishConnectionModel(context);
 }
