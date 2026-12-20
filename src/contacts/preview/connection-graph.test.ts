@@ -889,8 +889,10 @@ const details=document.querySelector('#connection-group-details');
 const hasDetailsAction=!details.hidden;
 if(hasDetailsAction)details.click();
 return {hasDetailsAction, count:document.querySelector('#connection-member-count').textContent,
+  chatCount:document.querySelector('#connection-chats li small, #connection-undated li small')?.textContent,
   hasUnlinkedNotice:document.querySelector('#connection-members').textContent.includes(${JSON.stringify(unlinked)})};`),
-        { hasDetailsAction: true, count: detail, hasUnlinkedNotice: true }, `group details at ${width}px`);
+        { hasDetailsAction: true, count: detail, chatCount: detail.split(' · ')[0], hasUnlinkedNotice: true },
+        `group details at ${width}px`);
         await evaluate(`document.querySelector('#connection-clear').click();`);
       }
       assert.deepEqual(await evaluate(`const caption=all('.gn-caption>span').find(el=>el.textContent.startsWith('Synthetic Group'));

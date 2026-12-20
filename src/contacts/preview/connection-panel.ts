@@ -277,9 +277,7 @@ title.textContent=chat.kind==='one-to-one'?'Direct':chat.kind==='shared-email'?'
 chat.kind==='text'?'Unlinked conversation':chat.kind!=='group'?'Chat':chat.label==='Members unknown'?'Group chat':chat.label;
 title.className='connection-chat-title';title.title=title.textContent;caption.append(title);
 if(chat.kind==='group'){
-const count=document.createElement('small'),total=chat.members.length+(chat.unlinkedMembers??0);
-count.textContent=chat.membersKnown===false||chat.unlinkedMembers===null?'Member count unknown':
-total+(total===1?' member':' members');caption.append(count);}
+const count=document.createElement('small');count.textContent=groupMemberCount(chat).wording;caption.append(count);}
 if(nameMatched){const note=document.createElement('small');note.textContent='Matched by name';caption.append(note);}
 item.append(platform,caption);
 if(day){
