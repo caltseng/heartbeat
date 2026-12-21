@@ -20,6 +20,7 @@ interface MuseSource {
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
   avatarPhotos?: ReadonlyMap<string, Photo>;
+  legacyTrackingKeys?: ReadonlyMap<string, string>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
     participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
@@ -156,6 +157,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   linkEvidence?: Map<string, { members: ChartMember[]; accounts: Map<ChartMember, string>; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
+  legacyTrackingKeys?: ReadonlyMap<string, string>;
   linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
   observations: TextObservations | null;

@@ -338,7 +338,8 @@ times/direction. IDs are native or hashed; coverage is partial. Group projection
 optional dates per authored roster slot, never sender logs; display
 only [mutual participation](contacts-preview.md#connections-presentation-parity).
 Facebook Accounts Center instead keeps repaired thread titles, type, participants,
-and the latest message timestamp on each UTC day. Group dates represent shared
+and the first and last message timestamps on each UTC day so dashboard-local
+dates can be counted across midnight. Group dates represent shared
 chat activity for linked members, not who posted or one-to-one contact.
 One-to-one dates count only messages attributable to the owner or the other
 participant; other timestamps stay in the thread projection. This profile never

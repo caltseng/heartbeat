@@ -2420,6 +2420,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   if (model.linkEvidence) {
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
       [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));
+    model.legacyTrackingKeys = options.muse?.find(source => source.legacyTrackingKeys)?.legacyTrackingKeys;
   }
   return model;
 }

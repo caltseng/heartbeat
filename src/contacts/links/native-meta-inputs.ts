@@ -23,7 +23,8 @@ export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: P
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; facebook?: FacebookThreadEvidence;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
-  inputDigest?: string; nativeProfile?: NativeMetaInput['profile']; avatarPhotos?: ReadonlyMap<string, NativePhoto> };
+  inputDigest?: string; nativeProfile?: NativeMetaInput['profile']; avatarPhotos?: ReadonlyMap<string, NativePhoto>;
+  legacyTrackingKeys?: ReadonlyMap<string, string> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
 export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'outgoing'];
@@ -131,11 +132,13 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       requireValue(Array.isArray(days), 'Choose a protected native Meta dashboard input.', 'native_meta_input_invalid');
       eventCount += days.length;
       check(eventCount <= 2_000_000, 'native_meta_input_limit');
-      let priorDay = '';
+      let prior = '', count = 0;
       return days.map((at: unknown) => {
-        requireValue(typeof at === 'string' && canonical(at) && at <= (row.retrievedAt as string) && at.slice(0, 10) > priorDay,
+        requireValue(typeof at === 'string' && canonical(at) && at <= (row.retrievedAt as string) && at > prior,
           'Choose a protected native Meta dashboard input.', 'native_meta_input_invalid');
-        priorDay = at.slice(0, 10);
+        count = at.slice(0, 10) === prior.slice(0, 10) ? count + 1 : 1;
+        check(count <= 2);
+        prior = at;
         return at;
       });
     };
@@ -275,16 +278,16 @@ function facebookSlotPins({ photoLinks, selfLinks, peopleLinks }: MergeReview) {
   };
 }
 
-function facebookPositions(peer: Peer, chat: NativeChat): number[] {
+function facebookPositions(peer: Peer, chat: NativeChat, known: NativeChat['participants']): number[] {
   const positions = chat.participants.map(member => member.id === null ? -1 :
-    peer.others.findIndex(other => other.id === member.id));
+    known.findIndex(other => other.id === member.id));
   const used = new Set(positions.filter(index => index >= 0));
   for (const [index, member] of chat.participants.entries()) {
     if (positions[index] >= 0) continue;
     const name = fullName(member.name);
     if (name === null || chat.participants.filter(other => fullName(other.name) === name).length !== 1) continue;
     const match = unique(peer.others.flatMap((other, i) => fullName(other.name) === name ? [i] : []));
-    if (match === undefined || used.has(match) || member.id && peer.others[match].id) continue;
+    if (match === undefined || used.has(match) || member.id && known[match].id) continue;
     positions[index] = match;
     used.add(match);
   }
@@ -292,6 +295,11 @@ function facebookPositions(peer: Peer, chat: NativeChat): number[] {
 }
 
 function facebookMatches(peers: Peer[], chats: NativeChat[], preserveSlot?: PreserveSlot) {
+  const knownRoster = (peer: Peer) => {
+    const native = peer.record.nativePeerId;
+    return native ? peer.others.map(member =>
+      member === peer.record.participants[native.position] ? { ...member, id: member.id ?? native.id } : member) : peer.others;
+  };
   const indexPeers = (keyOf: (peer: Peer) => string | null) => {
     const index = new Map<string, Peer[]>();
     for (const peer of peers) {
@@ -304,12 +312,12 @@ function facebookMatches(peers: Peer[], chats: NativeChat[], preserveSlot?: Pres
     return index;
   };
   const byId = indexPeers(peer => peer.record.reportedChatId);
-  const byMembers = indexPeers(peer => peer.ids);
+  const byMembers = indexPeers(peer => participantIds(knownRoster(peer)));
   const byRoster = indexPeers(peer => rosterNames(peer.others));
   type Match = { peer: Peer; basis: 'exactChatId' | 'participantIds' | 'sameNames'; positions: number[] };
   const matched = new Map<NativeChat, Match>(), claimed = new Set<Peer>();
   const compatible = (peer: Peer, chat: NativeChat) => sameKind(peer.record.chatType, chat.chatType) &&
-    compatibleRoster(chat.participants, peer.others) &&
+    compatibleRoster(chat.participants, knownRoster(peer)) &&
     (localId(chat.reportedChatId) || localId(peer.record.reportedChatId) || chat.reportedChatId === peer.record.reportedChatId);
 
   function reserve(basis: Match['basis'], candidates: (chat: NativeChat) => Peer[]) {
@@ -318,7 +326,7 @@ function facebookMatches(peers: Peer[], chats: NativeChat[], preserveSlot?: Pres
       if (matched.has(chat)) continue;
       const peer = unique(candidates(chat).filter(peer => compatible(peer, chat)));
       if (!peer || claimed.has(peer)) continue;
-      const positions = facebookPositions(peer, chat);
+      const positions = facebookPositions(peer, chat, knownRoster(peer));
       if (!isGroup(chat.chatType) && positions.includes(-1)) continue;
       if (positions.some((position, index) => preserveSlot?.(chat, index) && (position !== index ||
         peer.record.reportedChatId !== chat.reportedChatId ||
@@ -406,6 +414,31 @@ function retainFacebookSlots(peers: Peer[], chats: NativeChat[], pinned: ReturnT
     }
     peerIds.delete(id);
   }
+}
+
+function legacyMessengerTracking(before: readonly GraphRecency[], after: readonly GraphRecency[]) {
+  const index = (sources: readonly GraphRecency[]) => {
+    const records = new Map<string, { source: GraphRecency; record: GraphRecord } | null>();
+    for (const source of sources) for (const record of source.records) {
+      const id = record.reportedChatId;
+      if (id !== null) records.set(id, records.has(id) ? null : { source, record });
+    }
+    return records;
+  };
+  const capture = hashJSON(before);
+  const keys = new Map<string, string>(), current = index(after);
+  for (const [id, prior] of index(before)) {
+    const next = current.get(id);
+    if (!prior || !next || !isGroup(prior.record.chatType) || next.record.chatType !== prior.record.chatType ||
+        next.source.nativeProfile !== prior.source.nativeProfile || next.source.retrievedAt !== prior.source.retrievedAt) continue;
+    prior.record.participants.forEach((member, position) => {
+      const other = next.record.participants[position];
+      if (member.id !== null || !member.name || !other || other.id !== member.id || other.name !== member.name) return;
+      const ref = `messenger|${id}|${position}`;
+      keys.set(ref, hashJSON([capture, ref]));
+    });
+  }
+  return keys;
 }
 
 // Native chats that are the same chat as a Muse-reported one are not shown twice. Exact chat or participant IDs merge the
@@ -534,5 +567,13 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       })) }),
       gaps: [...input.gaps] });
   }
-  return { graph: [...merged, ...sources], overlap };
+  const graph = [...merged, ...sources];
+  if (facebookInputs.length) {
+    const before = mergeNativeMeta(muse.filter(source => source.source === 'messenger'),
+      native.filter(input => input.source === 'messenger' && input.profile !== FACEBOOK_ACCOUNTS_CENTER_PROFILE), review).graph;
+    const after = graph.filter(source => source.source === 'messenger');
+    const facebook = after.find(source => source.nativeProfile === FACEBOOK_ACCOUNTS_CENTER_PROFILE);
+    if (facebook) facebook.legacyTrackingKeys = legacyMessengerTracking(before, after);
+  }
+  return { graph, overlap };
 }

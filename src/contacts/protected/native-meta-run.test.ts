@@ -18,6 +18,7 @@ import { connectionData } from '../preview/connection-network.ts';
 import { savedGroupDates } from '../preview/contact-dates.ts';
 import { exactLinkBatch, linkPeopleFile, unpackLinkPeopleData, type PackedLinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
+import { trackingMemberKeys } from '../preview/tracking-choice.ts';
 import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
@@ -310,11 +311,11 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; p
 
 test('Facebook Messages parts preserve only thread metadata and add group contact without duplicating secure storage or Muse', windows, async t => {
   const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[],
-    days: (number | [number, string])[]) => ({
+    days: (number | [number, string, number?])[]) => ({
     name: `your_facebook_activity/messages/inbox/${thread}/message_${part}.json`,
     data: JSON.stringify({ title, participants: names.map(name => typeof name === 'string' ? { name } : name), messages: days.map(event => {
-      const [day, sender] = typeof event === 'number' ? [event, 'Other Sender'] : event;
-      return { timestamp_ms: millis(day), sender_name: sender, content: 'DO-NOT-KEEP-BODY',
+      const [day, sender, hour = 12] = typeof event === 'number' ? [event, 'Other Sender'] as const : event;
+      return { timestamp_ms: Date.UTC(2026, 10, day, hour), sender_name: sender, content: 'DO-NOT-KEEP-BODY',
         photos: [{ uri: 'DO-NOT-KEEP-MEDIA.jpg' }] };
     }) })
   });
@@ -323,7 +324,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const title = 'Caf\u00e9 Group';
   const fixture = rehearsal(t, [
     { profile: 'facebook-accounts-center-v1', self: { names: ['Owner'] },
-      bytes: fixtureZip([entry('club', 1, mojibake(title), roster, [16, 16]),
+      bytes: fixtureZip([entry('club', 1, mojibake(title), roster, [[16, 'Other Sender', 0], 16, 16]),
         entry('dm', 1, 'Friend', ['Owner', 'Friend'], [[1, 'Friend']]),
         { name: 'DO-NOT-KEEP-MEDIA.jpg', data: 'DO-NOT-KEEP-BYTES', crc: 0 }]),
       parts: [fixtureZip([entry('club', 2, mojibake(title), [...roster, 'Sam Fixture'], [-4, 20]),
@@ -340,7 +341,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const secure = readNativeMetaInput(path.join(run, 'native-meta-messenger.json'), 'synthetic', NOW);
   const at = (day: number) => new Date(millis(day)).toISOString();
   const group = facebook.records.find(chat => chat.chatType === 'group')!;
-  assert.deepEqual(group.activityDays, [-4, 16, 20].map(at));
+  assert.deepEqual(group.activityDays, [at(-4), '2026-11-16T00:00:00.000Z', at(16), at(20)]);
   assert.equal(group.reportedLatestSentAt, at(20));
   assert.equal(group.threadTitle, title);
   assert.deepEqual(group.participants.map(member => member.name), ['Ren\u00e9 Fixture', 'Val Fixture', 'Sam Fixture']);
@@ -376,6 +377,19 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.deepEqual(contacts.map(({ sourceKey }) => dates.get(sourceKey)?.[0]?.at), [at(20), at(20), at(20)]);
   const club = model.chats.find(chat => chat.label === title)!;
   assert.deepEqual([...model.activityDatesByChat!.get(club.id)!], [-4, 16, 20].map(day => at(day).slice(0, 10)));
+  const pacific = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'America/Los_Angeles' });
+  assert.ok(pacific.activityDatesByChat!.get(club.id)?.has('2026-11-15'), 'preserve the local date before a UTC midnight boundary');
+  const before = connectionModel({ observations: null, muse: mergeNativeMeta([muse], [secure]).graph, contacts,
+    timeZone: 'UTC', collectLinkEvidence: true });
+  const after = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC', collectLinkEvidence: true });
+  const nameOnly = museGroup.participants.findIndex(member => member.id === null);
+  assert.ok(nameOnly >= 0);
+  const rosterMember = { source: 'messenger' as const, reportedChatId: 'muse-club',
+    participantIndex: nameOnly, participantName: museGroup.participants[nameOnly].name };
+  const oldKeys = trackingMemberKeys([rosterMember], before.linkCaptureKeys, undefined, before.linkRosterRefs);
+  assert.equal(oldKeys.length, 1);
+  assert.ok(trackingMemberKeys([rosterMember], after.linkCaptureKeys, undefined, after.linkRosterRefs,
+    after.legacyTrackingKeys).includes(oldKeys[0]), 'keep the prior tracking decision on an unchanged roster slot');
   assert.ok(activityRows(model, new Map(), 'UTC', null).some(row => row.group && !row.direct && row.at === at(20)));
   const coverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
     graphMuse: graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, model);
@@ -452,6 +466,13 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
     [{ ...secure, records: [secureDm] }, { ...facebook, records: [dm] }]);
   assert.deepEqual(updated.graph.flatMap(source => source.records.map(chat => chat.reportedLatestSentAt)), [at(19)]);
   assert.equal(updated.graph[0].records[0].directEvents, undefined);
+  const exactMuse = { ...museDm, reportedChatId: '9000' };
+  const exactSecure = { ...secureDm, reportedChatId: '9000', participants: [{ name: 'Friend', id: '8001' }] };
+  const conflicting = mergeNativeMeta([{ ...muse, records: [exactMuse] }], [
+    { ...secure, records: [exactSecure] }, { ...facebook, records: [{ ...dm, reportedChatId: '9000' }] },
+  ]);
+  assert.equal(conflicting.graph[0].records[0].nativePeerId?.id, '8001');
+  assert.equal(conflicting.overlap.get(facebook.profile)?.shown, 1);
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   fs.appendFileSync(fixture.inputs[0].additionalArchives![0].archive, 'changed');
   await assert.rejects(fixture.run(), { code: 'native_meta_archive_digest' });

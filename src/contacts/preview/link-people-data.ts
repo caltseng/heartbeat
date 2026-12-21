@@ -276,7 +276,7 @@ graph: ConnectionModel, localPhotos = false) {
     const variantAccounts = added ? [...linkFacts.accounts].filter(([member]) => added.has(memberRef(member))).map(([, account]) => account) : [];
     const identity = reviewPersonKey(variantAccounts.length ? variantAccounts : linkFacts.accounts.values(), sourceGroups);
     rows.push({ id: node.id, key: variantAccounts.length ? memberGroupKey(node.autoJoinRefs) : memberGroupKey(refs), identity,
-      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs),
+      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs, graph.legacyTrackingKeys),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
       initials: node.initials, photo: photos.get(node.photo), portraitKey: node.portraitKey, ...(node.nameMissing ? { nameMissing: true as const } : {}),

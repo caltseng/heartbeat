@@ -66,8 +66,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
       'In Facebook Accounts Center, open Download your information and select your Facebook profile.',
       'Choose Messages only, All time, JSON, and low media quality.',
       'Download all ZIP parts and keep them unchanged in your private import folder.',
-      protectedCheck,
-      protectedImport,
+      'Follow the Messenger steps in the private refresh runbook. List every ZIP part in one import request, check it, then import.',
       'To supplement this export with encrypted chats, open Messenger > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data. Choose Messages, not Media, and From account creation (All time).'
     ]
   },

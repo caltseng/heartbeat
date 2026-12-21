@@ -97,14 +97,21 @@ function facebookActivity(shard: Shard, rows: readonly MessageMetadata[], input:
   let latest: string | null = null;
   for (const { kind, occurredAt: at, sender, recipients } of rows) {
     if (kind !== 'message' || at === null) continue;
-    const day = at.slice(0, 10);
-    if (at > (dates.days.get(day) ?? '')) dates.days.set(day, at);
-    if (shard.marker === 'direct' && at > (dates.directDays.get(day) ?? '') &&
+    recordDayBounds(dates.days, at);
+    if (shard.marker === 'direct' &&
         directDirection({ sender: repaired(sender), recipients }, roster, self, input.self.nativeIds, true))
-      dates.directDays.set(day, at);
+      recordDayBounds(dates.directDays, at);
     if (latest === null || at > latest) latest = at;
   }
   return latest;
+}
+
+// Keep both ends of a UTC day so dashboard-local activity dates can cross midnight.
+function recordDayBounds(days: Map<string, string>, at: string) {
+  const day = at.slice(0, 10), first = `${day}:first`;
+  const earliest = days.get(first);
+  if (earliest === undefined || at < earliest) days.set(first, at);
+  if (at > (days.get(day) ?? '')) days.set(day, at);
 }
 
 function mergeFacebookShard(data: ThreadData, shard: Shard, title: string | null, latest: string | null) {
@@ -439,8 +446,9 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
       reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && !data.activityDays && { directEvents: data.directEvents }),
       ...(data.threadTitle && { threadTitle: data.threadTitle }),
-      ...(data.activityDays && { activityDays: [...data.activityDays.values()].sort() }),
-      ...(chatType === 'one_to_one' && data.directActivityDays && { directActivityDays: [...data.directActivityDays.values()].sort() }),
+      ...(data.activityDays && { activityDays: [...new Set(data.activityDays.values())].sort() }),
+      ...(chatType === 'one_to_one' && data.directActivityDays &&
+        { directActivityDays: [...new Set(data.directActivityDays.values())].sort() }),
       ...(members.length && { groupParticipation: { size: data.roster.length, members } }),
       ...(username && !username.includes('..') && { instagramUsernameKey: hashJSON(['instagram-dm-username', username]) }),
       ...(chatType === 'group' && data.groupName && { groupName: data.groupName }),
