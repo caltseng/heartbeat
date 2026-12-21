@@ -27,6 +27,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
 const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
+if(model.storeBacked)for(const node of model.nodes)if(node.sheetContactKey===null)node.sheetContactKey=node.editKey;
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
 const portraitURLs=new Map(photos);
 const portraitKey=n=>n.portraitKey??n.id;

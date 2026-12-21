@@ -384,12 +384,16 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
     css: assets.style,
     scripts: chartScripts.map(script => [script === assets.script ? GRAPHITI_SCRIPT_ID : null, script])
   }), { level: 9 }).toString('base64') : '';
+  const chartData = assets ? connectionData(graph, true) : null;
+  // An explicit null reuses the edit key without repeating it for every linked node.
+  const compactChart = chartData && { ...chartData, nodes: chartData.nodes.map(node =>
+    node.sheetContactKey && node.sheetContactKey === node.editKey ? { ...node, sheetContactKey: null } : node) };
   const connections = shell({ page: 'connections', title: 'Connections', selectionEditor: assets ? undefined : selectionEditor,
     style: CONNECTIONS_STYLE + REACH_OUT_STYLE + DECISION_TRANSFER_STYLE + FRIENDSHIP_TAGS_STYLE,
     stylePins: assets ? [assets.style] : undefined,
     scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT],
     pins: chartScripts, body: connectionBody, about: connectionAbout,
-    data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
+    data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(compactChart)}</script>` +
       `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : inlineData) });
   const triage = shell({ page: 'triage', title: 'Tag', style: FRIENDSHIP_TAGS_STYLE + DECISION_TRANSFER_STYLE,
     selectionEditor: connectionTagEditor(true, true, '', 'triage'),

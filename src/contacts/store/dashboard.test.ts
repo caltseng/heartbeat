@@ -532,15 +532,19 @@ const badges=peers.length===120&&peers.every(peer=>{
 const images=icons.get(peer.dataset.networkNode)?.querySelectorAll('[data-network-badge] img');
 return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&
 peer.querySelector('title').textContent.includes(' — Messenger, active ');});
+let selectedSheetKey;
+const showTags=win.heartbeatShowConnectionTags;
+win.heartbeatShowConnectionTags=(...args)=>{selectedSheetKey=args[1];return showTags(...args);};
 peers[0].dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const focused=edges()===1;
+const restoredSheetKey=selectedSheetKey===chart.find(node=>node.id===peers[0].dataset.networkNode).editKey;
 const input=doc.querySelector('[data-line-filter][value="direct"]');
 input.click();
 const toggled=edges()===0&&JSON.stringify(marks())===before;
 const saved=JSON.parse(win.heartbeatDecisions.get(['chart']).value);
 doc.getElementById('connection-clear').click();
 const found=win.heartbeatOpenWorkspacePerson(chart[0].editKey,null)&&doc.getElementById('connection-name').textContent===chart[0].label;
-finishBrowserCheck({initial,chartStyled,badges,focused,toggled,found,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
+finishBrowserCheck({initial,chartStyled,badges,focused,restoredSheetKey,toggled,found,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
