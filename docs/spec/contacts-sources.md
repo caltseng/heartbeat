@@ -255,14 +255,13 @@ Approve each run's account, chats, fields, dates and private destination. No bri
 1. Link by QR in the approved WhatsApp Web panel. Save outside Git and agent
    artifacts. Open Chat info only for already-read chats.
 2. Load [`whatsapp-web.cjs`](../../src/contacts/sources/whatsapp-web.cjs) in the
-   panel. Run `whatsappWeb({mode:'estimate'})` first. Reuse one local UUID per
-   account and per chat. Matching titles do not identify a chat.
+   panel. Run `whatsappWeb({mode:'estimate'})` first. Reuse local UUIDs for each
+   account and chat, not titles.
 3. Call `whatsappWeb({mode:'save', account, chatId, alreadyRead:true, privateDownloadVerified:true})`.
-   If automatic capture refuses, supply `reviewed: {name, kind, participants}` with
+   If capture refuses, supply `reviewed: {name, kind, participants}` with
    `kind` `direct` or `group` and each participant's `{name, phone, self}`.
    Use `null` for unavailable names/numbers. Set `explicitDay: 'YYYY-MM-DD'`
-   only for known dates. Don't save incomplete rosters.
-   Automatic layout support needs a separately approved live check.
+   only for known dates. Don't save incomplete rosters. Live layout checks need separate approval.
 
 **Separately approved iPhone fallback:** Export Chat > Without Media still contains messages.
 Keep the TXT unchanged. Review actual message-start line numbers locally,
@@ -278,13 +277,10 @@ numbers or `null`. The reviewed format is bracketed date/time with seconds.
 npm run contacts:whatsapp-days -- --txt "<chat.txt>" --ledger "<private.json>" --output "<existing private folder>"
 ```
 
-Exit 2 saves partial metadata, not full history. Only the new batch goes to
-`--whatsapp`; repeat for earlier batches. Web dates use the saved roster; TXT
-group dates count only for observed senders. When rosters change, newer dates
-aren't assigned to people absent from that capture. Group size comes from the
-last saved Web roster, not from TXT senders or a union of old rosters. Sources
-uses the newest saved observation of each chat for freshness. The TXT and ledger never
-enter the dashboard. Legacy `contacts:whatsapp` stays synthetic-only.
+Exit 2 saves partial metadata. Pass each batch with `--whatsapp`, never the TXT
+or ledger. Web dates apply to their saved roster; TXT group dates only to observed
+senders. Group size uses the latest saved Web roster, not TXT or historical unions.
+Freshness uses each chat's newest save. Legacy `contacts:whatsapp` stays synthetic-only.
 
 ### Protected adoption handoff
 
