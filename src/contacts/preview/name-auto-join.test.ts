@@ -21,7 +21,7 @@ const sheetRows: [string, string, string][] = [
 ];
 const chatNames = ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh', 'Erin Vale 🌿', 'Chris Pine'];
 
-function fixture(t: Parameters<typeof tempFolder>[0]) {
+function fixture(t: Parameters<typeof tempFolder>[0], extraChats: string[] = []) {
   const folder = tempFolder(t, 'auto-join-synthetic-'), owner = path.join(folder, 'owner.json');
   saveOwnerNameRule('owner fixture', owner, { now, dataClass: 'synthetic' });
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
@@ -30,7 +30,7 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
       'Postal addresses', 'Source CSV rows', 'Household (review)'],
     ...sheetRows.map(([id, name, email]): unknown[] => [id, name, [], email ? [{ label: 'Home', value: email }] : [], [], [], [], ''])] }] })),
   'synthetic', now);
-  const records = chatNames.map((name, index): MuseSource['records'][number] => ({ chatType: 'one_to_one', reportedChatId: `messenger-${index}`,
+  const records = [...chatNames, ...extraChats].map((name, index): MuseSource['records'][number] => ({ chatType: 'one_to_one', reportedChatId: `messenger-${index}`,
     participants: [{ name, id: null }], reportedLatestSentAt: `2026-11-${String(10 + index).padStart(2, '0')}T12:00:00Z` }));
   // Two same-name slots in one group are namesakes, so neither joins Matthew Grove.
   records.push({ chatType: 'group', reportedChatId: 'messenger-group', participants: [{ name: 'Matt Grove', id: null },
@@ -80,6 +80,7 @@ test('obvious name variants join their unique Sheet contact and conflicts stay f
 
   const data = review(graph), mike = data.rows.find(row => row.autoJoin?.reason === 'nickname');
   assert.equal(mike.autoJoin.text, 'Mike is a nickname for Michael, same last name');
+  assert.equal(mike.autoJoin.name, 'Mike Stone', 'the list names the chat entry that was joined');
   assert.equal(mike.needsDecision, undefined);
   assert.ok(!mike.warnings.length);
   assert.equal(data.contacts[mike.inferredTarget].key, key('Michael Stone'));
@@ -87,6 +88,8 @@ test('obvious name variants join their unique Sheet contact and conflicts stay f
     'automatic joins are not pending suggestions');
   const summary = autoJoinSummary(data, graph, snapshot.contacts);
   assert.equal(summary.items.length, 5);
+  assert.deepEqual(summary.items.map(item => [item.label, item.contactName]).sort(), [['Alexa Lane', 'Alexandra Lane'],
+    ['Dana Marsh', 'Dana Marsh Brook'], ['Erin Vale 🌿', 'Erin Vale'], ['Jordan Field', 'Jordan Q. Field'], ['Mike Stone', 'Michael Stone']]);
   const sources = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], autoJoins: summary }).sources;
   assert.match(sources, /Joined automatically/);
   assert.match(sources, /data-auto-reject="0"/);
@@ -107,5 +110,23 @@ test('Not the same reverses an automatic join and the separation persists across
     'other automatic joins are unaffected');
   const again = review(apart, links);
   assert.ok(!again.rows.some(row => row.autoJoin?.reason === 'nickname'));
+  assert.deepEqual(build(links).nodes, apart.nodes, 'the rebuild is stable');
+});
+
+test('Not the same on a variant join keeps an earlier same-name join to that contact', t => {
+  const { build, review, key, linkFile } = fixture(t, ['Michael Stone', 'Mike Stone']);
+  const graph = build(), data = review(graph);
+  const michael = graph.nodes.find(node => node.sheetContactKey === key('Michael Stone'));
+  assert.equal(michael?.autoJoinReason, 'nickname');
+  assert.equal(michael.chats.length, 3, 'both Mike Stone chats joined the same-name Michael Stone chat');
+  const mike = data.rows.find(row => row.autoJoin?.reason === 'nickname');
+  assert.equal(mike.autoJoin.name, 'Mike Stone');
+  assert.ok(mike.key && mike.key === mike.autoJoin.person, 'the separation names only the chat entries the join added');
+  const links = linkFile('variant-separated', linkPeopleFile(data, [{ person: mike.key, contact: key('Michael Stone'), kind: 'rejected' }], now));
+  const apart = build(links);
+  const kept = apart.nodes.find(node => node.sheetContactKey === key('Michael Stone'));
+  assert.equal(kept?.autoJoinReason, 'same-name', 'the exact-name chat stays joined');
+  assert.equal(kept.chats.length, 1);
+  assert.ok(apart.nodes.filter(node => node.label === 'Mike Stone').every(node => !node.sheetContactKey));
   assert.deepEqual(build(links).nodes, apart.nodes, 'the rebuild is stable');
 });

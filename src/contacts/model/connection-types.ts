@@ -62,6 +62,9 @@ interface GraphNode {
   inferredSheetLink?: true;
   // Why Connections joined this person to the Sheet contact by name; set only with `inferredSheetLink`.
   autoJoinReason?: NameMatchReason;
+  // For an obvious name-variant join: the chat name that was joined, and the member key that Not the same separates.
+  autoJoinLabel?: string;
+  autoJoinPerson?: string;
   reviewableSheetLink?: 'rule' | 'review';
   observedNameTags?: string[];
   // Digests of observed email/phone keys, and of the linked Sheet contact's saved ones, for browser combine guards.

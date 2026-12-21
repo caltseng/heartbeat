@@ -18,7 +18,8 @@ interface LinkRow {
   exactTargets: number[][]; observed: string[];
   inferredTarget?: number;
   // Connections joined this person to `inferredTarget` automatically because the names obviously match.
-  autoJoin?: { reason: NameMatchReason; text: string };
+  // `name` is the chat name that was joined; `person`, when set, is the narrower member key used as this row's key.
+  autoJoin?: { reason: NameMatchReason; name: string; text: string; person?: string };
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
@@ -135,9 +136,10 @@ graph: ConnectionModel, localPhotos = false) {
     let autoJoin: LinkRow['autoJoin'];
     if (node.inferredSheetLink && !node.reviewableSheetLink && node.autoJoinReason && inferredTarget !== undefined && members?.length) {
       const saved = directory[inferredTarget].displayName ?? '', savedKey = fullNameKey(saved);
-      const observedName = members.map(member => 'participantName' in member ? member.participantName : null)
+      const observedName = node.autoJoinLabel ?? members.map(member => 'participantName' in member ? member.participantName : null)
         .find(name => name && fullNameKey(name) && fullNameKey(name) !== savedKey) ?? node.label;
-      autoJoin = { reason: node.autoJoinReason, text: nameMatchReasonText(node.autoJoinReason, observedName, saved) };
+      autoJoin = { reason: node.autoJoinReason, name: observedName, text: nameMatchReasonText(node.autoJoinReason, observedName, saved),
+        ...(node.autoJoinPerson ? { person: node.autoJoinPerson } : {}) };
     }
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
@@ -229,7 +231,8 @@ graph: ConnectionModel, localPhotos = false) {
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: memberGroupKey(refs),
+    // Not the same on an automatic variant join separates only the chat entries that join added.
+    rows.push({ id: node.id, key: autoJoin?.person ?? memberGroupKey(refs),
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, graph.linkRosterRefs),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo), portraitKey: node.portraitKey, ...(node.nameMissing ? { nameMissing: true as const } : {}),
@@ -260,7 +263,7 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, co
   const names = new Map(contacts.map(contact => [contact.sourceKey, contact.displayName ?? '']));
   const items = (data?.rows ?? []).filter(row => row.autoJoin && row.inferredTarget !== undefined).map(row => {
     const contact = data.contacts[row.inferredTarget];
-    return { person: row.key, contact: contact.key, label: row.label, contactName: contact.name ?? '', reason: row.autoJoin.reason, text: row.autoJoin.text };
+    return { person: row.key, contact: contact.key, label: row.autoJoin.name, contactName: contact.name ?? '', reason: row.autoJoin.reason, text: row.autoJoin.text };
   });
   const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason }) => {
     const [first, second] = [names.get(a) ?? '', names.get(b) ?? ''];

@@ -131,6 +131,7 @@ function createConnectionContext(options: ConnectionOptions) {
     linkEvidence, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
       byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
     nameJoinReasons: new Map<string, NameMatchReason>(),
+    nameJoinVariants: new Map<string, { label: string; person: string }>(),
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     nativePeerKeys: new Map<string, string>(),
@@ -1145,12 +1146,24 @@ function joinUniqueFullNames(context: ConnectionContext) {
     entriesByRoot.set(root, held);
   }
   const rootsByPerson = new Map([...entriesByRoot].map(([root, held]) => [membersKey(held), root]));
+  // One chat name seen on several platforms starts as one root per platform; Not the same on its automatic join names them together.
+  const rootsByName = new Map<string, string[]>();
+  for (const root of entriesByRoot.keys()) {
+    const names = facts.get(root)?.names;
+    if (names?.size === 1) {
+      const [name] = names;
+      rootsByName.set(name, [...rootsByName.get(name) ?? [], root]);
+    }
+  }
+  const rootsByNamedPerson = new Map([...rootsByName.values()].filter(roots => roots.length > 1)
+    .map(roots => [membersKey(roots.flatMap(root => entriesByRoot.get(root))), roots]));
   const rejectedRoots = new Map<string, Set<string>>(), rejectedContacts = new Set<string>();
   for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
-    const root = rootsByPerson.get(person);
-    if (!root) rejectedContacts.add(contact);
+    const root = rootsByPerson.get(person), named = root ? undefined : rootsByNamedPerson.get(person);
+    if (!root && !named) rejectedContacts.add(contact);
     const roots = rejectedRoots.get(contact) ?? new Set<string>();
     if (root) roots.add(root);
+    for (const key of named ?? []) roots.add(key);
     rejectedRoots.set(contact, roots);
   }
   // `allowed` is set only for obvious name variants: those names may differ, and earlier name joins may be combined.
@@ -1370,12 +1383,12 @@ function joinUniqueFullNames(context: ConnectionContext) {
         for (const offer of list) nameMatches.keptApart.add(offer.label);
         continue;
       }
-      joinVariant(roots, added, contact, list.length === 1 ? list[0].reason : list.map(offer => offer.reason).sort()[0]);
+      joinVariant(roots, added, contact, list.length === 1 ? list[0].reason : list.map(offer => offer.reason).sort()[0], list[0].label);
       nameMatches.autoJoined++;
     }
     findSheetDuplicates(sheetNames, byToken, eligible);
   }
-  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, reason: NameMatchReason) {
+  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, reason: NameMatchReason, label: string) {
     const currents = [...new Set([...roots].map(find))];
     const root = currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
       currents.find(key => personOf.has(key)) ?? currents[0];
@@ -1396,6 +1409,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     context.sameNameJoined.add(root);
     // The variant reason replaces any same-name reason, so the owner sees why the names differ.
     recordReason(root, reason);
+    // Not the same separates only the chat entries this join added, so earlier joins to the contact stay.
+    context.nameJoinVariants.set(root, { label, person: membersKey([...added].flatMap(key => entriesByRoot.get(key) ?? [])) });
   }
   // Sheet rows that are obviously one person are flagged for the owner; the Sheet itself is never changed.
   function findSheetDuplicates(sheetNames: Map<string, SavedContact[]>, byToken: Map<string, Set<string>>,
@@ -1488,6 +1503,11 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       else if (sameNameJoined.has(key)) {
         node.inferredSheetLink = true;
         node.autoJoinReason = context.nameJoinReasons.get(key) ?? 'same-name';
+        const variant = context.nameJoinVariants.get(key);
+        if (variant) {
+          node.autoJoinLabel = variant.label;
+          node.autoJoinPerson = variant.person;
+        }
       }
       const matched = context.nameMatchedChats.get(key);
       if (matched?.length) node.nameMatchedChats = matched;
