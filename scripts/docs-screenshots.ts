@@ -2349,6 +2349,13 @@ export async function main() {
               trigger.click();
               const action=[...trigger.parentElement.querySelectorAll('button')].find(button=>button.textContent==='Mark as business');
               if (!action?.checkVisibility()) throw new Error('The business action is not visible');
+              const done=[...trigger.closest('.app-person-actions').querySelectorAll('button')]
+                .find(button=>button.textContent==='Mark reached out');
+              if (!done?.checkVisibility()) throw new Error('Mark reached out is not visible');
+              const menu=trigger.parentElement.querySelector('.app-person-menu-options').getBoundingClientRect();
+              const primary=done.getBoundingClientRect();
+              if (menu.bottom>primary.top && menu.top<primary.bottom && menu.right>primary.left && menu.left<primary.right)
+                throw new Error('The business menu overlaps Mark reached out');
               ${state === 'recent-saves' ? `action.click();
               await Promise.resolve();
               const saves=document.querySelector('[data-business-saves]');

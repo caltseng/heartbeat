@@ -616,7 +616,8 @@ test('store-backed business Undo survives unrelated decisions and refuses newer 
   const tags = ['Alice', 'Bob'].map(id => chartTag('', dashboardChartKey(id)));
   const pages = renderStoreDashboard('synthetic', {
     workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
-    people: ['Alice', 'Bob'].map(id => ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    people: ['Alice', 'Bob'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
     households: [], methods: [], tags: [], catalogue: [], sources: [], direct: [],
     decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
       orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [],
@@ -638,7 +639,18 @@ frame.onload=()=>{
  const stale=p.recentBusinessSaves()[0];
  choice(alice).change(false);
  choice(alice).change(true);
- finishBrowserCheck({independent,staleUndo:!p.undoBusinessSave(stale)&&choice(alice).active});
+ const staleUndo=!p.undoBusinessSave(stale)&&choice(alice).active;
+ choice(alice).change(false,'Alice Fixture');
+ const racingSave=p.recentBusinessSaves()[0];
+ const bridge=frame.contentWindow.heartbeatDecisions,revision=bridge.businessRevision;
+ bridge.businessRevision=tags=>{
+   const stamp=revision(tags);
+   bridge.businessRevision=revision;
+   choice(alice).change(true);
+   choice(alice).change(false);
+   return stamp;
+ };
+ finishBrowserCheck({independent,staleUndo,concurrentUndo:!p.undoBusinessSave(racingSave)&&!choice(alice).active});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);
 `);

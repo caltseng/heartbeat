@@ -143,8 +143,8 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 .app-person-tools{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);margin-inline-start:auto}
 .app-person-tools details{margin:0}.app-person-tools summary{list-style:none}.app-person-tools summary::-webkit-details-marker{display:none}
 .app-person-tools details[open]{display:flex;flex-wrap:wrap;gap:var(--space-1);max-width:100%}
-.app-person-menu{position:relative}
-.app-person-menu-options{display:grid;position:absolute;z-index:2;inset-block-start:calc(100% + var(--space-1));inset-inline-end:0;
+.app-person-tools details.app-person-menu[open]{display:grid;justify-items:end}
+.app-person-menu-options{display:grid;
 gap:var(--space-1);padding:var(--space-1);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input)}
 .app-person-menu-options button{justify-content:flex-start}
 .app-person-actions .reach-out-method-links{display:flex;gap:var(--space-1);align-items:center;flex-wrap:wrap}

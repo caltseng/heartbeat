@@ -141,14 +141,15 @@ for(const row of data)for(const alias of row.aliases)aliasCounts.set(alias,(alia
 for(const row of data)for(const alias of row.aliases)if(aliasCounts.get(alias)===1&&!directory.has(alias))directory.set(alias,row);
 function read(){
 if(transfer)transfer.all(true);
-const v=JSON.parse((transfer?transfer.get(['chart'])?.value:localStorage.getItem(key))||'null');
+return normalize(JSON.parse((transfer?transfer.get(['chart'])?.value:localStorage.getItem(key))||'null'));}
+function normalize(v){
 if(v!==null&&![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
 return {hide:v?.hide||[],show:v?.show||[],combine:v?.combine||[],business:Array.isArray(v?.business)?v.business:[],
 person:Array.isArray(v?.person)?v.person:[],lines:Object.fromEntries(Object.entries(lines).map(([type,on])=>
 [type,typeof v?.lines?.[type]==='boolean'?v.lines[type]:on]))};}
 function write(before,after){
 if(transfer){
-if(!transfer.save(['chart'],'chart',JSON.stringify({before,after})))throw new Error('Graph choice not persisted');
+if(!transfer.saveChart(before,after))throw new Error('Graph choice not persisted');
 return read();}
 const current=read(),next=applyChartEdit(current,before,after);
 const revisions=legacyRevisions(),changed=new Set();
@@ -165,9 +166,7 @@ if(changed.size)localStorage.setItem(revisionKey,JSON.stringify(Object.fromEntri
 localStorage.setItem(key,JSON.stringify(next));return next;}
 const tagsFor=tag=>{const row=directory.get(tag);return row?[row.tag,...row.aliases.filter(alias=>directory.get(alias)===row)]:[tag];};
 const flags=(edits,tag)=>tagsFor(tag).map(t=>[edits.business.includes(t),edits.person.includes(t)]);
-function businessRevision(tag){
-if(transfer)return transfer.businessRevision(tagsFor(tag));
-return legacyRevisions().get(tagsFor(tag)[0])??null;}
+const legacyRevision=tag=>legacyRevisions().get(tagsFor(tag)[0])??null;
 function businessState(edits,tag,basis){
 const source=directory.has(tag)?directory.get(tag).basis:basis,states=edits?flags(edits,tag):[];
 const marked=states.some(state=>state[0]),dismissed=states[0]?.[1]||!states[0]?.[0]&&states.some(state=>state[1]);
@@ -181,11 +180,14 @@ after[key]=edits[key].filter(value=>!tags.includes(value));
 tags.forEach((t,j)=>{if(next[j][i])after[key].push(t);});}
 return after;}
 function changeBusinessFlags(tag,expected,next,revision){
-try{const before=read();if(JSON.stringify(flags(before,tag))!==JSON.stringify(expected))return false;
-if(revision!==undefined&&businessRevision(tag)!==revision)return false;
-write(before,withFlags(before,tag,next));}
-catch(error){return false;}
-return true;}
+try{const stamp=transfer?.businessRevision(tagsFor(tag));
+const before=stamp?normalize(stamp.chart):read();
+if(JSON.stringify(flags(before,tag))!==JSON.stringify(expected))return null;
+if(revision!==undefined&&(stamp?stamp.revision:legacyRevision(tag))!==revision)return null;
+const after=withFlags(before,tag,next);
+if(transfer){const saved=transfer.saveChart(before,after,stamp?.head);return saved?{revision:saved}:null;}
+write(before,after);return {revision:legacyRevision(tag)};}
+catch(error){return null;}}
 const recentKey='heartbeat.businessUndo.v1:'+(transfer?.businessUndoScope??'chart');
 let recent=[];
 const validFlags=value=>Array.isArray(value)&&value.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(flag=>typeof flag==='boolean'));
@@ -203,9 +205,9 @@ let current=null;try{current=read();}catch(error){}
 const initial=current&&flags(current,tag),state=businessState(current,tag,basis);
 return {...state,change(on,name){
 const next=initial?.map((_,i)=>i===0?[on,!on]:[false,false]);
-if(!initial||!changeBusinessFlags(tag,initial,next))return null;
-if(name){const revision=businessRevision(tag);
-if(revision)saveRecent([{tag,name,on,revision,before:initial,after:next},...recent.filter(save=>tagsFor(save.tag)[0]!==tagsFor(tag)[0])].slice(0,10));}
+const saved=initial&&changeBusinessFlags(tag,initial,next);
+if(!saved)return null;
+if(name&&saved.revision)saveRecent([{tag,name,on,revision:saved.revision,before:initial,after:next},...recent.filter(save=>tagsFor(save.tag)[0]!==tagsFor(tag)[0])].slice(0,10));
 notify();
 return ()=>{
 if(!changeBusinessFlags(tag,next,initial))return false;
