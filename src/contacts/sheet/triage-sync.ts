@@ -18,7 +18,8 @@ import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts'
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
-import { createSaveLog, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
@@ -299,13 +300,16 @@ function gridCells(rows: GridRow[], columns: number, guarded: Set<string>): unkn
 // One updateCells request per exact cell; each must sit inside its tab's checked range.
 function cellArgs(spreadsheetId: string, cells: { sheetId: number; row: number; column: number; value: unknown; rows: number;
   columns: number }[], addSheet: { sheetId: number; title: string } | null,
-  exact?: { sheetId: number; width: number }): string[] {
+  exact?: { sheetId: number; width: number; height?: number }): string[] {
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${spreadsheetId}`];
   if (addSheet) args.push(`--requests=${JSON.stringify({ addSheet: { properties: addSheet } })}`);
   if (exact) {
     const width = Math.max(exact.width, ...cells.map(cell => cell.column + 1));
     if (width > exact.width) args.push(`--requests=${JSON.stringify({ appendDimension: {
       sheetId: exact.sheetId, dimension: 'COLUMNS', length: width - exact.width } })}`);
+    const height = Math.max(...cells.map(cell => cell.row + 1));
+    if (exact.height !== undefined && height > exact.height) args.push(`--requests=${JSON.stringify({ appendDimension: {
+      sheetId: exact.sheetId, dimension: 'ROWS', length: height - exact.height } })}`);
   }
   for (const cell of cells) {
     const value = cell.value ?? (exact ? null : '');
@@ -689,6 +693,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   const saves = createSaveLog();
+  const pendingCreates = new Map<string, Omit<SaveEntry, 'id' | 'state'>>();
   const range = (tab: SavedTab) => tab === 'selected' ? { rows: config.range.rows, columns: config.range.columns } :
     { rows: 1001, columns: 26 };
 
@@ -730,16 +735,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
     addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown,
-    exact?: { width: number; merge: NonNullable<SaveEntry['merge']>; state: 'before' | 'after'; beforeSend?: () => void }) {
+    exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void }) {
     const argumentsFor = (value: typeof values) => cellArgs(config.spreadsheetId, cells.map(cell =>
       ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column, value: value(cell), ...range(cell.tab) })),
-    addSheet, exact && { width: exact.width, sheetId: sheetIds.selected });
+    addSheet, exact && { width: exact.width, height: exact.height, sheetId: sheetIds.selected });
     const args = argumentsFor(values);
     requireValue(cells.every(cell => Number.isSafeInteger(sheetIds[cell.tab])), 'A planned write has no tab.', 'unsafe_write');
     const commandFits = (args: string[]) => args.map(arg => arg.replace(/["\\]/g, '\\$&')).join(' ').length < COMMAND_LINE_LIMIT;
     requireValue(!exact || commandFits(args) && (!exact.beforeSend ||
       commandFits(argumentsFor(cell => cell.prior))),
-    'The combined rows are too large to safely save and undo.', 'invalid_merge');
+    'The contact changes are too large to safely save and undo.', exact?.merge ? 'invalid_merge' : 'invalid_contact');
     requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
     receipt({ kind: 'helper-cell-write', at: now(), spreadsheetId: config.spreadsheetId, sheetIds, addSheet,
       cells: cells.map(cell => ({ ...cell, value: values(cell) })) });
@@ -754,9 +759,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const selected = live.values;
     const table = addSheet || sheetIds.households !== undefined ? readHouseholdTable() : null;
     const tabValues = (tab: SavedTab) => tab === 'selected' ? selected : table?.values ?? [];
-    const applied = exact ? matchesMerge(live, cells, exact.merge, exact.state, values) :
+    const applied = exact?.merge ? matchesMerge(live, cells, exact.merge, exact.state ?? 'after', values) : exact ?
+      cells.every(cell => (live.entered?.[cell.row]?.[cell.column] ?? null) === (values(cell) ?? null)) :
       cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
-    if (exact) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
+    if (exact?.merge) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
     try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
     return { applied, declined, selected, table };
   }
@@ -881,17 +887,59 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to your Sheet and read back.', contact: after, saveId: save.id };
   }
 
+  async function createContact(body: unknown) {
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
+    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+      'The helper is connected to a different Sheet.', 'wrong_target');
+    const live = await read(checkedGridId, true);
+    const plan = planCreateContact(body, live.values, exactGrid(live).entered, config.range.rows);
+    if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message };
+    const contact = { ...plan.contact, key: JSON.stringify(['google-sheets', `sheet:${hash(config.spreadsheetId)}`, 'identity', plan.contact.id]) };
+    const id = plan.contact.id;
+    const previous = saves.getCreated(id);
+    if (previous?.state === 'undone')
+      return { state: 'conflict', message: 'This save was undone. Choose a tag again to start a new save.' };
+    if (plan.kind === 'unchanged') {
+      const pending = pendingCreates.get(id);
+      const save = previous ?? (pending?.sheetIds.selected === live.sheetId &&
+        createdRowUnchanged(pending, exactGrid(live).entered, live.values) ? saves.add(pending) : undefined);
+      pendingCreates.delete(id);
+      return { state: 'saved', message: 'Already saved in the Sheet.', contact, saveId: save?.id };
+    }
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
+    requireValue(plan.cells.every(cell => cell.column < config.range.columns),
+      'The Sheet range has no room for the contact columns.', 'invalid_contact');
+    const sheetIds = { selected: live.sheetId };
+    const entry = { at: now(), kind: 'created-contact' as const, summary: `Added ${plan.contact.name}`, cells: plan.cells, sheetIds };
+    const outcome = await writeAndRead(plan.cells, sheetIds, null, cell => cell.written, {
+      width: live.width, height: live.height, beforeSend: () => {
+        requireValue(pendingCreates.has(id) || pendingCreates.size < MAX_SAVES,
+          'Too many contact saves are awaiting read-back. Retry an earlier save first.', 'invalid_contact');
+        pendingCreates.set(id, entry);
+      }
+    });
+    if (!outcome.applied) return { state: 'pending', message: outcome.declined ??
+      'The new contact could not be checked. Retry this save.' };
+    pendingCreates.delete(id);
+    const save = saves.add(entry);
+    syncedAt = now();
+    return { state: 'saved', message: 'Added to your Sheet.', contact, saveId: save.id };
+  }
+
   async function undo(body: unknown) {
     const id = (body as { id?: unknown } | null)?.id;
     const entry = saves.get(id) ?? mergeLog.entries.find(save => save.id === id);
     if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
-    const selected = await read(checkedGridId, entry.merge !== undefined);
+    const created = entry.kind === 'created-contact';
+    const selected = await read(checkedGridId, created || entry.merge !== undefined);
     const table = entry.sheetIds.households !== undefined || entry.cells.some(cell => cell.tab === 'households') ? readHouseholdTable() : null;
     if (selected.sheetId !== entry.sheetIds.selected || entry.sheetIds.households !== undefined && table?.sheetId !== entry.sheetIds.households)
       return { state: 'conflict', message: 'The Sheet tab was replaced since this save. Nothing was undone.' };
     if (entry.merge && !matchesMerge(selected, entry.cells, entry.merge, 'after', cell => cell.written))
       return { state: 'conflict', message: 'The Sheet rows or their linked duplicates changed. Nothing was undone.' };
+    if (created && !createdRowUnchanged(entry, exactGrid(selected).entered, selected.values))
+      return { state: 'conflict', message: 'The new contact row has changed. Nothing was undone.' };
     const marker = selected.values[0].indexOf(MERGED_INTO_COLUMN);
     if (!entry.merge && marker >= 0) {
       const aliases = projectPreviewSheet(selected.bytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
@@ -904,13 +952,15 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
     const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
-      entry.merge && { width: selected.width, merge: entry.merge, state: 'before' });
+      entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
+      created ? { width: selected.width } : undefined);
     const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
     if (!entry.merge) {
       entry.state = applied ? 'undone' : 'undo-failed';
       entry.message = message;
     }
-    return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}) };
+    return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),
+      ...(applied && created ? { removedContactId: entry.cells.find(cell => cell.key)?.key?.value } : {}) };
   }
 
   const session = dependencies.session;
@@ -1053,7 +1103,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return;
     }
     if (url.pathname.startsWith('/v1/sheet-merges/') && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
-    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit' || req.url === '/v1/contact-methods') {
+    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit' || req.url === '/v1/contact-methods' ||
+      req.url === '/v1/contacts/create') {
       if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
     }
     if (req.method === 'GET' && req.url === '/v1/households/check') {
@@ -1077,6 +1128,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       },
       '/v1/households': editHousehold,
       '/v1/contact-methods': addContactMethod,
+      '/v1/contacts/create': createContact,
       '/v1/households/check': async body => {
         const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
         requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,

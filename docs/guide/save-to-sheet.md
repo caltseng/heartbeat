@@ -33,6 +33,13 @@ It restarts on failure. Find `sheet-helper.log` in
 
 ## While you work
 
+- On **Connections** or **People**, open a person and choose **Add tags** or
+  **Edit tags**. For someone with an observed email or phone who is not in the
+  Sheet, choosing their first tag adds the contact and the tag together. Use
+  **Link to a saved contact** instead if they already have a row under another
+  name.
+- To undo a new contact, use **Recent saves**. Heartbeat clears the new row
+  only if it still matches what was saved.
 - **Done** queues tags and Christian status. If `christian_status` is missing,
   choose **Add Christian column**. Heartbeat rechecks the Sheet and widens the
   grid if needed, within the configured range.

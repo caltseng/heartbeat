@@ -73,8 +73,38 @@ async function helperCall(path,body){
  const response=await fetch(path,{method:body===undefined?'GET':'POST',headers,credentials:'same-origin',cache:'no-store',
   body:body===undefined?undefined:JSON.stringify(body)});
  const value=await response.json().catch(()=>null);
- if(!response.ok)throw new Error(value?.message||'The Sheet helper could not do this. Try again in a moment.');
+ if(!response.ok)throw Object.assign(new Error(value?.message||'The Sheet helper could not do this. Try again in a moment.'),
+  {code:value?.error});
  return value;
+}
+if(onHelper){
+ const key='heartbeat.createdContacts.v1:'+JSON.stringify([data.sheet.id,data.sheet.tab]);
+ let created=[];
+ try{const saved=JSON.parse(sessionStorage.getItem(key));if(Array.isArray(saved))created=saved;}
+ catch(error){syncLabel.textContent='Could not restore recent contacts.';}
+ const publish=()=>{
+  try{sessionStorage.setItem(key,JSON.stringify(created));}
+  catch(error){syncLabel.textContent='Recent contacts are available on this page only.';}
+  document.dispatchEvent(new Event('heartbeat-created-contacts'));
+ };
+ window.heartbeatCreatedContacts=()=>created;
+ window.heartbeatCreateContact=async(candidate,tag,requestId)=>{
+  const {name,email,phone}=candidate;
+  let result;
+  try{result=await helperCall('/v1/contacts/create',{kind:'contact-create',spreadsheetId:data.sheet.id,
+   selectedTab:data.sheet.tab,name,email,phone,tag,requestId});}
+  catch(error){if(error.code==='invalid_contact')return {state:'conflict',message:error.message};throw error;}
+  if(result.state==='saved'&&result.contact){
+   created=[...created.filter(row=>row.id!==result.contact.id),{...result.contact,
+    candidateKey:candidate.key,connection:candidate.connection}];
+   publish();
+  }
+  return result;
+ };
+ document.addEventListener('heartbeat-contact-removed',event=>{
+  created=created.filter(row=>row.id!==event.detail);publish();
+ });
+ document.dispatchEvent(new Event('heartbeat-created-contacts'));
 }
 if(window.heartbeatSaving)window.heartbeatSaving.checkHouseholds=async()=>{
  const current=await helperCall('/v1/households/check',{spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab});
@@ -120,6 +150,7 @@ async function drawSaves(){
     try{
      const result=await helperCall('/v1/saves/undo',{id:save.id});
      if(result.aliasRevision)showSheetMerges(result);
+     if(result.removedContactId)document.dispatchEvent(new CustomEvent('heartbeat-contact-removed',{detail:result.removedContactId}));
      savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
      document.dispatchEvent(new Event('heartbeat-sheet-undo'));
     }catch(error){savesStatus.textContent=error.message;}

@@ -2,6 +2,7 @@ import { isLegacyChristianStatus } from '../model/sheet-tables.ts';
 import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
 import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
+import { chartTag } from '../model/decision-keys.ts';
 import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
@@ -41,6 +42,23 @@ return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfB
 f.restoreBlank?{restoreBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
+const createdHere=new Set();
+const createdContactBusinessTag=${chartTag.toString()};
+function refreshCreatedContacts(){
+const rows=window.heartbeatCreatedContacts?.()??[],active=new Set(rows.map(row=>row.id));
+if(rows.length)data.column=true;
+for(const id of createdHere)if(!active.has(id)){
+const at=people.findIndex(person=>person.id===id);
+if(at>=0)people.splice(at,1);
+byId.delete(id);initialTags?.delete(id);createdHere.delete(id);tagRevision++;
+if(!inline&&current===id)current=null;}
+for(const row of rows)if(!byId.has(row.id)){
+const person={id:row.id,name:row.name,tags:row.tags,named:true,hasIdentity:true,detail:'',search:'',saved:[],
+ activity:null,businessTag:createdContactBusinessTag('',row.key),businessBasis:null};
+people.push(person);byId.set(row.id,person);initialTags?.set(row.id,row.tags);createdHere.add(row.id);tagRevision++;}
+refreshInlineDrafts(null);
+render();
+}
 const initialTags=inline&&!data.storeBacked?new Map(people.map(p=>[p.id,p.tags])):null;
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
@@ -1567,6 +1585,8 @@ if(ownerStore&&syncing&&!inline&&requests.size===0&&!e.key?.startsWith('heartbea
   (e.key===null||[DRAFT,FAITH,REVIEW,SAVED].some(prefix=>idOf(e.key,prefix)!==null))){refreshSheetDrafts();render();}
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
+document.addEventListener('heartbeat-created-contacts',refreshCreatedContacts);
+if(window.heartbeatCreatedContacts?.().length)refreshCreatedContacts();
 document.addEventListener('heartbeat-sheet-merged',()=>{render();for(const listener of listeners)listener();});
 })();
 `;

@@ -1,0 +1,78 @@
+import { requireValue } from '../core/lib.ts';
+import { capturedPhoneKey, mailboxKey } from '../core/identity.ts';
+import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
+import { FRIENDSHIP_TAGS_COLUMN, isFriendshipTag } from '../model/sheet-tables.ts';
+import { CONTACT_METHOD_COLUMNS, contactMethodAdd, readMethods } from './helper-contact-methods.ts';
+import type { SaveEntry, SavedCell } from './helper-saves.ts';
+import type { EnteredCell } from './helper-merges.ts';
+
+const SOURCE = 'Heartbeat source';
+const ID = 'Contact ID';
+
+export function planCreateContact(body: unknown, values: unknown[][], entered: EnteredCell[][], maxRows: number) {
+  const v = body as Record<string, unknown> | null;
+  requireValue(v?.kind === 'contact-create' && typeof v.requestId === 'string' &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v.requestId) &&
+    typeof v.name === 'string' && v.name.length > 0 && v.name.length <= 200 &&
+    v.name === v.name.trim() && !/[\u0000-\u001f\u007f]/.test(v.name) &&
+    isFriendshipTag(v.tag), 'Choose a tag and a valid contact name.', 'invalid_contact');
+  const contactId = `heartbeat-${v.requestId}`;
+  const { email, phone } = contactMethodAdd({ kind: 'contact-method-add', contactId, email: v.email,
+    phone: v.phone, before: { emails: [], phones: [] } });
+  const emailKey = email ? mailboxKey(email) : null, phoneKey = phone ? capturedPhoneKey(phone) : null;
+  requireValue(emailKey || phoneKey, 'This person needs a usable email or phone number.', 'invalid_contact');
+  const headers = values[0];
+  const idColumn = headers.indexOf(ID), emailColumn = headers.indexOf(CONTACT_METHOD_COLUMNS.email);
+  const phoneColumn = headers.indexOf(CONTACT_METHOD_COLUMNS.phone);
+  if (values.slice(1).filter(row => row[idColumn] === contactId).length > 1)
+    return { kind: 'conflict' as const, message: 'More than one row has this Contact ID. Check the Sheet before trying again.' };
+  const priorRow = values.findIndex((row, i) => i > 0 && row[idColumn] === contactId);
+  const row = priorRow > 0 ? priorRow : entered.length;
+  const key = { column: idColumn, header: ID, value: contactId };
+  const fields = new Map<string, string>(DETAIL_ARRAY_FIELDS.map(header => [header, '[]']));
+  fields.set(ID, contactId);
+  fields.set('Name', v.name);
+  if (email) fields.set(CONTACT_METHOD_COLUMNS.email, JSON.stringify([{ label: '', value: email }]));
+  if (phone) fields.set(CONTACT_METHOD_COLUMNS.phone, JSON.stringify([{ label: '', value: phone }]));
+  fields.set(FRIENDSHIP_TAGS_COLUMN, JSON.stringify([v.tag]));
+  fields.set(SOURCE, 'Added from a Heartbeat person panel');
+  const cells: SavedCell[] = [];
+  let nextColumn = headers.length;
+  for (const [header, written] of fields) {
+    let column = headers.indexOf(header);
+    if (column < 0) {
+      requireValue(header === SOURCE || header === FRIENDSHIP_TAGS_COLUMN,
+        'This Sheet does not have the required contact columns.', 'invalid_contact');
+      column = nextColumn++;
+      cells.push({ tab: 'selected', row: 0, column, header, prior: null, written: header, key: null });
+    }
+    cells.push({ tab: 'selected', row, column, header, prior: null, written, key });
+  }
+  const contact = { id: contactId, name: v.name, tags: [v.tag] };
+  if (priorRow > 0) {
+    if (cells.every(cell => entered[cell.row]?.[cell.column] === cell.written) &&
+      !values[row][headers.indexOf('merged_into')])
+      return { kind: 'unchanged' as const, contact };
+    return { kind: 'conflict' as const, message: 'The contact created by this save has changed. Find it in the Sheet.' };
+  }
+  for (const existing of values.slice(1)) {
+    const emails = readMethods(existing[emailColumn]), phones = readMethods(existing[phoneColumn]);
+    if ((emailKey && emails?.some(method => mailboxKey(method.value) === emailKey)) ||
+      (phoneKey && phones?.some(method => capturedPhoneKey(method.value) === phoneKey)))
+      return { kind: 'conflict' as const, message: 'This email or phone is already in the Sheet. Link to the saved contact instead.' };
+  }
+  // Leave room for the helper's bounded read-back to verify the write.
+  requireValue(row + 1 < maxRows, 'The Sheet has reached the contact row limit.', 'invalid_contact');
+  return { kind: 'write' as const, contact, cells };
+}
+
+export function createdRowUnchanged(entry: Pick<SaveEntry, 'cells'>, entered: EnteredCell[][], values: unknown[][]) {
+  const cells = entry.cells.filter(cell => cell.key !== null);
+  const row = cells[0]?.row, id = cells[0]?.key;
+  if (row === undefined || !id) return false;
+  const expected = new Map(cells.map(cell => [cell.column, cell.written]));
+  const current = entered[row] ?? [];
+  return current.every((value, column) => (value ?? null) === (expected.get(column) ?? null)) &&
+    cells.every(cell => current[cell.column] === cell.written) &&
+    values.filter(other => other[id.column] === id.value).length === 1;
+}

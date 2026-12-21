@@ -187,6 +187,7 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.creationMethods?.size ? { creationMethods: [...model.creationMethods] } : {}),
     ...(model.ringDay && { ringDay: model.ringDay }),
     ...(buildAt && { buildAt }),
     ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
