@@ -301,14 +301,14 @@ async function checkReviewControls(browser: Browser, sessionId: string) {
     if (result.exceptionDetails) throw new Error(`Review controls: ${JSON.stringify(result.exceptionDetails)}`);
     return result.result.value;
   };
-  // Tab from the row's last suggestion; earlier suggestions tab to the next one.
+  // Tab from the row's last suggestion to the next control: the Sheet search for an open suggestion, else None of these.
   const confirm = `[...document.querySelector(${json(selector)}).closest('.link-row').querySelectorAll('[data-confirm]:not(:disabled)')].at(-1)`;
   await read(`${confirm}.focus()`);
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-  if (!await read(`document.activeElement===${confirm}.closest('.link-row').querySelector('[data-none]')&&
-    getComputedStyle(document.activeElement).outlineWidth==='2px'`))
-    throw new Error(`Review keyboard tab did not reach None of these with a visible focus ring (reached ${
+  const next = `(${confirm}.closest('.link-row').querySelector('.link-other>summary')??${confirm}.closest('.link-row').querySelector('[data-none]'))`;
+  if (!await read(`document.activeElement===${next}&&getComputedStyle(document.activeElement).outlineWidth==='2px'`))
+    throw new Error(`Review keyboard tab did not reach the next row control with a visible focus ring (reached ${
       await read('document.activeElement.outerHTML.slice(0,160)')})`);
   await send('DOM.enable');
   await send('CSS.enable');
