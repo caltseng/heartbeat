@@ -126,7 +126,7 @@ function createConnectionContext(options: ConnectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
+    linkEvidence, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     nativePeerKeys: new Map<string, string>(),
@@ -1312,6 +1312,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       let facts = linkEvidence.get(node.id);
       if (!facts) facts = { members: [], profiles: [] };
       const seen = refs.get(node.id) ?? new Set<string>(), ref = memberRef(entry.member);
+      if ('reportedChatId' in entry.member && entry.chat.kind !== 'one-to-one') context.linkRosterRefs.add(ref);
       if (!seen.has(ref)) { facts.members.push(entry.member); seen.add(ref); }
       if (entry.profile === 'reported' && !facts.profiles.includes(entry.key)) facts.profiles.push(entry.key);
       if (entry.profile === 'reported' && 'reportedChatId' in entry.member) {
@@ -1664,7 +1665,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     rejectedSheetLinks: context.unplacedRejections,
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
-    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
+    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
     fieldTrace: { nodes: context.fieldTrace.entries, self: context.fieldTrace.self, chats: context.fieldTrace.chats,

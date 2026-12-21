@@ -126,7 +126,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   // Private model evidence used to build the separate link review, never embedded in the chart.
   linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
-  linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string> }
+  linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
+  linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
   observations: TextObservations | null;
   muse?: MuseSource[];

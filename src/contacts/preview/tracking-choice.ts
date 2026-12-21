@@ -9,14 +9,14 @@ export function trackingScope(snapshot: ContactSnapshot): string {
 }
 
 export function trackingMemberKeys(members: readonly ChartMember[], captures?: ReadonlyMap<'messenger' | 'instagram', string>,
-  accounts?: ReadonlyMap<string, string | null>): string[] {
+  accounts?: ReadonlyMap<string, string | null>, rosterRefs?: ReadonlySet<string>): string[] {
   return [...new Set(members.flatMap(member => {
     if ('reportedChatId' in member) {
       const ref = memberRef(member), account = accounts?.get(ref);
       if (account === null) return [];
       if (account) return [hashJSON(['account', account])];
-      if (!member.reportedChatId) {
-        // Snapshot positions are meaningful only within the exact source capture.
+      if (!member.reportedChatId || rosterRefs?.has(ref)) {
+        // A roster position cannot identify the same person in another capture.
         const capture = captures?.get(member.source);
         return capture ? [hashJSON([capture, ref])] : [];
       }
@@ -26,7 +26,7 @@ export function trackingMemberKeys(members: readonly ChartMember[], captures?: R
   }))].sort();
 }
 
-export function trackingUpgrades(graph: Pick<ConnectionModel, 'linkEvidence'>): Record<string, string> {
+export function trackingUpgrades(graph: Pick<ConnectionModel, 'linkEvidence' | 'linkRosterRefs'>): Record<string, string> {
   const accounts = new Map<string, string | null>();
   const slots = new Map<string, Set<string>>();
   const verifiedSlots = new Set<string>();
@@ -37,6 +37,7 @@ export function trackingUpgrades(graph: Pick<ConnectionModel, 'linkEvidence'>): 
     for (const member of facts.members) {
       if (!('reportedChatId' in member) || !member.reportedChatId || !member.participantName?.trim()) continue;
       const ref = memberRef(member);
+      if (graph.linkRosterRefs?.has(ref)) continue;
       const keys = slots.get(ref) ?? new Set<string>();
       for (const key of trackingMemberKeys([member])) {
         keys.add(key);

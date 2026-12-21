@@ -31,7 +31,7 @@ test('tracking carries durable evidence through added chats but not positions re
   const account = new Map([['instagram|fixture-chat|0', 'instagram|42']]);
   const [unverified] = trackingMemberKeys([instagram]);
   const verified = trackingMemberKeys([instagram], undefined, account);
-  const facts = { members: [instagram], profiles: [], trackingAccounts: account };
+  const facts = { members: [instagram], profiles: new Array<string>(), trackingAccounts: account };
   const scope = 'test:', key = scope + unverified;
   const records = new Map([[key, JSON.stringify({ label: instagram.participantName, members: [unverified] })]]);
   const storage = {
@@ -43,6 +43,16 @@ test('tracking carries durable evidence through added chats but not positions re
   const conflicting = new Map([['first', facts], ['second', { ...facts,
     trackingAccounts: new Map([['instagram|fixture-chat|0', 'instagram|43']]) }]]);
   assert.deepEqual(readTrackingChoices(scope, trackingUpgrades({ linkEvidence: conflicting }), storage)[0].members, [unverified]);
+  const rosterRefs = new Set(['instagram|fixture-chat|0', 'instagram|fixture-chat|1']);
+  const before = new Map([['instagram', 'capture-a']] as const);
+  const after = new Map([['instagram', 'capture-b']] as const);
+  const rosterChoice = trackingMemberKeys([instagram], before, undefined, rosterRefs);
+  const namesakes = new Map([['first', { ...facts, trackingAccounts: new Map([['instagram|fixture-chat|0', 'instagram|43']]) }],
+    ['second', { ...facts, members: [{ ...instagram, participantIndex: 1 }],
+      trackingAccounts: new Map([['instagram|fixture-chat|1', 'instagram|42']]) }]]);
+  assert.notDeepEqual(rosterChoice, trackingMemberKeys([instagram], after, undefined, rosterRefs));
+  assert.deepEqual(trackingUpgrades({ linkEvidence: namesakes, linkRosterRefs: rosterRefs }), {},
+    'a capture with reordered namesakes cannot promote a roster slot to the wrong account');
   const upgrades = trackingUpgrades({ linkEvidence: new Map([['person', facts]]) });
   assert.deepEqual(readTrackingChoices(scope, upgrades, storage)[0].members, verified);
   const movedAccounts = new Map([['instagram|fixture-chat|1', 'instagram|42']]);
