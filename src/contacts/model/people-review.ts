@@ -65,7 +65,7 @@ function reviewIndex(graph: ConnectionModel) {
 }
 
 function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, applied: ConnectionModel,
-  mailboxReviewRefs: Set<string>) {
+  mailboxReviewRefs: Set<string>, activeRejections: PeopleLinks['rejections']) {
   const before = reviewIndex(baseline), after = reviewIndex(applied);
   const sourceGroups = groupsByAccount(before.byAccount);
   const people = links.people.map(person => withReviewIdentity(person, member => {
@@ -73,7 +73,9 @@ function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, appli
     return (before.byRef.has(ref) ? before.byRef.get(ref) : after.byRef.get(ref))?.account;
   }, sourceGroups));
   const identities = new Map<string, ReviewPersonKey & { label: string }>();
+  const active = new Set((activeRejections ?? []).map(rejectionKey));
   const rejections = (links.rejections ?? []).map(rejection => {
+    if (!active.has(rejectionKey(rejection))) return { person: rejection.person, contact: rejection.contact };
     const saved = identities.get(rejection.person);
     if (saved) return { ...rejection, ...saved };
     const known = after.byLegacyKey.has(rejection.person) ? after.byLegacyKey.get(rejection.person) : before.byLegacyKey.get(rejection.person);
@@ -83,7 +85,7 @@ function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, appli
     return { ...rejection, ...stable };
   });
   return { schemaVersion: 4 as const, dataClass: 'private', kind: 'owner-confirmed-people-links',
-    confirmedAt: links.confirmedAt, people, rejections,
+    confirmedAt: links.confirmedAt, people: coalesceConfirmations(people), rejections: coalesceRejections(rejections),
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
 }
 
@@ -135,6 +137,40 @@ function translatedGroups(groups: readonly string[][], resolve: (key: string) =>
   return translated;
 }
 
+function coalesceConfirmations(people: ConfirmedPerson[]) {
+  const saved: ConfirmedPerson[] = [], byConfirmation = new Map<string, number>();
+  for (const person of people) {
+    if (!person.identity) { saved.push(person); continue; }
+    const key = JSON.stringify([memberGroupKey(person.identity.accounts),
+      person.members.flatMap(member => member.source === 'google-contacts' ? [member.sourceKey] : [])]);
+    const index = byConfirmation.get(key);
+    if (index === undefined) {
+      byConfirmation.set(key, saved.length);
+      saved.push(person);
+      continue;
+    }
+    const { together, ...prior } = saved[index];
+    const groups = translatedGroups([...(together ?? [prior.identity.accounts]),
+      ...(person.together ?? [person.identity.accounts])], key => key);
+    saved[index] = { ...prior, ...(person.carriedLegacy ? { carriedLegacy: true } : {}),
+      ...(groups.length > 1 ? { together: groups } : {}) };
+  }
+  return saved;
+}
+
+const rejectionKey = (rejection: NonNullable<PeopleLinks['rejections']>[number]) =>
+  JSON.stringify([rejection.person, rejection.contact]);
+
+function coalesceRejections(rejections: NonNullable<PeopleLinks['rejections']>) {
+  const seen = new Set<string>();
+  return rejections.filter(rejection => {
+    const key = rejectionKey(rejection);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
   retainsAddress?: (key: string, address: string | null) => boolean, reviewedMuse?: readonly MuseSource[]) {
   const { byAccount } = reviewIndex(graph);
@@ -159,23 +195,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     const pinned = withReviewIdentity(person, reviewAccountKey, sourceGroups);
     return pinned.identity.accounts.every(account => byAccount.has(account)) ? pinned : person;
   });
-  const savedPeople: ConfirmedPerson[] = [], byConfirmation = new Map<string, number>();
-  for (const person of translatedPeople) {
-    if (!person.identity) { savedPeople.push(person); continue; }
-    const key = JSON.stringify([memberGroupKey(person.identity.accounts),
-      person.members.flatMap(member => member.source === 'google-contacts' ? [member.sourceKey] : [])]);
-    const index = byConfirmation.get(key);
-    if (index === undefined) {
-      byConfirmation.set(key, savedPeople.length);
-      savedPeople.push(person);
-      continue;
-    }
-    const { together, ...prior } = savedPeople[index];
-    const groups = translatedGroups([...(together ?? [prior.identity.accounts]),
-      ...(person.together ?? [person.identity.accounts])], resolve);
-    savedPeople[index] = { ...prior, ...(person.carriedLegacy ? { carriedLegacy: true } : {}),
-      ...(groups.length > 1 ? { together: groups } : {}) };
-  }
+  const savedPeople = coalesceConfirmations(translatedPeople);
   const people = savedPeople.flatMap<ConfirmedPerson>(person => {
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const contact = anchor && byContact.get(anchor.sourceKey);
@@ -226,18 +246,12 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
       members: [...anchors, ...members], identity: { accounts } }));
   });
   const titleAccounts = new Set(graph.messagesTitleNameJoins?.map(join => join.account));
-  const seenRejections = new Set<string>();
-  const savedRejections = (links.rejections ?? []).map(rejection => {
+  const savedRejections = coalesceRejections((links.rejections ?? []).map(rejection => {
     if (!rejection.accounts) return rejection;
     const groups = translatedGroups(rejection.together ?? [rejection.accounts], resolve);
     const { together, ...base } = rejection;
     return { ...base, ...reviewPersonKey(groups.flat()), ...(groups.length > 1 ? { together: groups } : {}) };
-  }).filter(rejection => {
-    const key = JSON.stringify([rejection.person, rejection.contact]);
-    if (seenRejections.has(key)) return false;
-    seenRejections.add(key);
-    return true;
-  });
+  }));
   const rejections = savedRejections.filter(rejection => {
     const contact = byContact.get(rejection.contact);
     const titleSlot = rejection.accounts?.length === 1 && titleAccounts.has(rejection.accounts[0]);

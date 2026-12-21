@@ -20,6 +20,7 @@ interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; 
 interface LinkRow {
   id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
   legacyKey?: string;
+  legacyChatSlots?: boolean;
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   identity?: ReviewPersonKey;
   rejectedContacts?: string[];
@@ -314,8 +315,11 @@ graph: ConnectionModel, localPhotos = false) {
       previous: previousFor(members, identity.accounts) });
     if (autoJoin && inferredTarget !== undefined) for (const { label, reason, refs, accounts } of variants.slice(1)) {
       const identity = reviewPersonKey(accounts, sourceGroups);
-      const key = memberGroupKey(refs);
-      rows.push({ id: `${node.id}-${key}`, key, identity, rejectionOnly: true, inferredTarget,
+      const legacyKey = memberGroupKey(refs);
+      const key = identity.accounts.length ? reviewChoiceKey(identity.accounts) : legacyKey;
+      rows.push({ id: `${node.id}-${legacyKey}`, key, legacyKey,
+        legacyChatSlots: refs.some(ref => /^(?:snapshot|messenger|instagram|messages)\|/.test(ref)),
+        identity, rejectionOnly: true, inferredTarget,
         autoJoin: { name: label, reason, text: nameMatchReasonText(reason, label, directory[inferredTarget].displayName ?? '') },
         label, businessTag: nodeBusinessTag(node), initials: initials(label), day: latest.day, samples: 0,
         activity: 'Joined automatically', sources: node.platformLabels, members: [], facts: { chats: [], profiles: [], photo: null },

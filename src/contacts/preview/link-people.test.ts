@@ -18,8 +18,9 @@ import type { TriageActivity } from './triage-activity.ts';
 import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { readPeopleLinks } from '../links/link-files.ts';
+import { readPeopleLinks, validatePeopleLinks } from '../links/link-files.ts';
 import { loadContactImport } from '../model/contact-import.ts';
+import { migrateReviewLinks } from '../model/people-review.ts';
 import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
@@ -1850,6 +1851,71 @@ test('replacing a Muse export preserves historical and stable choices, including
     reviewedMuseFiles: [beforeMuse], peopleLinksFile: converging });
   assert.equal(f.review(converged).people.length, 1);
   assert.equal(JSON.parse(f.page(converged, 'people-links.json')).people.length, 1);
+
+  const editedSheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  const editedContact = editedSheet.tabs[0].values.find((row: unknown[]) => row[0] === 'same-a');
+  editedContact[1] = 'Replacement Fixture';
+  editedContact[3] = [{ label: 'Home', value: 'replacement@example.invalid' }];
+  const combined = f.output('combined-refresh');
+  importContactCSV({ ...refresh, output: combined, reviewedMuseFiles: [beforeMuse], reviewedSheetFile: f.options.sheetFile,
+    sheetFile: f.save('replacement-sheet.json', editedSheet), peopleLinksFile: f.save('combined-pinned.json', pinnedLinks) });
+  const combinedReview = f.review(combined);
+  assert.equal(combinedReview.people.length, 1);
+  assert.equal(combinedReview.activeRejections.length, 0);
+  assert.equal(combinedReview.rejections.length, 1);
+  assert.ok(combinedReview.reviewAttention.some(item => item.kind === 'Rejection'));
+});
+
+test('an unverified journal cannot reject a new account occupying a secondary auto-join slot', t => {
+  const f = fixture(t), contact = f.target('older');
+  const sheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  sheet.tabs[0].values[1][2] = [{ Name: 'Cedar Fixture' }, { Name: 'Maple Fixture' }];
+  const sheetFile = f.save('alias-sheet.json', sheet);
+  const muse = (file: string, base: number) => f.save(file, { ...f.muse,
+    records: ['Older Fixture', 'Cedar Fixture', 'Maple Fixture'].map((name, index) => ({
+      chatType: 'one_to_one', reportedChatId: `alias-chat-${index}`,
+      participants: [{ name, id: index === 2 ? String(base) : null }],
+      reportedLatestSentAt: instant(20 + index), nativeEvidenceVerified: false
+    })) });
+  const prior = muse('alias-before.json', 51000), current = muse('alias-after.json', 52000);
+  const baseline = f.output('prior-aliases');
+  importContactCSV({ ...f.options, sheetFile, museFiles: [prior], output: baseline });
+  const old = f.review(baseline).rows.find(row => row.rejectionOnly && row.autoJoin?.name === 'Maple Fixture');
+  assert.ok(old?.legacyKey);
+  const output = f.output('current-aliases');
+  const reviewEditsFile = f.save('unverified-alias-edit.json', { kind: 'heartbeat-edits',
+    entries: { [draftKey('unverified')]: JSON.stringify([{ person: old.legacyKey, contact, kind: 'rejected' }]) } });
+  importContactCSV({ ...f.options, sheetFile, museFiles: [current], reviewedMuseFiles: [prior], reviewEditsFile, output });
+  const review = f.review(output), replacement = review.rows.find(row => row.legacyKey === old.legacyKey);
+  assert.ok(replacement?.rejectionOnly);
+  assert.notEqual(replacement.key, old.key);
+  assert.equal(review.activeRejections.length, 0);
+  assert.equal(importManifest(output).reviewEdits.stale.length, 1);
+});
+
+test('pinned v3 groups sharing provider accounts coalesce before v4 validation', t => {
+  const f = fixture(t);
+  const names = ['Cedar Fixture', 'Maple Fixture'];
+  const records = [0, 1, 2, 3].map(index => ({
+    chatType: 'one_to_one', reportedChatId: `converging-chat-${index}`,
+    participants: [{ name: names[index % 2], id: String(53000 + index % 2) }], reportedLatestSentAt: instant(20 + index),
+    nativeEvidenceVerified: false
+  }));
+  const prior = f.save('pinned-prior.json', { ...f.muse, records });
+  const baseline = f.output('pinned-prior');
+  importContactCSV({ ...f.options, museFiles: [prior], output: baseline });
+  const groups = [0, 2].map(start => ({
+    carriedLegacy: true, displayName: names[0],
+    members: records.slice(start, start + 2).map(record => ({
+      source: 'messenger', reportedChatId: record.reportedChatId, participantIndex: 0, participantName: record.participants[0].name
+    }))
+  }));
+  const pinned = f.save('converging-v3.json', { ...v3Review(f.review(baseline)), people: groups });
+  const imported = loadContactImport({ ...f.options, museFiles: [prior], output: f.output('migration-only') });
+  const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, buildAt: now, collectLinkEvidence: true });
+  const links = readPeopleLinks(pinned, 'private');
+  const migrated = migrateReviewLinks(links, graph, graph, new Set(), links.rejections);
+  assert.equal(validatePeopleLinks(migrated, 'private').people.length, 1);
 });
 
 test('a build applies Review links choices saved in the helper edit store under any draft scope, never undone ones', t => {

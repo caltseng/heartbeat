@@ -428,7 +428,8 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   const before = contactSnapshotGraph({ ...evidence, peopleLinks: null });
   const after = contactSnapshotGraph(evidence);
   const links = { ...supplied, people: baseline.peopleLinks.people };
-  const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs));
+  const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs,
+    baseline.peopleLinks.rejections));
   const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
   return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
 }
@@ -514,7 +515,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
         peopleLinks: originalPeopleLinks, mailboxReviewRefs: new Set(originalPeopleLinks.mailboxReviewRefs) };
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
       const after = contactSnapshotGraph(options, { onMailboxConflict: () => {} });
-      const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs);
+      const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs, peopleLinks.rejections);
       imported.migratedPeopleLinks = packedPeopleReview(migrated).packed;
       savedPeople = migrated.people;
       savedRejections = migrated.rejections;

@@ -162,7 +162,7 @@ function legacyChoices(data: LinkPeopleData, includeChatSlots: boolean) {
   const keys = new Map<string, string[] | null>();
   for (const row of data.rows) {
     if (!row.legacyKey || !row.identity?.accounts.length ||
-      !includeChatSlots && row.members.some(member => 'reportedChatId' in member)) continue;
+      !includeChatSlots && (row.legacyChatSlots || row.members.some(member => 'reportedChatId' in member))) continue;
     keys.set(row.legacyKey, keys.has(row.legacyKey) ? null : row.identity.accounts);
   }
   return keys;
