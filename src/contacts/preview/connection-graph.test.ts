@@ -3045,8 +3045,9 @@ test('confirmed names keep a namesake with a different email apart and honor onl
   assert.deepEqual(withRejection.rejectedSheetLinks, []);
 
   const stale = writeLinks('stale', { ...linkPeopleFile(draft, [], now), rejections: [{ person: 'f'.repeat(64), contact: sourceKey }] });
-  const held = build(rule, stale);
-  assert.equal(held.sameAsUnjoined, 1, 'a rejection that no longer matches any person keeps blocking the join');
+  assert.deepEqual(people(build(rule, stale)), expected, 'an unplaced stable rejection does not veto the entire contact');
+  const held = build(rule, { ...stale, stableReview: undefined });
+  assert.equal(held.sameAsUnjoined, 1, 'v3 replay still honors an unplaced rejection under its original rules');
   assert.deepEqual(held.rejectedSheetLinks, [sourceKey]);
 });
 

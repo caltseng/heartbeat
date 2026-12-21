@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { hash, parseJSON, readJSONValue, outputLocation, requestCLI,
   createError, isError, createCodeGuard, createCodeValidators, isText as text, isDigest } from '../core/lib.ts';
 import { resolvePeriod } from '../core/period.ts';
+import { repairMetaName } from '../core/meta-name.ts';
 import { writeHandoffBundle, runConverter } from './converter.ts';
 
 const CONNECTOR = 'messenger-json-snapshot-v1';
@@ -90,7 +91,7 @@ function projectShard(native, mapping, shardPath, localId, retrievedAt) {
   const threadId = localId('thread', mapping.threadPath);
   const identities = mapping.identities.map(identity => ({
     id: localId('identity', mapping.threadPath, identity.slot), idKind: 'local',
-    isSelf: identity.isSelf, displayName: identity.name
+    isSelf: identity.isSelf, displayName: repairMetaName(identity.name)
   }));
   const events = [];
   let excluded = 0;

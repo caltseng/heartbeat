@@ -1,4 +1,5 @@
 import { hashJSON, readPrivateJSON, requireValue } from '../core/lib.ts';
+import { repairMetaName } from '../core/meta-name.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import type { MuseRecency } from './messages-observations.ts';
 
@@ -102,7 +103,8 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       check((member.name === null || text(member.name, 256)) &&
         (member.id === null || typeof member.id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(member.id)) &&
         (member.name !== null || member.id !== null));
-      return { name: member.name as string | null, id: member.id as string | null };
+      const name = member.name as string | null;
+      return { name: row.source === 'groupme' ? name : repairMetaName(name), id: member.id as string | null };
     });
     // A one-to-one chat has exactly one non-owner participant.
     check(chat.chatType !== 'one_to_one' || participants.length === 1);
