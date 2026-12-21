@@ -1168,7 +1168,7 @@ frame.onload=async()=>{
  checks.quickTagNav=activePage()==='triage.html#quick-tag';
  checks.opensOnePerson=$('friendship-tags').hidden&&!$('quick-card').hidden&&name()==='Ada Fixture'&&
    doc.activeElement===$('quick-name')&&$('quick-avatar').textContent==='AF';
- checks.directAndHint=$('quick-activity').textContent==='Last talked Nov 30 on Messages'&&
+ checks.directAndHint=$('quick-activity').textContent==='Contacted Nov 30 on Messages'&&
    $('quick-chats').querySelector('summary').textContent==='In 1 group chat'&&
    $('quick-chats').querySelector('li').textContent==='Westside (WhatsApp)';
  checks.catalogueOrder=chips().map(chip=>chip.getAttribute('aria-label').split(' for ')[0]).join()===${JSON.stringify(tags.slice(0, 18).join())};
@@ -1670,7 +1670,7 @@ frame.onload=async()=>{
  copy.click();await new Promise(resolve=>setTimeout(resolve,50));
  checks.copyConfirms=copied==='ada@example.invalid'&&contact.querySelector('.ci-toast')?.textContent==='Copied'&&
    contact.querySelector('[role=status]').textContent==='Copied'&&copy.getAttribute('aria-label')==='Copy ada@example.invalid';
- checks.lastContact=$('quick-activity').textContent==='Last talked Nov 30 on Messages';
+ checks.lastContact=$('quick-activity').textContent==='Contacted Nov 30 on Messages';
  const chats=$('quick-chats'),chatSummary=chats.querySelector('summary');
  checks.chatsCollapsed=!chats.open&&chatSummary.textContent==='In 7 group chats';
  chatSummary.click();

@@ -183,7 +183,9 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   const exactGroupDates = exactGroupDatesForChart(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.ringDay && { ringDay: model.ringDay }),
     ...(exactGroupDates.length ? { exactGroupDates } : {}),
+    ...(model.exactGroupActivityByChat?.size ? { exactChats: [...model.exactGroupActivityByChat.keys()] } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

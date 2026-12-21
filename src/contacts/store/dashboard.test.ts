@@ -426,7 +426,7 @@ node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
   doc.getElementById('connection-summary').textContent.includes(' on Instagram (');
 checks.plainDetails=doc.querySelector('#connection-about summary').textContent==='Contact details'&&
-  doc.getElementById('connection-data-note').textContent==='Group activity is not one-to-one contact.'&&
+  doc.getElementById('connection-data-note').hidden&&
   !/\\b(?:snapshot|export|import|rebuild)\\b/i.test(doc.getElementById('connection-summary').textContent);
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
@@ -488,7 +488,8 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const people = fs.readFileSync(path.join(path.dirname(published.entry), 'people.html'), 'utf8');
   assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
-  assert.match(people, /Last in a group chat Mar 28(?:, 2026)? · GroupMe[^]*?Last one-to-one Mar 26(?:, 2026)? · GroupMe/);
+  assert.match(people, /Contacted Mar 28(?:, 2026)? in a GroupMe group/);
+  assert.doesNotMatch(people, /not one-to-one|Last one-to-one/);
   assert.doesNotMatch(html + sources + people, new RegExp(marker));
 });
 

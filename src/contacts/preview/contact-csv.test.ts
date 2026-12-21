@@ -772,7 +772,7 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved', 'Ada']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
-  assert.match(html, /Group activity is not one-to-one contact/);
+  assert.match(html, /Rings show how long ago you were last in touch, one-to-one or in any group chat or group email/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(withoutParticipants.nodes.map(node => [node.label, node.kind]), [['Bo Saved', 'group'], ['Ada', 'group']],
     'legacy saves without participant evidence show roster names but cannot link one-to-one SMS');

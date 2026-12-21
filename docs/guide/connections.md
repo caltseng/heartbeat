@@ -4,11 +4,11 @@
 
 ## Reading the chart
 
-- Rings count back from each source's saved date. **No date** is under **People by last activity**.
+- Rings show how long ago you were last in touch, counted back from the day the page was built.
+  **No date** is under **People by last activity**. Source freshness is on **Sources**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
-- The goal is to place each person by their latest saved correspondence in any
-  medium: one-to-one chats, every shared group chat on every platform, and
-  group emails. Some dates don't yet include all group correspondence.
+- Last contact is your latest correspondence in any medium: one-to-one chats, every group chat you share on
+  any platform, and group emails.
 
 ## Finding and selecting people
 
@@ -36,9 +36,9 @@ Change saved contacts in [Review links](link-people.md).
 ## Reach out
 
 Home shows up to three suggestions; **See all** opens the queue.
-Cards and details separate **Last one-to-one** and **Last in a group chat**, naming groups when known.
-Group correspondence counts toward last contact, just like one-to-one
-correspondence. Sharing a roster alone doesn't count.
+Cards and details say when and where you were last in touch, for example **Contacted Nov 13 in Investing**.
+A group chat counts for every member. When a chat doesn't say who sent each message, its latest message counts for
+everyone in it. Smaller groups delay reminders, not snoozes.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
 - **Snooze** for a week, month or quarter. Both actions offer household choices.
