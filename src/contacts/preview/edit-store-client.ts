@@ -332,7 +332,7 @@ if(store.view.mode==='read-only'){
     '#tag-page [data-role]:is(button,input):not([data-role="look"])','#tag-card :is(button,input,select):not(#tag-prev,#tag-next)',
     '#tag-undo','#tag-toast-undo','#tag-unskip','#tag-keywords-input','#tag-keywords-save','#tag-draft-retirements','#tag-faith-backfill',
     '#tag-import','#connection-tag-editor :is(button,input,select)','#quick-tag :is(button,input,select):not(#quick-restart,#quick-stop)',
-    '#link-undo','#link-confirm-exact','#link-undo-all','#link-rows :is([data-confirm],[data-reject],[data-skip],[data-none])',
+    '#link-undo','#link-confirm-exact','#link-undo-all','#link-linked .link-unlink','#link-rows :is([data-confirm],[data-reject],[data-skip],[data-none])',
     '[data-reach-out-done],[data-reach-out-snooze],[data-reach-out-exclude],[data-reach-out-business], [data-reach-out-restore],#reach-out-undo',
     '#connection-business,#connection-hide,#connection-same input,#connection-separate,#connection-undo,#hidden-list button,#combined-list button',
     '#tag-group-dialog :is(button,input,select):not(#tag-group-cancel),#confirm-probable-businesses,#import-business-choices'].join(',');

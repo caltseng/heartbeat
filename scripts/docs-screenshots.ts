@@ -860,8 +860,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+  const baseline: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
-    const data = change(JSON.parse(html.match(reviewData)[2]));
+    const data = change(baseline);
     const count = pendingLinkSuggestions(data).suggested;
     return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
@@ -900,6 +901,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         bulkTarget: null }] };
     return namesakes;
   });
+  const newChoice = baseline.rows.flatMap(row => row.inferredTarget === undefined ? row.choices
+    .filter(choice => !choice.blocked && !baseline.rejections.some(rejection =>
+      rejection.person === row.key && rejection.contact === baseline.contacts[choice.contact].key))
+    .map(choice => ({ row, choice })) : [])[0];
+  if (!newChoice) throw new Error('Missing fictional unlinked review choice');
+  const { row, choice } = newChoice, contact = baseline.contacts[choice.contact];
+  const unlinked = reviewWith('polish-review-unlinked', data => ({ ...data, rows: [{ ...row, choices: [choice] }] }));
+  const linked = reviewWith('polish-review-linked', data => ({ ...data,
+    rows: [{ ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] }] }));
+  const rejected = reviewWith('polish-review-rejected', data => ({ ...data, rows: [{ ...row, choices: [choice] }],
+    rejections: [...data.rejections, { person: row.key, contact: contact.key }] }));
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -931,6 +943,19 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
+    { page: unlinked, name: 'review-links-unlinked', script: `
+      if(!document.querySelector('#link-rows [data-confirm]')||!document.querySelector('.link-question')?.textContent.startsWith('Who is '))
+        throw Error('Missing unlinked review question or action');` },
+    { page: linked, name: 'review-links-linked', script: `
+      const panel=document.getElementById('link-linked'),item=document.getElementById(${json(row.id)});
+      if(panel.hidden||panel.open||!panel.contains(item)||document.querySelector('#link-rows .link-question')||
+        item.querySelector('.link-status-chip')?.textContent!=='Linked'||!item.querySelector('.link-unlink'))
+        throw Error('Expected a collapsed Linked section with status and Unlink, outside the question queue');
+      panel.open=true;` },
+    { page: rejected, name: 'review-links-rejected', script: `
+      const card=document.getElementById(${json(row.id)});
+      if(!card?.querySelector('.link-choices')?.textContent.includes('No matches to suggest.')||card.querySelector('[data-confirm]'))
+        throw Error('Rejected contact is still offered as a match');` },
     { page: recovery, name: 'save-recovery-legacy-copy',
       init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
         JSON.stringify({base:[],tags:['Climbing gym']}));`,

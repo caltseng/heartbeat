@@ -21,7 +21,7 @@ chat overlaps retain IDs; Instagram folder usernames are hashed.
 
 Confirmed other names join one Sheet contact across sources unless email,
 phone or rejection conflicts.
-Group rosters stay shared. **Not the same** and rebuilding reverse
+Group rosters stay shared. **Unlink** in the collapsed **Linked** section, exporting, and rebuilding reverse
 name links; exact links survive. Inferred links say “matched by name.” Gmail
 Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
 
