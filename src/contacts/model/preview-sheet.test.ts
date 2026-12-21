@@ -11,6 +11,8 @@ import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import { connectionModel, contactSnapshotGraph } from './connection-graph.ts';
+import { stablePeopleReview } from './people-review.ts';
+import { prepareLinkPeople } from '../preview/link-people-data.ts';
 import { readSelfLinks, validatePeopleLinks } from '../links/link-files.ts';
 import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
@@ -291,6 +293,97 @@ test('independent v4 approvals of different accounts survive a Sheet merge witho
   assert.equal(shared.chats.find(chat => chat.kind === 'group').members.length, 2);
   rows[1][9] = '';
   assert.deepEqual(keys(build(peopleLinks)), [old.sourceKey, survivor.sourceKey]);
+});
+
+test('a Sheet merge keeps a jointly approved source group together across a shared roster', () => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[0].push('merged_into');
+  rows[1][1] = 'Robert Alder';
+  rows[2][1] = 'Morgan Finch';
+  const chat = (chatType: 'one_to_one' | 'group', reportedChatId: string, ...slots: [string, string][]) =>
+    ({ chatType, reportedChatId, reportedLatestSentAt: asOf, participants: slots.map(([id, name]) => ({ id, name })) });
+  const muse: MuseSource[] = [
+    { source: 'instagram', retrievedAt: now, selfOmitted: true, records: [chat('one_to_one', 'i', ['44000', 'a@example.invalid'])] },
+    { source: 'messenger', retrievedAt: now, selfOmitted: true, records: [
+      chat('one_to_one', 'm', ['22000', 'b@example.invalid']),
+      chat('group', 'g', ['22000', 'b@example.invalid'], ['33000', 'a@example.invalid'])] }
+  ];
+  const build = (peopleLinks?: PeopleLinks) => contactSnapshotGraph({
+    snapshot: project(value), observations: null, muse, peopleLinks, collectLinkEvidence: true, timeZone: 'UTC'
+  });
+  const [old, survivor] = project(value).contacts;
+  const before = build(), { members, accounts } = before.linkEvidence.get(before.nodes.find(node => node.sheetContactKey === old.sourceKey).id);
+  const approval: PeopleLinks = { stableReview: true, people: [{
+    displayName: old.displayName, members: [{ source: 'google-contacts', sourceKey: old.sourceKey }, ...members],
+    identity: { accounts: [...new Set(accounts.values())] }
+  }] };
+  assert.equal(approval.people[0].identity.accounts.length, 2);
+  const verify = (contactKey: string) => {
+    const review = stablePeopleReview(approval, build(), sheetContactsBy(project(value), 'sourceKey'));
+    assert.deepEqual(review.attention, []);
+    assert.equal(review.people.length, 1);
+    const result = build({ ...approval, people: review.people });
+    const confirmed = result.nodes.filter(node => node.confirmed);
+    assert.deepEqual(confirmed.map(node => node.sheetContactKey), [contactKey]);
+    assert.deepEqual([...new Set(result.linkEvidence.get(confirmed[0].id).accounts.values())].sort(),
+      [...approval.people[0].identity.accounts].sort());
+    assert.equal(result.chats.find(row => row.kind === 'group').members.length, 2);
+  };
+  verify(old.sourceKey);
+  rows[1][9] = survivor.id;
+  rows[2][3] = [...rows[2][3] as unknown[], ...JSON.parse(String(rows[1][3]))];
+  verify(survivor.sourceKey);
+  rows[1][9] = '';
+  rows[2][3] = [{ label: 'Work', value: 'b@example.invalid' }];
+  verify(old.sourceKey);
+});
+
+test('a Sheet merge keeps a prior namesake unlinked and retired-row activity hidden', t => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[0].push('merged_into');
+  rows[1][1] = 'Robert Alder';
+  rows[2][1] = 'Morgan Finch';
+  const { selfLinks } = nameRule(t, []);
+  const graph = (withRule = false) => contactSnapshotGraph({
+    snapshot: project(value), observations: null, timeZone: 'UTC',
+    muse: [{ source: 'messenger', selfOmitted: true, retrievedAt: now,
+      records: ['a@example.invalid', 'b@example.invalid', withRule ? 'Fixture Alias' : 'Morgan Finch'].map((name, index) => ({
+        chatType: 'one_to_one', reportedChatId: `m-${index}`, participants: [{ id: String(12000 + index), name }], reportedLatestSentAt: asOf
+      })) }],
+    selfLinks: Object.assign(selfLinks, { hiddenNames: ['robert alder'], sameAs: withRule ?
+      [{ name: 'fixture alias', as: 'morgan finch', label: 'Morgan Finch' }] : [] })
+  });
+  const [old, survivor] = project(value).contacts;
+  assert.ok(graph().nodes.find(node => node.sheetContactKey === old.sourceKey).hidden);
+  rows[1][9] = survivor.id;
+  for (const withRule of [false, true]) {
+    const nodes = graph(withRule).nodes.filter(node => node.chats.length);
+    const joined = nodes.find(node => node.sheetContactKey === survivor.sourceKey);
+    assert.equal(joined.chats.length, 2);
+    assert.equal(joined.hidden, true);
+    assert.ok(nodes.some(node => !node.sheetContactKey && node.label === (withRule ? 'Fixture Alias' : 'Morgan Finch')));
+  }
+  rows[1][9] = '';
+  assert.equal(graph().nodes.find(node => node.sheetContactKey === survivor.sourceKey).hidden, undefined);
+});
+
+test('Review links does not offer the owner under a Sheet merge survivor name', t => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[0].push('merged_into');
+  rows[1][1] = 'Robert Alder';
+  rows[2][1] = 'Morgan Finch';
+  const { selfLinks } = nameRule(t, []);
+  Object.assign(selfLinks, { ownerName: 'robert alder' });
+  const targets = () => {
+    const input = { snapshot: project(value), selfLinks, observations: null, timeZone: 'UTC', peopleLinks: null,
+      gmail: null, gmailNames: null, googlePhotos: null, mailboxReviewRefs: new Set<string>(),
+      linkReviewEvidence: { reviewEvidenceDigest: 'fixture', contactsInputDigest: 'fixture', gmailInputDigest: null,
+        sheetIdentityFingerprint: 'fixture' } };
+    return prepareLinkPeople(input, contactSnapshotGraph({ ...input, collectLinkEvidence: true })).contacts.map(contact => contact.name);
+  };
+  assert.deepEqual(targets(), ['Morgan Finch']);
+  rows[1][9] = rows[2][0];
+  assert.deepEqual(targets(), []);
 });
 
 test('identity keys and the connection pipeline tolerate unnamed entries from every source', t => {

@@ -167,10 +167,19 @@ export function sheetModelContacts({ contacts, sheet }: Pick<ContactSnapshot, 'c
   });
 }
 
-export function sheetModelAliases({ sheet }: Pick<ContactSnapshot, 'sheet'>, contacts: readonly PreviewContact[]) {
+export interface SheetModelAlias {
+  sourceKey: string;
+  name: string | null;
+  addresses: PreviewContact['addresses'];
+  contact: PreviewContact;
+}
+
+export function sheetModelAliases({ sheet }: Pick<ContactSnapshot, 'sheet'>, contacts: readonly PreviewContact[]):
+  ReadonlyMap<string, SheetModelAlias> | undefined {
   if (!sheet?.aliases?.length) return undefined;
   const byId = new Map(contacts.map(contact => [contact.id, contact]));
-  return new Map(sheet.aliases.map(alias => [alias.sourceKey, { contact: byId.get(alias.targetId), name: alias.displayName }]));
+  return new Map(sheet.aliases.map(({ sourceKey, addresses, displayName: name, targetId }) =>
+    [sourceKey, { sourceKey, addresses, name, contact: byId.get(targetId) }]));
 }
 
 export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>,
@@ -178,7 +187,8 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
   { selfLinks, participantIdentities }: Pick<ConnectionOptions, 'selfLinks' | 'participantIdentities'>) {
   const aliases = snapshot.sheet?.aliases;
   const separateRosterSlots = new Map<string, Map<string, Set<string>>>();
-  if (!aliases?.length) return { bindings: links.bindings, held: [], separateRosterSlots };
+  const originalKeysByBinding = new Map<MessagesMemberBinding, string>();
+  if (!aliases?.length) return { bindings: links.bindings, held: [], separateRosterSlots, originalKeysByBinding };
   const modelContacts = sheetModelContacts(snapshot);
   const contacts = sheetContactsBy({ ...snapshot, contacts: modelContacts }, 'sourceKey');
   const names = new Map(aliases.map(alias => [alias.sourceKey, alias.displayName]));
@@ -203,6 +213,12 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
   }
   const owner = messagesOwner(modelContacts, selfLinks, observations?.threads, phone,
     sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts)?.values(), selfLinks?.ownerName));
+  const originals = new Map([...snapshot.contacts, ...aliases].map(row => [row.sourceKey, {
+    sourceKey: row.sourceKey, displayName: row.displayName, sheet: { householdId: null },
+    addresses: row.addresses.filter(({ type, value }) => type !== 'phone' || !inherited.get(row.sourceKey)?.includes(capturedPhoneKey(value)))
+  }]));
+  const originalContacts = [...originals.values()], originalPhone = phoneResolver(originalContacts);
+  const originalOwner = messagesOwner(originalContacts, selfLinks, observations?.threads, originalPhone);
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));
   const held = new Set<MessagesMemberBinding>();
   const bindingCounts = new Map<string, number>();
@@ -218,28 +234,41 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     const target = originalName === binding.contactName ? contacts.get(binding.contactSourceKey) : null;
     const current = target?.displayName && target.sourceKey !== binding.contactSourceKey ?
       { ...binding, contactName: target.displayName, contactId: target.id, contactSourceKey: target.sourceKey } : binding;
+    if (current !== binding) originalKeysByBinding.set(current, binding.contactSourceKey);
     const key = threadKey(binding.scope, binding.threadUiId), thread = threads.get(key);
+    const original = originals.get(binding.contactSourceKey);
+    const becameOwner = target?.displayName && mergedTargets.has(target.id) && owner.contact(target) &&
+      original && !originalOwner.contact(original);
+    const matchedOriginalPhone = (value: string) => [null, original].includes(originalPhone.each(value));
     if (thread?.kind === 'direct' && bindingCounts.get(key) === 1 && binding.member.startsWith('details-name:') && !rosters.has(thread.threadUiId) &&
-      retained.has(thread.threadUiId) && target?.displayName && !owner.contact(target)) {
+      (retained.has(thread.threadUiId) || thread.incremental) && target?.displayName) {
       const slot = directParticipantSlot(thread, participantIdentities ?? null);
-      if (slot?.identity && slot.identity.evidenceDigest === binding.evidenceDigest &&
+      if (slot?.identity && !slot.identity.isSelf && slot.identity.evidenceDigest === binding.evidenceDigest &&
         slot.participantIndex === Number(binding.member.slice('details-name:'.length))) {
+        if (becameOwner && slot.phones.every(matchedOriginalPhone)) held.add(binding);
         const conflicts = slot.phones.flatMap(value => {
           const contact = phone.each(value);
           return contact && contact !== target ? [{ value, contact }] : [];
         });
         // Suspend only conflicts made exact by combining formerly shared numbers, not unrelated or unproven conflicts.
-        if (conflicts.length && conflicts.every(({ value, contact }) => formerlyShared.get(capturedPhoneKey(value))?.has(contact.id) ||
+        if (!owner.contact(target) && conflicts.length && conflicts.every(({ value, contact }) => formerlyShared.get(capturedPhoneKey(value))?.has(contact.id) ||
           originalOwners(value).filter(key => contacts.get(key) === contact && inherited.get(key) !== null).length > 1)) held.add(binding);
       }
     }
     const displayed = binding.memberName !== undefined;
     const participant = displayed ? undefined : thread?.participants?.find(slot => slot.key === binding.member);
-    const validSlot = displayed ?
-      rosters.get(thread?.threadUiId)?.[Number(binding.member.slice('member-name:'.length))] === binding.memberName :
-      participant && participant.isSelf !== null && !owner.slot(participant) &&
+    const matchesSlot = displayed ?
+      binding.member.startsWith('member-name:') &&
+        rosters.get(thread?.threadUiId)?.[Number(binding.member.slice('member-name:'.length))] === binding.memberName :
+      participant && participant.isSelf !== null &&
         memberEvidenceDigest(participant.phones) === binding.evidenceDigest;
-    if (thread?.kind === 'group' && rosters.has(thread.threadUiId) && validSlot && target?.displayName && !owner.contact(target)) {
+    if (thread?.kind === 'group' && rosters.has(thread.threadUiId) && matchesSlot && target?.displayName) {
+      if (becameOwner && (!participant || !originalOwner.slot(participant) && participant.phones.every(matchedOriginalPhone) &&
+        !thread.participants?.some(other => other.key !== participant.key && other.isSelf !== null &&
+          !originalOwner.slot(other) && originalPhone(other.phones) === original)) &&
+        !links.bindings.some(other => other !== binding && other.scope === binding.scope && other.threadUiId === binding.threadUiId &&
+          other.contactSourceKey === binding.contactSourceKey && (other.memberName !== undefined) === displayed)) held.add(binding);
+      if (owner.contact(target) || participant && owner.slot(participant)) return { binding, current };
       const conflicts = participant?.phones.map(phone.each)
         .filter((contact): contact is PreviewContact => contact !== null && contact !== target) ?? [];
       if (conflicts.length && conflicts.every(contact => mergedTargets.has(contact.id))) held.add(binding);
@@ -314,7 +343,7 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     }
   }
   return { bindings: projected.filter(({ binding }) => !held.has(binding)).map(({ current }) => current),
-    held: links.bindings.filter(binding => held.has(binding)), separateRosterSlots };
+    held: links.bindings.filter(binding => held.has(binding)), separateRosterSlots, originalKeysByBinding };
 }
 
 export function sheetAliasRevision(sheet: ContactSnapshot['sheet']): string {

@@ -243,6 +243,35 @@ test('Sheet merge holds colliding Messages roster links without changing the ori
   assert.throws(() => contactSnapshotGraph({ snapshot: project(value), observations, memberLinks: invalid }), /two displayed group members/);
 });
 
+test('Sheet merge holds otherwise valid Messages approvals targeting the newly resolved owner until Undo', () => {
+  const phone = '+12025550177';
+  const observations = merge(batch('run-a', runA, [
+    { id: 'displayed', names: ['Fixture Follower'] }, { id: 'captured', phones: [phone] }, { id: 'direct', kind: 'direct' }
+  ]));
+  const participantIdentities = identities(observations, sidecar('run-a', runA, [{ thread: 'direct', name: 'Fixture Direct' }]));
+  const captured = observations.threads.find(thread => thread.sourceThreadUiId === 'captured').participants[0];
+  const target = { scope: scope('run-a', runA), contactId: 'c-ada', contactName: 'Ada Saved' };
+  const bindings = [
+    { ...target, threadUiId: 'displayed', member: 'member-name:0', memberName: 'Fixture Follower' },
+    { ...target, threadUiId: 'captured', member: captured.key, evidenceDigest: memberEvidenceDigest(captured.phones) },
+    { ...target, threadUiId: 'direct', member: 'details-name:0', evidenceDigest: participantIdentities.entries[0].evidenceDigest }
+  ];
+  const memberLinks = links(bindings), selfLinks = Object.assign(new Map(), { ownerName: 'bo saved' });
+  const before = project(), after = project(mergeFixtureRows(sheet()));
+  const build = (snapshot: typeof before, saved = memberLinks) =>
+    contactSnapshotGraph({ snapshot, observations, selfLinks, memberLinks: saved, participantIdentities });
+  const approved = (snapshot: typeof before) => {
+    const model = build(snapshot);
+    return [model.messagesGroupMembers.linkedByReview, model.messagesDirectIdentities.linkedByReview];
+  };
+  assert.deepEqual(approved(before), [2, 1]);
+  assert.deepEqual(approved(after), [0, 0]);
+  assert.deepEqual(sheetMemberBindings(after, memberLinks, observations, { selfLinks, participantIdentities }).held,
+    memberLinks.bindings);
+  assert.throws(() => build(after, links([{ ...bindings[2], evidenceDigest: '0'.repeat(64) }])), /correlated Details-name evidence/);
+  assert.deepEqual(approved(before), [2, 1]);
+});
+
 test('Sheet merge preserves reviewed captured participants when their slots become ambiguous', () => {
   const phone = '+12025550177', boPhone = '+12025550102';
   const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: [phone, boPhone] }]));
