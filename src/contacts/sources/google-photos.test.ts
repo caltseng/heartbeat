@@ -324,6 +324,32 @@ test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t =
   }
 });
 
+test('adding Gmail by name keeps the portrait of an already-merged Sheet contact', () => {
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)', 'merged_into'],
+    ['sheet-fixture', 'Ada Fixture', [], [], [{ label: 'Home', value: '+12025550100' }], [], [], '', ''],
+    ['sheet-alias-fixture', 'A Fixture', [], [], [{ label: 'Home', value: '+12025550101' }], [], [], '', 'sheet-fixture']] }] })),
+  'synthetic', now);
+  const facebook = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest };
+  const build = (withGmail: boolean) => contactSnapshotGraph({
+    snapshot, observations: null, photos: { inputDigest: 'synthetic', photos: [facebook] },
+    ...(withGmail ? { gmail: gmail(), gmailNames: adaGmailName } : {}),
+    muse: [{ source: 'messenger', records: [['123456', '+12025550100'], ['234567', '+12025550101']].map(([id, name]) => ({
+      chatType: 'direct', reportedChatId: id, participants: [{ id, name }], reportedLatestSentAt: now
+    })) }]
+  });
+  const before = build(false), joined = build(true);
+  assert.equal(before.nodes.length, 1);
+  const [original] = before.nodes;
+  assert.deepEqual([original.photo, original.chats.length], [facebook.file, 2]);
+  assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
+    [[['messenger', 'gmail'], facebook.file, original.portraitKey]]);
+  assert.deepEqual(joined.nodes[0].chats.filter(id => id !== joined.chats.find(chat => chat.platform === 'gmail')?.id), original.chats);
+  assert.equal(joined.contactPhotos.get(snapshot.contacts[0].sourceKey), facebook.file);
+});
+
 test('off-chart accounts still block copies of a portrait on another account', () => {
   const photo = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest };
   const model = connectionModel({ observations: null,
