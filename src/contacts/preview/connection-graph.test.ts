@@ -2479,8 +2479,11 @@ test('Connections hides older bands until toggled, searched or selected, without
   person.ring = 'unknown';
   person.lastActivity = null;
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
-    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', '2026-11-26T01:00:00.000Z');
+    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\nOlder Member,group@example.invalid\n'),
+  'synthetic', '2026-11-26T01:00:00.000Z');
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
+  const olderMember = graph.nodes.find(n => n.label === 'Older Member');
+  olderMember.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === olderMember.label).sourceKey;
   const activityGraph = { ...graph, chats: graph.chats.map(chat => person.chats.includes(chat.id)
     ? { ...chat, latest: '2026-09-01' } : chat) };
   const { connections: html, reachOut } = renderWorkspace({ graph, activityGraph, snapshot, observations: null, suggestions: [] });
@@ -2686,6 +2689,41 @@ return {namesake:!!details('Today Person'),linked:details('Undated Person')?.par
     }, suggestions.sessionId);
     assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
     assert.deepEqual(links.value, { namesake: false, linked: `connections.html#connection=${encodeURIComponent(person.id)}` });
+    const { result: clicked, exceptionDetails: clickError } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, expression: `(() => {
+const details=document.querySelector('summary[aria-label="Details for Older Member"]').parentElement;
+details.open=true;
+const link=details.querySelector('[data-reach-out-connection]');
+localStorage.setItem('heartbeat.showGroupChats.v1','false');
+link.click();
+return link.getAttribute('href');
+})()`
+    }, suggestions.sessionId);
+    assert.equal(clickError, undefined, JSON.stringify(clickError));
+    const memberLink = `connections.html#connection=${encodeURIComponent(olderMember.id)}`;
+    assert.equal(clicked.value, memberLink);
+    let opened: unknown;
+    for (const until = Date.now() + 15_000; Date.now() < until && !opened;) {
+      const { result } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, expression: `(() => {
+if(location.href!==${JSON.stringify(`${origin}/${memberLink}`)}||document.readyState!=='complete')return null;
+const model=JSON.parse(document.getElementById('connections-data').textContent);
+const map=document.getElementById('connections-map');
+return {
+  selected:document.getElementById('connection-name').textContent,
+  groups:model.groups.filter(group=>map.querySelector('[data-network-node="'+group.id+'"]')).map(group=>group.label),
+  toggle:document.getElementById('group-chat-filter').getAttribute('aria-pressed'),
+  preference:localStorage.getItem('heartbeat.showGroupChats.v1')
+};
+})()`
+      }, suggestions.sessionId);
+      opened = result?.value;
+      if (!opened) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(opened, { selected: 'Older Member', groups: ['Older Circle'], toggle: 'false', preference: 'false' });
+    await browser.send('Runtime.evaluate', {
+      expression: "localStorage.removeItem('heartbeat.showGroupChats.v1')"
+    }, suggestions.sessionId);
     await browser.send('Target.closeTarget', { targetId: suggestions.targetId });
     const reveal = `location.hash=${JSON.stringify(`#connection=${encodeURIComponent(person.id)}`)};
 dispatchEvent(new HashChangeEvent('hashchange'));`;

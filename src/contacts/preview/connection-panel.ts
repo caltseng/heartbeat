@@ -603,7 +603,7 @@ image.addEventListener('error',()=>image.remove(),{once:true});
 image.src=uri;face.append(image);
 }}
 function focusConnection(id,reveal=false){
-const group=byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
+const group=(groupsEnabled||reveal)&&byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
 const target=group??id;
 const wasDrawn=drawnIds.has(target);
 if(!wasDrawn){focusId=target;filter();}
@@ -631,12 +631,15 @@ const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupCh
   !n.chats.length||sourceChats.some(c=>c.kind!=='group')||groupOnlyPerson&&sourceChats.length>0);
 const available=drawable&&(n.groupChat||eligible(n));
 if(available)for(const p of n.platforms)sourceCounts.set(p,(sourceCounts.get(p)||0)+1);
+if(groupDrawable&&matchesSource)for(const m of members){
+if(!focusGroups.has(m.id))focusGroups.set(m.id,n.id);
+// A person link with groups off has no group context when multiple groups match.
+else if(!groupsEnabled)focusGroups.set(m.id,null);
+}
 const ok=available&&matchesSource;
 if(ok){const view=sourceView(n),isOlder=older(view);
 searchable.set(n.id,view);
-for(const m of members){
-if(!focusGroups.has(m.id))focusGroups.set(m.id,n.id);
-if(groupOnly(m,chats))searchable.set(m.id,sourceView(m));}
+for(const m of members)if(groupOnly(m,chats))searchable.set(m.id,sourceView(m));
 if(isOlder)olderCount++;
 if(matches||n.id===focusId){
 if(!isOlder||olderEnabled||term||n.id===focusId){visible.push(view);olderShown ||= isOlder;if(chat){
