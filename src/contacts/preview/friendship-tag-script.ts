@@ -75,7 +75,7 @@ const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter
 !p.proposedTags.some(tag=>retired.has(tagKey(tag)))&&typeof p.reason==='string').map(p=>[p.contactId,p]));
 const statusLine=$('tag-status');
 let statusMessage=statusLine.textContent;
-let renderQuick=()=>{};
+let renderQuick=()=>{},quickUnsaved=()=>[],retryQuickUnsaved=()=>{};
 function status(message){statusMessage=message;statusLine.textContent=message+(choiceOrderError?
 ' Tag order is kept on this page but could not be saved for reload.':'');
 const selectionStatus=$('selection-tag-status');if(selectionStatus&&!$('connection-tag-editor').hidden)
@@ -450,11 +450,15 @@ if(focused)row.querySelector('[data-role="'+focused+'"]')?.focus({preventScroll:
 function tagHousehold(){
 const plan=householdPlan();householdOffer=null;
 if(!plan||!plan.todo.length)return null;
-const start=undo.length,ids=[];let failed=0;
-for(const id of plan.todo)if(editCard(id,{add:[plan.tag]},true)==='saved')ids.push(id);else failed++;
+const start=undo.length,ids=[],failures=[];let failed=0;
+for(const id of plan.todo){
+const result=editCard(id,{add:[plan.tag]},true);
+if(result==='saved')ids.push(id);
+else{failed++;if(result==='failed')failures.push({id,text:statusMessage});}
+}
 const actions=undo.splice(start),action=actions.length?{kind:'batch',id:ids[0],actions}:null;
 if(action)undo.push(action);
-return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
+return {action,ids,failures,tag:plan.tag,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
 (failed?' '+failed+' not tagged. '+statusMessage:'')+householdSkipped(plan)};}
 const pageFocus=()=>$('tag-pager').hidden?$('tag-search'):$('tag-page-label');
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
@@ -640,7 +644,8 @@ function tagAvatar(p){
 const avatar=document.createElement('span');avatar.className='ui-avatar tag-avatar ui-tone-'+avatarTone(p.name||'');
 avatar.setAttribute('aria-hidden','true');avatar.textContent=tagInitials(p);
 if(p.photo){const photo=document.createElement('img');photo.alt='';photo.hidden=true;
-photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);}return avatar;}
+photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);
+window.heartbeatPortrait?.mark(avatar,p.portraitContactKey);}return avatar;}
 function cloneTagIcon(key){return $('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true);}
 function styleTagChoiceCheck(button){
 button.classList.add('tag-choice-check');button.prepend(cloneTagIcon('check'));}
@@ -801,8 +806,9 @@ return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
 if(ownerStore)window.heartbeatTagSaving={
-unsaved:()=>[...unsaved],
-retryUnsaved:()=>{for(const id of unsaved)saveCard(id);render();},
+unsaved:()=>[...new Set([...unsaved,...quickUnsaved()])],
+retryUnsaved:()=>{const handled=new Set(quickUnsaved());retryQuickUnsaved();
+for(const id of unsaved)if(!handled.has(id))saveCard(id);render();},
 draftWarning:ids=>{
 if(!ids)return null;
 if(unsaved.size)return 'Keep this page open';
@@ -1054,7 +1060,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[]){
+function saveDone(id,add=[],onWriteFailure=()=>{}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1067,7 +1073,7 @@ if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
 return undo.at(-1);}
 return null;}
-if(unsaved.has(id)&&!saveCard(id))return null;
+if(unsaved.has(id)&&!saveCard(id)){onWriteFailure();return null;}
 let suggestionEdit;
 if(add.length){
 const result=editCard(id,{add},true);
@@ -1077,7 +1083,7 @@ return null;}
 suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }
 const restoreBusiness=business?businessChoice(id).change(true):null;
-if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');return null;}
+if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');onWriteFailure();return null;}
 if(!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
 if(suggestionEdit){
@@ -1085,7 +1091,7 @@ const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
 else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
 }
-return null;}
+onWriteFailure();return null;}
 if(suggestionEdit)undo.pop();
 const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit};
 undo.push(action);kept.delete(id);selected.delete(id);
