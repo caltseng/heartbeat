@@ -160,11 +160,11 @@ let requestedTabHash=null;
 const syncBanner=$('tag-sync-banner'),helperReady=()=>syncBanner?.dataset.state==='ready';
 const helperWaiting=()=>syncBanner?.dataset.state==='waiting-for-approval';
 const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.state);
-let quickMessage='',dismissedFailure=null,retrying=false;
-const quickFailures=new Map(),quickEdited=new Set();
+let quickMessage='',retrying=false;
+const quickFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
 const quickName=id=>byId.get(id)?.name||'Unnamed contact';
-function quickFailure(id,retry){
-quickFailures.set(id,{text:statusMessage,retry});
+function quickFailure(id,retry,text=statusMessage){
+quickFailures.set(id,{text,retry});
 window.heartbeatSaving?.changed();drawQuickNotice();
 }
 function sheetFailure(id){
@@ -172,14 +172,21 @@ const state=syncState(id);
 return ['retry','not-sent','conflict','unverified'].includes(state?.state)?state:null;
 }
 function drawQuickNotice(){
-const id=[...quickFailures.keys(),...quickEdited].find(id=>
-quickFailures.has(id)||unsaved.has(id)||sheetFailure(id));
-const failure=id===undefined?null:quickFailures.get(id)??sheetFailure(id)??'unsaved';
-const text=failure&&failure!==dismissedFailure?quickName(id)+': '+(failure.text||failure.message||'Could not save this change.'):quickMessage;
+const failureFor=id=>quickFailures.get(id)??sheetFailure(id);
+const failureKey=failure=>failure.retry?failure:JSON.stringify([failure.state,failure.marker,failure.key,failure.message]);
+const id=[...new Set([...quickFailures.keys(),...quickEdited])].find(id=>{
+const failure=failureFor(id);
+if(!failure)dismissedFailures.delete(id);
+return failure&&failureKey(failure)!==dismissedFailures.get(id);
+});
+const failure=id===undefined?null:failureFor(id);
+const conflict=['conflict','unverified'].includes(failure?.state);
+const text=failure?quickName(id)+': '+(failure.text||failure.message||'Could not save this change.'):quickMessage;
 const line=$('quick-message'),toast=$('quick-notice'),retry=$('quick-retry'),open=$('quick-open');
 if(line.textContent!==text)line.textContent=text;
 toast.hidden=!text;
-retry.hidden=open.hidden=!failure||failure===dismissedFailure;
+retry.hidden=!failure||conflict;
+open.hidden=!failure;
 retry.disabled=retrying;
 retry.onclick=async()=>{
 if(retrying)return;
@@ -188,7 +195,6 @@ quickMessage='';
 retrying=true;drawQuickNotice();
 try{
 if(quickFailures.has(id))await quickFailures.get(id).retry();
-else if(unsaved.has(id)){if(saveCard(id))render();}
 else await window.heartbeatSheetSync?.();
 }finally{
 retrying=false;window.heartbeatSaving?.changed();drawQuickNotice();
@@ -196,11 +202,12 @@ if(hadFocus&&toast.hidden&&document.activeElement===document.body)
 $(quickCard.hidden?'quick-finish':'quick-name').focus({preventScroll:true});
 }};
 open.onclick=()=>{
-if(window.heartbeatOpenWorkspacePerson)window.heartbeatOpenWorkspacePerson(id,open);
-else location.hash='#tag-queue-drafts';
+if(!conflict&&window.heartbeatOpenWorkspacePerson?.(id,open))return;
+location.hash='#tag-queue-drafts';
 };
 $('quick-dismiss').onclick=()=>{
-dismissedFailure=failure;message('');
+if(failure)dismissedFailures.set(id,failureKey(failure));
+message('');
 $(quickCard.hidden?'quick-finish':'quick-name').focus({preventScroll:true});
 };
 }
@@ -445,12 +452,13 @@ function finishQuickContact(id,kind){
 if(kind==='skip'){
 if(!saveSkip(id)){quickFailure(id,()=>finishQuickContact(id,kind));return;}
 }else{
-const action=saveDone(id);
-if(!action){quickFailure(id,()=>finishQuickContact(id,kind));return;}
+if(waitForReadback(id)||waitForUndo(id)){message(statusMessage);return;}
+const action=saveDone(id,[],()=>quickFailure(id,()=>finishQuickContact(id,kind)));
+if(!action){if(!quickFailures.has(id))message(statusMessage);return;}
 edited.add(id);quickEdited.add(id);
 kind=action.restoreBusiness?'business':'next';
 }
-quickFailures.delete(id);window.heartbeatSaving?.changed();
+quickFailures.delete(id);message('');window.heartbeatSaving?.changed();
 if(round[at]===id&&!quickCard.hidden)complete(id,kind,undo.at(-1));
 else render();
 }
@@ -486,13 +494,15 @@ change={add};
 }else return;
 applyQuickChange(id,change,bundle,adding,tag);
 }
-function applyQuickChange(id,change,bundle,adding,tag){
-const previous=undo.length,result=editCard(id,change,bundle);
+function applyQuickChange(id,change,bundle,adding,tag,retryDraft=false){
+if(retryDraft&&waitForReadback(id))return;
+const previous=undo.length,result=retryDraft?(saveCard(id)?'saved':'failed'):editCard(id,change,bundle);
 if(result==='blocked'){message('Resolve the draft in triage or check the tag limit.');return;}
 if(result==='failed'){
 quickEdited.add(id);
-if(unsaved.has(id)){window.heartbeatSaving?.changed();drawQuick();}
-else quickFailure(id,()=>applyQuickChange(id,change,bundle,adding,tag));
+const draftFailed=unsaved.has(id);
+quickFailure(id,()=>applyQuickChange(id,change,bundle,adding,tag,draftFailed));
+drawQuick();
 return;}
 if(result==='waiting'){message(statusMessage);drawQuick();return;}
 quickFailures.delete(id);window.heartbeatSaving?.changed();
@@ -514,6 +524,8 @@ for(const id of householdPlan()?.todo??[])rememberTags(id);
 const result=tagHousehold();
 if(!result){drawQuick();return;}
 for(const id of result.ids)edited.add(id);
+for(const {id,text} of result.failures)
+quickFailure(id,()=>applyQuickChange(id,{add:[result.tag]},true,false,result.tag,unsaved.has(id)),text);
 if(result.action)historyQuick.push({u:result.action,restore:()=>undoEdit(result.action)});
 drawQuick(true);}
 function undoQuick(){

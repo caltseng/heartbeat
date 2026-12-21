@@ -220,22 +220,17 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   [Businesses](contacts-preview.md#businesses) cannot sync tags or status without **Not a business**.
 - Chips and number keys follow catalogue order, alphabetized Sheet tags, then new labels.
   Suggestions highlight without reordering; **Find a tag** searches the catalogue.
-- **Tag several at once**: checkboxes or page-local Shift-click. **Apply to N** adds tags
-  and optional Christian or Business with one Undo. **Clear** or leaving deselects.
-- **Tag household too** (H) offers tags to named members, listing anyone tagged or Done.
-  Undo reverts the batch. Quick tag waits for your choice.
-- Both group editors skip you, businesses, unidentified members, existing effective tags and unfinished reviews.
-  **Tag group** in Connections applies to Sheet-linked members with one Undo; review missing links in **Link people**.
-  **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
-- **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
-- Quick tag keeps the action row in place as contacts change; longer choices scroll within the
-  card. Focus moves to the contact name without scrolling the page. Successful saves use the
-  sidebar save state, not per-contact confirmations. A failed save opens a non-modal notice
-  with Retry and Open without moving the card.
-  Undo restores the card, not Sheet cells.
-- Quick tag advances only on **Done** or **Skip**. **Repeat last (R)** adds the previous
-  completed person's tags without advancing. Christian defaults require review before Done.
-  Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
+- **Tag several at once**: checkboxes or page-local Shift-click. Apply tags, Christian or Business
+  with one Undo. Clear or leave to deselect.
+- **Tag household too** (H) offers one undoable batch, listing already-tagged and Done members.
+- Group editors skip you, businesses, unidentified members, effective tags and unfinished reviews.
+  Connections tags Sheet-linked members with one Undo; resolve missing links in **Link people**.
+  Triage also handles chart-only tags, Christian defaults and newcomer reviews.
+- **Done** (All tags: D; Quick tag: Enter/Space) finalizes; **Skip** defers. Undo restores the card, not Sheet cells.
+- Quick tag advances only on Done or Skip. The footer stays put, choices scroll inside the card,
+  and name focus doesn't scroll the page. Success stays in the sidebar; failures have an overlay with recovery actions.
+- **Repeat last (R)** copies tags without advancing. Review Christian defaults before Done.
+  Rounds group by household, chat or tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
   Highlights never select. **A** accepts confidence ≥75/100 in one undoable step without advancing
   in Quick tag; in All tags it also finishes the review. Area codes alone

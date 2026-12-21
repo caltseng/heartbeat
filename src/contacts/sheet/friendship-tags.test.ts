@@ -775,6 +775,25 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(retried);
       assert.notEqual(retried.name, failed.name);
       assert.equal(retried.visible, false);
+      assert.equal(await evaluate(`(()=>{
+        const chip=document.querySelector('#quick-chips [aria-pressed="false"]');
+        window.clickedQuickTag=chip.dataset.quickTag;
+        Storage.prototype.setItem=function(key,value){
+          if(key.startsWith('heartbeat.friendshipTagDraft.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
+          return writeStorage.call(this,key,value);
+        };
+        chip.click();
+        return document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]').getAttribute('aria-pressed');
+      })()`), 'true');
+      const failedEdit = await sample();
+      stable(failedEdit);
+      assert.ok(failedEdit.visible && failedEdit.notice.includes(failedEdit.name));
+      await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
+      stable(await sample());
+      assert.equal(await evaluate(`document.getElementById('quick-notice').hidden`), true);
+      await evaluate(`document.getElementById('quick-undo').click();`);
+      assert.equal(await evaluate(`document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]')
+        .getAttribute('aria-pressed')`), 'false');
       for (const key of ['s', 'z', 'Enter']) {
         await evaluate(`document.getElementById('quick-name').dispatchEvent(new KeyboardEvent('keydown',
           {key:${JSON.stringify(key)},bubbles:true,cancelable:true}));`);
@@ -916,8 +935,9 @@ frame.onload=async()=>{
    bridge.begin({[id]:inverse.keys[id]});
    bridge.settle([{contactId:id,state:'conflict',message:'The Sheet changed.',current:{tags:[],christianStatus:false}}],inverse.keys);
    checks.recapConflict=!$('quick-conflicts').hidden&&$('quick-save').disabled&&$('quick-message').textContent.includes('The Sheet changed.')&&
+     $('quick-retry').hidden&&!$('quick-open').hidden&&
      !bridge.pending(200)?.body.changes.some(row=>row.contactId===id);
-   await go(()=>click('quick-conflicts'));
+   await go(()=>click('quick-open'));
    checks.conflictLink=$('quick-tag').hidden&&$('tag-queue-drafts').getAttribute('aria-pressed')==='true'&&
      doc.activeElement===$('tag-queue-drafts');
    const unknown='fixture-11',keys={[unknown]:bridge.pending(200).keys[unknown]};
