@@ -17,8 +17,8 @@ function autoJoinSection(summary: AutoJoinSummary | undefined) {
   const items = summary.items.map((item, index) => `<li><div><span>${escape(item.label)} → ${escape(item.contactName)}</span>
 <small class="muted">${escape(item.text)}</small></div>${summary.draftScope ? `<button class="ui-button" type="button" data-auto-reject="${index}"
 aria-label="Not the same: ${escape(item.label)} and ${escape(item.contactName)}">Not the same</button>` : ''}</li>`).join('');
-  const duplicates = summary.duplicates.map(item => `<li>${escape(item.names[0])} and ${escape(item.names[1])}
-<small class="muted">${escape(item.text)}</small></li>`).join('');
+  const duplicates = summary.duplicates.map(item => `<li><div><span>${escape(item.names[0])} and ${escape(item.names[1])}</span>
+<small class="muted">${escape(item.text)}</small></div></li>`).join('');
   const body = `<section class="panel auto-joins" id="joined-automatically"><h2>Joined automatically</h2>
 <p>When a name obviously matches exactly one Sheet contact and nothing conflicts, Connections joins them. The Sheet is never changed.
 Use Not the same to separate a pair; it applies after you export and rebuild. Unclear matches stay in <a href="${LINK_PEOPLE_FILE}">Review links</a>.</p>
