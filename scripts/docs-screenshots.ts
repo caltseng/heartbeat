@@ -874,7 +874,7 @@ function quickTagStateShots(folder: string): Shot[] {
     fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', '']];
     const snapshot = projectPreviewSheet(Buffer.from(json({ ...fixture, dataClass: 'synthetic' })), 'synthetic', RETRIEVED);
     const [person] = snapshot.contacts;
-      const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+    const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
     graph.nodes.push({
       id: person.id, label: row[1], sheetContactKey: person.sourceKey, initials: 'DR', kind: 'group',
       ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['instagram'],
@@ -1330,7 +1330,7 @@ async function captureHelper(output: string) {
   const owner = { name: 'Example Owner', id: '100001' };
   const graph = connectionModel({ observations: null, contacts: snapshot.contacts, timeZone: 'UTC',
     muse: [{ source: 'instagram', retrievedAt: RETRIEVED, selfIds: [owner.id],
-      records: PEOPLE.filter(([, , , , household]) => !household).slice(0, 4).map(([, , email], i) => ({
+      records: PEOPLE.filter(([, , email, , household]) => email && !household).slice(0, 4).map(([, , email], i) => ({
         chatType: 'one_to_one', reportedChatId: String(300000 + i), reportedLatestSentAt: '2022-10-13T18:00:00Z',
         participants: [owner, { name: email, id: String(200000 + i) }]
       })) }] });
