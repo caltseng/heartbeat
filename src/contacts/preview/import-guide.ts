@@ -63,12 +63,12 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     contribution: 'Names, dates and direct or group chats; photos are not required for chat import.',
     gap: 'Chats or dates omitted from the export, including some encrypted chats, are not included.',
     steps: [
-      'In Messenger, open Settings/help/more > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data.',
-      'Choose Messages, not Media, and From account creation (All time); the archive is JSON. Enter your password or existing PIN only in Messenger if prompted.',
-      'Wait for all chats to be found, then download the ZIP into your private import folder.',
+      'In Facebook Accounts Center, open Download your information and select your Facebook profile.',
+      'Choose Messages only, All time, JSON, and low media quality.',
+      'Download all ZIP parts and keep them unchanged in your private import folder.',
       protectedCheck,
       protectedImport,
-      'For an Accounts Center copy, follow the Instagram export steps with your Facebook profile. Keep that ZIP private: the Accounts Center format cannot be imported from a private archive.'
+      'To supplement this export with encrypted chats, open Messenger > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data. Choose Messages, not Media, and From account creation (All time).'
     ]
   },
   {

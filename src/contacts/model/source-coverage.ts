@@ -2,6 +2,8 @@ import type { ContactSnapshot } from './contact-data.ts';
 import type { ConnectionOptions } from './connection-types.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
 import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
+import { nativeProjectionName } from '../protected/run-request.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { SourceFieldCoverage } from './field-coverage.ts';
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
@@ -63,8 +65,8 @@ function dashboardSources({ snapshot, observations, muse, nativeMeta = [], photo
       label: source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null, savedCount: { value: source.records.length, unit: 'chat record' },
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
-    ...nativeMeta.map((source): FreshnessSource => ({ source: `native-meta-${source.source}`, family: source.source,
-      label: NATIVE_EXPORT_LABELS[source.source],
+    ...nativeMeta.map((source): FreshnessSource => ({ source: nativeProjectionName(source.profile).slice(0, -'.json'.length), family: source.source,
+      label: source.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'Messenger via Facebook Accounts Center' : NATIVE_EXPORT_LABELS[source.source],
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: 'Saved native export imported by a protected run; export completeness unverified' } })),
     ...(gmail ? [{ source: 'email', family: 'email' as const, label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,

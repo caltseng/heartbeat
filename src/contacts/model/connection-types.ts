@@ -25,6 +25,7 @@ interface MuseSource {
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
+    activityDays?: string[]; sharedGroupAt?: string;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
@@ -98,6 +99,7 @@ interface GroupActivity { size: number; snapshot: string | null; members: [key: 
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
   groupActivity?: GroupActivity;
+  sharedGroupAt?: string;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;

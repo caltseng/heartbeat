@@ -227,8 +227,11 @@ export function readMetaShard(profile: MetaProfile, value: unknown, self?: (memb
   const shard: Shard = { roster, marker, nativeId: nativeId(row[idField], rules, idField),
     messages: Array.isArray(row.messages) ? row.messages : [] };
   if (self) {
-    const classificationShard = messenger ? { ...shard, roster: shard.roster.map(secureStorageMember) } : shard;
-    shard.marker = metaChatKind(classificationShard, self, messenger ? null : row.title, row.joinable_mode ?? row.joinableMode);
+    const facebook = profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE;
+    const classificationShard = messenger ? { ...shard, roster: shard.roster.map(secureStorageMember) } :
+      facebook ? { ...shard, roster: shard.roster.map(({ name, nativeId }) => ({ name, nativeId })) } : shard;
+    const title = facebook && typeof row.title === 'string' ? exactName(repairMetaName(row.title)) : row.title;
+    shard.marker = metaChatKind(classificationShard, self, messenger ? null : title, row.joinable_mode ?? row.joinableMode);
   }
   return shard;
 }

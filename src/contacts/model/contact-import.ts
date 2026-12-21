@@ -5,7 +5,7 @@ import { projectGoogleCSV } from './contact-data.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
-import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import { MAX_NATIVE_META_INPUTS, mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
   validatePeopleLinks, packReviewRejections, MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
@@ -176,7 +176,7 @@ function readContactImport(options: ContactImportOptions) {
   requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
   requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
-  requireValue(nativeMetaFiles.length <= 3, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
+  requireValue(nativeMetaFiles.length <= MAX_NATIVE_META_INPUTS, 'Choose at most one protected native export per profile.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
   const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta);
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));

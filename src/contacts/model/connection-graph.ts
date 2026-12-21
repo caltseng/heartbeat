@@ -209,6 +209,7 @@ function collectMuseEntries(context: ConnectionContext) {
         (row.reportedChatId && !row.reportedChatId.startsWith('local-') ? hashJSON([platform, row.reportedChatId]) : null) : null;
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
         ...(groupReviewKey && { groupReviewKey }),
+        ...(kind === 'group' && row.sharedGroupAt && { sharedGroupAt: row.sharedGroupAt }),
         ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
@@ -216,10 +217,9 @@ function collectMuseEntries(context: ConnectionContext) {
       chats.push(chat);
       trace.chats.set(`muse|${sourceIndex}|${index}`, chat.id);
       if (chat.groupPhoto && row.groupPhoto) context.linked.set(chat.groupPhoto, row.groupPhoto);
-      if (row.directEvents?.length) {
+      if (row.directEvents?.length || row.activityDays?.length) {
         const days = new Set<string>();
-        for (const [at] of row.directEvents) {
-          const instant = new Date(at).toISOString();
+        for (const instant of [...(row.activityDays ?? []), ...(row.directEvents ?? []).map(([at]) => new Date(at).toISOString())]) {
           const day = context.timeZone ? dayOf(instant) : instant.slice(0, 10);
           if (day) days.add(day);
         }
@@ -2313,7 +2313,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : []) }]));
   const groupContactKeys = new Map<string, string>();
   if (context.contacts?.some(contact => !contact.sheet)) {
-    const groupMembers = new Set(chats.flatMap(chat => chat.groupActivity?.members.map(([id]) => id) ?? []));
+    const groupMembers = new Set(chats.flatMap(chat => chat.sharedGroupAt ? chat.members :
+      chat.groupActivity?.members.map(([id]) => id) ?? []));
     const exactAuthors = new Set([...exactGroupActivityByChat.values()].flatMap(group => group.members.map(([key]) => key)));
     if (groupMembers.size || exactAuthors.size) for (const [root, contacts] of contactsByConnectionRoot(context)) {
       const node = nodes.get(root);

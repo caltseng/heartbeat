@@ -13,7 +13,7 @@ const SHEET_FILE = /^(?:sheet-(?:workbook|seed|request|snapshot|aliases(?:\.orig
 const STORE_FILE = /\.(?:db|sqlite3?|zip|mbox)(?:-(?:wal|shm|journal))?$/i;
 const TAKEOUT_FILE = /^gmail-takeout-metadata(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const STORE_EXPORT = /^heartbeat-(?:original|export|decision-recovery|store-generation|dashboard)-.+\.(?:json|html|[a-f0-9-]+\.tmp)$/i;
-const PROTECTED_RUN_FILE = /^(?:native-meta-(?:instagram|messenger)|run-(?:receipt|failure|request))(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
+const PROTECTED_RUN_FILE = /^(?:native-meta-(?:instagram|messenger|facebook-accounts-center)|run-(?:receipt|failure|request))(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const REFRESH_FILE = /^(?:private-refresh(?:-(?:receipt|step|browser|native|generation|recovery))?(?:\.json(?:\.\d+\.tmp)?|\.[a-f0-9-]+\.tmp)|duplicate-coverage\.failed(?:\.json|\.[a-f0-9-]+\.tmp)|\.heartbeat-refresh(?:\.lock|-[a-f0-9-]+\.tmp))$/i;
 
 function checkBoundary(root = REPO_ROOT, extraOutputs: string[] = []) {

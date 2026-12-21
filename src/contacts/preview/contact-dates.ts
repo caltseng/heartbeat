@@ -26,19 +26,28 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
     if (chat.kind !== 'group' || chat.unresolved) continue;
     const exact = graph.exactGroupActivityByChat?.get(chat.id);
     const activity = exact ?? chat.groupActivity;
-    if (!activity) continue;
-    const { size, snapshot, members } = activity;
-    for (const [identity, at] of members) {
-      if (Date.parse(at) > Date.parse(asOf)) continue;
-      const node = exact ? null : nodes.get(identity);
-      const key = exact ? identity : !node || node.isOwner ? null : node.sheetContactKey ?? graph.groupContactKeys?.get(identity);
-      if (!key) continue;
+    const rowsByContact = new Map<string, GroupContactDate & { size: number; at: string; snapshot: string | null }>();
+    const record = (key: string | null | undefined, at: string, snapshot: string | null, size: number, nameMatched: boolean) => {
+      if (!key || Date.parse(at) > Date.parse(asOf)) return;
       const day = localDate(at, graph.timeZone ?? 'UTC');
-      if (snapshot && day > snapshot) continue;
-      const rows = byContact.get(key) ?? [];
-      rows.push({ day, at, snapshot, size, source: PLATFORMS[chat.platform],
+      if (snapshot && day > snapshot || at <= (rowsByContact.get(key)?.at ?? '')) return;
+      rowsByContact.set(key, { day, at, snapshot, size, source: PLATFORMS[chat.platform],
         ...(graph.namedGroupChats?.has(chat.id) && { groupName: chat.label }),
-        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+        ...(nameMatched && { nameMatched: true as const }) });
+    };
+    const keyFor = (node: ConnectionModel['nodes'][number] | undefined) =>
+      !node || node.isOwner ? null : node.sheetContactKey ?? graph.groupContactKeys?.get(node.id);
+    if (activity) for (const [identity, at] of activity.members) {
+      const node = exact ? null : nodes.get(identity);
+      record(exact ? identity : keyFor(node), at, activity.snapshot, activity.size, !!node?.nameMatchedChats?.includes(chat.id));
+    }
+    if (chat.sharedGroupAt) for (const id of chat.members) {
+      const node = nodes.get(id);
+      record(keyFor(node), chat.sharedGroupAt, null, chat.members.length + 1, !!node?.nameMatchedChats?.includes(chat.id));
+    }
+    for (const [key, row] of rowsByContact) {
+      const rows = byContact.get(key) ?? [];
+      rows.push(row);
       byContact.set(key, rows);
     }
   }

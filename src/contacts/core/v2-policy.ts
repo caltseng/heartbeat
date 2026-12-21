@@ -1,6 +1,6 @@
 import { requireValue } from './lib.ts';
 import { liveProtectionProbes } from '../protected/protection.ts';
-import { loadVerifiedRunRequest, type RunRequest, type VerifiedRunRequest } from '../protected/run-request.ts';
+import { loadVerifiedRunRequest, runArchives, type RunRequest, type VerifiedRunRequest } from '../protected/run-request.ts';
 
 export function requireSyntheticV2(dataClass: unknown): asserts dataClass is 'synthetic' {
   requireValue(dataClass !== 'private', 'Private v2 workflows are disabled.', 'private_v2_workflow_disabled');
@@ -31,6 +31,7 @@ export function requireArchiveAccess(access: ArchiveAccess,
   const fold = (value: string) => value.toLowerCase();
   requireValue(request !== undefined && request.authorityExpiresAt > now.toISOString() &&
     (!archive.profilePhotos || request.profilePhotos) &&
-    request.inputs.some(input => input.profile === archive.profile && input.archiveSha256 === archive.digest &&
-      fold(input.archive) === fold(archive.file)), 'Private v2 workflows are disabled.', 'private_v2_workflow_disabled');
+    request.inputs.some(input => input.profile === archive.profile && runArchives(input).some(part =>
+      part.archiveSha256 === archive.digest && fold(part.archive) === fold(archive.file))),
+  'Private v2 workflows are disabled.', 'private_v2_workflow_disabled');
 }

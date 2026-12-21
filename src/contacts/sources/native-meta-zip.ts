@@ -63,7 +63,7 @@ async function archiveDigest(file: string, fd: number, size: number): Promise<st
 }
 
 export async function scanMetaZip(input: StoreLocation & { archive: string; archiveDigest: string }, select: (name: string) => boolean,
-  accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
+  accept: (name: string, value: unknown) => void, budget = { expanded: limits.expanded }): Promise<{ skippedJson: number }> {
   requireSyntheticV2(input?.dataClass);
   let file: string;
   try { file = artifactPath(input, input.archive); }
@@ -95,14 +95,14 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: {
       fs.realpathSync(file) === file, 'native_meta_unsafe_archive');
     metaCheck(stat.size > 0 && stat.size <= limits.archive, 'native_meta_archive_limit');
     metaCheck(await archiveDigest(file, fd, stat.size) === digest, 'native_meta_archive_digest');
-    let expanded = 0, skippedJson = 0;
+    let skippedJson = 0;
     const selected: ZipEntry[] = [];
     const raster = new Map<string, ZipEntry>();
     for (const entry of zipEntries(fd, stat.size, limits.entries, META_ZIP_LIMITS.pathDepth)) {
       const use = select(entry.name);
       if (use || limits.countUnselected) {
-        expanded += entry.expanded;
-        metaCheck(entry.expanded <= limits.entry && expanded <= limits.expanded, 'native_meta_expansion_limit');
+        budget.expanded -= entry.expanded;
+        metaCheck(entry.expanded <= limits.entry && budget.expanded >= 0, 'native_meta_expansion_limit');
       }
       if (use) {
         metaCheck(entry.expanded <= limits.json, 'native_meta_json_limit');
