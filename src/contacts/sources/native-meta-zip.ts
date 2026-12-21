@@ -63,7 +63,7 @@ async function archiveDigest(file: string, fd: number, size: number): Promise<st
 }
 
 export async function scanMetaZip(input: StoreLocation & { archive: string; archiveDigest: string }, select: (name: string) => boolean,
-  accept: (name: string, value: unknown) => void, budget = { expanded: limits.expanded }): Promise<{ skippedJson: number }> {
+  accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
   requireSyntheticV2(input?.dataClass);
   let file: string;
   try { file = artifactPath(input, input.archive); }
@@ -81,7 +81,7 @@ export async function scanMetaArchive(access: ArchiveAccess, archive: {
     paths: () => Iterable<string>; accept: (name: string, bytes: Buffer) => void
   }; invalidJson?: (code: string) => void
 }, limits: MetaZipLimits, select: (name: string) => boolean,
-  accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
+  accept: (name: string, value: unknown) => void, budget = { expanded: limits.expanded }): Promise<{ skippedJson: number }> {
   requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest,
     profilePhotos: !!archive?.images });
   const { file, digest, images } = archive;

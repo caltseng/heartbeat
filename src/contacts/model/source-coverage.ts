@@ -32,7 +32,7 @@ interface DashboardSourcesOptions {
   snapshot: ContactSnapshot;
   observations: Observations | null;
   muse: MuseRecency[];
-  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'retrievedAt' | 'builtAt'>[];
+  nativeMeta?: readonly Pick<NativeMetaInput, 'profile' | 'source' | 'retrievedAt' | 'builtAt'>[];
   photoRounds: { retrievedAt: string; observedAt?: string | null }[];
   gmail?: ConnectionOptions['gmail'];
   googlePhotos?: ConnectionOptions['googlePhotos'];
