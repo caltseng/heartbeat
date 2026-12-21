@@ -18,6 +18,7 @@ import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { loadContactImport } from '../src/contacts/model/contact-import.ts';
 import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
+import type { GraphRecency } from '../src/contacts/links/native-meta-inputs.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
@@ -546,6 +547,23 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-previous', `${complete}
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      $('quick-skip').click();
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      const previous = $('quick-previous');
+      previous.click();
+      if (previous.disabled || $('quick-done').textContent !== 'Next' || document.activeElement !== $('quick-name')) {
+        throw new Error('Quick tag did not reopen the skipped card.');
+      }
+      const target = previous.getBoundingClientRect();
+      if (innerWidth < 900 && Math.min(target.width, target.height) < 44) {
+        throw new Error('The Previous touch target is too small.');
+      }
+      if (document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2)?.closest('button') !== previous) {
+        throw new Error('Previous is not reachable on the historical card.');
+      }
+    `, '#quick-card'],
     ['tag-quick-save-failure', `${quick}
       const done = $('quick-done');
       const doneRect = () => done.getBoundingClientRect();
@@ -894,8 +912,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+  const baseline: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
-    const data = change(JSON.parse(html.match(reviewData)[2]));
+    const data = change(baseline);
     const count = pendingLinkSuggestions(data).suggested;
     return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
@@ -939,6 +958,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         bulkTarget: null }] };
     return namesakes;
   });
+  const newChoice = baseline.rows.flatMap(row => row.inferredTarget === undefined ? row.choices
+    .filter(choice => !choice.blocked && !baseline.rejections.some(rejection =>
+      rejection.person === row.key && rejection.contact === baseline.contacts[choice.contact].key))
+    .map(choice => ({ row, choice })) : [])[0];
+  if (!newChoice) throw new Error('Missing fictional unlinked review choice');
+  const { row, choice } = newChoice, contact = baseline.contacts[choice.contact];
+  const unlinked = reviewWith('polish-review-unlinked', data => ({ ...data, rows: [{ ...row, choices: [choice] }] }));
+  const linked = reviewWith('polish-review-linked', data => ({ ...data,
+    rows: [{ ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] }] }));
+  const rejected = reviewWith('polish-review-rejected', data => ({ ...data, rows: [{ ...row, choices: [choice] }],
+    rejections: [...data.rejections, { person: row.key, contact: contact.key }] }));
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -970,6 +1000,20 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
+    { page: unlinked, name: 'review-links-unlinked', script: `
+      if(!document.querySelector('#link-rows [data-confirm]')||!document.querySelector('.link-question')?.textContent.startsWith('Who is '))
+        throw Error('Missing unlinked review question or action');` },
+    { page: linked, name: 'review-links-linked', script: `
+      const panel=document.getElementById('link-linked'),item=document.getElementById(${json(row.id)});
+      if(panel.hidden||panel.open||!panel.contains(item)||document.querySelector('#link-rows .link-question')||
+        item.querySelector('.link-status-chip')?.textContent!=='Linked'||!item.querySelector('.link-unlink'))
+        throw Error('Expected a collapsed Linked section with status and Unlink, outside the question queue');
+      panel.open=true;` },
+    { page: rejected, name: 'review-links-rejected', script: `
+      const card=document.getElementById(${json(row.id)});
+      if(!card?.querySelector('.link-question')?.textContent.startsWith('No Sheet match suggested for ')||
+        card.querySelector('[data-confirm]'))
+        throw Error('Rejected contact is still offered as a match');` },
     { page: recovery, name: 'save-recovery-legacy-copy',
       init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
         JSON.stringify({base:[],tags:['Climbing gym']}));`,
@@ -1488,6 +1532,29 @@ function syntheticGroupConnections(dense = true, named = true) {
     muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
 }
 
+function syntheticSharedContact(month = '11') {
+  const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
+  snapshot.contacts = snapshot.contacts.filter(contact => contact.id === 'c-elena');
+  const owner = { name: 'Example Owner', id: '100001' };
+  const peer = { name: 'elena@example.com', id: '100002' };
+  const stamp = `2026-${month}-13T18:00:00.000Z`;
+  const recency: GraphRecency[] = [
+    { source: 'instagram', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
+      chatType: 'one_to_one', reportedChatId: '100010', reportedLatestSentAt: '2021-12-04T18:00:00.000Z',
+      nativeEvidenceVerified: false, participants: [owner, peer]
+    }] },
+    { source: 'messenger', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
+      chatType: 'group', reportedChatId: '100011', reportedLatestSentAt: `2026-${month}-15T18:00:00.000Z`,
+      nativeEvidenceVerified: false, participants: [owner, { name: 'Ellie', id: '100004' }, { name: 'Owen Brooks', id: '100003' }],
+      groupName: 'Riverside Book Club', unmatchedGroupParticipation: { participants: [owner, peer, { name: 'Owen Brooks', id: null }],
+        evidence: { size: 3, members: [[1, stamp]] }, snapshot: RETRIEVED }
+    }] }
+  ];
+  const graph = connectionModel({ contacts: snapshot.contacts, observations: null, muse: recency, timeZone: 'UTC' });
+  return renderWorkspace({ snapshot: { ...snapshot, dataClass: 'synthetic' }, graph,
+    observations: null, suggestions: [], timeZone: 'UTC' });
+}
+
 export async function main() {
   const args = process.argv.slice(2);
   const polish = args[0] === '--connections-polish';
@@ -1529,6 +1596,11 @@ export async function main() {
       fs.writeFileSync(preview('connections-dense.html'), syntheticGroupConnections());
       fs.writeFileSync(preview('connections-long-name.html'), syntheticGroupConnections(false));
       fs.writeFileSync(preview('connections-count-pill.html'), syntheticGroupConnections(false, false));
+      const shared = syntheticSharedContact();
+      fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
+      fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
+      fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
+      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').connections);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -1564,6 +1636,72 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
+      const hasSharedDates = (selector: string, month = 'Nov') => `{
+        const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
+        if (lines.length !== 2 || !lines[0].startsWith(${json(`Last in a group chat ${month} 13`)}) ||
+          !lines[0].includes('Messenger · Riverside Book Club') || !lines[1].startsWith('Last one-to-one Dec 4') ||
+          !lines[1].includes('Instagram')) throw new Error('Shared contact dates did not render: ' + lines.join(' / '));
+      }`;
+      const sharedInspector = interact(`
+        ${hasSharedDates('#home-recent .contact-date-line')}
+        click(pick('#home-recent .ui-row', 'Elena Petrova'));
+        for (let i = 0; i < 4; i++) await nextFrame();
+        const panel = $(innerWidth >= 1360 ? '.app-side' : '#app-mobile-details[open]');
+        if (!panel || document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth + 1) {
+          throw new Error('Shared contact details overflow the viewport');
+        }
+        ${hasSharedDates('.app-selection:not([hidden]) .app-last-talk .contact-date-line')}
+        if (innerWidth === 390) {
+          const footer = panel.querySelector('#selected-connection:not([hidden])');
+          await Promise.all(panel.getAnimations().map(animation => animation.finished));
+          footer.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          const bounds = panel.getBoundingClientRect(), action = footer.getBoundingClientRect();
+          if (action.top < bounds.top || action.bottom > Math.min(innerHeight, bounds.bottom) + 1) {
+            throw new Error('Shared contact details footer cannot be reached');
+          }
+          panel.scrollTop = 0;
+        }
+      `);
+      const sharedReachOut = interact(`
+        await window.heartbeatConnectionsReady;
+        const card = $('#reach-out-list .reach-out-item');
+        ${hasSharedDates('#reach-out-list .reach-out-age', 'Oct')}
+        card.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const lines = [...card.querySelectorAll('.reach-out-age')];
+        if (lines.some(line => line.scrollWidth > line.clientWidth + 1 || !line.checkVisibility()) ||
+          document.documentElement.scrollWidth > innerWidth) throw new Error('Shared contact Reach out dates are clipped');
+      `);
+      const sharedDirectory = interact(`
+        ${hasSharedDates('.contact-last .contact-date-line')}
+        const lineCount = [...document.querySelectorAll('.contact-last .contact-date-line')].reduce((total, line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          return total + range.getClientRects().length;
+        }, 0);
+        if (document.documentElement.scrollWidth > innerWidth || lineCount > 4) {
+          throw new Error('Shared contact dates do not fit comfortably in the directory');
+        }
+      `);
+      const sharedConnection = inspect(`
+        const messenger = $('[data-platform-filter][value="messenger"]'), older = $('#older-filter');
+        if (!older.checked) {
+          older.checked = true;
+          older.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        messenger.checked = false;
+        messenger.dispatchEvent(new Event('change', { bubbles: true }));
+        chart('nodes', 'Elena Petrova');
+        await nextFrame();
+        if (!$('#connection-summary').textContent.startsWith('Last talked') ||
+          $('#connection-summary').textContent.includes('Riverside Book Club')) {
+          throw new Error('Connections showed group activity from a filtered source');
+        }
+        messenger.checked = true;
+        messenger.dispatchEvent(new Event('change', { bubbles: true }));
+        if ($('#connection-detail').hidden) chart('nodes', 'Elena Petrova');
+        await nextFrame();
+        ${hasSharedDates('#connection-summary .contact-date-line')}
+      `);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
       const chartPerson = `
         const name = 'Maya Rivera';
@@ -1655,6 +1793,10 @@ export async function main() {
         });
         return [
           shot('dashboard', 'home'),
+          shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
+          shot('shared-contact-people', 'shared-contact-directory', sharedDirectory),
+          shot('shared-contact-connections', 'shared-contact-connections', `${checkConnections};${sharedConnection}`),
+          shot('shared-contact-reach-out', 'shared-contact-reach-out', sharedReachOut),
           ...(width === 390 ? [shot('dashboard', 'home-recent',
             `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
           shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),

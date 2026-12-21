@@ -27,6 +27,7 @@ import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstan
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
+import { savedGroupDates } from './contact-dates.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
@@ -185,16 +186,17 @@ function workspaceActivity(options: DashboardOptions) {
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
   const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
+  const groupDates = savedGroupDates(activityGraph, snapshot.importedAt);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
-    groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
+    groupDates, groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business });
+    directIndex, chartIndex, business, groupDates });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
@@ -210,7 +212,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.nameMatched && { nameMatched: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
-  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
+  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
     photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
@@ -224,7 +226,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
+  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -325,6 +327,7 @@ ${observations ? `<p>${linkedTexts ?
       'No verified participant-number link was captured for one-to-one text conversations.')}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
+      groupDates,
     triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
     addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>

@@ -109,55 +109,48 @@ and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundar
 
 ## Chat recency, groups and the connections map
 
-[`--muse`](../../src/contacts/links/messages-observations.ts): saved partial,
-unverified Messenger/Instagram recency only, not content or corroboration.
-Display group titles; don't treat multi-recipient email as a group.
-Fetch-and-filter exposed content; no proven metadata-only route.
-The [owner exception](../privacy.md#bounded-processor-access-exception)
-never permits saving preview content.
+[`--muse`](../../src/contacts/links/messages-observations.ts) supplies unverified
+Messenger/Instagram chat recency and group titles, not per-message history.
+Multi-recipient email isn't a group. The [owner exception](../privacy.md#bounded-processor-access-exception)
+permits filtering exposed content, never saving it.
 
 Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
-V2 keeps operation/account/self-ID evidence, native/reported chat IDs,
-snapshot/observation/capture times, exact window, nullable roles, sent/activity
-times, cursor/more-before/read counts and remaining references. Reject extras.
-Save exact `muse-<source>.original.json` and manifest kind/version. Only explicit
-owner-sent times feed recency. Participant names/IDs remain private evidence,
-never automatic bindings/nodes. No proven per-message history.
-
-One-to-one text: one captured non-owner, numbers resolving to one contact.
-No name joins or content.
+V2 pins operation/account/self IDs, native/reported chat IDs, snapshot/observation/capture
+times, exact window, nullable roles, sent/activity times and cursor/read/remaining evidence.
+Reject extras; preserve `muse-<source>.original.json` and manifest kind/version.
+Only explicit owner-sent times feed recency. Roster names/IDs aren't automatic bindings or nodes.
+One-to-one text requires one observed peer whose numbers resolve to one contact, without name joins.
 
 ### Connections presentation parity
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
-**Connections**: one date and **Sources** link. Toolbar: search,
-source counts, **Filters**, shown count. Camera controls sit above the chart so they do not cover nodes or labels.
-
-Use named, tooltipped icon buttons for zoom, fit, close, edit, delete, snooze,
-more, and contact methods. Label primary actions and actions without clear icons.
-
-Show empty and inherited **Tags**. Reuse suggestions, shortcuts, household drafts,
-Undo and save approval. **Done** finalizes one person. Offer **Link to a saved
-contact** when available.
+**Connections**: one date, **Sources**, search, source counts, **Filters** and shown count.
+Camera controls above chart marks. Follow [shared icon button rules](../design/ui-language.md#components).
+Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo and save approval.
+**Done** finalizes one person; offer **Link to a saved contact** when available.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people/chats by source-relative civil days in their zones: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Unnumbered date labels][adapter] on rings or in the key. **Show older contacts** counts older/undated marks, defaults off, saves locally and never rebands. Search/selection reveal older entries; group focus ignores member recency. |
-| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover, focus or select to preview the member ring without moving the chart. | [Map tests][map-tests]. Named groups pair titles with compact counts on-chart or in the key. Unnamed pills need an in-view node at least 24 CSS px wide and clearance from captions and badges. Zoom around the group or pan it into view. `+` means minimum, `?` unknown. Hover, picker and details include unlinked counts. Details list members; 40 fit in-ring with accessible overflow. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Use source-local day bands: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
+| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
+| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Name/compact count at mark or key; `+` minimum, `?` unknown. Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility without moving marks. Preserve reviewed identities, photo bindings and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Hover/focus/selection shows one faint direct line, never for groups. Group focus dims unrelated marks and connects members. |
-| CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
+| CP-05 | [Filters][before-filters] | Search/source/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Hover/focus/selection shows a faint line for direct chats only. Group focus dims nonmembers and connects members. |
+| CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request at any width; filters can refit. Edits and older-contact toggles preserve pan/zoom even if rings disappear. Deselecting clears only the inspector. Links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
 
 Names ellipsize; tooltips and picker retain full names and counts.
 
-Home's **Recently in touch** lists up to five saved people by latest one-to-one
-chat, with **Activity** and an optional “as of” date. Empty: “No one-to-one chats
-with saved people yet.”
+**Recently in touch** ranks up to five saved people by their newer contact date.
+The subtitle notes shared groups; **Activity** stays separate.
+Home, People, Reach out and details show both dates and saved group names.
+Use the earlier of both people's latest messages, not roster membership or third-party messages.
+A newer group date delays Reach out by 14 days (up to six members), seven (7–12),
+or zero (13+). Direct cadence and snoozes still apply.
+Household suggestions and actions include only eligible people.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
@@ -229,7 +222,8 @@ Portrait priority: exact Google account, GroupMe member, then Facebook account
 or confirmed pairing. Names, households and group photos don't assign portraits.
 The build counts shared files or bytes and uses initials unless one pairing is
 confirmed. **Wrong photo** follows the portrait account across rebuilds and
-contact links; **Undo** restores it through the helper. Originals stay unchanged.
+contact links, including the **Linked** section in Review links. **Undo** restores
+it through the helper. Originals stay unchanged.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -258,10 +252,12 @@ Save a rule:
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Name rules and exported **Link people** confirmations join sources unless email,
-phone or rejections conflict. Chats and dates follow; groups remain shared.
-Remove rules with `--not-same` or export **Not the same** and rebuild. Exact links
-survive. No chaining, owner names or separated names.
+Name rules and exported confirmations link across sources unless email, phone
+or rejections conflict. Chats and dates follow; groups stay shared.
+Confirmed links leave the review queue and counts. Under **Linked**, choose
+**Unlink**, then export and rebuild, or **Undo unlink** to discard the draft.
+Remove rules with `--not-same`.
+Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 

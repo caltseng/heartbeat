@@ -152,10 +152,31 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
+function exactGroupDatesForChart(model: ConnectionModel) {
+  if (!model.exactGroupActivityByChat?.size) return [];
+  const byContact = new Map<string, [chatId: string, at: string, size: number, snapshot: string | null][]>();
+  for (const chat of model.chats) {
+    const evidence = model.exactGroupActivityByChat.get(chat.id);
+    if (chat.kind !== 'group' || chat.unresolved || !evidence) continue;
+    for (const [key, at] of evidence.members) {
+      const dates = byContact.get(key) ?? [];
+      dates.push([chat.id, at, evidence.size, evidence.snapshot]);
+      byContact.set(key, dates);
+    }
+  }
+  return model.nodes.flatMap(node => {
+    const key = node.sheetContactKey ?? model.groupContactKeys?.get(node.id);
+    const dates = key && !node.isOwner ? byContact.get(key) : undefined;
+    return dates ? [[node.id, dates] as const] : [];
+  });
+}
+
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
   const photos = connectionPhotoURLs(model, localPhotos);
+  const exactGroupDates = exactGroupDatesForChart(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(exactGroupDates.length ? { exactGroupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

@@ -23,6 +23,13 @@ export function homePage(snapshot: ContactSnapshot, chrome: WorkspaceChrome, act
   const recent = new Map<string, [key: string, day: string, source: string]>();
   for (const row of activity) if (row.direct && row.contactKey && !recent.has(row.contactKey))
     recent.set(row.contactKey, [row.contactKey, row.day, PLATFORMS[row.platform]]);
+  let hasGroupDates = false;
+  for (const { key, groupDate } of chrome.people) if (groupDate) {
+    hasGroupDates = true;
+    const prior = recent.get(key);
+    if (!prior || groupDate.day > prior[1]) recent.set(key, [key, groupDate.day, groupDate.source]);
+    if (!latestSavedDay || groupDate.day > latestSavedDay) latestSavedDay = groupDate.day;
+  }
   const tile = (href: string, mark: 'link' | 'sync', title: string, subtitle: string) =>
     `<a class="ui-tile${mark === 'sync' ? ' ui-tile-warm' : ''}" href="${href}">
 <span class="ui-tile-icon">${icon(mark)}</span><span><strong class="ui-ellipsis" title="${escape(title)}">${escape(title)}</strong><small>${subtitle}</small></span>${icon('chev')}</a>`;
@@ -38,14 +45,14 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 <p class="ui-empty" id="home-tag-empty" hidden></p>` :
     `<p class="ui-empty">${icon('tag')}Tagging is available with a saved Sheet.</p>`}</section>
 <section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently in touch</h2><a href="activity.html">Activity</a></div>
-<p class="home-recent-description">One-to-one chats${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
-<div id="home-recent"></div><p class="ui-empty" id="home-recent-empty" hidden>${icon('clock')}No one-to-one chats with saved people yet.</p></section>
+<p class="home-recent-description">${hasGroupDates ? 'One-to-one and shared group activity' : 'One-to-one chats'}${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
+<div id="home-recent"></div><p class="ui-empty" id="home-recent-empty" hidden>${icon('clock')}No recent contact with saved people yet.</p></section>
 </div>
 <section class="home-section" aria-labelledby="home-attention-heading"><h2 id="home-attention-heading">Needs a look</h2>
 <div class="home-tiles" id="home-tiles">${chrome.reviewCount ? tile('link-people.html', 'link',
     `${chrome.reviewCount} ${chrome.reviewCount === 1 ? 'link needs' : 'links need'} a look`, 'Review links') : ''}</div>
 <template id="home-source-template">${tile('sources.html', 'sync', '', '')}</template>
 <p class="ui-empty" id="home-attention-empty" hidden>${icon('check')}Nothing needs your attention right now.</p></section>
-<script id="home-recent-data" type="application/json">${jsonForHtml([...recent.values()])}</script>
+<script id="home-recent-data" type="application/json">${jsonForHtml([...recent.values()].sort((a, b) => b[1].localeCompare(a[1])))}</script>
 <script id="home-groups" type="application/json">${jsonForHtml(groups)}</script>`;
 }

@@ -175,12 +175,9 @@ graph: ConnectionModel, localPhotos = false) {
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
-    if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
+    if (!node.reviewableSheetLink && !warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
       warnings.push('This full name could not be linked automatically. Review each person separately.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
-    if (inferredTarget !== undefined) warnings.push(node.reviewableSheetLink ?
-      'This link was previously confirmed.' :
-      'Connections linked these records by name alone.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
@@ -253,11 +250,14 @@ graph: ConnectionModel, localPhotos = false) {
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
+function linkPeopleQueueRows(rows: LinkRow[]): LinkRow[] {
+  return rows.filter(row => !row.confirmedMatch);
+}
+
 function pendingLinkSuggestions(data: LinkPeopleData | null) {
   let suggested = 0, nicknameSuggestions = 0;
   if (!data) return { suggested, nicknameSuggestions };
-  for (const row of data.rows) {
-    if (row.confirmedMatch) continue;
+  for (const row of linkPeopleQueueRows(data.rows)) {
     const viable = row.choices.filter(choice => !choice.blocked);
     const eligible = viable.filter(choice => !data.rejections.some(rejected =>
       rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
@@ -343,5 +343,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople };
+export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople };
 export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };
