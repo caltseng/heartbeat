@@ -30,7 +30,6 @@ import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts'
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { chartTag, indexDirectContacts } from './reach-out.ts';
-import { savedGroupDates } from './contact-dates.ts';
 import { linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 
 
@@ -1456,7 +1455,7 @@ undo();
 enter(doc.getElementById('connection-same'),'casey@example');
 checks.exactCurrentExcluded=!doc.querySelector('#connection-same-options [data-choice="'+casey.id+'"]');
 click(person.id);
-checks.direct=text('connection-summary').startsWith('Contacted Nov 25')&&text('connection-summary').includes(' on Messenger (')&&!visible('connection-group-back');
+checks.direct=text('connection-summary').startsWith('Contacted Nov 26 in Messenger <Fixture> Circle (')&&!visible('connection-group-back');
 await fill();
 checks.where=text('connection-chats').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#connection-chats use[href="#badge-messenger"]');
 checks.unknown=visible('connection-unknown')&&text('connection-unknown-heading')==='Date unknown'&&
@@ -1869,7 +1868,8 @@ test('named and unnamed groups share display labels without changing chat or per
   const named = { ...source, records: source.records.map(row => row.chatType === 'group' ?
     { ...row, groupName: 'Messenger <Fixture> Circle' } : row) };
   const model = connectionModel({ observations: null, muse: [named], photos: null, timeZone: 'UTC' });
-  const people = (nodes: GraphNode[]) => nodes.map(({ businessTag, ...node }) => node);
+  // The last-contact note names the group, so only identity fields are compared.
+  const people = (nodes: GraphNode[]) => nodes.map(({ businessTag, lastNote, ...node }) => node);
   assert.deepEqual(people(model.nodes), people(original.nodes), 'group labels never merge or rename people');
   assert.deepEqual(model.chats.map(c => [c.id, c.members]), original.chats.map(c => [c.id, c.members]));
   assert.equal(model.groups.length, 2, 'the same group name never merges separate chats');
@@ -2114,7 +2114,7 @@ test('Connections hides older bands until toggled, searched or selected, without
   person.ring = 'unknown';
   person.lastActivity = null;
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
-    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', now);
+    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', '2026-11-26T01:00:00.000Z');
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
   const html = renderDashboard({ graph, snapshot,
     observations: null, suggestions: [] });

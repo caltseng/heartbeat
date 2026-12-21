@@ -199,7 +199,9 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
   const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
   const first = output('first');
-  importContactCSV({ ...options, output: first });
+  // Rings count from the build day, so build the fixture on its own snapshot day.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+  try { importContactCSV({ ...options, output: first }); } finally { t.mock.timers.reset(); }
   const page = (dir: string, name: string) => fs.readFileSync(path.join(dir, 'preview', name), 'utf8');
   const data = <T>(dir: string, file: string, id: string): T => {
     const match = page(dir, file).match(new RegExp(`<script id="${id}" type="application/json">([^]*?)</script>`));

@@ -118,7 +118,7 @@ test('Reach out uses group chat dates without counting group messages as one-to-
   group(recent, '2026-12-10', 45);
   group(groupOnly, '2026-10-01', 5);
   group(groupOnly, '2026-12-18', 5);
-  f.addChat(rosterOnly, 'group', '2026-12-17');
+  f.addChat(rosterOnly, 'group', '2026-12-17').asOf = today;
   f.addChat(newerDirect, 'one-to-one', '2026-12-10T19:00:00.000Z', 'instagram').asOf = today;
   group(newerDirect, '2026-10-01', 4);
   const data = f.prepare();
@@ -315,7 +315,7 @@ test('a legacy household exclusion ignores the excluded member and any duplicate
   people[1].addresses.push({ type: 'email', value: 'fixturefamily@googlemail.com' });
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-11-25');
-  f.addChat(people[1], 'group', '2026-11-25');
+  f.addChat(people[1], 'group', '2026-09-01');
   const data = f.prepare();
   assert.equal(reachOutQueue(data, {}, today).length, 0, 'recent direct evidence still affects the unmodified household');
   const excluded = new Set(['a']);
@@ -513,7 +513,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   f.addChat(people[0], 'one-to-one', '2026-10-01');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:06Z', 'messenger');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:00Z', 'gmail');
-  f.addChat(people[2], 'group', '2026-11-26');
+  f.addChat(people[2], 'group', null);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}static now(){return NativeDate.parse(${JSON.stringify(now)});}};`;
   const writePage = (file: string, input = f) => {
     const html = renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] });

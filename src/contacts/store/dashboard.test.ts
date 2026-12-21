@@ -392,7 +392,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(new Set(people.map(row => row.label)).size, 1);
   assert.equal(new Set(people.map(row => row.editKey)).size, 2);
   assert.deepEqual(people.find(row => row.editKey === dashboardChartKey('a'))?.platforms.sort(), ['instagram', 'messenger']);
-  assert.equal(people.find(row => row.editKey === dashboardChartKey('a'))?.ring, 'today');
+  assert.equal(people.find(row => row.editKey === dashboardChartKey('a'))?.ring, 'week', 'Mar 29 is one day before the Mar 30 build day');
   assert.deepEqual(model.groups.map(group => group.platforms), [['whatsapp']]);
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);

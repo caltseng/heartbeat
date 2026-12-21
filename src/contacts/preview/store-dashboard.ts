@@ -147,8 +147,8 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const graph: ConnectionModel = { nodes: [], groups: [], chats: [], linkedPhotos: [],
     selfIdentified: people.some(person => person.isSelf === 1), selfHidden: 0, asOf: null, timeZone: window.timeZone };
   const groupChats = new Map<string, GraphChat>();
-  // Rings count back from the build day, not each source's saved day.
-  const ringDay = localDate(p.builtAt, window.timeZone);
+  // Rings count back from the dashboard's as-of day (the day it is built for), not each source's saved day.
+  const ringDay = localDate(window.asOf, window.timeZone);
   graph.ringDay = ringDay;
   const ringFor = (day: string | null) => {
     const age = day === null ? NaN : Math.max(0, (Date.parse(ringDay) - Date.parse(day)) / 86400000);
