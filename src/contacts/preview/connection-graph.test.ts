@@ -30,6 +30,7 @@ import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts'
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { chartTag, indexDirectContacts } from './reach-out.ts';
+import { savedGroupDates } from './contact-dates.ts';
 import { linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 
 
@@ -3418,4 +3419,19 @@ test('a latest-only Messenger group dates its members and rings count back from 
   assert.notEqual(ann.ring, RINGS[0].id, 'Nov 13 activity is not in the innermost ring on Dec 21');
   assert.notEqual(ann.ring, RINGS.at(-1).id, 'the group chat moves Ann out of the oldest ring');
   assert.equal(model.groups.find(group => group.label === 'Fixture Investing')?.ring, ring(38));
+});
+
+test('a group with per-member dates rings and lists each member by the same date, falling back to the chat latest', () => {
+  const slot = (name: string) => ({ id: null as string | null, name });
+  const muse: MuseSource[] = [{ source: 'messenger', retrievedAt: '2026-11-26T12:00:00.000Z', records: [
+    { chatType: 'group', reportedChatId: 'fixture-club', groupName: 'Fixture Club', reportedLatestSentAt: '2026-11-13T12:00:00.000Z',
+      participants: [slot('Ann Fixture'), slot('Bo Fixture')],
+      groupParticipation: { size: 3, members: [[0, '2021-05-01T12:00:00.000Z']] } }] }];
+  const model = connectionModel({ observations: null, muse, timeZone: 'UTC' });
+  const [ann, bo] = ['Ann Fixture', 'Bo Fixture'].map(label => model.nodes.find(node => node.label === label));
+  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2021-05-01', '2026-11-13'], 'own date when known, else the chat latest');
+  for (const node of [ann, bo]) node.sheetContactKey = node.label;
+  const dates = savedGroupDates(model, '2026-11-26T12:00:00.000Z');
+  assert.deepEqual([ann, bo].map(node => dates.get(node.label)?.map(row => row.day)), [['2021-05-01'], ['2026-11-13']],
+    'Reach out and the detail line use the same date as the ring');
 });

@@ -2228,6 +2228,15 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   };
   const appliedNames = new Set<string>();
   const chatsById = new Map(chats.map(chat => [chat.id, chat]));
+  // A member's own group date when the chat records one, otherwise the chat's latest date, as in `savedGroupDates`.
+  const ownGroupAt = new Map<string, Map<string, string>>();
+  for (const chat of chats) if (chat.groupActivity) ownGroupAt.set(chat.id, new Map(chat.groupActivity.members));
+  for (const [chatId, { authors }] of context.nativeGroupAuthors) ownGroupAt.set(chatId, new Map([...authors].flatMap(
+    ([contact, at]): [string, string][] => contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : [])));
+  const contactAt = (chat: GraphChat, node: { id: string; sheetContactKey?: string | null }) => {
+    const own = ownGroupAt.get(chat.id);
+    return own?.get(context.nativeGroupAuthors.has(chat.id) ? node.sheetContactKey ?? '' : node.id) ?? chat.latest;
+  };
   const result = [...nodes].map(([root, { kinds, profile, reported, mail, named, ...node }]) => {
     const business = businessOf(root, node, mail, named);
     const address = mail.size === 1 ? [...mail][0] : null;
@@ -2241,7 +2250,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     // Every shared chat counts, including groups known only by their latest date.
     const dated = node.chats.map(id => chatsById.get(id));
     for (const chat of dated) {
-      const day = dayOf(chat.latest);
+      const day = dayOf(contactAt(chat, node));
       if (day === null || chat.asOf === null) continue;
       const age = Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, age, chat };
