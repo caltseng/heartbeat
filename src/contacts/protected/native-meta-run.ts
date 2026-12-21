@@ -262,7 +262,7 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
     mutedGroupsExcluded: folders.excluded(), missingNames: missingNames.size, droppedAvatarUrls: folders.droppedAvatars(),
     normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
-  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: null,
+  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: new Map<string, string>(),
     avatars: folders.avatars(), avatarUrls: folders.avatars(true) };
 }
 
