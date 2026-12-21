@@ -29,7 +29,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
   const group: GraphChat = { id: 'fixture', label: 'Fictional Chat', platform: 'messages', kind: 'group',
     members: [node.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const ledger = buildCoverageLedger({ snapshot, observations, sources, gmail: null, graphMuse: [], selfLinks: null },
-    { ...model, nodes: [node], chats: [group] }, null, builtAt, [
+    { ...model, nodes: [node], chats: [group] }, builtAt, [
       { source: 'messages', person: node.label, chat: group.label, date: '2026-01-04' },
       { source: 'messages', person: node.label, chat: 'Different Chat', date: '2026-01-01' },
       { source: 'whatsapp', person: node.label, date: '2026-01-01' }
@@ -52,7 +52,7 @@ test('a falling total does not hide an increase in a group or email date reason'
     members: [stale.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const email: GraphChat = { ...group, id: 'email', platform: 'gmail', kind: 'shared-email' };
   const ledger = buildCoverageLedger({ snapshot, observations: null, sources: [], gmail: null, graphMuse: [], selfLinks: null },
-    { ...model, nodes: [stale], chats: [group, email] }, null, builtAt);
+    { ...model, nodes: [stale], chats: [group, email] }, builtAt);
   assert.equal(ledger.unusedEvidence.groupMemberDate, 1);
   assert.equal(ledger.unusedEvidence.emailMemberDate, 1);
   assert.throws(() => requireUnusedEvidence(ledger.unusedEvidence,
@@ -83,7 +83,7 @@ test('an exact Sheet phone in a captured group counts until that contact reaches
   };
   const run = (members: string[]) => buildCoverageLedger(input,
     { ...model, nodes: [node], chats: [{ ...group, members }], textThreadChats: new Map([['fixture', group.id]]) },
-    null, builtAt).unusedEvidence.exactParticipantPhone;
+    builtAt).unusedEvidence.exactParticipantPhone;
   assert.equal(run([]), 1);
   assert.equal(run([node.id]), 0);
 });

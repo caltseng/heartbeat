@@ -37,7 +37,7 @@ and drop legacy `cli.valuesPath`. Replay saved workbooks with `christian_status`
 strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`.
 
 `sources.manualRuns` validates and saves handoffs, not batches. Use `recipe.args`
-for batches, catalogue, reviewed people-links and permitted photo manifests/links
+for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.jsonl`, unpinned, always latest) and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
 
 ### Check reported gaps
@@ -51,9 +51,9 @@ and an approximate calendar day (within seven days of the saved activity):
 ```
 
 Source IDs are `messages`, `messenger`, `instagram`, `whatsapp`, `groupme`, and
-`gmail`. Add `--review-edits <heartbeat-edits.jsonl>` to check the saved Review
-links choices against the reviewed links actually used by the build. This reads
-the edit store without changing it or applying drafts.
+`gmail`. When `--review-edits` is configured, the gate uses the build's Review
+links replay report. It counts stale, conflicting, and unreadable saved
+choices, but not choices already applied or intentionally set aside as businesses.
 
 The Sources page and `coverage-ledger.json` show counts only. An unknown thread
 total is not zero. The private build directory retains the attempted ledger;

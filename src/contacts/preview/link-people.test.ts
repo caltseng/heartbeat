@@ -1731,3 +1731,68 @@ test('rejecting a suggestion preserves untouched legacy GroupMe approvals withou
   assert.deepEqual(f.review(extended).reviewAttention,
     [{ kind: 'Confirmation', label: 'GroupMe Direct', reason: 'conflict' }]);
 });
+
+const draftKey = (scope: string) => `heartbeat.linkPeople.v1:${scope}`;
+const importManifest = (output: string) => JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+
+test('a build applies Review links choices saved in the helper edit store under any draft scope, never undone ones', t => {
+  const f = fixture(t), review = f.review(), contact = f.target('same-a');
+  const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
+  assert.ok(row && !row.confirmedMatch);
+  const store = path.join(f.folder, 'heartbeat-edits.jsonl');
+  const line = (rev: number, scope: string, drafts: unknown[]) =>
+    JSON.stringify({ rev, key: draftKey(scope), value: JSON.stringify(drafts) }) + '\n';
+  // Accepted on an older build's page; a newer link to another contact was saved and then undone.
+  fs.writeFileSync(store, line(1, 'older-build', [{ person: row.key, contact, kind: 'confirmed' }]) +
+    line(2, review.draftScope, [{ person: row.key, contact: f.target('same-b'), kind: 'confirmed' }]) +
+    line(3, review.draftScope, []));
+  const journal = fs.readFileSync(store);
+  const output = f.output('with-edits');
+  importContactCSV({ ...f.options, reviewEditsFile: store, output });
+  assert.deepEqual(fs.readFileSync(store), journal, 'builds only read the edit store');
+  const after = f.review(output);
+  const linked = after.rows.find(candidate => candidate.identity.person === row.identity.person);
+  assert.equal(linked?.confirmedMatch, 'review');
+  assert.equal(after.contacts[linked.inferredTarget].key, contact);
+  assert.notEqual(after.draftScope, review.draftScope, 'the page opens without drafts for choices the build applied');
+  const { reviewEdits } = importManifest(output);
+  assert.deepEqual([reviewEdits.applied, reviewEdits.alreadyApplied, reviewEdits.stale, reviewEdits.ambiguous], [1, 0, [], []]);
+  const reviewed = path.join(output, 'preview', 'people-links.reviewed.json');
+  assert.equal(JSON.parse(fs.readFileSync(reviewed, 'utf8')).people.length, 1);
+
+  const again = f.output('again');
+  importContactCSV({ ...f.options, peopleLinksFile: reviewed, reviewEditsFile: store, output: again });
+  const rebuilt = importManifest(again).reviewEdits;
+  assert.deepEqual([rebuilt.applied, rebuilt.alreadyApplied, rebuilt.stale], [0, 1, []]);
+  assert.equal(f.review(again).rows.find(candidate => candidate.identity.person === row.identity.person)?.confirmedMatch, 'review');
+});
+
+test('a saved Review links choice replaces an older file entry for the same pair; stale and replaced choices are reported', t => {
+  const f = fixture(t), review = f.review(), contact = f.target('same-a');
+  const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
+  const older = linkPeopleFile(review, [{ person: row.key, contact, kind: 'rejected' }], now);
+  assert.equal(older.rejections.length, 1);
+  const peopleLinksFile = f.save('older-links.json', older);
+  // The helper's exported edits keep entries oldest first.
+  const reviewEditsFile = f.save('exported-edits.json', { kind: 'heartbeat-edits', importVersion: 2, revision: 2, imported: [],
+    entries: {
+      [draftKey('first')]: JSON.stringify([{ person: row.key, contact, kind: 'rejected' }]),
+      [draftKey('second')]: JSON.stringify([{ person: row.key, contact, kind: 'confirmed' },
+        { person: 'no-longer-observed', contact: f.target('older'), kind: 'confirmed' }])
+    } });
+  const output = f.output('conflict');
+  importContactCSV({ ...f.options, peopleLinksFile, reviewEditsFile, output });
+  const after = f.review(output);
+  assert.equal(after.rows.find(candidate => candidate.identity.person === row.identity.person)?.confirmedMatch, 'review');
+  const reviewed = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'people-links.reviewed.json'), 'utf8'));
+  assert.deepEqual([reviewed.people.length, reviewed.rejections], [1, []], 'the newer link replaced the older Not the same');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(output, 'preview', 'people-links.original.json'), 'utf8')), older);
+  const { reviewEdits, ownerConfirmedPeople } = importManifest(output);
+  assert.equal(ownerConfirmedPeople.file, 'people-links.reviewed.json');
+  assert.equal(reviewEdits.applied, 1);
+  assert.deepEqual(reviewEdits.stale.map(({ kind, contact, reason }: { kind: string; contact: string; reason: string }) =>
+    ({ kind, contact, reason })), [{ kind: 'confirmed', contact: f.target('older'), reason: 'missing-person' }]);
+  assert.deepEqual(reviewEdits.ambiguous.map(({ kind, person }: { kind: string; person: string }) => ({ kind, person })),
+    [{ kind: 'rejected', person: row.key }]);
+  assert.deepEqual(after.reviewAttention, [{ kind: 'Confirmation', label: 'Older Fixture', reason: 'missing-person' }]);
+});

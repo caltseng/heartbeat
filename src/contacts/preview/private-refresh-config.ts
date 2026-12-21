@@ -4,7 +4,7 @@ import { contactImportArgs } from '../model/contact-import.ts';
 import { gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
-const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses', '--review-edits'];
+const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses'];
 const literalFlags = new Set(['--time-zone', '--contacts-exported-at', '--messages-batch-budget', '--messages-thread-budget',
   '--messages-observation-budget', '--exclude-critical-field', '--gmail-remove']);
 type Schema = { const?: string | number; type?: 'object' | 'array' | 'string'; required?: string[];
@@ -46,11 +46,13 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   const optionalPath = (value: unknown, label: string) => value === undefined ? undefined : resolve(value, label);
   const resolvePaths = (value: string[], label: string) => value.map(item => resolve(item, label));
   const inputs: string[] = [];
+  // The helper's edit store keeps changing between runs, so it is read fresh by each build rather than pinned.
+  const unpinned = new Set(['--review-edits']);
   // Leave non-path operands and repeated flag order to the importer.
   const args = value.recipe.args.map((item, index) => {
     if (index % 2 === 0 || literalFlags.has(value.recipe.args[index - 1])) return item;
     const file = resolve(item, 'Recipe input');
-    inputs.push(file);
+    if (!unpinned.has(value.recipe.args[index - 1])) inputs.push(file);
     return file;
   });
   const { options, flags } = contactImportArgs(args, extras, 'Unsupported or repeated refresh recipe argument.');
@@ -78,8 +80,7 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
     friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'),
     friendshipTagProposalsFile: flags.get('--friendship-tag-proposals'),
     reachOutRecordFile: flags.get('--reach-out-decisions'),
-    ownerMissesFile: flags.get('--owner-misses'),
-    reviewEditsFile: flags.get('--review-edits')
+    ownerMissesFile: flags.get('--owner-misses')
   };
   const manualRuns = resolvePaths(value.sources.manualRuns ?? [], 'Manual retrieval handoffs');
   const targets = resolvePaths(value.publishTargets, 'Publish targets');

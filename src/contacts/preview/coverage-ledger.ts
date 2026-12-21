@@ -1,13 +1,11 @@
 import path from 'node:path';
 import { comparableName, phoneResolver } from '../core/identity.ts';
-import { object, readPrivateFile, readPrivateJSON, publish, requireValue } from '../core/lib.ts';
+import { object, readPrivateJSON, publish, requireValue } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
-import { memberGroupKey, memberRef, messagesOwner } from '../model/connection-identity.ts';
-import { EDIT_STORE_MAX_BYTES } from '../model/triage-sync-protocol.ts';
-import { readSavedEditEntries } from '../sheet/edit-store.ts';
-import { rejectionMatches, type LinkPeopleData } from './link-people-data.ts';
+import { messagesOwner } from '../model/connection-identity.ts';
+import type { ReviewEditsReport } from './review-edits.ts';
 
 export const COVERAGE_LEDGER = 'coverage-ledger.json';
 const DAY = 86_400_000;
@@ -33,7 +31,6 @@ export interface CoverageLedger {
 }
 export interface CoverageInputs {
   ownerMissesFile?: string;
-  reviewEditsFile?: string;
   previousCoverageFiles?: readonly string[];
 }
 
@@ -58,39 +55,8 @@ function day(value: string | null | undefined) {
   return Number.isFinite(stamp) ? new Date(stamp).toISOString().slice(0, 10) : null;
 }
 
-function reviewCount(entries: Record<string, string>, review: LinkPeopleData | null): number {
-  const decisions = new Map<string, { kind: string; person: string; contact: string }>();
-  for (const [key, value] of Object.entries(entries)) {
-    if (!key.startsWith('heartbeat.linkPeople.v1:')) continue;
-    const rows: unknown = JSON.parse(value);
-    requireValue(Array.isArray(rows), 'Invalid saved Review links decisions.');
-    for (const row of rows) {
-      if (row?.kind === 'none') continue;
-      requireValue((row?.kind === 'confirmed' || row?.kind === 'rejected') &&
-        typeof row.person === 'string' && typeof row.contact === 'string', 'Invalid saved Review links decision.');
-      decisions.set(JSON.stringify([row.kind, row.person, row.contact]), row);
-    }
-  }
-  return [...decisions.values()].filter(decision => {
-    const row = review?.rows.find(row => row.key === decision.person);
-    const contact = review?.contactAliases[decision.contact] ?? decision.contact;
-    if (!review) return true;
-    if (decision.kind === 'rejected') return !review.activeRejections.some(saved => saved.contact === contact &&
-      (saved.person === decision.person || row && rejectionMatches(saved, row)));
-    return !review.people.some(saved => {
-      const anchor = saved.members.find(member => member.source === 'google-contacts')?.sourceKey;
-      if (!anchor || (review.contactAliases[anchor] ?? anchor) !== contact) return false;
-      const refs = saved.members.filter(member => member.source !== 'google-contacts').map(memberRef);
-      if (memberGroupKey(refs) === decision.person) return true;
-      return row && (saved.together ?? [saved.identity?.accounts ?? []]).some(group =>
-        group.length === row.identity.accounts.length && group.every(account => row.identity.accounts.includes(account)));
-    });
-  }).length;
-}
-
 export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observations' | 'snapshot' | 'gmail' | 'graphMuse' | 'sources' | 'selfLinks'>,
-  graph: ConnectionModel, review: LinkPeopleData | null,
-  builtAt: string, misses: Miss[] = [], editEntries: Record<string, string> = {}): CoverageLedger {
+  graph: ConnectionModel, builtAt: string, misses: Miss[] = [], review?: ReviewEditsReport): CoverageLedger {
   const counts = emptyCounts();
   const nodes = new Map(graph.nodes.filter(node => !node.hidden && !node.business && !node.isOwner).map(node => [node.id, node]));
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
@@ -151,7 +117,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     }
   }
   for (const { miss, resolved } of disputes) missesBySource.get(miss.source)![resolved ? 'resolved' : 'unresolved']++;
-  counts.unappliedReviewDecision = reviewCount(editEntries, review);
+  counts.unappliedReviewDecision = review ? review.stale.length + review.ambiguous.length + review.unreadable : 0;
 
   const textThreads = observations ? new Set([
     ...observations.messages.map(row => row.threadUiId),
@@ -207,13 +173,10 @@ export function readUnusedEvidence(file: string, dataClass: string): Counts {
   return counts;
 }
 
-export function auditCoverage(input: LoadedContactImport, graph: ConnectionModel, review: LinkPeopleData | null,
-  builtAt: string, options: CoverageInputs) {
+export function auditCoverage(input: LoadedContactImport, graph: ConnectionModel,
+  builtAt: string, options: CoverageInputs, review?: ReviewEditsReport) {
   const dataClass = input.snapshot.dataClass;
-  const edits = options.reviewEditsFile ? readSavedEditEntries(readPrivateFile(options.reviewEditsFile, EDIT_STORE_MAX_BYTES,
-    'Choose a bounded local edit store.', dataClass).toString('utf8')) : {};
-  const ledger = buildCoverageLedger(input, graph, review, builtAt, readMisses(options.ownerMissesFile, dataClass),
-    edits);
+  const ledger = buildCoverageLedger(input, graph, builtAt, readMisses(options.ownerMissesFile, dataClass), review);
   publish(path.join(input.folder, COVERAGE_LEDGER), ledger);
   requireUnusedEvidence(ledger.unusedEvidence, (options.previousCoverageFiles ?? []).map(file => readUnusedEvidence(file, dataClass)));
   return ledger;

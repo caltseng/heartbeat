@@ -21,18 +21,25 @@ const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const validValue = (value: unknown): value is string => typeof value === 'string' && bytes(value) <= EDIT_STORE_MAX_VALUE_BYTES;
 const validSource = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512;
 
-function replayEdits(contents: string) {
-  const entries = new Map<string, string>(), imported = new Set<string>();
-  const partial = new Map<string, Set<string>>();
-  function remember(source: string, handled: string[], complete: boolean) {
-    if (complete) { imported.add(source); partial.delete(source); return; }
-    const known = partial.get(source) ?? new Set<string>();
-    for (const receipt of handled) known.add(receipt);
-    partial.set(source, known);
-  }
+// Entries keep last-write order (oldest first), so readers can tell which of two saved values is newer.
+function setLast(entries: Map<string, string>, key: string, value: string | null) {
+  entries.delete(key);
+  if (value !== null) entries.set(key, value);
+}
+
+function remember(imported: Set<string>, partial: Map<string, Set<string>>, source: string, handled: string[], complete: boolean) {
+  if (complete) { imported.add(source); partial.delete(source); return; }
+  const known = partial.get(source) ?? new Set<string>();
+  for (const receipt of handled) known.add(receipt);
+  partial.set(source, known);
+}
+
+// Replays the journal text without touching the file, so builds can read it while the helper keeps appending.
+export function replayEditJournal(journal: string) {
+  const entries = new Map<string, string>(), imported = new Set<string>(), partial = new Map<string, Set<string>>();
   let revision = 0;
   {
-    const lines = contents.split('\n');
+    const lines = journal.split('\n');
     lines.forEach((text, index) => {
       if (!text) return;
       let line: Line;
@@ -42,7 +49,7 @@ function replayEdits(contents: string) {
       requireValue(line !== null && typeof line === 'object' && Number.isSafeInteger(line.rev) && line.rev > revision,
         'The edit store is damaged.', 'invalid_input');
       revision = line.rev;
-      if ('imported' in line) { remember(String(line.imported), [], true); return; }
+      if ('imported' in line) { remember(imported, partial, String(line.imported), [], true); return; }
       if ('transfer' in line) {
         const record = line.transfer;
         requireValue(record && validSource(record.source) && typeof record.complete === 'boolean' && Array.isArray(record.handled) &&
@@ -51,29 +58,23 @@ function replayEdits(contents: string) {
         for (const pair of record.additions) {
           requireValue(Array.isArray(pair) && pair.length === 2 && isSharedEditKey(pair[0]) && validValue(pair[1]),
             'The edit store is damaged.', 'invalid_input');
-          entries.set(pair[0], pair[1]);
+          setLast(entries, pair[0], pair[1]);
         }
-        remember(record.source, record.handled, record.complete);
+        remember(imported, partial, record.source, record.handled, record.complete);
         return;
       }
       requireValue(isSharedEditKey(line.key) && (line.value === null || validValue(line.value)), 'The edit store is damaged.', 'invalid_input');
-      if (line.value === null) entries.delete(line.key); else entries.set(line.key, line.value);
+      setLast(entries, line.key, line.value);
     });
   }
-  return { revision, entries, imported, partial, remember };
-}
-
-export function readSavedEditEntries(contents: string): Record<string, string> {
-  return Object.fromEntries(replayEdits(contents).entries);
+  return { entries, imported, partial, revision };
 }
 
 export function openEditStore(file: string) {
   requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'The edit store must not be a link.', 'unsafe_output');
-  const replay = replayEdits(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
-  let revision = replay.revision;
-  const { entries, imported, partial, remember } = replay;
-  const changed = new Map<string, number>();
-  let size = 0;
+  const replayed = replayEditJournal(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  const { entries, imported, partial } = replayed, changed = new Map<string, number>();
+  let revision = replayed.revision, size = 0;
   for (const [key, value] of entries) size += bytes(key) + bytes(value);
   // Clients that knew an older revision get a full snapshot, since compaction drops the removals they missed. Compacted
   // lines keep strictly rising revisions ending at the current one (each kept line used its own revision before).
@@ -96,7 +97,7 @@ export function openEditStore(file: string) {
   function apply(key: string, value: string | null) {
     const before = entries.get(key);
     size += (value === null ? 0 : bytes(key) + bytes(value)) - (before === undefined ? 0 : bytes(key) + bytes(before));
-    if (value === null) entries.delete(key); else entries.set(key, value);
+    setLast(entries, key, value);
     changed.set(key, revision);
   }
   function fits(key: string, value: string | null) {
@@ -160,7 +161,7 @@ export function openEditStore(file: string) {
         append([{ rev, transfer: { source, additions, handled: complete ? [] : handled, complete } }]);
         revision = rev;
         for (const [key, value] of additions) apply(key, value);
-        remember(source, handled, complete);
+        remember(imported, partial, source, handled, complete);
       }
       result.added = additions.length;
       result.revision = revision;
