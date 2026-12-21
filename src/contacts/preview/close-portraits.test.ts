@@ -34,7 +34,8 @@ test('saved GroupMe rosters exclude the group portrait and URLs shared by distin
 
 test('a portrait fill cannot overwrite an existing People account or discard its asset', () => {
   const photo = (file: string) => ({ key: file, file, bytes: Buffer.from(file), digest: file });
-  const row = (id: string, file: string) => ({ resourceName: `people/${id}`, addresses: [], photo: photo(file) });
+  const row = (id: string, file: string): GooglePhotoSet['connections'][number] =>
+    ({ resourceName: `people/${id}`, addresses: [], photo: photo(file) });
   const bundle = (inputDigest: string, connections: GooglePhotoSet['connections']): GooglePhotoSet =>
     ({ inputDigest, observedAt: '2026-01-01T00:00:00Z', connections, saved: connections.length, skippedDefault: 0 });
   const existing = bundle('base', [row('same', 'original')]);

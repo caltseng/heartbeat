@@ -308,7 +308,7 @@ test('Gmail name joins preserve exact Messenger portraits without adding Google 
       ['sheet-fixture', 'Ada Fixture', [], emailAddresses, [{ label: 'Home', value: '+12025550100' }], [], [], '']] }] })),
     'synthetic', now);
   const snapshot = snapshotFor();
-  const exactGoogle = { ...options, snapshot, gmail: undefined, photos: undefined };
+  const exactGoogle: Parameters<typeof contactSnapshotGraph>[0] = { ...options, snapshot, gmail: undefined, photos: undefined };
   const exact = contactSnapshotGraph(exactGoogle);
   assert.equal(exact.nodes[0].photoSource, 'contacts');
   const socialJoin = contactSnapshotGraph({ ...exactGoogle, muse: [...options.muse, {
