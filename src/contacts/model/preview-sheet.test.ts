@@ -10,7 +10,7 @@ import { sheetDuplicatePairs } from './sheet-duplicates.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { projectGoogleCSV } from './contact-data.ts';
-import { connectionModel } from './connection-graph.ts';
+import { connectionModel, contactSnapshotGraph } from './connection-graph.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
 import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
@@ -146,6 +146,36 @@ test('Sheet merged rows resolve through chains and share the survivor across exp
   assert.throws(() => project(value), /cycle/);
   rows[1][9] = 'missing-contact';
   assert.throws(() => project(value), /existing Contact ID/);
+});
+
+test('prior links for merged Sheet rows give one chart contact but conflicting participants stay distinct', () => {
+  const value = fixture(), before = project(value);
+  const people = before.contacts.slice(0, 2).map((contact, i) => ({ displayName: contact.displayName, members: [
+    { source: 'google-contacts' as const, sourceKey: contact.sourceKey },
+    { source: 'groupme' as const, userId: String(i + 12) }
+  ] }));
+  const participants = ['12', '13'].map(id => ({ id, name: null }));
+  const muse = [{ source: 'groupme' as const, retrievedAt: now, selfOmitted: true as const,
+    records: participants.map(participant => ({ chatType: 'one_to_one' as const, reportedChatId: `11_${participant.id}`,
+      participants: [participant], reportedLatestSentAt: asOf })) }];
+  const options = { observations: null, muse, peopleLinks: { people }, timeZone: 'UTC' };
+  const linked = (snapshot: typeof before) => contactSnapshotGraph({ ...options, snapshot }).nodes.filter(node => node.confirmed);
+  assert.equal(linked(before).length, 2);
+  value.tabs[0].values[0].push('merged_into');
+  value.tabs[0].values[2].push(before.contacts[0].id);
+  const merged = project(value);
+  assert.deepEqual(linked(merged).map(node => [node.sheetContactKey, node.chats.length]), [[before.contacts[0].sourceKey, 2]]);
+
+  const held: typeof people = [];
+  const group = { chatType: 'group' as const, reportedChatId: '1', participants, reportedLatestSentAt: asOf };
+  const graph = contactSnapshotGraph({ ...options, snapshot: merged, muse: [{ ...muse[0], records: [...muse[0].records, group] }] },
+    { onSheetConflict: person => {
+      const original = people.find(link => link === person);
+      assert.ok(original, 'carry-forward needs the original link to hold it for review');
+      held.push(original);
+    } });
+  assert.deepEqual(held, people);
+  assert.equal(graph.nodes.filter(node => node.confirmed).length, 0);
 });
 
 function savedInputs(t: Parameters<typeof tempFolder>[0]) {

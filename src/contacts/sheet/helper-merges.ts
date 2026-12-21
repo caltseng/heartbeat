@@ -18,7 +18,6 @@ const rowIndices = (values: unknown[][]) => {
 const explicitStatus = (value: unknown): boolean | null =>
   typeof value === 'boolean' || isFormattedChristianStatus(value) || value === 'christian' || value === 'not_christian'
     ? parseChristianStatus(value) : null;
-const same = (a: unknown, b: unknown) => hashJSON(canonical(a)) === hashJSON(canonical(b));
 const normalizedRow = (row: unknown[] | undefined, marker: number) => {
   const cells = row?.map((value, column) => column === marker ? null : value ?? null) ?? [];
   while (cells.length && cells.at(-1) === null) cells.pop();
@@ -58,8 +57,9 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   requireValue(Boolean(contacts[0].business) === Boolean(contacts[1].business),
     'A business and a person cannot be merged.', 'invalid_merge');
   const exact = (row: number, column: number): Cell => {
-    const value = entered[row]?.[column] ?? null;
-    requireValue((value === null || typeof value !== 'object') && value === (values[row]?.[column] ?? null),
+    const value = entered[row]?.[column] ?? null, live = values[row]?.[column] ?? null;
+    if (value === null && live === null) return null;
+    requireValue(typeof value !== 'object' && value === live,
       'The merge would overwrite a formula or a cell without a plain value. Nothing was written.', 'invalid_merge');
     return value;
   };

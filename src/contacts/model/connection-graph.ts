@@ -625,7 +625,8 @@ function collectGmailEntries(context: ConnectionContext) {
   context.gmailHidden = gmailHidden;
 }
 
-type ConflictingPerson = (person: NonNullable<ConnectionOptions['peopleLinks']>['people'][number]) => void;
+type ReviewedPerson = NonNullable<ConnectionOptions['peopleLinks']>['people'][number];
+type ConflictingPerson = (person: ReviewedPerson) => void;
 interface ReviewConflicts { onSheetConflict?: ConflictingPerson; onMailboxConflict?: ConflictingPerson }
 
 function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMailboxConflict }: ReviewConflicts = {}) {
@@ -1713,7 +1714,7 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
   googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts'> & {
-    snapshot: { contacts: ConnectionOptions['contacts']; sheet?: ContactSnapshot['sheet'] };
+    snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>;
   }, conflicts?: ReviewConflicts) {
   const aliases = snapshot.sheet?.aliases;
   if (aliases?.length) {
@@ -1729,6 +1730,7 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
     }) };
     if (peopleLinks) {
       const grouped = new Map<string, typeof peopleLinks.people[number]>();
+      const original = new Map<ReviewedPerson, ReviewedPerson[]>();
       const mergedTargets = new Set(aliases.map(alias => contacts.get(alias.targetId)?.sourceKey));
       const people = peopleLinks.people.flatMap(person => {
         const anchor = person.members.find(member => member.source === 'google-contacts');
@@ -1745,15 +1747,22 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
         if (!prior) {
           const merged = { ...person, displayName: target?.displayName ?? person.displayName, members };
           grouped.set(key, merged);
+          original.set(merged, [person]);
           return [merged];
         }
         const unique = new Map([...prior.members, ...members].map(member =>
           [member.source === 'google-contacts' ? member.sourceKey : memberRef(member), member]));
         prior.members = [...unique.values()];
+        original.get(prior).push(person);
         if (person.carriedLegacy !== true) delete prior.carriedLegacy;
         return [];
       });
       peopleLinks = { ...peopleLinks, people };
+      if (conflicts && original.size) {
+        const report = (onConflict?: ConflictingPerson): ConflictingPerson | undefined => onConflict &&
+          (person => (original.get(person) ?? [person]).forEach(onConflict));
+        conflicts = { onSheetConflict: report(conflicts.onSheetConflict), onMailboxConflict: report(conflicts.onMailboxConflict) };
+      }
     }
   }
   return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,

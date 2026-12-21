@@ -743,7 +743,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const baseline = crypto.createHmac('sha256', mergeReviewKey).update(mergeState(grid, pair)).digest('hex');
     if (commit && baseline !== reviewed)
       return { state: 'conflict', message: 'The Sheet changed since you reviewed these rows. Nothing was written.' };
-    const plan = planSheetMerge(grid, snapshot, pair, config.range.columns, commit ? christianStatus : undefined);
+    const choice = commit && typeof christianStatus === 'boolean' ? christianStatus : undefined;
+    const plan = planSheetMerge(grid, snapshot, pair, config.range.columns, choice);
     if (!commit) return { state: 'ready', reviewed: baseline, names: plan.names, rows: plan.rows, statuses: plan.statuses, writable: canWrite };
     if (plan.christianConflict && christianStatus === undefined)
       return { state: 'conflict', message: 'Choose which Christian status to keep. Nothing was written.' };

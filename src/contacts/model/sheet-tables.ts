@@ -20,7 +20,8 @@ export function resolveSheetAliases(rows: readonly (readonly [string, unknown])[
       requireValue(!visited.has(current), 'Merged Sheet rows must not form a cycle.');
       visited.add(current);
       const next = links.get(current);
-      requireValue(typeof next === 'string' && links.has(next), 'A merged Sheet row needs an existing Contact ID.');
+      if (typeof next !== 'string' || !links.has(next))
+        throw new CollectionError('invalid_sheet', 'A merged Sheet row needs an existing Contact ID.');
       current = next;
     }
     for (const key of visited) targets.set(key, targets.get(current) ?? current);
