@@ -144,12 +144,12 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-**Recently in touch** ranks five saved people at most by their newer contact date.
-The subtitle notes shared groups when available; **Activity** keeps its separate history.
-Home, People, Reach out and details show separate dates and the saved group name.
-Use the earlier of your and the other person's latest messages, never roster-only or third-party activity.
-A newer group date delays Reach out by 14 days for up to six members, seven for
-seven to twelve, otherwise zero. Direct cadence and snoozes still apply.
+**Recently in touch** ranks up to five saved people by their newer contact date.
+The subtitle notes shared groups; **Activity** stays separate.
+Home, People, Reach out and details show both dates and saved group names.
+Use the earlier of both people's latest messages, not roster membership or third-party messages.
+A newer group date delays Reach out by 14 days (up to six members), seven (7–12),
+or zero (13+). Direct cadence and snoozes still apply.
 Household suggestions and actions include only eligible people.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People

@@ -256,7 +256,7 @@ test('a SQLite household suggests and exposes methods only for eligible members'
     {}, today, {}, { viewedAt: Date.parse(now) });
   assert.equal(row.label, overdue.displayName);
   assert.deepEqual(row.members.map(member => [member.id, member.direct[0].day]), [[overdue.sourceKey, old.latest]]);
-  assert.deepEqual(row.review, { [overdue.sourceKey]: 'Reconnect idea' });
+  assert.deepEqual(row.review, { [overdue.sourceKey]: 'Reconnect idea', [recent.sourceKey]: 'Not suggested' });
   assert.deepEqual(row.household, { ...household, methods: [] });
 });
 

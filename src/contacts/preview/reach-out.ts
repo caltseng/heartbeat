@@ -364,28 +364,31 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const limit = typeof options === 'number' ? options : options.limit ?? 5;
   const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
   const utcToday = data.timeZone ? undefined : viewedAt === undefined ? today : new Date(viewedAt).toISOString().slice(0, 10);
-  // A recent UTC-only date can suppress a suggestion, but cannot establish a local calendar gap.
-  const recentUtcContact = (member: ReachOutMember) => {
-    const direct = utcToday && latestReachOut(member, today, utcToday, viewedAt);
-    return direct && direct.utcFallback && Date.parse(utcToday) - Date.parse(direct.day) < 30 * 86400000;
-  };
   const blockedMethods = reachOutBlockedMethods(data, excluded);
   const regular: (ReachOutRow & { last: number })[] = [], reconnect: (ReachOutRow & { last: number })[] = [];
   const directory: (ReachOutRow & { rank: number })[] = [];
   const week = Math.floor(Date.parse(today) / 604800000);
-  const fallback = { add(candidate: ReachOutCandidate, members: ReachOutMember[], household?: ReachOutRow['household']) {
-    if (!(members.some(member => member.methods.length) || household?.methods.length) || members.some(member => {
-      const recent = reachOutRecency(member, today, viewedAt);
-      return recentUtcContact(member) || recent && recent.gap < 30;
-    })) return;
-    let rank = 2166136261;
-    for (const ch of `${candidate.id}:${week}`) rank = Math.imul(rank ^ ch.charCodeAt(0), 16777619);
-    rank = Math.imul(rank ^ (rank >>> 16), 2246822507);
-    directory.push({ id: candidate.id, members, household, rank: rank >>> 0, category: 'directory',
-      label: candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & '),
-      reason: 'No recent contact found in saved sources.',
-      evidence: 'A saved contact method is available. Newer contact may not be in the saved history.' });
-  } };
+  const fallback = {
+    // UTC-only recency can suppress a suggestion without establishing a local calendar gap.
+    recentUtcContact(member: ReachOutMember) {
+      if (!utcToday) return false;
+      const direct = latestReachOut(member, today, utcToday, viewedAt);
+      return !!direct?.utcFallback && Date.parse(utcToday) - Date.parse(direct.day) < 30 * 86400000;
+    },
+    add(candidate: ReachOutCandidate, members: ReachOutMember[], household?: ReachOutRow['household']) {
+      if (!(members.some(member => member.methods.length) || household?.methods.length) || members.some(member => {
+        const recent = reachOutRecency(member, today, viewedAt);
+        return recent && recent.gap < 30 || fallback.recentUtcContact(member);
+      })) return;
+      let rank = 2166136261;
+      for (const ch of `${candidate.id}:${week}`) rank = Math.imul(rank ^ ch.charCodeAt(0), 16777619);
+      rank = Math.imul(rank ^ (rank >>> 16), 2246822507);
+      directory.push({ id: candidate.id, members, household, rank: rank >>> 0, category: 'directory',
+        label: candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & '),
+        reason: 'No recent contact found in saved sources.',
+        evidence: 'A saved contact method is available. Newer contact may not be in the saved history.' });
+    }
+  };
   const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
     if (data.storeBacked) return [candidate];
@@ -404,20 +407,19 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (data.storeBacked) {
       const review = new Map<string, string>();
       const eligible = members.flatMap(member => {
-        if (recentUtcContact(member)) return [];
         const recent = reachOutRecency(member, today, viewedAt);
         const gap = recent?.gap ?? null;
         const cadence = member.cadence;
         const usual = !!cadence && cadence.medianGap <= 30 && gap !== null && gap >= Math.max(14, cadence.medianGap * 2);
-        const state = usual ? 'Usual-contact review' :
+        const state = fallback.recentUtcContact(member) ? 'Not suggested' : usual ? 'Usual-contact review' :
           (gap !== null ? gap >= 30 : member.tags.length > 0) ? 'Reconnect idea' : 'Not suggested';
-        if (state === 'Not suggested') return [];
         review.set(member.id, state);
+        if (state === 'Not suggested') return [];
         return [{ member, latest: recent?.latest, usual, last: recent?.sortAt ?? Infinity }];
       }).sort((a, b) => Number(b.usual) - Number(a.usual) || a.last - b.last || a.member.id.localeCompare(b.member.id));
       const best = eligible[0];
       const household = candidate.household;
-      const eligibleMembers = best ? members.filter(member => review.has(member.id)) : members;
+      const eligibleMembers = best ? members.filter(member => review.get(member.id) !== 'Not suggested') : members;
       const narrowed = household && household.membership.length !== eligibleMembers.length;
       const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
       if (!best) { fallback.add(candidate, members, scopedHousehold); continue; }
@@ -434,7 +436,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
         category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
       continue;
     }
-    if (members.some(recentUtcContact)) continue;
+    if (members.some(fallback.recentUtcContact)) continue;
     const recent = members.flatMap(member => {
       const activity = reachOutRecency(member, today, viewedAt);
       return activity ? [{ ...activity, name: member.name }] : [];
