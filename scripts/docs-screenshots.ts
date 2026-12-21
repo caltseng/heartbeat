@@ -1597,6 +1597,12 @@ export async function main() {
           $('#app-mobile-details').open) {
           throw new Error('Group fan must remain available before opening details');
         }`);
+      const checkCounts = `
+        const counts = [...document.querySelectorAll('#connections-map .gn-record-secondary')].filter(el => el.checkVisibility());
+        if (!counts.length || counts.some(el => el.scrollWidth > el.clientWidth)) {
+          throw new Error('Expected visible, unclipped member counts');
+        }
+      `;
       const denseChart = (zoom: 'fit' | 'out' | 'in') => interact(`
         const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
         if ($('.gn-controls').getBoundingClientRect().bottom > map.getBoundingClientRect().top) {
@@ -1606,7 +1612,7 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') return;
+        if (${json(zoom)} === 'fit') { ${checkCounts} return; }
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
@@ -1618,14 +1624,16 @@ export async function main() {
         await nextFrame();
         const after = shape.getBoundingClientRect().width;
         if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
+        ${checkCounts}
       `);
       const longGroupName = interact(`
         const block = [...document.querySelectorAll('#connections-map [data-network-label-node]')]
           .find(el => el.checkVisibility() && el.firstElementChild.textContent === ${json(DENSE_GROUP_NAME)});
-        if (!block || !/members?$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
+        if (!block || !/^\\d+$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
           block.scrollWidth > block.clientWidth) {
           throw new Error('Expected the group name and count inside one caption');
         }
+        ${checkCounts}
         block.scrollIntoView({ block: 'nearest' });
       `);
       const countPill = interact(`
