@@ -554,7 +554,11 @@ function tagPolishShots(page: string): Shot[] {
       if (previous.disabled || $('quick-done').textContent !== 'Next' || document.activeElement !== $('quick-name')) {
         throw new Error('Quick tag did not reopen the skipped card.');
       }
-    `, '#quick-previous'],
+      const target = previous.getBoundingClientRect();
+      if (innerWidth < 900 && Math.min(target.width, target.height) < 44) {
+        throw new Error('The Previous touch target is too small.');
+      }
+    `, '#quick-card'],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
