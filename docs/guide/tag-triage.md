@@ -31,7 +31,9 @@ Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
 
 Select the group chat count for chat names. **?** opens shortcuts.
 Review household offers and Christian defaults before **Done**.
-Only **Done** (Space or Enter) or **Skip (S)** advances.
+Use **Previous** (Left arrow or swipe right) to revisit people you finished or skipped.
+Choose **Next** to go forward without saving again, or **Done** to finalize new choices.
+Space or Enter activates **Done** or **Next** from the person's heading. **Skip (S)** moves on without finishing.
 **Undo (Z)** works on the card and recap. Choose **Keep going** to resume.
 
 ![Choosing a tag in Quick tag](../assets/gifs/quick-tag.gif)

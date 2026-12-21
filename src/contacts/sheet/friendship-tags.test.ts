@@ -1027,6 +1027,76 @@ void (async()=>{
 })();`);
 });
 
+test('Quick tag revisits Done and Skipped cards without losing the round position or saving twice', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-previous-synthetic-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '', '', '']), []));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside', 'Neighbors'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const win=frame.contentWindow,doc=win.document,$=id=>doc.getElementById(id),storage=win.localStorage;
+ const match=win.matchMedia.bind(win);
+ win.matchMedia=query=>query==='(prefers-reduced-motion: reduce)'?{matches:true}:match(query);
+ const previous=$('quick-previous'),primary=$('quick-done'),heading=$('quick-name');
+ const key=(key,target=heading)=>target.dispatchEvent(new win.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true}));
+ const choice=name=>$('quick-chips').querySelector('[data-quick-tag="'+name+'"]');
+ const pressed=element=>element.getAttribute('aria-pressed')==='true';
+ const scoped=id=>JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+ const review=id=>storage.getItem('heartbeat.friendshipTagReview.v1:'+scoped(id));
+ const skip=id=>storage.getItem('heartbeat.friendshipTagSkip.v1:'+scoped(id));
+ const bridge=win.heartbeatTriageSyncBridge;
+ const a='contact-a',b='contact-b',aName=heading.textContent;
+ const firstDisabled=previous.disabled&&previous.title==='Previous'&&previous.getAttribute('aria-label')==='Previous';
+ choice('westside').click();$('quick-faith').click();const faith=pressed($('quick-faith'));primary.click();
+ const sent=bridge.pending(10),aReview=review(a),bName=heading.textContent;
+ const keys={[a]:sent.keys[a]};
+ bridge.begin(keys);bridge.settle([{contactId:a,state:'saved'}],keys);
+ choice('neighbors').click();$('quick-skip').click();
+ const cName=heading.textContent,progress=$('quick-progress').textContent;
+ const swipe=(endX,endY)=>{
+   for(const [type,x,y] of [['pointerdown',15,100],['pointerup',endX,endY]])
+     heading.dispatchEvent(new win.PointerEvent(type,{pointerType:'touch',pointerId:1,isPrimary:true,clientX:x,clientY:y,bubbles:true}));
+ };
+ swipe(100,200);
+ const ignoresVertical=heading.textContent===cName;
+ swipe(100,106);
+ const restoresSkipped=heading.textContent===bName&&pressed(choice('neighbors'))&&skip(b)==='1'&&primary.textContent==='Next';
+ key('ArrowLeft',$('quick-filter'));
+ const leavesSearchAlone=heading.textContent===bName;
+ key('ArrowLeft');
+ const restoresDone=heading.textContent===aName&&pressed(choice('westside'))&&pressed($('quick-faith'))===faith&&
+   doc.activeElement===heading&&previous.disabled&&aReview?.startsWith('done:');
+ key('Enter');primary.click();
+ const unchanged=heading.textContent===cName&&$('quick-progress').textContent===progress&&
+   review(a)===aReview&&skip(b)==='1'&&bridge.pending(10)===null;
+ previous.click();
+ $('quick-faith').click();
+ const showsDone=primary.textContent==='Done';
+ primary.click();
+ const pending=bridge.pending(10);
+ const editedSkipped=heading.textContent===cName&&skip(b)===null&&pending?.body.changes.length===1&&
+   pending.body.changes[0].contactId===b&&pending.body.changes[0].after.join()==='Neighbors';
+ key('z');
+ const undoEditKeepsPosition=heading.textContent===bName&&skip(b)==='1'&&primary.textContent==='Done';
+ key('z');
+ const undoRestoresNext=primary.textContent==='Next';
+ previous.click();
+ choice('neighbors').click();primary.click();
+ const updated=bridge.pending(10);
+ const editedDone=heading.textContent===bName&&updated?.body.changes.length===1&&
+   updated.body.changes[0].contactId===a&&updated.body.changes[0].before.join()==='Westside'&&
+   updated.body.changes[0].after.join()==='Westside,Neighbors';
+ primary.click();$('quick-stop').click();previous.click();
+ const fromRecap=heading.textContent===cName&&primary.textContent==='Next';
+ primary.click();
+ finishBrowserCheck({firstDisabled,ignoresVertical,restoresSkipped,leavesSearchAlone,restoresDone,unchanged,showsDone,
+   editedSkipped,undoEditKeepsPosition,undoRestoresNext,editedDone,fromRecap,returnsToRecap:!$('quick-recap').hidden});
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};document.body.append(frame);`);
+});
+
 test('Quick tag waits for review of Christian defaults when picking or repeating tags', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

@@ -229,7 +229,10 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
 - **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
   Undo restores the card, not Sheet cells.
-- Quick tag advances only on **Done** or **Skip**. **Repeat last (R)** adds the previous
+- Quick tag advances the round only on **Done** or **Skip**. **Previous** (Left arrow or
+  swipe right) opens earlier cards with their current saved choices, including Done and Skipped.
+  **Next** returns forward without saving again; **Done** finalizes edits to an earlier card.
+  **Repeat last (R)** adds the previous
   completed person's tags without advancing. Christian defaults require review before Done.
   Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.

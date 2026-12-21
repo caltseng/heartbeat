@@ -169,6 +169,11 @@ localStorage.getItem(keyOf(SKIP,id))!==null;
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
+function setSkipped(id,on){
+if(!persistSkip(id,on))return false;
+if(on){if(!state.skipped.includes(id))state.skipped.push(id);}
+else state.skipped=state.skipped.filter(x=>x!==id);
+return true;}
 const reviewOf=id=>reviews.get(id)?.value??null,reviewRevision=id=>reviews.get(id)?.revision??null,done=id=>reviewOf(id)==='done';
 const awaitingDone=id=>reviewOf(id)==='pending'||reviewOf(id)==='business';
 const needsDone=id=>awaitingDone(id)||inline&&reviewOf(id)==='reopened';
@@ -1054,7 +1059,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[]){
+function saveDone(id,add=[],{unskip=false}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1078,8 +1083,12 @@ suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }
 const restoreBusiness=business?businessChoice(id).change(true):null;
 if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');return null;}
+if(unskip&&!setSkipped(id,false)){
+if(restoreBusiness&&!restoreBusiness())status('Could not restore the business choice. Reload triage before retrying.');
+return null;}
 if(!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
+if(unskip&&!setSkipped(id,true))status('Could not restore the skipped contact. Reload triage before retrying.');
 if(suggestionEdit){
 const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
@@ -1087,7 +1096,7 @@ else status(failure+' The suggested tags could not be undone. Check the draft be
 }
 return null;}
 if(suggestionEdit)undo.pop();
-const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit};
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit,unskip};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}
@@ -1146,14 +1155,14 @@ if(state.skipped.includes(id)){status('This contact is already skipped.');return
 try{if(storedSkip(id)){
 state.skipped.push(id);status('This contact is already skipped.');return false;}}
 catch{status('Could not check whether this contact was already skipped.');return false;}
-if(!persistSkip(id,true))return false;
-state.skipped.push(id);undo.push({kind:'skip',id});return true;}
+if(!setSkipped(id,true))return false;
+undo.push({kind:'skip',id});return true;}
 $('tag-skip')?.addEventListener('click',()=>skipContact(current));
 const undoIncludes=(u,id)=>u.kind==='business'?u.changes.some(c=>c.id===id):
 u.kind==='batch'?u.actions.some(a=>a.id===id):u.id===id;
 function restoreSkip(u){
-if(!persistSkip(u.id,false))return false;
-state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');return true;}
+if(!setSkipped(u.id,false))return false;
+status('Skip undone.');return true;}
 function forgetDraftUndo(id,includeDone=false){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
@@ -1168,9 +1177,13 @@ status('This contact’s review changed and was not undone.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 if(u.draftEdit&&(!canEdit(u.id)||!draftRestorePath(u.draftEdit,syncState(u.id))))return false;
 if(!resumed){
-if(!persistReview(u.id,u.reviewBefore))return false;
+if(u.unskip&&!setSkipped(u.id,true))return false;
+if(!persistReview(u.id,u.reviewBefore)){
+if(u.unskip&&!setSkipped(u.id,false))status('Could not restore the skipped contact. Reload triage before retrying.');
+return false;}
 if(u.restoreBusiness&&!u.restoreBusiness()){
-persistReview(u.id,'done');status('Business could not be undone. Reload triage to check this contact.');return false;}
+persistReview(u.id,'done');if(u.unskip)setSkipped(u.id,false);
+status('Business could not be undone. Reload triage to check this contact.');return false;}
 if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 }
 if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;

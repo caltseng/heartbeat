@@ -545,6 +545,16 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-previous', `${complete}
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      $('quick-skip').click();
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      const previous = $('quick-previous');
+      previous.click();
+      if (previous.disabled || $('quick-done').textContent !== 'Next' || document.activeElement !== $('quick-name')) {
+        throw new Error('Quick tag did not reopen the skipped card.');
+      }
+    `, '#quick-previous'],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
