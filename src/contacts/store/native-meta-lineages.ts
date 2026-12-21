@@ -103,10 +103,13 @@ export interface NativeGroupDate {
 }
 
 export function nativeGroupDates(tx: StoreTransaction, window: ResolvedPeriod, {
-  builtAt, imports, people, limit
-}: { builtAt: string; imports: readonly ImportLineage[]; people: ReadonlySet<string>; limit: number }) {
+  builtAt, imports, people, limit, reachOut = false
+}: { builtAt: string; imports: readonly ImportLineage[]; people: ReadonlySet<string>; limit: number; reachOut?: boolean }) {
   const byId = new Map(imports.map(source => [source.id, source]));
   const dates = new Map<string, NativeGroupDate>(), scopes = new Set<string>();
+  const recent = new Map<string, { latest: NativeGroupDate; small?: NativeGroupDate }>();
+  const isNewer = (row: NativeGroupDate, previous?: NativeGroupDate) =>
+    !previous || row.at > previous.at || row.at === previous.at && row.size < previous.size;
   const evidence = tx.prepare<[string, string, string, string, string],
     Omit<NativeGroupDate, 'platform' | 'day' | 'snapshot'> & { importId: string; snapshotAt: string; peerScope: string; ownerScope: string }>(
       GROUP_PARTICIPATION_SQL).iterate(builtAt, builtAt, window.start, window.end, builtAt);
@@ -117,11 +120,21 @@ export function nativeGroupDates(tx: StoreTransaction, window: ResolvedPeriod, {
     scopes.add(source.scopeId);
     scopes.add(peerScope);
     scopes.add(ownerScope);
+    if (reachOut) {
+      const row = { personId, threadId, at, size, platform: source.platform,
+        day: localDate(at, window.timeZone), snapshot: localDate(snapshotAt, window.timeZone) };
+      const entry = recent.get(personId) ?? { latest: row };
+      if (isNewer(row, entry.latest)) entry.latest = row;
+      if (size <= 12 && isNewer(row, entry.small)) entry.small = row;
+      recent.set(personId, entry);
+      continue;
+    }
     if (!dates.has(key)) dates.set(key, { personId, threadId, at, size, platform: source.platform,
       day: localDate(at, window.timeZone), snapshot: localDate(snapshotAt, window.timeZone) });
     requireValue(dates.size <= limit, 'Dashboard group activity exceeds its row budget.', 'dashboard_budget_exhausted');
   }
-  return { dates: [...dates.values()], scopes };
+  return { dates: reachOut ? [...recent.values()].flatMap(({ latest, small }) =>
+    small && small !== latest ? [latest, small] : [latest]) : [...dates.values()], scopes };
 }
 
 export function persistNativeMetaLineages(location: StoreLocation, period: PeriodRequest) {

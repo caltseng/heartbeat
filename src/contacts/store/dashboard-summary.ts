@@ -120,7 +120,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const groupOptions = { builtAt, imports: evidence.imports, limit: MAX_ROWS,
       people: new Set(people.filter(person => !person.isAlias && person.isSelf !== 1).map(person => person.id)) };
     const group = nativeGroupDates(tx, window, groupOptions);
-    const reachGroup = nativeGroupDates(tx, reachWindow, groupOptions);
+    const reachGroup = nativeGroupDates(tx, reachWindow, { ...groupOptions, reachOut: true });
     const reachOutDirect = reachEvidence.lineage.lineages.filter(lineage => ids.has(lineage.personId))
       .map(lineage => ({
         ...summarizeDirect(reachEvidence, lineage),
