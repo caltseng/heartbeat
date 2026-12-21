@@ -30,6 +30,7 @@ function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, { comp
     '<span class="muted reach-out-caption">It has been a while</span><a href="reach-out.html" id="home-reach-all" hidden>See all</a>' : ''
 }<div class="reach-out-heading-actions"><button type="button" id="reach-out-undo" hidden>Undo</button></div></div>
 <ul id="reach-out-list" class="reach-out-list"></ul>
+${compact ? '' : '<button type="button" id="reach-out-show-more" aria-controls="reach-out-list" hidden>Show more</button>'}
 <p id="reach-out-empty" class="ui-empty" hidden>${compact ? icon('users') : ''}People you might want to contact will appear here.</p>
 <p id="reach-out-status" role="status" aria-live="polite"></p>
 <details class="reach-out-decisions"><summary id="reach-out-decisions-label">Snoozed &amp; reached out</summary><ul id="reach-out-decisions"></ul></details>
@@ -73,7 +74,7 @@ let state=Object.create(null),exclusions={},exclusionsReadable=true,signature=''
 const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const list=$('reach-out-list');
-const compact=panel?.classList.contains('home-reach'),seeAll=$('home-reach-all');
+const compact=panel?.classList.contains('home-reach'),seeAll=$('home-reach-all'),showMore=$('reach-out-show-more');
 const undoButton=$('reach-out-undo');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 let readError='';
@@ -220,7 +221,9 @@ const animation=el.animate(frames,{duration,easing:'ease-out'});
 if(clean)animation.finished.then(clean,clean);
 return animation;
 }
-let groups=[],gridMode,listAnimation,eligibleIds=new Set();
+const pageSize=18;
+const groups=[];
+let gridInitialized=false,listAnimation,eligibleIds=new Set(),expandedLimit=pageSize;
 const gridSlots=()=>groups.flatMap(group=>group.slots);
 const candidateRoot=id=>candidateRoots.get(id)??id;
 function firstAction(card){return card?.querySelector('a[href],button:not(:disabled),summary');}
@@ -420,13 +423,10 @@ const evidence=document.createElement('details');evidence.className='reach-out-e
 const datesToggle=text('summary','Contact dates');
 datesToggle.setAttribute('aria-label','Contact dates and why for '+row.label);
 evidence.append(datesToggle);
-let utcOnly=false;
 for(const [i,member] of row.members.entries()){
 const {latest,shared,group}=activity[i];
-utcOnly ||= !!latest?.utcFallback;
 evidence.append(correspondence(member,latest,shared,household,group));}
-const reason=row.category==='directory'?row.reason:[row.reason,
- row.evidence==='No saved contact date'&&utcOnly?'Local contact date unknown':row.evidence].filter(Boolean).join('; ');
+const reason=[row.reason,row.evidence].filter(Boolean).join('; ');
 const age=text('span',reason,'reach-out-age reach-out-shared-date');age.title=reason;title.append(age);
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
 const methods=text('div','','reach-out-methods');
@@ -513,23 +513,17 @@ group.heading.hidden=trailing||!group.slots.length;
 group.heading.classList.toggle('reach-out-empty-section',!live);
 }}
 }
-function updateGrid(queue,today,utcToday,now,expanded,{celebrate,restore}){
-const sections=expanded?[
- ['People you usually contact',queue.filter(row=>row.category==='regular')],
- ['Long-lost contacts',queue.filter(row=>row.longLost)],
- ['Other people to reach out to',queue.filter(row=>row.category!=='regular'&&!row.longLost)]
-]:[['',queue]];
-const limit=compact?3:expanded?Infinity:5;
-const initial=gridMode!==expanded;
-if(initial){
-listAnimation?.cancel();
-for(const slot of gridSlots())slot.fadeOut?.cancel();
-gridMode=expanded;list.replaceChildren();
-groups=sections.map(([label])=>{
+function addGroup(category,label){
 const heading=label&&text('li','','reach-out-section');
 if(heading){heading.setAttribute('role','presentation');heading.append(text('h3',label));heading.hidden=true;list.append(heading);}
-return {heading,slots:[]};
-});}
+const group={category,heading,slots:[]};groups.push(group);return group;
+}
+function updateGrid(queue,today,utcToday,now,expanded,{celebrate,restore,reveal}){
+const sections=expanded?[['regular','People you usually contact'],['reconnect','People to reconnect with']]:[[null,'']];
+const initial=!gridInitialized;
+gridInitialized=true;
+if(reveal&&expanded)expandedLimit+=pageSize;
+const limit=compact?3:expandedLimit;
 const all=new Map(queue.map(row=>[row.id,row])),used=new Set(),changes=[],empty=[];
 const slots=gridSlots(),reserved=new Map();
 function reserve(slot,id){
@@ -544,7 +538,7 @@ const tracked=slot.trackingRow;
 if(tracked&&!tracked.members.some(member=>untrackedPeople.has(member.id))){
 reserve(slot,tracked.id);slot.trackingRow=null;
 }}
-if(!reserved.size&&slots.length===limit&&slots.every(slot=>slot.row&&all.has(slot.row.id))){
+if(!expanded&&!reserved.size&&slots.length===limit&&slots.every(slot=>slot.row&&all.has(slot.row.id))){
 const visible=new Set(slots.map(slot=>slot.row.id)),top=queue.slice(0,limit),topIds=new Set(top.map(row=>row.id));
 const seats=slots.filter(slot=>!topIds.has(slot.row.id)).reverse();
 for(const row of top)if(!eligibleIds.has(row.id)&&!visible.has(row.id)&&seats.length)reserve(seats.shift(),row.id);
@@ -557,26 +551,29 @@ const key=row&&JSON.stringify([row.id,row.label,row.reason,row.evidence,row.cate
 const methods=row&&JSON.stringify([row.members.map(member=>member.methods),row.household?.methods]);
 if(slot.key!==key||slot.methods!==methods||!slot.node)changes.push({slot,row,group,activity,key,methods});
 }
-for(const [i,group] of groups.entries())for(const slot of group.slots){
+for(const group of groups)for(const slot of group.slots){
 if(reserved.has(slot))place(slot,reserved.get(slot),group);
 else if(slot.row&&all.has(slot.row.id)&&!used.has(slot.row.id))place(slot,all.get(slot.row.id),group);
-else empty.push({slot,group,rows:sections[i][1]});
+else empty.push({slot,group});
 }
 // Give a changed household and then the newly vacated slots first pick of eligible rows.
 for(const entry of empty)if(entry.slot.row){
 const match=queue.find(row=>!used.has(row.id)&&candidateRoot(row.id)===candidateRoot(entry.slot.row.id));
 if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 }
-for(const {slot,group,rows,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
-if(!filled)place(slot,rows.find(row=>!used.has(row.id)),group);
+for(const {slot,group,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
+if(!filled)place(slot,queue.find(row=>!used.has(row.id)&&(!group.category||row.category===group.category)),group);
 }
-for(const [i,group] of groups.entries()){
-// A split can create surplus suggestions. Don't insert above another populated section.
-if(!initial&&groups.slice(i+1).some(other=>other.slots.some(slot=>slot.row)))continue;
-for(const row of sections[i][1]){
-if(used.size>=limit)break;
-if(used.has(row.id))continue;
+// Append each batch at the end; neither a split household nor Show more inserts above existing cards.
+const more=queue.filter(row=>!used.has(row.id)).slice(0,Math.max(0,limit-slots.length));
+let firstAdded;
+for(const [category,label] of sections){
+const rows=category?more.filter(row=>row.category===category):more;
+if(!rows.length)continue;
+const tail=groups.at(-1),group=!reveal&&tail?.category===category?tail:addGroup(category,label);
+for(const row of rows){
 const slot={};group.slots.push(slot);place(slot,row,group);
+firstAdded??=slot;
 }}
 if(!changes.length)return [];
 const canAnimate=!initial&&!motion.matches&&typeof list.animate==='function';
@@ -617,7 +614,9 @@ Object.assign(slot,{node,row,key,methods});
 if(!initial)fadeCard(slot,oldRow?old:null,prior,slot===celebrate);
 }
 if(!initial||expanded)trimGrid();
-if(displaced)focusSlot(displaced);
+if(reveal&&firstAdded){
+focusSlot(firstAdded);firstAdded.node.scrollIntoView({block:'nearest'});
+}else if(displaced)focusSlot(displaced);
 if(canAnimate){
 const height=list.getBoundingClientRect().height;
 if(height<oldHeight)listAnimation=animate(list,[{height:oldHeight+'px'},{height:height+'px'}],180);
@@ -640,10 +639,12 @@ const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excl
 const changes=updateGrid(queue,today,utcToday,viewedAt.getTime(),expanded,options);
 if(seeAll){
 const moveFocus=!queue.length&&document.activeElement===seeAll;
-const label='See all'+(queue.length>3?' '+queue.length:'');
-if(seeAll.textContent!==label)seeAll.textContent=label;
 seeAll.hidden=!queue.length;
 if(moveFocus)$('reach-out-heading').focus({preventScroll:true});
+}
+if(showMore){
+showMore.hidden=!expanded||queue.length<=gridSlots().filter(slot=>slot.row).length;
+if(showMore.hidden&&document.activeElement===showMore)focusSlot(gridSlots().at(-1));
 }
 $('reach-out-empty').hidden=queue.length!==0||!reachReadable;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
@@ -682,6 +683,7 @@ list.addEventListener('keydown',event=>{
 const open=event.target.closest('.reach-out-menu[open]');
 if(event.key==='Escape'&&open){
 event.stopPropagation();open.open=false;open.querySelector('summary').focus();}});
+showMore?.addEventListener('click',()=>render({reveal:true}));
 if(window.ResizeObserver){
 let width=list.clientWidth;
 new ResizeObserver(()=>{
@@ -814,6 +816,7 @@ transition:background-color 120ms}
 .reach-out-item details,.reach-out-exiting details{min-width:0;margin:0}
 .reach-out-item details p{margin:6px 0}
 .reach-out-heading-actions button,.reach-out-people,.reach-out-controls>button,.reach-out-snooze button{white-space:nowrap}
+#reach-out-show-more{margin-block-start:var(--space-grid);color:var(--reach-accent);border-color:var(--accent-line);font-weight:600}
 .reach-out-people{display:inline-flex;align-items:center;text-decoration:none;color:var(--reach-accent)}
 .reach-out-controls{display:flex;align-items:center;gap:6px;border-top:1px solid #f1ebe1;padding-top:6px}
 [data-workspace-page="reach-out"] .reach-out-controls{padding-top:var(--space-1)}

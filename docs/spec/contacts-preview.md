@@ -294,13 +294,16 @@ without writing business status. Restoration verifies writes before retrying.
 ## Reach-out queue
 
 Home (three cards) starts with a due regular, then a long-lost tie when available.
-**See all** groups regulars, long-lost ties, and other suggestions; Connections
-otherwise shows five.
+**See all** opens the **Reach out** tab, which starts with up to 18 suggestions
+from the ranked mix of lapsed regulars and people to reconnect with.
+**Show more** adds the next batch below the current cards.
 
 Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
 days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
 groups, tags, and households outrank large-group-only ties, used as fallback.
-Other suggestions: ≥30 days, tags without dates, or saved methods (weekly rotation).
+Other suggestions: at least 30 days since saved contact. A tag or saved
+contact method alone does not qualify; people with no saved contact history
+remain in People.
 Skip self, hidden, business, excluded and paused people. Use eligible household
 members only; shared methods require everyone.
 
@@ -311,7 +314,7 @@ delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
 **More** selects members, excludes, marks businesses, and shows dates and details.
 Cross-fade replacements in place and focus their first action without scrolling.
 Collapse only trailing empty slots. Undo restores the original slot and focus.
-Reopening See all shows any split household suggestions deferred to avoid moving cards.
+Show more does not move or rebuild the existing cards.
 Announce changes and respect reduced motion.
 
 The helper autosaves choices with shared status; other private copies are read-only.

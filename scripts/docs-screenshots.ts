@@ -38,6 +38,12 @@ import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
 const RETRIEVED = '2026-12-01T18:00:00.000Z';
+export const fictionalReachOutClock = `{
+  const NativeDate = Date;
+  Date = class extends NativeDate {
+    constructor(...args) { super(...(args.length ? args : ['2026-12-31T18:00:00.000Z'])); }
+  };
+}`;
 const PERIOD = { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'friendship_tags'];
@@ -868,7 +874,7 @@ function quickTagStateShots(folder: string): Shot[] {
     fixture.tabs[0].values = [[...HEADERS, 'christian_status'], [...row.slice(0, -1), chosen ? json(chosenTags) : '', '']];
     const snapshot = projectPreviewSheet(Buffer.from(json({ ...fixture, dataClass: 'synthetic' })), 'synthetic', RETRIEVED);
     const [person] = snapshot.contacts;
-    const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+      const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
     graph.nodes.push({
       id: person.id, label: row[1], sheetContactKey: person.sourceKey, initials: 'DR', kind: 'group',
       ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['instagram'],
@@ -1321,7 +1327,13 @@ async function captureHelper(output: string) {
   if (!maya) throw new Error('Missing fictional photo owner');
   const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   const photo = { key: 'synthetic', file: 'portrait.png', bytes, digest: hash(bytes) };
-  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  const owner = { name: 'Example Owner', id: '100001' };
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts, timeZone: 'UTC',
+    muse: [{ source: 'instagram', retrievedAt: RETRIEVED, selfIds: [owner.id],
+      records: PEOPLE.filter(([, , , , household]) => !household).slice(0, 4).map(([, , email], i) => ({
+        chatType: 'one_to_one', reportedChatId: String(300000 + i), reportedLatestSentAt: '2022-10-13T18:00:00Z',
+        participants: [owner, { name: email, id: String(200000 + i) }]
+      })) }] });
   graph.linkedPhotos.push(photo);
   graph.contactPhotos = new Map([[maya.sourceKey, photo.file]]);
   graph.contactPortraitKeys = new Map([[maya.sourceKey, 'synthetic-portrait-account']]);
@@ -1857,6 +1869,30 @@ function syntheticSharedContact(month = '11') {
     observations: null, suggestions: [], timeZone: 'UTC' });
 }
 
+function syntheticCuratedReachOut() {
+  const workbookId = 'example-curated-reach-out';
+  const people = ['Brook', 'Hill'].flatMap(last => PEOPLE.slice(0, 12).map(([id, name]) => ({
+    id: `${id}-${last}`, name: `${name.split(' ')[0]} ${last}`, isSelf: 0, householdId: null, interval: null
+  })));
+  return renderStoreDashboard('synthetic', {
+    workbookId, builtAt: RETRIEVED, sourceDigest: workbookId, peopleTab: 'Contacts',
+    window: resolvePeriod({ ...PERIOD, asOf: PERIOD.end, timeZone: 'UTC', preset: 'custom' }),
+    people, households: [], tags: [], direct: [], sources: [], catalogue: [], history: null,
+    methods: people.map(({ id }) => ({ id, personId: id, householdId: null, kind: 'email',
+      raw: `${id}@example.invalid`, normalized: `${id}@example.invalid`, label: 'Home' })),
+    reachOutDirect: people.map(({ id }, index) => {
+      const contactDays = index < 12 ? ['2026-09-05', '2026-09-12', '2026-09-19', '2026-09-26'] : ['2022-05-10'];
+      const day = contactDays.at(-1);
+      return { personId: id, platform: 'messenger', accountId: 'example-account', importId: 'example-history',
+        days: contactDays.length, contactDays, lastDay: day, latestDay: day, medianGap: index < 12 ? 7 : null,
+        latestObservedAt: RETRIEVED, observedAt: RETRIEVED, coverage: 'partial' };
+    }),
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [],
+      heads: [], legacyHeads: [], priorTargets: 0, orphans: 0,
+      chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: false } } }
+  });
+}
+
 export async function main() {
   const args = process.argv.slice(2);
   const workspacePolish = args[0] === '--workspace-polish';
@@ -1915,6 +1951,9 @@ export async function main() {
       fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
       fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
       fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').reachOut);
+      const curated = syntheticCuratedReachOut();
+      fs.writeFileSync(preview('curated-reach-out.html'), curated['reach-out.html']);
+      fs.writeFileSync(preview('curated-reach-out-home.html'), curated['dashboard.html']);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -2173,6 +2212,20 @@ export async function main() {
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
+          { ...shot('curated-reach-out-home', 'curated-reach-out-home', `
+            if (document.querySelectorAll('.reach-out-item').length !== 3 || document.getElementById('home-reach-all').hidden)
+              throw new Error('Expected three Reach out cards and a See all link');
+          `), init: fictionalReachOutClock },
+          ...[false, true].map(bottom => ({
+            ...shot('curated-reach-out', bottom ? 'curated-reach-out-more' : 'curated-reach-out', interact(`
+              const control = $('#reach-out-show-more');
+              const cards = document.querySelectorAll('.reach-out-item');
+              if (cards.length !== 18 || !control?.checkVisibility() || document.documentElement.scrollWidth > innerWidth)
+                throw new Error('Expected 18 suggestions and a visible Show more control with no overflow');
+              ${bottom ? "control.scrollIntoView({ block: 'center', behavior: 'instant' });" : ''}
+            `)),
+            init: fictionalReachOutClock
+          })),
           ...(workspacePolish ? [
             shot('dashboard', 'home'),
             shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
