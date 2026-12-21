@@ -888,6 +888,29 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
   cleanFolder(work, failures);
 }
 
+const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+
+function renderReviewFixture(html: string, data: LinkPeopleData): string {
+  const count = pendingLinkSuggestions(data).suggested;
+  return html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
+    .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`);
+}
+
+export function fictionalReviewVariant(html: string, kind: 'unlinked' | 'linked' | 'rejected') {
+  const data: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
+  const newChoice = data.rows.flatMap(row => row.inferredTarget === undefined ? row.choices
+    .filter(choice => !choice.blocked && !data.rejections.some(rejection =>
+      rejection.person === row.key && rejection.contact === data.contacts[choice.contact].key))
+    .map(choice => ({ row, choice })) : [])[0];
+  if (!newChoice) throw new Error('Missing fictional unlinked review choice');
+  const { row, choice } = newChoice;
+  const rejections = kind === 'rejected' ?
+    [...data.rejections, { person: row.key, contact: data.contacts[choice.contact].key }] : data.rejections;
+  const item: LinkPeopleData['rows'][number] = kind === 'linked' ?
+    { ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] } : { ...row, choices: [choice] };
+  return { html: renderReviewFixture(html, { ...data, rows: [item], rejections }), rowId: row.id };
+}
+
 function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const save = (name: string, html: string) => {
     const file = preview(`${name}.html`);
@@ -915,13 +938,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
-  const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
-  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
-    const data = change(JSON.parse(html.match(reviewData)[2]));
-    const count = pendingLinkSuggestions(data).suggested;
-    return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
-      .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
-  };
+  const baseline: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
+  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) =>
+    save(name, renderReviewFixture(html, change(baseline)));
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
   const reviewUnmatched = reviewWith('polish-review-unmatched', data => {
     const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKeys?.length);
@@ -961,6 +980,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         bulkTarget: null }] };
     return namesakes;
   });
+  const reviewVariant = (kind: 'unlinked' | 'linked' | 'rejected') => {
+    const fixture = fictionalReviewVariant(html, kind);
+    return { page: save(`polish-review-${kind}`, fixture.html), rowId: fixture.rowId };
+  };
+  const unlinked = reviewVariant('unlinked'), linked = reviewVariant('linked'), rejected = reviewVariant('rejected');
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -992,6 +1016,26 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
+    { page: unlinked.page, name: 'review-links-unlinked', script: `
+      if(!document.querySelector('#link-rows [data-confirm]')||!document.querySelector('.link-question')?.textContent.startsWith('Who is '))
+        throw Error('Missing unlinked review question or action');` },
+    { page: linked.page, name: 'review-links-linked', script: `
+      const panel=document.getElementById('link-linked'),item=document.getElementById(${json(linked.rowId)});
+      if(panel.hidden||panel.open||!panel.contains(item)||document.querySelector('#link-rows .link-question')||
+        item.querySelector('.link-status-chip')?.textContent!=='Linked'||!item.querySelector('.link-unlink'))
+        throw Error('Expected a collapsed Linked section with status and Unlink, outside the question queue');
+      panel.open=true;` },
+    { page: linked.page, name: 'review-links-unlink-pending', script: `
+      document.getElementById('link-linked').open=true;
+      const item=()=>document.getElementById(${json(linked.rowId)});
+      item().querySelector('.link-unlink').click();
+      if(item().querySelector('.link-unlink').textContent!=='Undo unlink'||item().querySelector('.link-result').hidden)
+        throw Error('Expected pending unlink with an Undo unlink action');` },
+    { page: rejected.page, name: 'review-links-rejected', script: `
+      const card=document.getElementById(${json(rejected.rowId)});
+      if(!card?.querySelector('.link-question')?.textContent.startsWith('No Sheet match suggested for ')||
+        card.querySelector('[data-confirm]'))
+        throw Error('Rejected contact is still offered as a match');` },
     { page: recovery, name: 'save-recovery-legacy-copy',
       init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
         JSON.stringify({base:[],tags:['Climbing gym']}));`,

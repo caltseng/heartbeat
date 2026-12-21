@@ -30,7 +30,7 @@ import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts'
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { chartTag, indexDirectContacts } from './reach-out.ts';
-import { linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+import { linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -2911,9 +2911,11 @@ test('confirming a Sheet nickname joins every source without turning group activ
   const reopened = review(reviewed, base, links), row = reopened.rows.find(row => row.label === full);
   assert.equal(row.confirmedMatch, 'review');
   assert.ok(row.choices.some(choice => !choice.blocked), 'the confirmed link still has a separation choice');
+  assert.equal(linkPeopleQueueRows(reopened.rows).some(candidate => candidate.id === row.id), false,
+    'confirmed links are not in the question queue');
   assert.equal(pendingLinkSuggestions(reopened).suggested, 0, 'a confirmed link can be separated but is not pending');
   const renderReview = (graph: ConnectionModel, data: typeof reopened) => renderWorkspace({
-    snapshot, graph, observations: null, suggestions: [], linkPeopleIds: data.rows.map(row => row.id),
+    snapshot, graph, observations: null, suggestions: [], linkPeopleIds: linkPeopleQueueRows(data.rows).map(row => row.id),
     linkPeopleCount: pendingLinkSuggestions(data).suggested,
   });
   const pendingPages = renderReview(before, draft);
@@ -2922,7 +2924,8 @@ test('confirming a Sheet nickname joins every source without turning group activ
     assert.match(pendingPages[page], /2 links need a look/);
     assert.doesNotMatch(confirmedPages[page], /links need a look/);
   }
-  assert.match(confirmedPages.connections, /id="link-person"/, 'the confirmed match remains reachable for separation');
+  assert.match(pendingPages.connections, /id="link-person"/, 'unlinked people remain reachable for review');
+  assert.doesNotMatch(confirmedPages.connections, /id="link-person"/, 'confirmed links are not offered as unlinked candidates');
   const rejected = writeLinks('separated', linkPeopleFile(reopened, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
   assert.deepEqual(rejected.people, []);
   const apart = build(rule, rejected);
@@ -2932,6 +2935,8 @@ test('confirming a Sheet nickname joins every source without turning group activ
   assert.deepEqual(build(base, rejected).nodes, apart.nodes, 'the saved rejection also prevents the nickname rule from rejoining the sources');
   const ruleReview = review(ruled, rule), ruleRow = ruleReview.rows.find(row => row.label === full);
   assert.equal(ruleRow.confirmedMatch, 'rule');
+  assert.equal(linkPeopleQueueRows(ruleReview.rows).some(candidate => candidate.id === ruleRow.id), false,
+    'name-rule links are not in the question queue');
   const rejectedRule = writeLinks('rejected-rule', linkPeopleFile(ruleReview,
     [{ person: ruleRow.key, contact: sourceKey, kind: 'rejected' }], now));
   assert.deepEqual(build(rule, rejectedRule).nodes, apart.nodes, 'a rule can be rejected without a prior manual link');

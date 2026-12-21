@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { BUSINESS_CONFLICT_MESSAGE } from '../src/contacts/sheet/triage-sync.ts';
-import { openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
+import { fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
 import { findBrowser } from './fixtures.ts';
 
 const checkCopy = String.raw`(() => {
@@ -48,7 +49,10 @@ test('workspace copy stays plain across pages and after editing actions', async 
   if (!findBrowser() && !process.env.CI) { t.skip('No Chromium browser found.'); return; }
   await withFictionalPreview(preview => withBrowser(async browser => {
     const failures: string[] = [];
-    for (const [name, file] of Object.entries(workspacePages)) {
+    const linkedFile = 'copy-test-linked.html';
+    const linked = fictionalReviewVariant(fs.readFileSync(preview(workspacePages['review-links']), 'utf8'), 'linked');
+    fs.writeFileSync(preview(linkedFile), linked.html);
+    for (const [name, file] of Object.entries({ ...workspacePages, linked: linkedFile })) {
       const { sessionId, targetId } = await openPage(browser, pathToFileURL(preview(file)).href, 1440, 900,
         { offline: true, init: name === 'tag' ? fictionalSheetConflict : undefined });
       const evaluate = async (expression: string) => {
@@ -153,6 +157,19 @@ test('workspace copy stays plain across pages and after editing actions', async 
           return !!button && !download.disabled && !!cue?.checkVisibility();
         })()`), true, 'Missing fictional reviewed link or its visible download warning');
         await check('reviewed');
+      } else if (name === 'linked') {
+        assert.equal(await evaluate(`(() => {
+          const panel = document.getElementById('link-linked');
+          panel.open = true;
+          const item = () => document.getElementById(${JSON.stringify(linked.rowId)});
+          const action = () => item().querySelector('.link-unlink');
+          action().click();
+          return !panel.hidden && action().textContent === 'Undo unlink' &&
+            !item().querySelector('.link-result').hidden;
+        })()`), true, 'Missing pending unlink or its undo action');
+        await check('unlink pending');
+        await evaluate(`document.getElementById(${JSON.stringify(linked.rowId)}).querySelector('.link-unlink').click()`);
+        await check('unlink undone');
       }
       await browser.send('Target.closeTarget', { targetId });
     }
