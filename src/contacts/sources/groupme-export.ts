@@ -371,20 +371,30 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
     avatars(forPortraitFill = false): Map<string, string[]> {
       const avatars = new Map<string, Set<string>>();
       const groupImages = new Set([...folders.values()].flatMap(saved => saved.groupImages ?? []));
+      const ownerByUrl = new Map<string, string | null>();
       // Prefer the direct-peer reference to group-specific avatars, then use stable folder order.
       for (const [, saved] of [...folders].sort(([a], [b]) =>
         Number(b.includes('_')) - Number(a.includes('_')) || a.localeCompare(b))) {
         if (muted(saved)) continue;
         for (const { id, urls } of saved.avatars ?? []) {
-          if (id === self || urls.length === 0) continue;
+          if (!forPortraitFill && id === self) continue;
           const known = avatars.get(id) ?? new Set<string>();
           for (const url of urls) {
-            if (!forPortraitFill || (!groupImages.has(url) && groupMePortraitUrl(url))) known.add(url);
+            if (forPortraitFill) {
+              if (groupImages.has(url) || !groupMePortraitUrl(url)) continue;
+              const owner = ownerByUrl.get(url);
+              ownerByUrl.set(url, owner === undefined || owner === id ? id : null);
+            }
+            if (id !== self) known.add(url);
           }
           if (known.size) avatars.set(id, known);
         }
       }
-      return new Map([...avatars].map(([id, urls]) => [id, [...urls]]));
+      // Resolve claims before owner and non-participant IDs are omitted from the projection.
+      return new Map([...avatars].flatMap(([id, urls]): [string, string[]][] => {
+        const eligible = [...urls].filter(url => !forPortraitFill || ownerByUrl.get(url) === id);
+        return eligible.length ? [[id, eligible]] : [];
+      }));
     },
     projectedCount: () => [...folders.values()].filter(saved => !muted(saved)).length,
     excluded: () => excluded,
