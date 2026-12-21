@@ -330,9 +330,11 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, co
     const { name: label, reason, text, chat } = row.autoJoin;
     return { person: row.key, contact: contact.key, label, contactName: contact.name ?? '', reason, text, ...(chat ? { chat } : {}) };
   });
-  const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason }) => {
+  const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason, obvious }) => {
     const [first, second] = [names.get(a) ?? '', names.get(b) ?? ''];
-    return { names: [first, second] as [string, string], reason, text: nameMatchReasonText(reason, first, second) };
+    const text = reason === 'same-phone' ? 'Same phone number' : reason === 'same-email' ? 'Same email address' :
+      nameMatchReasonText(reason, first, second);
+    return { names: [first, second] as [string, string], reason, obvious, text };
   });
   const byReason = { ...graph.nameMatches?.byReason };
   for (const row of data?.rows ?? []) if (row.rejectionOnly && row.autoJoin)

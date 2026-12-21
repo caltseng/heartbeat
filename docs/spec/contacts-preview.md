@@ -258,6 +258,11 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
 join unique full names or [obvious variants](../../AGENTS.md#owner-rules) unless
 blocked; **Joined automatically** offers **Not the same**.
+Every build compares label-free names and Sheet Name details across the saved
+sources. Activity and generated chat labels use the Sheet name for joined
+people; explicit chat titles and original review evidence stay unchanged.
+**Review links** lists potentially duplicate Sheet rows under **Merge rows**.
+**Sources** reports remaining shared identities that have no separation decision.
 `contacts:people-links` suggests same-name slots without IDs and shared contact addresses:
 
 ```powershell

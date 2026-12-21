@@ -5,7 +5,7 @@ import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 
 const REASON_LABELS: Record<NameMatchReason, string> = {
   'same-name': 'Same name', 'middle-name': 'Extra middle name or initial', nickname: 'Nickname',
-  'first-name-prefix': 'Short first name', 'other-surname': 'Previous or middle surname'
+  'first-name-prefix': 'Short first name', 'other-surname': 'Previous or middle surname', 'sheet-alias': 'Saved alias'
 };
 
 // Sources page section: counts by reason, each automatic join with a one-click Not the same, and Sheet-internal duplicates.
@@ -17,20 +17,25 @@ function autoJoinSection(summary: AutoJoinSummary | undefined) {
   const items = summary.items.map((item, index) => `<li><div><span>${escape(item.label)} → ${escape(item.contactName)}</span>
 <small class="muted">${escape(item.text)}</small></div>${summary.draftScope ? `<button class="ui-button" type="button" data-auto-reject="${index}"
 aria-label="Not the same: ${escape(item.label)} and ${escape(item.contactName)}${item.chat ? ` in ${escape(item.chat)}` : ''}">Not the same</button>` : ''}</li>`).join('');
-  const duplicates = summary.duplicates.map(item => `<li><div><span>${escape(item.names[0])} and ${escape(item.names[1])}</span>
-<small class="muted">${escape(item.text)}</small></div></li>`).join('');
   const body = `<section class="panel auto-joins" id="joined-automatically"><h2>Joined automatically</h2>
 <p>When a name obviously matches exactly one Sheet contact and nothing conflicts, Connections joins them. The Sheet is never changed.
 Use Not the same to separate a pair; it applies after you export and rebuild. Unclear matches stay in <a href="${LINK_PEOPLE_FILE}">Review links</a>.</p>
 ${counts ? `<ul class="auto-join-counts">${counts}</ul>` : ''}
 ${items ? `<ul class="auto-join-list">${items}</ul>` : ''}
 <p id="auto-join-status" class="muted" role="status"></p>
-${duplicates ? `<h3>Possible duplicates in your Sheet</h3><p>These Sheet rows look like the same person. Merge them in the Sheet if they are.</p>
-<ul class="auto-join-list">${duplicates}</ul>` : ''}</section>`;
+${summary.duplicates.length ? `<p><a href="${LINK_PEOPLE_FILE}#merge-rows">Review ${summary.duplicates.length} possible duplicates in your Sheet</a>.</p>` : ''}</section>`;
   const data = summary.draftScope && summary.items.length ? `<script id="auto-join-data" type="application/json">${jsonForHtml({
     draftScope: summary.draftScope, items: summary.items.map(({ person, contact, label, chat }) =>
       ({ person, contact, label: chat ? `${label} in ${chat}` : label })) })}</script>` : '';
   return { body, data, scripts: data ? [AUTO_JOIN_SCRIPT] : [] };
+}
+
+function mergeRowsSection(duplicates: AutoJoinSummary['duplicates'] = []) {
+  if (!duplicates.length) return '';
+  return `<section class="panel" id="merge-rows"><h2>Merge rows</h2>
+<p>Compare these Sheet rows. Merge them in the Sheet only if they describe the same person.</p>
+<ul class="auto-join-list">${duplicates.map(item => `<li><div><span>${escape(item.names[0])} and ${escape(item.names[1])}</span>
+<small class="muted">${item.obvious ? 'Likely duplicate: ' : 'Needs review: '}${escape(item.text)}</small></div></li>`).join('')}</ul></section>`;
 }
 
 const AUTO_JOIN_STYLE = `.auto-join-list,.auto-join-counts{list-style:none;padding:0;margin:var(--space-2) 0}
@@ -55,4 +60,4 @@ for(const button of document.querySelectorAll('[data-auto-reject]'))button.oncli
 };
 })();`;
 
-export { AUTO_JOIN_SCRIPT, AUTO_JOIN_STYLE, autoJoinSection };
+export { AUTO_JOIN_SCRIPT, AUTO_JOIN_STYLE, autoJoinSection, mergeRowsSection };

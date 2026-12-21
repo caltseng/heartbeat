@@ -155,7 +155,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   // Navigation and panel actions address rendered chart nodes, which may differ in a legacy directory.
   const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
   const nameMatchedContacts = new Map(graph.nodes.flatMap(node =>
-    (node.nameMatchedChats ?? []).map(chatId =>
+    (node.nameMatchedChats ?? []).filter(chatId => !node.exactNameMatchedChats?.includes(chatId)).map(chatId =>
       [chatId, node.sheetContactKey ?? (chartChats.get(chatId)?.platform === 'whatsapp' ?
         graph.whatsappContactKeysByNode?.get(node.id) : undefined)] as const)));
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;

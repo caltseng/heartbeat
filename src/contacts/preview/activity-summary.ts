@@ -55,7 +55,7 @@ export function activityRows({ graph, contacts, zone, observations, buildAt, wha
     const row = { id, contactKey: contact?.sourceKey, businessTag: contact ? chartTag('', contact.sourceKey) :
       person ? nodeBusinessTag(person) : undefined, name: contact?.displayName ?? person?.label ?? chat.label,
       ...(contact && (person.sheetContactKey ?? (whatsapp ? whatsappGraph.whatsappContactKeysByNode?.get(person.id) : undefined)) === contact.sourceKey &&
-        person.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+        person.nameMatchedChats?.includes(chat.id) && !person.exactNameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
       day, at, platform: chat.platform, direct: !!person, ...(chat.kind === 'group' && { group: true }) };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);

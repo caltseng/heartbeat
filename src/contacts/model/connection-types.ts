@@ -82,6 +82,8 @@ interface GraphNode {
   sharedName?: true;
   keepSeparate?: true;
   nameMatchedChats?: string[];
+  exactNameMatchedChats?: string[];
+  identityNames?: string[];
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   business?: 'contacts' | 'rule' | 'automated' | 'name-guess';
@@ -116,7 +118,7 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
-interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason }
+interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason | 'same-phone' | 'same-email'; obvious: boolean }
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
   scope: 'bucket' | 'contact' | 'pair' | 'root';

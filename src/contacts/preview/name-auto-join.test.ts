@@ -12,6 +12,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { businessCheck, classify } from './review-edits.ts';
+import { mergeRowsSection } from './auto-join-panel.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const sheetRows: [string, string, string][] = [
@@ -21,6 +22,37 @@ const sheetRows: [string, string, string][] = [
   ['s-matthew', 'Matthew Grove', ''], ['s-samuel', 'Samuel Birch', ''], ['s-sam', 'Sam Birch', '']
 ];
 const chatNames = ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh', 'Erin Vale 🌿', 'Chris Pine'];
+
+test('Sheet primary names, saved aliases and previous surnames resolve together without choosing namesakes', () => {
+  const sheetRows: unknown[][] = [
+    ['a', 'Riley Holt (Garden club)', [{ First: 'Riley', Last: 'Frost' }, { Name: 'Sky Frost' }], [], [], [], [], ''],
+    ['b', 'Avery Page (North)', [], [], [], [], [], ''],
+    ['c', 'Avery Page (South)', [], [], [], [], [], ''],
+    ['d', 'Ellis Clay', [], [{ value: 'e.llis+old@gmail.com' }], [{ value: '(202) 555-0101' }], [], [], ''],
+    ['e', 'Ellis North', [], [{ value: 'ellis@googlemail.com' }], [{ value: '+1 202 555 0101' }], [], [], '']
+  ];
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'], ...sheetRows] }] })), 'synthetic', now);
+  const inputs: MuseSource[] = [{ source: 'messenger', retrievedAt: now, records: [
+    ...['Riley Holt', 'Riley Frost', 'Avery Page'].map((name, index) => ({ chatType: 'one_to_one',
+      reportedChatId: `fixture-direct-${index}`, participants: [{ name, id: null }], reportedLatestSentAt: now })),
+    { chatType: 'group', reportedChatId: 'fixture-group', participants: [{ name: 'Sky Frost', id: null },
+      { name: 'Morgan Lane', id: null }], reportedLatestSentAt: now }
+  ] }];
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse: inputs, buildAt: now, timeZone: 'UTC' });
+  const joined = graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[0].sourceKey);
+  assert.equal(joined?.label, 'Riley Holt (Garden club)');
+  assert.equal(joined?.chats.length, 3);
+  assert.equal(joined?.exactNameMatchedChats?.length, 1);
+  assert.deepEqual(graph.chats.slice(0, 2).map(chat => chat.label), [joined.label, joined.label]);
+  assert.equal(graph.chats[3].label, 'Riley Holt (Garden club), Morgan Lane');
+  assert.equal(graph.nodes.find(node => node.label === 'Avery Page')?.sheetContactKey, undefined);
+  const duplicates = autoJoinSummary(null, graph, snapshot.contacts).duplicates;
+  assert.deepEqual(duplicates.map(({ reason, obvious }) => [reason, obvious]).sort(), [['same-name', false], ['same-email', true]].sort());
+  assert.match(mergeRowsSection(duplicates), /Merge rows[^]*Likely duplicate: Same email address/);
+});
 
 function fixture(t: Parameters<typeof tempFolder>[0], extraChats: string[] = []) {
   const folder = tempFolder(t, 'auto-join-synthetic-'), owner = path.join(folder, 'owner.json');
@@ -109,7 +141,7 @@ test('obvious name variants join their unique Sheet contact and conflicts stay f
   const sources = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], autoJoins: summary }).sources;
   assert.match(sources, /Joined automatically/);
   assert.match(sources, /data-auto-reject="0"/);
-  assert.match(sources, /Possible duplicates in your Sheet/);
+  assert.match(sources, /possible duplicates in your Sheet/);
   assert.match(sources, /Sam Birch and Samuel Birch|Samuel Birch and Sam Birch/);
 });
 

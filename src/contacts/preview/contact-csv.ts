@@ -81,7 +81,8 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     }));
   const contactActivity = snapshot.sheet ? activityFor(activity) : [];
   const noActivityContactKeys = new Set(contactActivity.flatMap(([key, row]) => row ? [] : [key]));
-  const matchedActivities = contactActivity.filter(([, row]) => row?.nameMatched);
+  const exactNameContacts = new Set(graph.nodes.filter(node => node.exactNameMatchedChats?.length).map(node => node.sheetContactKey));
+  const matchedActivities = contactActivity.filter(([key, row]) => row && (row.nameMatched || exactNameContacts.has(key)));
   let gainedActivity = 0;
   if (matchedActivities.length) {
     const exact = exactGraph();
@@ -99,7 +100,8 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     return rows.length ? { ...source, fieldCoverage: rows } : source;
   });
   const { activityByContact: triageActivityByContact } = activity;
-  const pages = renderWorkspace({ ...workspace, sources: coveredSources, coverageLedger }, activity);
+  const pages = renderWorkspace({ ...workspace, sources: coveredSources, coverageLedger,
+    remainingIdentityPairs: fieldCoverageReport.duplicates.remainingIdentityPairs }, activity);
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
     timeZone: timeZone ?? null, chrome: activity.chrome, reachActions: activity.reachOut,
@@ -112,6 +114,7 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
   const pageFiles: [string, string][] = [['dashboard.html', html], ['reach-out.html', pages.reachOut], ['connections.html', pages.connections], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
   pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage({ snapshot, sources: coveredSources, data: linkReview,
+    sheetDuplicates: autoJoins.duplicates,
     businessData: sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph), chrome: activity.chrome,
     reachActions: activity.reachOut })]);
   const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));

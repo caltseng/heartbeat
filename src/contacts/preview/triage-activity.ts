@@ -114,6 +114,9 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   const nameMatches = nameMatchedChats(graph);
   const whatsappPeople = whatsappGraph.whatsappContactKeysByNode?.size ? linkedContactIds(snapshot, whatsappGraph, true) : people;
   const whatsappNameMatches = whatsappGraph === graph ? nameMatches : nameMatchedChats(whatsappGraph);
+  const exactNames = (model: ConnectionModel) => new Map(model.nodes.flatMap(node => node.exactNameMatchedChats?.length ?
+    [[node.id, new Set(node.exactNameMatchedChats)] as const] : []));
+  const exact = exactNames(graph), whatsappExact = whatsappGraph === graph ? exact : exactNames(whatsappGraph);
   const evidence = new Map<string, ActivityEvidence[]>();
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
@@ -129,7 +132,8 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
       rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
-        ...((whatsapp ? whatsappNameMatches : nameMatches).get(member)?.has(chat.id) && { nameMatched: true as const }) });
+        ...((whatsapp ? whatsappNameMatches : nameMatches).get(member)?.has(chat.id) &&
+          !(whatsapp ? whatsappExact : exact).get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
     }
   }
