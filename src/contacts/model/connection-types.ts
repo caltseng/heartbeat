@@ -123,6 +123,8 @@ interface NameGuard {
   evidence: { nodeIds: string[]; contactKeys: string[] };
 }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
+  participantApprovals?: { photoUsed: number; photoUnused: number; selfUsed: number; selfUnused: number;
+    promoted: { photo: Map<string, string | null>; self: Map<string, string | null> } };
   creationMethods?: ReadonlyMap<string, { email?: string; phone?: string }>;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   // The build day rings count back from; absent, each chat ages against its own source snapshot day.

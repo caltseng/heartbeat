@@ -249,8 +249,18 @@ npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Pairing drift fails; later rounds preserve approvals. `contacts:self-links`
-hides approved owner slots or exact owner-name matches.
+Photo and self approvals stay with the same participant in the same source chat
+when the export changes order. An approved reported participant ID takes priority
+over an exact name. Missing chats, missing names and namesakes without an approved
+ID leave the approval saved but unused. The build counts these under unused
+evidence and prompts you to Review links. Conflicting identity evidence still
+stops the build.
+
+When a uniquely matched participant gains an ID, the preview saves a
+`photo-links*.stable.json` or `self-links.stable.json` copy for the next refresh.
+Use it instead of the corresponding approval input to keep matching by ID even
+after a name change. The original approvals and Undo are unchanged.
+`contacts:self-links` also supports the standing exact owner-name rule.
 See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
