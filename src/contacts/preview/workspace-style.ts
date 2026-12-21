@@ -87,6 +87,7 @@ border:1px solid var(--line);border-radius:var(--radius-input);background:var(--
 .app-main-head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-grid);margin-bottom:var(--space-card)}
 .app-head-actions{display:flex;align-items:center;gap:var(--space-2);min-width:0}
 .app-head-actions [data-business-saves]{flex:none}
+.app-head-actions:has([data-business-saves]:not([hidden])) .app-find{flex:0 1 280px;min-width:0}
 @media(min-width:900px){body:has(.app-saves-open:not([hidden])) [data-business-saves]{display:none}}
 .recent-save-list{list-style:none;margin:0;padding:0}
 .recent-save{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);

@@ -596,6 +596,12 @@ checks.undone=bo(doc)?.checkVisibility()&&recent.querySelector('[role="status"]'
 recent.querySelector('[data-close]').click();
 bo(doc).click();menu(doc).click();
 checks.restoredLabel=choice(doc).textContent==='Mark as business';
+choice(doc).click();
+const preferences=frame.contentWindow.heartbeatChartPreferences;
+const stale=preferences.recentBusinessSaves()[0];
+preferences.directoryChoice(stale.tag,null).change(false);
+preferences.directoryChoice(stale.tag,null).change(true);
+checks.staleUndo=!preferences.undoBusinessSave(stale)&&preferences.directoryChoice(stale.tag,null).active;
 finishBrowserCheck(checks);
 `);
 });

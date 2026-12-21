@@ -2350,7 +2350,11 @@ export async function main() {
               const action=[...trigger.parentElement.querySelectorAll('button')].find(button=>button.textContent==='Mark as business');
               if (!action?.checkVisibility()) throw new Error('The business action is not visible');
               ${state === 'recent-saves' ? `action.click();
-              document.querySelector('[data-business-saves]').click();
+              const saves=document.querySelector('[data-business-saves]');
+              const bounds=saves.getBoundingClientRect();
+              if (!saves.contains(document.elementFromPoint(bounds.right-3,bounds.top+bounds.height/2)))
+                throw new Error('Recent saves button is clipped');
+              saves.click();
               if (!document.querySelector('#app-saves[open] [aria-label="Undo: Amara Okafor marked as business"]')?.checkVisibility())
                 throw new Error('The business Undo is not visible');` : ''}
               if (document.documentElement.scrollWidth > innerWidth) throw new Error('Person actions overflow the viewport');

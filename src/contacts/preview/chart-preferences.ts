@@ -148,9 +148,21 @@ function write(before,after){
 if(transfer){
 if(!transfer.save(['chart'],'chart',JSON.stringify({before,after})))throw new Error('Graph choice not persisted');
 return read();}
-const next=applyChartEdit(read(),before,after);localStorage.setItem(key,JSON.stringify(next));return next;}
+const current=read(),next=applyChartEdit(current,before,after);
+const revisions=new Map(Object.entries(JSON.parse(localStorage.getItem(key)||'null')?.businessRevisions??{}));
+for(const field of ['business','person']){
+const previous=new Set(current[field]),updated=new Set(next[field]);
+for(const tag of new Set([...previous,...updated]))if(previous.has(tag)!==updated.has(tag)){
+const canonical=directory.get(tag)?.tag??tag;
+if(flags(next,canonical).some(pair=>pair.some(Boolean)))revisions.set(canonical,crypto.randomUUID());
+else revisions.delete(canonical);
+}}
+localStorage.setItem(key,JSON.stringify({...next,businessRevisions:Object.fromEntries(revisions)}));return next;}
 const tagsFor=tag=>{const row=directory.get(tag);return row?[row.tag,...row.aliases.filter(alias=>directory.get(alias)===row)]:[tag];};
 const flags=(edits,tag)=>tagsFor(tag).map(t=>[edits.business.includes(t),edits.person.includes(t)]);
+function businessRevision(tag){
+if(transfer)return transfer.get(['chart'])?.id??null;
+return JSON.parse(localStorage.getItem(key)||'null')?.businessRevisions?.[tagsFor(tag)[0]]??null;}
 function businessState(edits,tag,basis){
 const source=directory.has(tag)?directory.get(tag).basis:basis,states=edits?flags(edits,tag):[];
 const marked=states.some(state=>state[0]),dismissed=states[0]?.[1]||!states[0]?.[0]&&states.some(state=>state[1]);
@@ -163,8 +175,9 @@ for(const [i,key] of ['business','person'].entries()){
 after[key]=edits[key].filter(value=>!tags.includes(value));
 tags.forEach((t,j)=>{if(next[j][i])after[key].push(t);});}
 return after;}
-function changeBusinessFlags(tag,expected,next){
+function changeBusinessFlags(tag,expected,next,revision){
 try{const before=read();if(JSON.stringify(flags(before,tag))!==JSON.stringify(expected))return false;
+if(revision!==undefined&&businessRevision(tag)!==revision)return false;
 write(before,withFlags(before,tag,next));}
 catch(error){return false;}
 return true;}
@@ -172,7 +185,7 @@ const recentKey='heartbeat.businessUndo.v1:'+(transfer?.businessUndoScope??'char
 let recent=[];
 const validFlags=value=>Array.isArray(value)&&value.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(flag=>typeof flag==='boolean'));
 try{const saved=JSON.parse(sessionStorage.getItem(recentKey)||'[]');
-if(Array.isArray(saved))recent=saved.filter(row=>typeof row?.tag==='string'&&typeof row.name==='string'&&typeof row.on==='boolean'&&
+if(Array.isArray(saved))recent=saved.filter(row=>typeof row?.tag==='string'&&typeof row.name==='string'&&typeof row.on==='boolean'&&typeof row.revision==='string'&&
 validFlags(row.before)&&validFlags(row.after)).slice(0,10);}
 catch(error){/* The current page can still offer Undo if tab storage is unavailable. */}
 function saveRecent(next){
@@ -186,14 +199,15 @@ const initial=current&&flags(current,tag),state=businessState(current,tag,basis)
 return {...state,change(on,name){
 const next=initial?.map((_,i)=>i===0?[on,!on]:[false,false]);
 if(!initial||!changeBusinessFlags(tag,initial,next))return null;
-if(name)saveRecent([{tag,name,on,before:initial,after:next},...recent.filter(save=>save.tag!==tag)].slice(0,10));
+if(name){const revision=businessRevision(tag);
+if(revision)saveRecent([{tag,name,on,revision,before:initial,after:next},...recent.filter(save=>tagsFor(save.tag)[0]!==tagsFor(tag)[0])].slice(0,10));}
 notify();
 return ()=>{
 if(!changeBusinessFlags(tag,next,initial))return false;
 notify();return true;
 };}};}
 function undoBusinessSave(save){
-if(!recent.includes(save)||!changeBusinessFlags(save.tag,save.after,save.before))return false;
+if(!recent.includes(save)||!changeBusinessFlags(save.tag,save.after,save.before,save.revision))return false;
 saveRecent(recent.filter(entry=>entry!==save));notify();return true;}
 function notify(){
 window.heartbeatRefreshChart?.(false);
