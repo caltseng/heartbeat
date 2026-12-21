@@ -1739,7 +1739,7 @@ export async function main() {
       readme('people.html', 'people.png', `
         [...document.querySelectorAll('.contact-select')].find(row => row.textContent.includes('Amara Okafor')).click();
         ${settle}
-        if (!document.querySelector('.app-side .app-selection #selected-addresses')) throw new Error('People details are missing');`),
+        if (!document.querySelector('.app-side .app-selection .app-contact:not([hidden])')) throw new Error('People details are missing');`),
       readme('triage.html', 'quick-tag.png', `await ${QUICK_TAG_SCREENSHOT}; document.getElementById('quick-look').click(); ${settle}`),
       readme('link-people.html', 'review-links.png', `
         if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
