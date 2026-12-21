@@ -3,7 +3,7 @@ import { replayEditJournal } from '../sheet/edit-store.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
 import { memberGroupKey, memberRef } from '../model/connection-identity.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { loadContactImport, loadLegacyJournalBaseline, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
+import { loadContactImport, loadLegacyJournalBaselines, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
@@ -215,10 +215,11 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const hasLegacy = resolved.saved.some(choice => !encodedAccounts(choice.person));
   const verified = new Map<string, ReturnType<typeof legacyChoices>>();
   if (imported.linkReviewEvidence && imported.reviewedMuse.length && hasLegacy) {
-    const baseline = loadLegacyJournalBaseline(original, imported);
-    const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
-    const { scope, keys } = verifiedLegacyChoices(data, baseline);
-    verified.set(scope, keys);
+    for (const baseline of loadLegacyJournalBaselines(original, imported)) {
+      const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
+      const { scope, keys } = verifiedLegacyChoices(data, baseline);
+      verified.set(scope, keys);
+    }
   }
   let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
   let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, setAside = 0;

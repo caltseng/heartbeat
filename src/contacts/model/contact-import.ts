@@ -450,13 +450,15 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
 }
 
-function loadLegacyJournalBaseline(options: ContactImportOptions, current: LoadedContactImport) {
+function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
   const baseline = reviewedMuseOptions(options, current);
   try {
-    return loadContactImport(baseline);
+    yield loadContactImport(baseline);
   } catch (error) {
     if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
-    return loadContactImport({ ...baseline, peopleLinksFile: undefined, peopleLinksValue: undefined });
+  }
+  if (baseline.peopleLinksFile || baseline.peopleLinksValue) {
+    yield loadContactImport({ ...baseline, peopleLinksFile: undefined, peopleLinksValue: undefined });
   }
 }
 
@@ -552,5 +554,5 @@ function loadReviewedContactImport(options: ContactImportOptions) {
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
-export { contactImportArgs, loadContactImport, loadLegacyJournalBaseline };
+export { contactImportArgs, loadContactImport, loadLegacyJournalBaselines };
 export type { ContactImportOptions, LoadedContactImport };

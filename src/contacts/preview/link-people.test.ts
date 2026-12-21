@@ -1819,6 +1819,14 @@ test('replacing a Muse export preserves historical and stable choices, including
   assert.ok(importManifest(ambiguousOutput).reviewEdits.stale.some((choice: { contact: string }) => choice.contact === contact));
 
   const stableLinks = linkPeopleFile(data, decisions, now);
+  const olderJournal = f.output('legacy-journal-with-v4-links');
+  importContactCSV({ ...refresh, output: olderJournal, reviewedMuseFiles: [beforeMuse],
+    peopleLinksFile: f.save('approval-only.json', linkPeopleFile(data, [decisions[0]], now)),
+    reviewEditsFile: journal('older-rejection.json', [legacyDecisions[1]], legacyScope) });
+  const olderJournalReview = f.review(olderJournal);
+  assert.deepEqual([olderJournalReview.people.length, olderJournalReview.activeRejections.length], [1, 1]);
+  const { reviewEdits: olderJournalEdits } = importManifest(olderJournal);
+  assert.deepEqual([olderJournalEdits.applied, olderJournalEdits.stale], [1, []]);
   const pinnedLinks = { ...v3Review(data), people: stableLinks.people.map(({ identity, ...person }) => person),
     rejections: [{ person: rejection.legacyKey, contact: rejectedContact }] };
   const { inputs, rejections: _rejections, ...unpinned } = pinnedLinks;
