@@ -102,8 +102,10 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   latestFromList?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
+type MessagesGroupLinkGap = 'phone-not-in-directory' | 'ambiguous-phone' | 'namesake' | 'name-kept-separate' | 'duplicate-participant';
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
-  ambiguous: number; reviewedBindings: number }
+  ambiguous: number; reviewedBindings: number; linkedByTitleName?: number;
+  unlinkedReasons?: { chatId: string; slot: string; reason: MessagesGroupLinkGap }[] }
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
@@ -182,5 +184,5 @@ interface ConnectionOptions {
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
   ConfirmedPerson, ReviewPersonKey, SavedLinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesGroupLinkGap, MessagesDirectIdentities, MessagesProjection,
   NameSeparation, NameGuard, SheetNameDuplicate, ConnectionModel, ConnectionOptions };

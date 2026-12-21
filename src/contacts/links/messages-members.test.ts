@@ -13,7 +13,7 @@ import { connectionModel, contactSnapshotGraph, RINGS } from '../model/connectio
 import { MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
 import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
-import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
+import { renderDashboard, renderTriagePage, renderWorkspace, workspaceActivity } from '../preview/contact-dashboard.ts';
 import { directTextActivity } from '../preview/direct-text-activity.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
@@ -42,7 +42,7 @@ const mergeFixtureRows = (before: ReturnType<typeof sheet>, ids: [string, string
   return after;
 };
 
-type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: string[]; names?: string[] };
+type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: string[]; names?: string[]; title?: string };
 function batch(runId: string, asOf: string, conversations: Conversation[],
   sourceRoute = '/web/u/0/conversations', selectedScope: string | null = null) {
   return { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId, asOf,
@@ -51,11 +51,12 @@ function batch(runId: string, asOf: string, conversations: Conversation[],
     bodyExtraction: false, spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false, sourceEndVerified: false,
       snapshotLocalIdsOnly: true },
-    conversations: conversations.map(({ id, kind = 'group', phones = [], names }) => ({ threadUiId: id, idKind: 'snapshot-local',
-      sourcePath: `${sourceRoute}/${id}`, kind, groupName: null as string | null, displayedActivityLabel: 'Fixture label',
+    conversations: conversations.map(({ id, kind = 'group', phones = [], names, title }) => ({ threadUiId: id, idKind: 'snapshot-local',
+      sourcePath: `${sourceRoute}/${id}`, kind, groupName: title ?? null, displayedActivityLabel: 'Fixture label',
       normalInboxObserved: true, spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: asOf,
       participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone, evidence: 'Fixture details row',
-        isSelf: false, selfRoleEvidence: 'Fixture non-owner role' })),
+        isSelf: false as boolean | null | undefined, selfRoleEvidence: 'Fixture non-owner role' as string | undefined,
+        identityVerifiedAgainstDirectory: false, observedAt: asOf })),
       observations: [{ messageUiId: `${id}-m`, idKind: 'snapshot-local', dateLabel: 'Yesterday', clockLabel: '9:41 PM',
         outgoingAttribute: null as string | null, observedAt: asOf, timestampEvidence: 'Fixture label only', bodyExtracted: false }],
       ...(names ? { memberNames: names } : {}) }))
@@ -86,7 +87,10 @@ test('unique exact participant numbers link observed group members to saved peop
     ['group', [ada.id, bo.id], 1, 'Ada Saved, Bo Saved and 1 other', true]);
   assert.equal(model.chats.find(chat => chat.id === model.textThreadChats.get('g2')).unresolved, true);
   assert.deepEqual(model.messagesGroupMembers, { groups: 2, linkedByPhone: 2, linkedByReview: 0, unlinked: 3, uncounted: 0,
-    ambiguous: 2, reviewedBindings: 0 });
+    ambiguous: 2, reviewedBindings: 0, unlinkedReasons: [
+      { chatId: g1.id, slot: 'participant:2', reason: 'phone-not-in-directory' },
+      ...[0, 1].map(index => ({ chatId: model.textThreadChats.get('g2'), slot: `participant:${index}`, reason: 'duplicate-participant' }))
+    ] });
   assert.doesNotMatch(bo.identityNote, /not a direct interaction/);
   assert.equal(bo.lastNote, 'No activity date returned for any shared chat.');
   assert.match(model.groups[0].identityNote, /1 unnamed.*Past membership unknown/);
@@ -105,6 +109,93 @@ test('unique exact participant numbers link observed group members to saved peop
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
   assert.match(pages.people, /Last contact counts one-to-one chats, every shared group chat and group emails/);
   assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
+});
+
+test('phone recovery links a custom group without directory verification or explicit peer roles', () => {
+  const value = sheet({ 'c-di': 'Owner Fixture' });
+  value.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550103' }];
+  value.tabs[0].values.push(['c-shared', 'Other Fixture', [], [], [{ label: 'Mobile', value: '+12025550103' }], [], [], '']);
+  const snapshot = project(value);
+  const captured = batch('run-a', runA, [
+    { id: 'group', title: 'Weekend / Plans', phones: ['+12025550100', '+12025550102', '+12025550104'] },
+    { id: 'gaps', title: 'Ada Saved, Bo Saved', phones: ['+12025550103', '+12025550199'] },
+    { id: 'direct', kind: 'direct', phones: ['+12025550102'] }
+  ]);
+  for (const conversation of captured.conversations) {
+    conversation.participantMetadata.forEach((row, i) => {
+      row.isSelf = i === 0 && conversation.kind === 'group' ? undefined : null;
+      row.selfRoleEvidence = undefined;
+    });
+  }
+  captured.conversations[0].displayedActivityLabel = 'Nov 25';
+  const observations = merge(captured);
+  const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture' });
+  const options = { snapshot, observations, selfLinks, buildAt: runA, timeZone: 'UTC', suggestions: [] };
+  const workspace = workspaceActivity(options);
+  const { graph, groupDates, reachOutDisplay } = workspace;
+  const chat = graph.chats.find(row => row.id === graph.textThreadChats.get('group'));
+  assert.deepEqual(chat.members.map(id => graph.nodes.find(node => node.id === id).label), ['Ada Saved', 'Bo Saved']);
+  assert.equal(chat.unlinkedMembers, 0);
+  assert.equal(chat.membersKnown, undefined);
+  assert.equal(chat.memberDatesUnknown, true);
+  assert.equal(chat.latest, '2026-11-25');
+  const keys = snapshot.contacts.slice(0, 2).map(row => row.sourceKey);
+  for (const key of keys) {
+    assert.equal(groupDates.get(key)[0].day, chat.latest);
+    assert.deepEqual(reachOutDisplay.sharedActivity[key], { day: chat.latest, source: 'Google Messages' });
+    assert.equal(reachOutDisplay.directActivity[key], undefined);
+    const node = graph.nodes.find(node => node.sheetContactKey === key);
+    assert.equal(node.lastActivity, chat.latest);
+    assert.notEqual(node.ring, 'unknown');
+  }
+  const recent = JSON.parse(renderWorkspace(options, workspace).dashboard
+    .match(/<script id="home-recent-data" type="application\/json">([^<]+)<\/script>/)[1]);
+  assert.deepEqual(recent, keys.map(key => [key, chat.latest, 'Google Messages']));
+  assert.deepEqual([...directTextActivity(snapshot, graph, observations)], []);
+  const gaps = graph.chats.find(row => row.id === graph.textThreadChats.get('gaps'));
+  assert.equal(gaps.membersKnown, false, 'a title cannot override a captured phone');
+  assert.deepEqual(graph.messagesGroupMembers.unlinkedReasons, [
+    { chatId: gaps.id, slot: 'participant:0', reason: 'ambiguous-phone' },
+    { chatId: gaps.id, slot: 'participant:1', reason: 'phone-not-in-directory' }
+  ]);
+});
+
+test('participant-list titles use obvious Sheet identities without guessing a custom or conflicted roster', () => {
+  const value = sheet({ 'c-ada': 'Robert Fixture', 'c-bo': 'Spouse Fixture', 'c-di': 'Owner Fixture' });
+  value.tabs[0].values.push(['c-cy2', 'Cy Saved', [], [], [], [], [], '']);
+  const snapshot = project(value);
+  const captured = batch('run-a', runA, [
+    { id: 'names', title: 'Bob Fixture, Spouse Fixture, Owner Fixture, Me' },
+    { id: 'mixed', title: 'Bert Fixture, (202) 555-0102, (202) 555-0104' },
+    { id: 'namesake', title: 'Cy Saved, Spouse Fixture' },
+    { id: 'custom', title: 'Weekend Plans, Spouse Fixture' },
+    { id: 'conflict', title: 'Bob Fixture, Spouse Fixture', phones: ['+12025550100'] }
+  ]);
+  captured.conversations[0].displayedActivityLabel = 'Nov 25';
+  const observations = merge(captured,
+    batch('run-a', runA, [{ id: 'conflict', title: 'Bob Fixture, Spouse Fixture', phones: ['+12025550102'] }]));
+  const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture',
+    sameAs: [{ name: 'me', as: 'owner fixture', label: 'Owner Fixture' },
+      { name: 'bert fixture', as: 'robert fixture', label: 'Robert Fixture' }] });
+  const model = contactSnapshotGraph({ snapshot, observations, selfLinks, timeZone: 'UTC' });
+  const chat = (id: string) => model.chats.find(row => row.id === model.textThreadChats.get(id));
+  const labels = (id: string) => chat(id).members.map(id => model.nodes.find(node => node.id === id).label).sort();
+  for (const id of ['names', 'mixed']) {
+    assert.deepEqual(labels(id), ['Robert Fixture', 'Spouse Fixture']);
+    assert.equal(chat(id).membersKnown, undefined);
+    assert.equal(chat(id).unlinkedMembers, 0);
+  }
+  assert.deepEqual(labels('namesake'), ['Spouse Fixture']);
+  assert.equal(chat('namesake').unlinkedMembers, null);
+  assert.deepEqual(model.messagesGroupMembers.unlinkedReasons,
+    [{ chatId: chat('namesake').id, slot: 'title:0', reason: 'namesake' }]);
+  for (const id of ['custom', 'conflict']) {
+    assert.deepEqual(labels(id), []);
+    assert.equal(chat(id).membersKnown, false);
+  }
+  const coverage = fieldCoverage({ snapshot, bytes: Buffer.from(JSON.stringify(value)), observations,
+    graphMuse: [], museCount: 0, gmail: null, gmailNames: null, selfLinks }, model);
+  requireFieldCoverage(coverage);
 });
 
 test('reviewed bindings link exact snapshot-scoped slots; equal opaque IDs from another run stay separate', () => {
@@ -552,6 +643,10 @@ test('browser group inspector shows linked members, unlinked counts, and the Mes
   const folder = tempFolder(t, 'messages-members-browser-'), dashboard = path.join(folder, 'dashboard.html');
   const harness = path.join(folder, 'browser.html');
   const captured = batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550199'] }]);
+  captured.conversations[0].participantMetadata[0].isSelf = undefined;
+  captured.conversations[0].participantMetadata[1].isSelf = null;
+  captured.conversations[0].participantMetadata[0].selfRoleEvidence = undefined;
+  captured.conversations[0].participantMetadata[1].selfRoleEvidence = undefined;
   captured.conversations[0].displayedActivityLabel = 'Nov 25';
   const observations = merge(captured);
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: project(), observations, suggestions: [], timeZone: 'UTC' }));

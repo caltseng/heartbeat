@@ -170,7 +170,7 @@ function contactImportManifest(preview: ContactPreview) {
         projection: graph.messagesProjection ?? null,
         gaps: observations.gaps,
         ...(graph.messagesProjection && (!graph.messagesProjection.dated || graph.messagesProjection.missingParticipants) ?
-          { captureLimitation: 'Missing dates or participants cannot be recovered from undated or unidentified rows. A fresh approved capture is needed to fill those gaps.' } : {}),
+          { captureLimitation: 'Some dates or rosters were not captured. Participant-list titles can supply member links, but a fresh approved capture is needed to verify missing evidence.' } : {}),
         directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
             (graph.messagesDirectIdentities?.linkedByReview ?? 0),
           unlinked: graph.messagesProjection?.unmatched ?? 0,
@@ -178,7 +178,7 @@ function contactImportManifest(preview: ContactPreview) {
             'one-to-one conversations use exact phones or reviewed identities; guarded full-name matches group the chart only' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
-          rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,
+          rule: 'groups link by unique exact participant phones or reviewed capture-scoped bindings. Without a captured roster, a participant-list title can link by exact phone or an unambiguous Sheet name. The latest chat date counts as shared contact, not as direct or member-specific activity.' } : null } : null,
       ownerConfirmedMessagesMembers: preview.originalMemberLinks ? { file: 'messages-member-links.original.json',
         inputDigest: preview.originalMemberLinks.inputDigest, confirmedAt: preview.originalMemberLinks.confirmedAt,
         migratedFile: preview.migratedMemberLinks ? 'messages-member-links.json' : null,

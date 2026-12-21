@@ -194,11 +194,22 @@ explains refusals. Reverse with **Undo** or **Separate again**.
 
 ### Reviewed Messages group members
 
-All numbers must resolve to one saved contact no other participant matches.
+Captured group numbers take precedence. All numbers for a slot must resolve to
+one saved contact no other slot matches, even if the capture did not verify the
+identity or identify the self-role. The owner's known numbers and aliases are
+excluded. The private import report records unmatched and ambiguous links.
 Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
 Guarded full-name joins prefer observed matches over saved-name fallbacks.
 Hide owner roster aliases and numbers; retain verified non-owner Details namesakes.
 Coverage checks slots. Shared dates count toward last contacted, not as direct activity.
+
+When no roster was saved, a comma-separated title can supply member links if
+every label is a phone number or supported by the Sheet or an owner alias. Use
+exact numbers and the same obvious-name rules as elsewhere; leave namesakes
+unlinked. A partial result shows the number linked as a lower bound. Custom
+titles without that evidence and conflicting captures stay unknown. A title
+that looks like a participant list cannot be distinguished from an identical
+custom title; title links are not captured roster slots or historical membership.
 
 [Binding shape](../../src/contacts/links/messages-member-links.ts).
 

@@ -194,7 +194,10 @@ label (`N min`, time, weekday, `Mon D[, YYYY]`) resolves likewise against its
 conversation's `observedAt`; a newer list day is the chat's latest activity,
 direction unknown, never a message. Outgoing flags give direction. Phones
 compare as E.164 (10 digits assume `+1`); a unique Sheet match precedes opt-in,
-conflict-free name matches. Group rosters are not direct activity. The private
+conflict-free name matches. Group participant-recovery rows can link by unique
+exact phone without capture-time directory verification. If the roster was not
+captured, [a participant-list title can supply links](contacts-preview.md#reviewed-messages-group-members)
+without replacing stored evidence. Group dates count as shared, not direct, contact. The private
 handoff counts dated, list-dated, phone-matched, name-matched and unmatched
 conversations, flagging missing participants.
 
