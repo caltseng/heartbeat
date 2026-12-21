@@ -507,14 +507,15 @@ undo.splice(i,1);return true;}
 function quickResult(id,kind){return {kind,choices:kind==='skip'?skipChoices(id):null};}
 function complete(id,kind,u,step,visible,businesses){
 if(!seen.has(step)||step>at){render();return;}
-const revisiting=step<at||finished,previousCompletion=lastCompletion,previousResult=results.get(step);
+const completedRound=round,revisiting=step<at||finished,previousCompletion=lastCompletion,previousResult=results.get(step);
 if(visible)exitQuick(kind);
 results.set(step,quickResult(id,kind));
 if(!revisiting)at++;
 if(kind==='next')lastCompletion=u;
 historyQuick.push({u,restore:(move=true)=>{
 if(u&&!undoEdit(u))return false;
-if(move||lastCompletion===u)lastCompletion=previousCompletion;
+if(lastCompletion===u||move&&round===completedRound)lastCompletion=previousCompletion;
+if(round!==completedRound)return true;
 if(previousResult)results.set(step,previousResult);else results.delete(step);
 if(move){if(revisiting)back=step;else{at=step;back=null;finished=false;}}
 return true;}});
@@ -527,18 +528,21 @@ function skipOnAnotherPage(id,businesses,visible){
 rememberSkipped(id,true);
 if(visible&&back!==null)forwardQuick(businesses);else drawQuick(visible);
 message('Skipped on another page.');}
-function finishQuickContact(id,kind){
-const retry=()=>finishQuickContact(id,kind);
-const step=round.indexOf(id),visible=shown===id&&!quick.hidden&&!quickCard.hidden,businesses=businessIds(true);
+function finishQuickContact(id,kind,original){
+const contactRound=original?.round??round,inRound=contactRound===round,step=round.indexOf(id);
+const visible=inRound&&shown===id&&!quick.hidden&&!quickCard.hidden,businesses=businessIds(true);
 if(!businesses){message(statusMessage);return;}
 const skipped=readQuickSkip(id);
 if(skipped===null)return;
-const skippedHere=results.get(step)?.kind==='skip';
-if(businesses.has(id)||done(id)||skipped&&(kind==='skip'||!skippedHere)){
+const skippedHere=inRound?results.get(step)?.kind==='skip':original.skippedHere;
+const revision=reviewRevision(id),choices=skipChoices(id);
+const changed=original&&(original.revision!==revision||original.choices!==choices);
+if(changed||businesses.has(id)||done(id)||skipped&&(kind==='skip'||!skippedHere)){
 quickFailures.delete(id);window.heartbeatSaving?.changed();
-if(skipped&&!skippedHere)skipOnAnotherPage(id,businesses,visible);
+if(!changed&&skipped&&!skippedHere)skipOnAnotherPage(id,businesses,visible);
 else{drawQuick(visible);message('This contact can no longer be changed here.');}
 return;}
+const retry=()=>finishQuickContact(id,kind,{round:contactRound,skippedHere,revision,choices});
 let action;
 if(kind==='skip'){
 if(!persistReview(id,reviewOf(id))||!saveSkip(id)){quickFailure(id,retry);return;}
@@ -549,12 +553,12 @@ const failedDraft=draftFailures.get(id);
 if(failedDraft){failedDraft.retry();if(draftFailures.has(id))return;}
 action=saveDone(id,[],{unskip:skipped&&skippedHere,onWriteFailure:()=>quickFailure(id,retry)});
 if(!action){if(!quickFailures.has(id))message(statusMessage);return;}
-if(initialTags.has(id))edited.add(id);
+if(inRound&&initialTags.has(id))edited.add(id);
 quickEdited.add(id);
 kind=action.restoreBusiness?'business':'next';
 }
 quickFailures.delete(id);message('');window.heartbeatSaving?.changed();
-complete(id,kind,action,step,visible,businesses);
+if(inRound)complete(id,kind,action,step,visible,businesses);else render();
 }
 function choose(kind,tag){
 if(quick.hidden||quickCard.hidden)return;
