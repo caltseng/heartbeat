@@ -641,14 +641,17 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const key = capturedPhoneKey(phone);
     return key !== null && b.phones.some(other => capturedPhoneKey(other) === key);
   });
-  const peerNames = (peer: TextPeer) => [fullNameKey(peer.name), fullNameKey(peer.contact?.displayName)];
+  const peerNames = (peer: TextPeer) => [fullNameKey(peer.name), fullNameKey(peer.contact?.displayName)].filter(name => {
+    if (!name || separate.has(name)) return false;
+    const saved = directory.get(name) ?? [];
+    return saved.length <= 1 && (!peer.contact || !saved.length || saved[0] === peer.contact);
+  });
   const samePeer = (a: TextPeer, b: TextPeer) => {
     if (a.contact && b.contact && a.contact !== b.contact) return false;
     if (sharedPhone(a, b)) return true;
     if (a.phones.length && b.phones.length) return false;
     const otherNames = peerNames(b);
-    if (!peerNames(a).some(name => name && otherNames.includes(name) && !separate.has(name) &&
-      (directory.get(name)?.length ?? 0) <= 1)) return false;
+    if (!peerNames(a).some(name => otherNames.includes(name))) return false;
     return [[a, b], [b, a]].every(([reported, saved]) => {
       if (!reported.phones.length || !saved.contact) return true;
       const phones = saved.contact.addresses.filter(address => address.type === 'phone').map(address => address.value);
@@ -772,7 +775,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     if (observedThrough && (!chat.asOf || observedThrough > chat.asOf)) chat.asOf = observedThrough;
     for (const member of members) trace.chats.set(member.ref, chat.id);
     if (!match) chats.push(chat);
-    if (group && (!match || !match.saved.title && title)) {
+    if (group && (!match || chat.unresolved || !match.saved.title && title)) {
       const names = peers.map(peer => peer.contact?.displayName ?? peer.name);
       chat.label = groupChatLabel(title, names);
       chat.initials = groupInitials(title, names);

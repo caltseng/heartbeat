@@ -1046,6 +1046,15 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
+  const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
+  const textPeople = save('polish-people-muse-text', renderWorkspace({
+    snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,\n`), DATA_CLASS, textBuildAt),
+    observations: null, suggestions: [], timeZone: 'UTC', muse: [{
+      source: 'text-messages', gaps: [], retrievedAt: textBuildAt, records: [{ chatType: 'direct', reportedChatId: null,
+        participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
+        reportedLatestSentAt: '2026-12-08T00:15:00+02:00' }]
+    }]
+  }).people);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
@@ -1200,6 +1209,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!guide?.parentElement.textContent.includes('--muse'))throw Error('Missing Muse text import steps');
       guide.click();
       guide.scrollIntoView({block:'center'});` },
+    { page: textPeople, name: 'people-muse-text-date',
+      init: `Date = class extends Date { constructor(value = ${json(textBuildAt)}) { super(value); } };`,
+      script: `const date = document.querySelector('[data-name="Ada Fixture"] [data-contact-day]');
+      if (date?.dateTime !== '2026-12-08' || date?.textContent !== 'Dec 8, 2026')
+        throw Error('People must show the reported text date even before that day starts locally');` },
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
       `if(document.querySelector('.app-sheet-status').textContent.includes('Using saved Sheet'))throw Error("Empty page has a saved Sheet");` },
     { page: sourcesStore, name: 'sources-mixed-imports', script: click('#source-messenger details:last-child summary') + show('#source-messenger') +

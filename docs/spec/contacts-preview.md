@@ -117,11 +117,11 @@ manifest kind/version. Meta accepts `muse-reported-chat-recency` v1 or
 window, roles and paging evidence); roster names/IDs don't bind Meta identities.
 Meta's native sent-time field still requires explicit owner-sent evidence.
 
-[Muse texts](contacts-manual-retrieval.md#google-messages-via-muse) use v1 only.
-Unique exact phone outranks name. Matched groups must corroborate known browser
-members and retain decisions. The latest message in either direction counts on
-its reported day, including groups, without adding cadence or message counts.
-Group email counts without creating a group chat.
+[Muse texts](contacts-manual-retrieval.md#google-messages-via-muse) use v1.
+Exact phone outranks name; conflicting identities stay separate. Matched groups
+corroborate known browser members and preserve decisions. Inbound and outbound
+texts count on their reported day, including groups, without cadence or message
+counts. Group email counts without creating a chat.
 
 ### Connections presentation parity
 
