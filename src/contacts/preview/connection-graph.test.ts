@@ -2261,7 +2261,8 @@ test('owner-confirmed photo links attach faces only where confirmed', t => {
 test('photo and self approvals follow participants across refreshes and keep unresolved approvals', t => {
   const folder = tempFolder(t, 'participant-approvals-synthetic-');
   const photoFile = path.join(folder, 'photo.json'), selfFile = path.join(folder, 'self.json');
-  const subject = { name: 'Photo Fixture', id: null }, owner = { name: 'Owner Fixture', id: null };
+  type Participant = { name: string; id: string | null };
+  const subject: Participant = { name: 'Photo Fixture', id: null }, owner: Participant = { name: 'Owner Fixture', id: null };
   const approval = { source: 'messenger', reportedChatId: 'approved', participantIndex: 0 };
   const write = (file: string, value: object) => fs.writeFileSync(file, JSON.stringify(value));
   const header = { schemaVersion: 1, dataClass: 'synthetic', confirmedAt: now };
@@ -2271,7 +2272,7 @@ test('photo and self approvals follow participants across refreshes and keep unr
   write(selfFile, { ...header, kind: 'owner-confirmed-self-slots', museInputDigest: 'a'.repeat(64), slots: [
     { ...approval, participantIndex: 1, participantName: owner.name }
   ] });
-  const build = (participants: { name: string; id: string | null }[], chatId = 'approved', selfIds?: string[]) =>
+  const build = (participants: Participant[], chatId = 'approved', selfIds?: string[]) =>
     connectionModel({ observations: null, photos, timeZone: 'UTC', buildAt: now,
       photoLinks: readPhotoLinks(photoFile, 'synthetic', photos), selfLinks: readSelfLinks(selfFile, 'synthetic'),
       muse: [{ source: 'messenger', retrievedAt: now, ...(selfIds ? { selfIds } : {}),

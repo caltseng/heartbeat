@@ -27,9 +27,9 @@ interface MuseSource {
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId }[];
 }
-// Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
+// Owner-confirmed participant approvals are keyed within a source chat by reported ID or exact name.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
-// Owner-confirmed chat participant slots that are the owner, keyed `source|chatId|position`; they are never drawn as people.
+// Participants confirmed as the owner are never drawn as other people.
 type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string; museInputDigest?: string;
   ownerName?: string; ownerAddresses?: string[]; sameNamePeople?: boolean; separateNames?: string[];
   sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
