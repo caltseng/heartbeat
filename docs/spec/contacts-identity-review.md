@@ -34,10 +34,9 @@ only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ### Merging duplicate Sheet rows
 
-The helper unions details, sources and tags, retains business classification,
-and verifies read-back. `merged_into` gives the survivor both households;
-dangling references and cycles fail. Recent saves recovers Undo after restart
-only if live rows match the private receipt. Undo leaves headers intact.
+The helper unions details, sources, tags and households, preserves business
+classification and verifies read-back. `merged_into` aliases reject dangling
+targets and cycles. Undo checks the private receipt and keeps headers.
 
 ## Request and workflow
 

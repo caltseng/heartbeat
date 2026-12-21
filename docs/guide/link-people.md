@@ -1,6 +1,6 @@
 # Review links
 
-**Review links** shows suggested matches first; recent one-to-one chats lead each group.
+Recent one-to-one chats lead suggested matches.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
@@ -9,20 +9,19 @@
 - **Add to Sheet** opens the Sheet. **Find in Sheet** searches saved names.
   **Not someone I track** also hides reach-out suggestions; restore under
   **People you don't track**. Snapshot-only identities don't carry forward.
-- **Later** or **Skip** defers until reload. Reopen under **For later**.
-- **Preview exact matches** and **Undo all exact matches** work in batches.
+- **Later** and **Skip** defer until reload; reopen under **For later**.
+- Preview or undo exact matches in batches.
 - **Export reviewed links** saves `people-links.json` for `--people-links "<that file>"`.
 
-Drafts don't edit the Sheet. **Show all people** reverses drafts. Excluded
-drafts aren't exported; restore exclusions before batch undo.
+Drafts never edit the Sheet. **Show all people** reverses them.
+Restore exclusions before batch undo or export.
 
 ## Duplicate rows in your Sheet
 
-Using the Sheet helper, review duplicates in **Review links** or contact details.
+With the helper, review duplicates here or in contact details.
 **Keep separate** hides pairs; **Show kept separate** reopens them. **Merge rows**
-combines details in the fuller row (earlier on ties); the other remains as a
-reference. Resolve conflicting Christian statuses. **Recent saves → Undo**
-restores unchanged rows after a restart, too. Rebuild after merging or undoing.
+keeps the fuller row (earlier on ties). Resolve conflicting Christian statuses.
+**Recent saves → Undo** restores unchanged rows after restart. Rebuild afterward.
 
 ## Same person or not
 

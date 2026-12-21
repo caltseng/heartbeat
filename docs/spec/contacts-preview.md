@@ -109,43 +109,32 @@ and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundar
 
 ## Chat recency, groups and the connections map
 
-[`--muse`](../../src/contacts/links/messages-observations.ts): saved partial,
-unverified Messenger/Instagram recency only, not content or corroboration.
-Display group titles; don't treat multi-recipient email as a group.
-Fetch-and-filter exposed content; no proven metadata-only route.
-The [owner exception](../privacy.md#bounded-processor-access-exception)
-never permits saving preview content.
+[`--muse`](../../src/contacts/links/messages-observations.ts) supplies unverified
+Messenger/Instagram chat recency and group titles, not per-message history.
+Multi-recipient email isn't a group. The [owner exception](../privacy.md#bounded-processor-access-exception)
+permits filtering exposed content, never saving it.
 
 Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
-V2 keeps operation/account/self-ID evidence, native/reported chat IDs,
-snapshot/observation/capture times, exact window, nullable roles, sent/activity
-times, cursor/more-before/read counts and remaining references. Reject extras.
-Save exact `muse-<source>.original.json` and manifest kind/version. Only explicit
-owner-sent times feed recency. Participant names/IDs remain private evidence,
-never automatic bindings/nodes. No proven per-message history.
-
-One-to-one text: one captured non-owner, numbers resolving to one contact.
-No name joins or content.
+V2 pins operation/account/self IDs, native/reported chat IDs, snapshot/observation/capture
+times, exact window, nullable roles, sent/activity times and cursor/read/remaining evidence.
+Reject extras; preserve `muse-<source>.original.json` and manifest kind/version.
+Only explicit owner-sent times feed recency. Roster names/IDs aren't automatic bindings or nodes.
+One-to-one text requires one observed peer whose numbers resolve to one contact, without name joins.
 
 ### Connections presentation parity
 
 Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
 
-**Connections**: one date and **Sources** link. Toolbar: search,
-source counts, **Filters**, shown count. Camera controls sit above the chart so they do not cover nodes or labels.
-
-Use named, tooltipped icon buttons for zoom, fit, close, edit, delete, snooze,
-more, and contact methods. Label primary actions and actions without clear icons.
-
-Show empty and inherited **Tags**. Reuse suggestions, shortcuts, household drafts,
-Undo and save approval. **Done** finalizes one person. Offer **Link to a saved
-contact** when available.
+**Connections**: one date, **Sources**, search, source counts, **Filters** and shown count.
+Camera controls above chart marks. Follow [shared icon button rules](../design/ui-language.md#components).
+Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo and save approval.
+**Done** finalizes one person; offer **Link to a saved contact** when available.
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people/chats by source-relative civil days in their zones: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Unnumbered date labels][adapter] on rings or in the key. **Show older contacts** counts older/undated marks, defaults off, saves locally and never rebands. Search/selection reveal older entries; group focus ignores member recency. |
-| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits or initials; full names on targeting. | [Map tests][map-tests]. Archived group photo or up to four photo/initial tiles, excluding owner and preferring non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover, focus or select to preview the member ring without moving the chart. | [Map tests][map-tests]. Named groups pair name/count by their mark or in the linked key; unnamed count pills show `+` minimum, `?` unknown. Hover, picker and details include unlinked counts. Details list members; 40 fit in-ring with accessible overflow. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Use source-local day bands: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
+| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
+| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews the member ring without camera movement. | [Map tests][map-tests]. Name/count at mark or linked key; unnamed pills use `+` minimum, `?` unknown. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
 | CP-05 | [Filters][before-filters] | Search/source/hide/business choices govern visibility without moving marks. Preserve reviewed identities, photo bindings and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Hover/focus/selection shows one faint direct line, never for groups. Group focus dims unrelated marks and connects members. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request, including narrow views; filters can refit. Edits and older-contact toggles preserve pan and zoom, even when rings disappear. Removing the selection clears only the inspector. Explicit links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
@@ -155,9 +144,13 @@ contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-Home's **Recently in touch** lists up to five saved people by latest one-to-one
-chat, with **Activity** and an optional “as of” date. Empty: “No one-to-one chats
-with saved people yet.”
+**Recently in touch** ranks up to five saved people by their newer contact date.
+The subtitle notes shared groups; **Activity** stays separate.
+Home, People, Reach out and details show both dates and saved group names.
+Use the earlier of both people's latest messages, not roster membership or third-party messages.
+A newer group date delays Reach out by 14 days (up to six members), seven (7–12),
+or zero (13+). Direct cadence and snoozes still apply.
+Household suggestions and actions include only eligible people.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
