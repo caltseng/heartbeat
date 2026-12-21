@@ -6,9 +6,9 @@ import { tempFolder } from '../dev/fixtures.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import type { GraphChat } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import type { LoadedContactImport } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
-import type { Observations } from '../links/messages-observations.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { buildCoverageLedger, COVERAGE_LEDGER, requireUnusedEvidence } from './coverage-ledger.ts';
 
@@ -17,7 +17,8 @@ const csv = 'Name,Phone 1 - Value\nFictional Person,+12025550100\n';
 
 test('coverage distinguishes saved chats, unknown totals, and missing sources; asserts a date for the right medium', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', builtAt);
-  const observations: Observations = {
+  const observations: LoadedContactImport['observations'] = {
+    inputDigest: 'a'.repeat(64), batches: [],
     period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false },
     retrievedAt: asOf, coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic' },
     messages: [], gaps: [], threads: [{ threadUiId: 'fixture', idKind: 'local', kind: 'group', participants: null }]
@@ -66,7 +67,8 @@ test('an exact Sheet phone in a captured group counts until that contact reaches
     retrievedAt: asOf, asOf, tabs: [{ title: 'Fixture', values: [headers,
       ['fixture', 'Fictional Person', [], [], [{ label: 'Home', value: '+12025550100' }], [], [], '']] }]
   })), 'synthetic', builtAt);
-  const observations: Observations = {
+  const observations: LoadedContactImport['observations'] = {
+    inputDigest: 'a'.repeat(64), batches: [],
     period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false },
     messages: [], gaps: [], threads: [{ threadUiId: 'fixture', idKind: 'local', kind: 'group',
       participants: [{ key: 'one', phones: ['2025550100', '2025550101'], isSelf: null }] }]
