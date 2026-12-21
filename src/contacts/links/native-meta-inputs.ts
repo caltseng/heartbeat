@@ -433,7 +433,7 @@ function legacyMessengerTracking(before: readonly GraphRecency[], after: readonl
     if (!prior || !next || next.record.chatType !== prior.record.chatType ||
         next.source.nativeProfile !== prior.source.nativeProfile || next.source.retrievedAt !== prior.source.retrievedAt) continue;
     const id = prior.record.reportedChatId ?? null;
-    if (id !== null && !isGroup(prior.record.chatType)) continue;
+    if (id !== null && prior.record.chatType === 'one_to_one') continue;
     prior.record.participants.forEach((member, position) => {
       const other = next.record.participants[position];
       if (member.id !== null || !member.name || !other || other.id !== member.id || other.name !== member.name) return;

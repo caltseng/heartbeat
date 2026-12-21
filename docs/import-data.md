@@ -47,9 +47,8 @@ Names, dates and direct or group chats; photos are not required for chat import.
 1. In Facebook Accounts Center, open Download your information and select your Facebook profile.
 2. Choose Messages only, All time, JSON, and low media quality.
 3. Download all ZIP parts and keep them unchanged in your private import folder.
-4. Check with `npm run contacts:native-meta-run -- --request "<approved-run.json>" --check`.
-5. On exit 0, rerun without `--check` and pass the output JSON to preview with `--native-meta`.
-6. To supplement this export with encrypted chats, open Messenger > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data. Choose Messages, not Media, and From account creation (All time).
+4. Follow the Messenger steps in the private refresh runbook. List every ZIP part in one import request, check it, then import.
+5. To supplement this export with encrypted chats, open Messenger > Privacy & safety > End-to-end encrypted chats > Message storage > Download message storage data. Choose Messages, not Media, and From account creation (All time).
 
 ## GroupMe
 
