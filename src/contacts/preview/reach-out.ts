@@ -387,8 +387,8 @@ function reachOutRhythm(member: ReachOutMember, today: string): number | undefin
   }).sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))[0]?.median;
 }
 
-function reachOutTie(member: ReachOutMember, household: boolean, today: string, viewedAt?: number) {
-  const direct = latestReachOut(member, today, undefined, viewedAt);
+function reachOutTie(member: ReachOutMember, household: boolean, today: string, viewedAt?: number, utcToday?: string) {
+  const direct = latestReachOut(member, today, utcToday, viewedAt);
   const small = latestReachOutGroup({ ...member, group: member.group?.filter(row => row.size <= 12) }, today, viewedAt);
   return (direct ? 4 : 0) + (small ? small.size <= 6 ? 3 : 2 : 0) +
     (member.tags.length ? 2 : 0) + (household ? 2 : 0);
@@ -463,7 +463,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       const suggested = !recentUtc && (usual || (recent || Number.isFinite(householdGap) ? gap >= 30 : member.tags.length > 0));
       review.set(member.id, !suggested ? 'Not suggested' : usual ? 'Usual-contact review' : 'Reconnect idea');
       if (!suggested) return [];
-      const tie = reachOutTie(member, !!(candidate.household || member.legacyPersonId), today, viewedAt);
+      const tie = reachOutTie(member, !!(candidate.household || member.legacyPersonId), today, viewedAt, utcToday);
       const longLost = !!recent && gap >= 365;
       const weak = !!recent?.latest.group && !tie;
       return [{ member, latest: recent?.latest, usual, median, tie, longLost, weak,
@@ -484,7 +484,7 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       return recent ? [recent.latest] : [];
     }).sort((a, b) => b.day.localeCompare(a.day) ||
       (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
-    const evidence = !latest ? 'No saved contact date' : !latest.group && latest.utcFallback ? 'Local contact date unknown' :
+    const evidence = !latest ? 'No saved contact date' : latest.group === false && latest.utcFallback ? 'Local contact date unknown' :
       formatReachOutDate(latest.group ? null : { ...latest, source: latest.platform }, latest.group ? latest : null, today, true)[0];
     (best.usual ? regular : reconnect).push({ id: candidate.id, label, members: eligibleMembers, household: scopedHousehold,
       category: best.usual ? 'regular' : 'reconnect', longLost: !best.usual && best.longLost, reason: best.usual ?

@@ -293,6 +293,19 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
 });
 
+test('Reach out uses cadence outside the selected dashboard period', t => {
+  const f = fixture(t);
+  syntheticDirect(f);
+  const period = { ...window, start: '2026-03-30T00:00:00.000Z' };
+  const published = publishStoreDashboard(f.location, period, retention);
+  const projection = readDashboardProjection(f.location, published.generation);
+  assert.deepEqual(projection.direct, []);
+  const queue: ReachOutData = pageData(fs.readFileSync(published.entry, 'utf8'), 'reach-out-data');
+  const [row] = reachOutQueue(queue, {}, '2026-04-20');
+  assert.equal(row.reason, 'Usually every day');
+  assert.equal(row.evidence, 'Last contacted Mar 29 on Messenger');
+});
+
 test('a Facebook Accounts Center archive reaches the published Messenger filter and badge', async t => {
   const f = fixture(t);
   writeInteractionStore(f.location, tx => {

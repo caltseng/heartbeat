@@ -639,6 +639,7 @@ width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;b
 .reach-out-portrait+.reach-out-portrait{margin-inline-start:-5px}
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-card-title :is(h3,h4),.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reach-out-section{grid-column:1/-1}
 .reach-out-section h3{margin:0;font:inherit;font-weight:600}
 .reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
 .reach-out-age.reach-out-shared-date{white-space:normal;overflow-wrap:anywhere}
@@ -692,7 +693,7 @@ ${CONTACT_METHOD_STYLE}
 #reach-out-status:empty,#reach-out-backup-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
-.reach-out-item,.reach-out-exiting{padding:12px}}
+.reach-out-item,.reach-out-exiting{padding:12px;gap:6px}}
 @media(max-width:360px){
 body[data-workspace-page="connections"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}

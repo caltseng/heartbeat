@@ -84,7 +84,25 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     requireValue(!tx.prepare(`SELECT id FROM imports LIMIT 1 OFFSET ${MAX_SOURCES}`).get(),
       'Dashboard source budget exceeded; narrow the synthetic store before generating a page.', 'dashboard_budget_exhausted');
     const evidence = nativeMetaProjection(tx, window, builtAt);
+    // Reach out uses retained contact history, independent of the selected activity window.
+    const reachStart = new Date(Date.parse(window.end) - 731 * 86400000).toISOString();
+    const reachWindow = { ...window, start: reachStart };
+    const reachEvidence = nativeMetaProjection(tx, reachWindow, builtAt);
     const imports = new Map(evidence.imports.map(source => [source.id, source]));
+    function summarizeDirect(projection: typeof evidence, lineage: typeof evidence.lineage.lineages[number]): DirectSource {
+      const key = JSON.stringify([lineage.personId, lineage.accountId]);
+      const days = projection.chosenDays.get(key), latest = projection.latestDays.get(key);
+      requireValue(latest && days?.length && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
+      const first = days[0], last = days[days.length - 1];
+      const gaps = days.slice(1).map((day, i) => (Date.parse(day) - Date.parse(days[i])) / 86400000).sort((a, b) => a - b);
+      const medianGap = gaps.length >= 3 && Date.parse(last) - Date.parse(first) >= 21 * 86400000 ?
+        (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2 : null;
+      const source = imports.get(lineage.importId), latestSource = imports.get(latest.importId);
+      return { personId: lineage.personId, accountId: lineage.accountId, platform: lineage.platform,
+        importId: lineage.importId, lastDay: last, days: days.length, medianGap, latestDay: latest.day, latestAt: latest.at,
+        latestObservedAt: latestSource?.observedAt ?? null, latestCoverage: latestSource?.status === 'partial' ? 'partial' : 'unknown',
+        observedAt: source?.observedAt ?? null, coverage: source?.status === 'partial' ? 'partial' : 'unknown' };
+    }
     const direct: DirectSource[] = [];
     const monthly = new Map<string, MonthlyDirect>();
     function recordMonth(personId: string, platform: DirectSource['platform'], day: string, at?: string) {
@@ -98,23 +116,19 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const since = `${Number(asOf.slice(0, 4)) - 1}${asOf.endsWith('-02-29') ? '-02-28' : asOf.slice(4)}`;
     const history: { day: string; platform: DirectSource['platform']; importId: string }[] = [];
     const ids = new Set(people.map(person => person.id));
-    const group = nativeGroupDates(tx, window, { builtAt, imports: evidence.imports, limit: MAX_ROWS,
-      people: new Set(people.filter(person => !person.isAlias && person.isSelf !== 1).map(person => person.id)) });
+    const groupOptions = { builtAt, imports: evidence.imports, limit: MAX_ROWS,
+      people: new Set(people.filter(person => !person.isAlias && person.isSelf !== 1).map(person => person.id)) };
+    const group = nativeGroupDates(tx, window, groupOptions);
+    const reachGroup = nativeGroupDates(tx, reachWindow, groupOptions);
+    const reachOutDirect = reachEvidence.lineage.lineages.filter(lineage => ids.has(lineage.personId))
+      .map(lineage => summarizeDirect(reachEvidence, lineage));
     for (const lineage of evidence.lineage.lineages) {
       if (!ids.has(lineage.personId)) continue;
       const key = JSON.stringify([lineage.personId, lineage.accountId]);
       const days = evidence.chosenDays.get(key), latest = evidence.latestDays.get(key);
       requireValue(latest && days?.length && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
-      const first = days[0], last = days[days.length - 1];
-      const gaps = days.slice(1).map((day, i) => (Date.parse(day) - Date.parse(days[i])) / 86400000).sort((a, b) => a - b);
-      const medianGap = gaps.length >= 3 && Date.parse(last) - Date.parse(first) >= 21 * 86400000 ?
-        (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2 : null;
       const source = imports.get(lineage.importId);
-      const latestSource = imports.get(latest.importId);
-      direct.push({ personId: lineage.personId, accountId: lineage.accountId, platform: lineage.platform,
-        importId: lineage.importId, lastDay: last, days: days.length, medianGap, latestDay: latest.day, latestAt: latest.at,
-        latestObservedAt: latestSource?.observedAt ?? null, latestCoverage: latestSource?.status === 'partial' ? 'partial' : 'unknown',
-        observedAt: source?.observedAt ?? null, coverage: source?.status === 'partial' ? 'partial' : 'unknown' });
+      direct.push(summarizeDirect(evidence, lineage));
       for (const day of days) recordMonth(lineage.personId, lineage.platform, day);
       recordMonth(lineage.personId, lineage.platform, latest.day, latest.at);
       if (source?.observedAt) {
@@ -144,7 +158,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const sources = savedSources.map(({ scopeId, ...source }) => source);
     const whatsapp = whatsappChartChats(tx, window, builtAt);
     const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,
-      direct, ...(group.dates.length && { groupDates: group.dates }),
+      direct, ...(group.dates.length && { groupDates: group.dates }), reachOutDirect, reachOutGroupDates: reachGroup.dates,
       monthlyDirect: [...monthly.values()], triageDays: [...contactDays].map(([id, days]): [string, number] => [id, days.size]),
       whatsapp: whatsapp.chats, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
         day, sources: historyByDay.get(day).map(({ platform, importId }) => ({ platform, importId })) })) } : null,
@@ -154,7 +168,8 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const id = `dashboard-${hashJSON([DASHBOARD_ALGORITHM, payload])}`;
     const decisionScopes = tx.prepare<[string], { scope_id: string }>(`SELECT scope_id FROM legacy_inputs WHERE kind='decisions'
       AND json_extract(metadata_json,'$.schemaVersion')=2 AND json_extract(metadata_json,'$.workbookId')=?`).all(workbookId);
-    const scopes = [...new Set([scopeId, ...evidence.scopes, ...group.scopes, ...whatsapp.scopes, ...savedSources.map(source => source.scopeId),
+    const scopes = [...new Set([scopeId, ...evidence.scopes, ...group.scopes, ...reachEvidence.scopes, ...reachGroup.scopes,
+      ...whatsapp.scopes, ...savedSources.map(source => source.scopeId),
       ...decisionScopes.map(row => row.scope_id)])].sort();
     addScope(tx, id, 'generation', scopes);
     tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, id, tx.metadata.generation,
@@ -174,6 +189,7 @@ export type DashboardProjection = {
   triageDays?: [string, number][];
   monthlyDirect?: MonthlyDirect[];
   direct: DirectSource[]; decisions: ReturnType<typeof decisionAcknowledgements>;
+  reachOutDirect?: DirectSource[]; reachOutGroupDates?: NativeGroupDate[];
   history: { personId: string; days: { day: string; sources: { platform: DirectSource['platform']; importId: string }[] }[] } | null;
   sourceDigest: string; peopleTab: string; sheetObservedAt?: string | null;
 };

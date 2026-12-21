@@ -93,12 +93,18 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const participation = indexRows(p.groupDates ?? [], row => row.personId);
-  const groupDates = new Map<string, ReachOutGroup[]>();
-  for (const [personId, rows] of participation) {
-    rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
-    groupDates.set(dashboardChartKey(personId), rows.map(({ day, at, size, snapshot, platform }) =>
-      ({ day, at, size, snapshot, source: PLATFORMS[platform] })));
+  const reachLineages = p.reachOutDirect ? indexRows(p.reachOutDirect, row => row.personId) : lineages;
+  function groupDatesByKey(index: typeof participation) {
+    const dates = new Map<string, ReachOutGroup[]>();
+    for (const [personId, rows] of index) {
+      rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
+      dates.set(dashboardChartKey(personId), rows.map(({ day, at, size, snapshot, platform }) =>
+        ({ day, at, size, snapshot, source: PLATFORMS[platform] })));
+    }
+    return dates;
   }
+  const groupDates = groupDatesByKey(participation);
+  const reachGroupDates = p.reachOutGroupDates ? groupDatesByKey(indexRows(p.reachOutGroupDates, row => row.personId)) : groupDates;
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
   const addresses = (rows: typeof methods = []): (PreviewContact['addresses'][number] & { label?: string })[] =>
     rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
@@ -125,7 +131,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
-    const rows = lineages.get(person.id) ?? [];
+    const rows = reachLineages.get(person.id) ?? [];
     const sample = rows.filter(row => row.medianGap !== null && row.medianGap <= 90)
       .sort((a, b) => b.lastDay.localeCompare(a.lastDay) || b.days - a.days || a.importId.localeCompare(b.importId))[0];
     const connectionId = connectionsByContact.get(dashboardChartKey(person.id));
@@ -137,7 +143,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       businessTag: chartTag('', dashboardChartKey(person.id)),
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
-      group: groupDates.get(dashboardChartKey(person.id)),
+      group: reachGroupDates.get(dashboardChartKey(person.id)),
       desiredMonths: person.interval ?? household?.interval ?? null,
       cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, lastDay: sample.lastDay } : undefined };
     if (person.name) candidate.members.push(member);
