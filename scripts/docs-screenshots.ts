@@ -969,13 +969,14 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
     const syntheticClass = 'synthetic';
     const synthetic = { ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
       tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } } as const;
-    const { pageFiles } = prepareContactPreview(synthetic);
+    const buildAt = '2026-11-30T23:00:00Z';
+    const { pageFiles } = prepareContactPreview(synthetic, undefined, buildAt);
     for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
     if (reviewFixture) {
       const held = prepareContactPreview({ ...synthetic, reviewAttention: [
         { kind: 'Confirmation', label: 'Elena', reason: 'missing-contact' },
         { kind: 'Rejection', label: 'Chidi Okafor', reason: 'split-person' }
-      ] });
+      ] }, undefined, buildAt);
       const html = held.pageFiles.find(([name]) => name === 'link-people.html')[1];
       const data = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
       fs.writeFileSync(path.join(build, 'review-saved-links.html'),
@@ -1827,8 +1828,8 @@ function syntheticGroupConnections(dense = true, named = true) {
       participants: [owner, ...people.slice(i, 12 - i)]
     });
   });
-  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', asOf);
-  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
+  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC', buildAt: asOf,
     muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: asOf, records, gaps: [] }] }).connections;
 }
 
@@ -2273,7 +2274,7 @@ export async function main() {
       query.dispatchEvent(new Event('input', { bubbles: true }));
       ${pick('#app-results .ui-row', name)}`;
     const showPeopleDate = `const person = [...document.querySelectorAll('.contact-select')].find(row =>
-      row.dataset.activity?.startsWith('Latest known one-to-one activity:'));
+      row.dataset.activity?.startsWith('Last contacted:'));
       if (!person) throw new Error('Missing fictional one-to-one activity');
       person.click();
       ${settle}

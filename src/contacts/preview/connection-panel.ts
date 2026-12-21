@@ -46,10 +46,7 @@ const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly,instant},rank)=>[chat.id,{day,dayOnly,instant,rank}]));
 const groupContact=chat=>chat.kind==='group'||chat.kind==='shared-email';
 const directContact=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
-const buildInstant=Date.parse(model.contactAsOf);
-const validGroupDate=(day,dayOnly,instant,asOf)=>
-(!asOf||day<=asOf)&&(!model.ringDay||day<=model.ringDay)&&
-(dayOnly||!Number.isFinite(buildInstant)||instant<=buildInstant);
+const contactFallbackDays=new Map(model.contactFallbackDays);
 const latestSnapshotDays=new Map(model.latestSnapshotDays);
 const groupDates=new Map(model.groupDates);
 for(const chat of model.chats){
@@ -99,6 +96,9 @@ const todayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:model.timeZone||'UTC
 const relativeFormat=new Intl.RelativeTimeFormat('en',{numeric:'auto'});
 const todayParts=Object.fromEntries(todayFormat.formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=todayParts.year+'-'+todayParts.month+'-'+todayParts.day;
+const contactDay=model.ringDay||today,buildInstant=model.buildAt?Date.parse(model.buildAt):Date.now();
+const withinBuild=(day,dayOnly,instant)=>day&&day<=contactDay&&(dayOnly||instant<=buildInstant);
+const withinSource=(day,asOf)=>!asOf||day<=asOf;
 const calendarDay=day=>(day.slice(0,4)===todayParts.year?shortDay:dayFormat).format(new Date(day));
 const contacted=day=>day?'Contacted '+calendarDay(day):'Contact date unknown';
 function relativeAge(day){
@@ -276,16 +276,19 @@ if(!Number.isFinite(instant))continue;
 const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
 const p=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(instant).map(part=>[part.type,part.value]));
 const day=dayOnly?at:p.year+'-'+p.month+'-'+p.day;
-if(validGroupDate(day,dayOnly,instant,asOf)&&(!verified.has(chatId)||instant>verified.get(chatId).instant)){
-verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),asOf,instant});}}
+if(withinBuild(day,dayOnly,instant)&&withinSource(day,asOf)&&(!verified.has(chatId)||instant>verified.get(chatId).instant)){
+verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),instant});}}
 // Use a member's own date in place of the room date, even if the room date is newer.
 for(const {day,dayOnly,chat,instant} of rows){
 if(chat.unresolved)continue;
 const own=verified.get(chat.id);
-if(own){dates.push(own);verified.delete(chat.id);}
-else if(day){
-const group=groupContact(chat),asOf=(group?latestSnapshotDays.get(chat.id):null)??chat.asOf;
-if(!group||validGroupDate(day,dayOnly,instant,asOf))dates.push({day,dayOnly,chat,asOf,instant});}}
+if(own){dates.push(own);verified.delete(chat.id);continue;}
+const asOf=groupContact(chat)?latestSnapshotDays.get(chat.id)??chat.asOf:null;
+if(withinBuild(day,dayOnly,instant)){
+if(withinSource(day,asOf))dates.push({day,dayOnly,chat,instant});
+}else{
+const fallback=contactFallbackDays.get(chat.id);
+if(withinBuild(fallback,true)&&withinSource(fallback,asOf))dates.push({day:fallback,dayOnly:true,chat});}}
 dates.push(...verified.values());
 dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant));
 personContacts.set(n,dates);
@@ -311,8 +314,7 @@ return latest;
 function sourceView(n){
 const dated=lastContact(n);
 const allSources=allNodeSources(n);
-const anchor=model.ringDay||(dated?.dayOnly||model.timeZone?dated?.asOf:null);
-const age=dated&&anchor?Math.max(0,(Date.parse(anchor)-Date.parse(dated.day))/86400000):NaN;
+const age=dated?(Date.parse(contactDay)-Date.parse(dated.day))/86400000:NaN;
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const recency={ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
 if(allSources)return n.ring===recency.ring&&n.lastActivity===recency.lastActivity?n:{...n,...recency};

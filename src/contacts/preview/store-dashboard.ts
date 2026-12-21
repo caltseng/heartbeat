@@ -3,7 +3,7 @@ import { escape, hashJSON, jsonForHtml } from '../core/lib.ts';
 import { GRAPHITI_SCRIPT_ID } from '../core/renderer-pin.ts';
 import { localDate } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
-import { RINGS, PLATFORMS } from '../model/connection-graph.ts';
+import { ringForDay, PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
@@ -150,10 +150,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   // Rings count back from the dashboard's as-of day (the day it is built for), not each source's saved day.
   const ringDay = localDate(window.asOf, window.timeZone);
   graph.ringDay = ringDay;
-  const ringFor = (day: string | null) => {
-    const age = day === null ? NaN : Math.max(0, (Date.parse(ringDay) - Date.parse(day)) / 86400000);
-    return RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
-  };
+  const ringFor = (day: string | null) => ringForDay(day, ringDay);
   for (const { person, editKey, id } of chartedPeople) {
     const rows = lineages.get(person.id) ?? [], newest = rows[0], label = name(person);
     const groups = participation.get(person.id) ?? [], day = latestDay(person.id);

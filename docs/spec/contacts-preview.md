@@ -153,10 +153,10 @@ Details name the chat or channel and match the map date. Unknown age doesn't hid
 one-to-one chats, every shared group chat on every platform, and group emails.
 Undated chats don't establish a contact date.
 
-Home, People, Connections, and Reach out share this rule. **Recently in touch**
-ranks up to five saved people. Prefer each member's own date; otherwise use the
-chat's latest date.
-**Activity** remains a separate one-to-one history.
+Home, People, Connections and Reach out share this date. **Recently in touch**
+ranks up to five saved people. Prefer member dates, then the latest chat date.
+Rings count back from build day in the configured time zone. Snapshot dates
+show source freshness, not contact age. **Activity** remains one-to-one history.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,

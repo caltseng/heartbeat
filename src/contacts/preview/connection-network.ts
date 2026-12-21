@@ -182,12 +182,14 @@ function detachedGroupDates(model: ConnectionModel) {
   });
 }
 
-export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false, contactAsOf?: string) {
+export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false, buildAt = model.buildAt) {
   const photos = connectionPhotoURLs(model, localPhotos);
   const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
-    timeZone: model.timeZone, photos: [...photos], storeBacked, contactAsOf,
+    timeZone: model.timeZone, photos: [...photos], storeBacked,
     ...(model.ringDay && { ringDay: model.ringDay }),
+    ...(buildAt && { buildAt }),
+    ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
     ...(model.latestSnapshotDays?.size && { latestSnapshotDays: [...model.latestSnapshotDays] }),
     ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };

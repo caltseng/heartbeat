@@ -30,16 +30,16 @@ export const latestActivityOrder = (a: ActivityRow, b: ActivityRow): number =>
   (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0) || Number(!!a.nameMatched) - Number(!!b.nameMatched);
 
 export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<string, PreviewContact>, zone: string,
-  observations: Observations | null): ActivityRow[] {
+  observations: Observations | null, buildAt: string): ActivityRow[] {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const buckets = new Map<string, ActivityRow>();
+  const buildDay = localDate(buildAt, zone), buildInstant = Date.parse(buildAt);
   function record(chat: GraphChat | undefined, value: string | null) {
     if (!chat) return;
     const at = isReachOutInstant(value) ? value : null;
     const day = at ? localDate(at, zone) : isReachOutDay(value) ? value : null;
-    const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
-    if (!day || asOf && day > asOf) return;
+    if (!day || day > buildDay || at && Date.parse(at) > buildInstant) return;
     const person = chat.kind === 'one-to-one' && !chat.unresolved && !chat.memberDatesUnknown && chat.membersKnown !== false &&
       chat.members.length === 1 ? nodes.get(chat.members[0]) : undefined;
     const contact = person ? contacts.get(chat.id) : undefined;
@@ -55,7 +55,9 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
   }
   for (const chat of graph.chats) {
     record(chat, chat.latest);
-    for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, date);
+    record(chat, graph.contactFallbackDays?.get(chat.id) ?? null);
+    const futureLatestDay = isReachOutInstant(chat.latest) && Date.parse(chat.latest) > buildInstant ? localDate(chat.latest, zone) : null;
+    for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) if (date !== futureLatestDay) record(chat, date);
   }
   // Some saved sources contain multiple dated observations per conversation, not just a latest date.
   for (const message of observations?.messages ?? []) {

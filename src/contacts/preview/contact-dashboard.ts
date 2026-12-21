@@ -182,18 +182,19 @@ function previewDecisionData(snapshot: ContactSnapshot) {
 
 function workspaceActivity(options: DashboardOptions) {
   const { snapshot, observations, timeZone, selfLinks, gmail = null } = options;
-  const graph = options.graph ?? contactSnapshotGraph(options);
+  const buildAt = options.buildAt ?? snapshot.importedAt;
+  const graph = options.graph ?? contactSnapshotGraph({ ...options, buildAt });
   const activityGraph = options.activityGraph ?? (!snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
-    contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
+    contactSnapshotGraph({ ...options, buildAt, exactIdentitiesOnly: true }) : graph);
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
-  applyRingDay(graph, localDate(snapshot.importedAt, zone));
+  applyRingDay(graph, localDate(buildAt, graph.timeZone ?? zone));
   const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
-  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
-  const groupDates = savedGroupDates(activityGraph, snapshot.importedAt);
+  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations, buildAt);
+  const groupDates = savedGroupDates(activityGraph, buildAt);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
@@ -204,7 +205,7 @@ function workspaceActivity(options: DashboardOptions) {
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business, groupDates });
+    directIndex, chartIndex, business, groupDates, buildAt });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
@@ -220,7 +221,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.nameMatched && { nameMatched: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
-  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
+  return { graph, buildAt, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
     photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
@@ -234,7 +235,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
+  const { graph, buildAt, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -304,7 +305,7 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     connect: tagEditor && hasGraph ? `'self' ${TRIAGE_SYNC_ORIGIN}` : undefined,
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
-    data: `${inspectorDecisions}${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos, snapshot.importedAt))}</script>` : ''}${
+    data: `${inspectorDecisions}${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos, buildAt))}</script>` : ''}${
       groupTagChartData(groupTagging, options.friendshipTagRelationships)}${groupTagReviewData(groupTagging)}${inlineTagData(tagData)}` });
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),

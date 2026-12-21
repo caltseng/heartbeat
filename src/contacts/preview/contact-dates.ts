@@ -25,6 +25,7 @@ type SavedGroupDate = GroupContactDate & { size: number; at: string | null; snap
 export function savedGroupDates(graph: ConnectionModel, asOf: string) {
   const zone = graph.timeZone ?? 'UTC';
   const asOfDay = localDate(asOf, zone);
+  const asOfInstant = Date.parse(asOf);
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const byContact = new Map<string, SavedGroupDate[]>();
   const add = (key: string, row: SavedGroupDate) => {
@@ -46,24 +47,28 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
     for (const [identity, at] of activity?.members ?? []) {
       const { node, key } = exact ? { node: undefined, key: identity } : contactKey(identity);
       if (!key) continue;
+      const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
+      if (!Number.isFinite(Date.parse(at))) continue;
+      const day = dayOnly ? at : localDate(at, zone);
       dated.add(key);
-      if (Date.parse(at) > Date.parse(asOf)) continue;
-      const day = localDate(at, zone);
-      if (activity.snapshot && day > activity.snapshot) continue;
-      add(key, { day, at, snapshot: activity.snapshot, size: activity.size, ...where,
+      if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
+      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size: activity.size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
-    if (chat.latest === null || !Number.isFinite(Date.parse(chat.latest))) continue;
-    const dayOnly = /^\d{4}-\d\d-\d\d$/.test(chat.latest);
-    const day = dayOnly ? chat.latest : localDate(chat.latest, zone);
-    if (dayOnly ? day > asOfDay : Date.parse(chat.latest) > Date.parse(asOf)) continue;
-    if (chat.asOf && day > chat.asOf) continue;
+    let at = chat.latest;
+    if (at !== null && !/^\d{4}-\d\d-\d\d$/.test(at) && Date.parse(at) > asOfInstant) {
+      at = graph.contactFallbackDays?.get(chat.id) ?? at;
+    }
+    if (at === null || !Number.isFinite(Date.parse(at))) continue;
+    const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
+    const day = dayOnly ? at : localDate(at, zone);
+    if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
     const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
     for (const identity of new Set(chat.members)) {
       const { node, key } = contactKey(identity);
       if (!key || dated.has(key)) continue;
       dated.add(key);
-      add(key, { day, at: dayOnly ? null : chat.latest, snapshot: chat.asOf, size, ...where,
+      add(key, { day, at: dayOnly ? null : at, snapshot: chat.asOf, size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
   }

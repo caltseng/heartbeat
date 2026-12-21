@@ -11,7 +11,7 @@ import { deflateSync } from 'node:zlib';
 import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
-import { applyRingDay, connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
+import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
 import type { ConnectionModel, GraphChat, GraphNode, MuseSource, PeopleLinks } from '../model/connection-types.ts';
@@ -30,7 +30,7 @@ import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.
 import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts';
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
-import { chartTag, indexDirectContacts } from './reach-out.ts';
+import { chartTag, indexDirectContacts, prepareReachOut, reachOutRecency } from './reach-out.ts';
 import { savedGroupDates } from './contact-dates.ts';
 import { linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 
@@ -1388,25 +1388,25 @@ test('correspondence history orders exact instants, preserves inferred days and 
   const text = { period: { end: '2026-11-27T00:00:00Z', timeZone: 'UTC' },
     messages: [{ threadUiId: 'text', inferredLocalDate: '2026-11-25', requestedWindowMembership: 'inferred-inside' }] };
   const model = connectionModel({ observations: text, muse: [source], photos: null });
-  const rows = correspondenceHistory(model.chats, model.timeZone);
+  const rows = correspondenceHistory(model.chats, model.timeZone, now);
   assert.deepEqual(rows.map(row => row.chat.id), ['c2', 'c1', 'c4', 'c3']);
   assert.match(rows[0].date, /Nov 26, 2026.*12:00:00.*UTC/);
   assert.match(rows[0].note, /^Group chat\./);
-  assert.equal(rows[0].relative, 'Same day as 2026-11-26');
+  assert.equal(rows[0].relative, 'today');
   assert.match(rows[1].note, /One-to-one correspondence/);
   assert.equal(rows[2].date, 'Nov 25, 2026 (inferred day only)');
-  assert.equal(rows[2].relative, '1 day before 2026-11-26');
+  assert.equal(rows[2].relative, 'yesterday');
   assert.match(rows[2].note, /participants unlinked/);
   assert.equal(rows[3].date, 'Date unknown');
   assert.equal(rows[3].relative, 'Age unknown');
   const noZone = correspondenceHistory(model.chats);
   assert.match(noZone[0].date, /UTC/);
   assert.match(noZone[0].relative, /Age unknown/);
-  const unknown = correspondenceHistory([{ ...model.chats[0], kind: 'unknown', asOf: null }], 'UTC')[0];
-  assert.equal(unknown.relative, 'Age unknown');
+  const unknown = correspondenceHistory([{ ...model.chats[0], kind: 'unknown', asOf: null }], 'UTC', now)[0];
+  assert.equal(unknown.relative, 'today');
   assert.match(unknown.note, /^Chat\./);
-  const future = correspondenceHistory([{ ...model.chats[0], latest: '2026-11-27T01:00:00Z' }], 'UTC')[0];
-  assert.equal(future.relative, '1 day after 2026-11-26');
+  const future = correspondenceHistory([{ ...model.chats[0], latest: '2026-11-27T01:00:00Z' }], 'UTC', now)[0];
+  assert.equal(future.relative, 'tomorrow');
   const mixed = correspondenceHistory([
     { ...model.chats[0], latest: '2026-11-26T08:00:00Z' },
     { ...model.chats[3], latest: '2026-11-26' },
@@ -1436,9 +1436,13 @@ test('browser chooses the latest eligible group contact without guessing times',
       latestSnapshotAt: now, participants: [...participants, dayOnlyPeer, roomPeer],
       groupParticipation: { size: 4, members: [[1, '2026-11-10T12:00:00Z']] } }
   ] };
-  const graph = connectionModel({ observations: null, muse: [source, refreshed, {
+  const graph = connectionModel({ observations: null, buildAt: now, muse: [source, refreshed, {
     source: 'instagram', retrievedAt: now, records: [{ ...direct, chatType: 'direct',
-      participants: [{ id: 'ig-fixture', name: person.name }], reportedLatestSentAt: '2026-11-04T12:00:00Z' }]
+      participants: [{ id: 'ig-fixture', name: person.name }], reportedLatestSentAt: '2026-11-04T12:00:00Z' },
+    { chatType: 'one_to_one', reportedChatId: 'future-latest', participants: [{ id: 'ig-fallback', name: 'Fallback Fixture' }],
+      reportedLatestSentAt: '2026-11-26T13:00:00Z',
+      directEvents: [[Date.parse('2026-11-22T10:00:00Z'), 'incoming'],
+        [Date.parse('2026-11-26T13:00:00Z'), 'incoming']] }]
   }], timeZone: 'UTC' });
   const peer = graph.nodes.find(node => node.label === person.name && node.platforms.includes('messenger'));
   assert.ok(peer?.platforms.includes('instagram'));
@@ -1453,8 +1457,8 @@ test('browser chooses the latest eligible group contact without guessing times',
     graph.chats.push({ ...room, ...invalid, members: [peer.id], groupActivity: undefined });
     peer.chats.push(invalid.id);
   }
-  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nSynthetic,\n'), 'synthetic', now);
-  fs.writeFileSync(file, renderWorkspace({ snapshot, observations: null, suggestions: [], graph }).connections);
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nSynthetic,\n'), 'synthetic', '2026-11-24T12:00:00Z');
+  fs.writeFileSync(file, renderWorkspace({ snapshot, observations: null, suggestions: [], graph, buildAt: now }).connections);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=async()=>{
@@ -1476,9 +1480,14 @@ const dayOnlyTie=/^Last contacted Nov 25(?:, 2026)? on Messenger$/.test(summary(
 select(roomPeer.id);
 const updatedRoom=title(roomPeer.id).includes('Contacted Nov 25')&&
   /^Last contacted Nov 25(?:, 2026)? in Fixture Book Circle$/.test(summary());
+const fallback=chart.nodes.find(n=>n.label==='Fallback Fixture');
+select(fallback.id);
+const keptEarlierContact=title(fallback.id).includes('Contacted Nov 22')&&
+  /^Last contacted Nov 22(?:, 2026)? on Instagram$/.test(summary());
 doc.querySelector('[data-platform-filter][value="instagram"]').click();
 select();
-finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,updatedRoom,messengerOnly:correct()&&!title(peer).includes('Instagram')});
+finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,updatedRoom,keptEarlierContact,
+  messengerOnly:correct()&&!title(peer).includes('Instagram')});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -1513,7 +1522,8 @@ test('browser shows compact person details across combine, hide and business cho
   const unzoned = path.join(folder, 'unzoned.html');
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value,Phone 1 - Value\nFixture,,\nCasey Fixture,casey@example.invalid,+12025550100\nNative Fixture,native@example.invalid,+12025550199\n'),
     'synthetic', now);
-  const workspace = renderWorkspace({ snapshot,
+  const buildAt = '2026-11-27T14:00:00Z';
+  const workspace = renderWorkspace({ snapshot, buildAt,
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
       groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
     suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC',
@@ -1531,7 +1541,7 @@ test('browser shows compact person details across combine, hide and business cho
   fs.writeFileSync(dashboard, workspace.connections);
   const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
     participants: [{ name: 'Unzoned Fixture', id: 'ig-unzoned' }] }] };
-  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [unzonedSource] }).connections);
+  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, buildAt, observations: null, suggestions: [], muse: [unzonedSource] }).connections);
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 1000);
     const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
@@ -1985,7 +1995,7 @@ test('workspace pages embed the approved responsive brand and favicon without co
 
 test('concentric graph keeps group membership spoke-free, excludes self IDs and attaches faces only by exact profile ID', () => {
   const model = connectionModel({ observations: null, muse: [muse(['https://www.facebook.com/profile.php?id=100001'])],
-    photos, timeZone: 'America/Los_Angeles' });
+    photos, timeZone: 'America/Los_Angeles', buildAt: now });
   assert.equal(model.selfIdentified, true);
   assert.ok(!model.nodes.some(node => node.label === 'Owner Fixture'));
   const ada = model.nodes.filter(node => node.label.includes('Ada'));
@@ -2028,7 +2038,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
 });
 
 test('group-only people are inspected through one bubble per chat without lines from You and with independent recency', () => {
-  const model = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
+  const model = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC', buildAt: now });
   const mapped = network(model);
   const drawn = mapped.nodes.filter(node => node.role !== 'center').map(node => node.id);
   const direct = model.nodes.find(node => node.kind === 'direct');
@@ -2136,7 +2146,7 @@ test('owner-confirmed photo links attach faces to ID-less participants only wher
     dataClass: 'synthetic', kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', confirmedAt: now, links, ...extra }));
   write([link]);
   const model = connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
-    photoLinks: readPhotoLinks(file, 'synthetic', photos) });
+    photoLinks: readPhotoLinks(file, 'synthetic', photos), buildAt: now });
   const confirmed = model.nodes.filter(node => node.photo === photoName);
   assert.equal(confirmed.length, 1, 'the confirmed participant joins the exact-ID person rather than duplicating them');
   assert.equal(confirmed[0].chats.length, 3);
@@ -2181,7 +2191,7 @@ test('a saved business label requires an exact link and only suggests a name mat
   assert.deepEqual(graph.nodes.map(node => node.business).sort(), ['contacts', 'name-guess']);
 });
 
-test('recency rings use local calendar days against each source snapshot and never guess', () => {
+test('recency rings use the same local build day across sources and never guess dates', () => {
   const chat = (chatType: string, at: string | null) => ({ chatType, reportedChatId: null, reportedLatestSentAt: at,
     nativeEvidenceVerified: false as const, participants: [{ name: `${chatType} ${at}`, id: null }] });
   const source = (retrievedAt: string, records: ReturnType<typeof chat>[]) => ({ source: 'messenger' as const, retrievedAt, records });
@@ -2189,7 +2199,7 @@ test('recency rings use local calendar days against each source snapshot and nev
   const local = connectionModel({ observations: null,
     muse: [source('2026-11-25T17:00:00-08:00', [chat('one_to_one', '2026-11-25T15:00:00-08:00'),
     chat('unknown', '2026-11-20T10:00:00-08:00'), chat('one_to_one', '2026-10-26T10:00:00-08:00'), chat('one_to_one', '2026-10-27T10:00:00-08:00')])],
-    photos: null, timeZone: 'America/Los_Angeles' });
+    photos: null, timeZone: 'America/Los_Angeles', buildAt: '2026-11-26T01:00:00Z' });
   assert.equal(ring(local, 'one_to_one 2026-11-25T15:00:00-08:00').ring, 'today', 'same local day, despite a different UTC day');
   assert.equal(local.asOf, '2026-11-25');
   assert.match(ring(local, 'unknown 2026-11-20T10:00:00-08:00').lastNote, /^2026-11-20 · contacted on Messenger$/);
@@ -2203,9 +2213,9 @@ test('recency rings use local calendar days against each source snapshot and nev
 
   const text = { period: { end: '2026-11-27T08:00:00.000Z', timeZone: 'America/Los_Angeles' },
     messages: [{ threadUiId: 't', inferredLocalDate: '2026-11-20', requestedWindowMembership: 'inferred-inside' }] };
-  const mixed = connectionModel({ observations: text,
+  const mixed = connectionModel({ observations: text, buildAt: now,
     muse: [source('2026-10-20T12:00:00-07:00', [chat('one_to_one', '2026-10-20T09:00:00-07:00')])] });
-  assert.equal(ring(mixed, 'one_to_one 2026-10-20T09:00:00-07:00').ring, 'today', 'an older source is not aged by a newer one');
+  assert.equal(ring(mixed, 'one_to_one 2026-10-20T09:00:00-07:00').ring, 'older', 'activity on an old source day is still old');
   assert.equal(ring(mixed, 'Conversation 1'), undefined, 'unresolved SMS conversations are not drawn');
   assert.equal(mixed.chats.find(c => c.platform === 'messages').latest, '2026-11-20', 'their stored activity is kept');
   assert.equal(mixed.asOf, '2026-10-20 to 2026-11-26');
@@ -3592,24 +3602,29 @@ longest:Math.max(0,...tasks.filter(task=>task.startTime>=started-2).map(task=>ta
 
 test('a latest-only Messenger group dates its members and rings count back from the build day', () => {
   const slot = (name: string) => ({ id: null as string | null, name });
-  const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: '2026-11-26T12:00:00.000Z', gaps: ['Synthetic gap'], records: [
+  const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: '2026-11-13T12:00:00.000Z', gaps: ['Synthetic gap'], records: [
     { chatType: 'group', reportedChatId: 'fixture-investing', groupName: 'Fixture Investing',
       reportedLatestSentAt: '2026-11-13T12:00:00.000Z', nativeEvidenceVerified: false,
-      participants: [slot('Ann Fixture'), slot('Bo Fixture'), slot('Cy Fixture')] }] },
+      participants: [slot('Ann Fixture'), slot('Bo Fixture'), slot('Cy Fixture')] },
+    { chatType: 'group', reportedChatId: 'fixture-today', groupName: 'Fixture Today',
+      reportedLatestSentAt: '2026-12-21T11:00:00.000Z', nativeEvidenceVerified: false,
+      participants: [slot('Dee Fixture'), slot('Eli Fixture')] },
+    { chatType: 'group', reportedChatId: 'fixture-future', groupName: 'Fixture Future',
+      reportedLatestSentAt: '2026-12-21T13:00:00.000Z', nativeEvidenceVerified: false,
+      participants: [slot('Ann Fixture'), slot('Fay Fixture')] }] },
   { source: 'instagram', retrievedAt: '2026-11-26T12:00:00.000Z', gaps: ['Synthetic gap'], records: [
     { chatType: 'one_to_one', reportedChatId: 'fixture-old', reportedLatestSentAt: '2021-03-01T12:00:00.000Z',
       nativeEvidenceVerified: false, participants: [slot('Ann Fixture')] }] }];
-  const model = connectionModel({ observations: null, muse, timeZone: 'UTC' });
+  const model = connectionModel({ observations: null, muse, timeZone: 'UTC', buildAt: '2026-12-21T12:00:00Z' });
   const ann = model.nodes.find(node => node.label === 'Ann Fixture');
   assert.equal(ann?.lastActivity, '2026-11-13');
   assert.match(ann.lastNote, /^2026-11-13 · contacted in Fixture Investing$/);
-  applyRingDay(model, '2026-12-21');
   assert.equal(model.ringDay, '2026-12-21');
-  const ring = (age: number) => RINGS.find(r => age <= r.maxAge)?.id ?? RINGS.at(-1).id;
-  assert.equal(ann.ring, ring(38));
-  assert.notEqual(ann.ring, RINGS[0].id, 'Nov 13 activity is not in the innermost ring on Dec 21');
-  assert.notEqual(ann.ring, RINGS.at(-1).id, 'the group chat moves Ann out of the oldest ring');
-  assert.equal(model.groups.find(group => group.label === 'Fixture Investing')?.ring, ring(38));
+  assert.equal(ann.ring, 'older');
+  assert.equal(model.groups.find(group => group.label === 'Fixture Investing')?.ring, 'older');
+  assert.equal(model.nodes.find(node => node.label === 'Dee Fixture')?.ring, 'today');
+  assert.equal(model.groups.find(group => group.label === 'Fixture Today')?.ring, 'today');
+  assert.equal(model.groups.find(group => group.label === 'Fixture Future')?.ring, 'unknown');
 });
 
 test('a group with per-member dates rings and lists each member by the same date, falling back to the chat latest', () => {
@@ -3617,12 +3632,52 @@ test('a group with per-member dates rings and lists each member by the same date
   const muse: MuseSource[] = [{ source: 'messenger', retrievedAt: '2026-11-26T12:00:00.000Z', records: [
     { chatType: 'group', reportedChatId: 'fixture-club', groupName: 'Fixture Club', reportedLatestSentAt: '2026-11-13T12:00:00.000Z',
       participants: [slot('Ann Fixture'), slot('Bo Fixture')],
-      groupParticipation: { size: 3, members: [[0, '2021-05-01T12:00:00.000Z']] } }] }];
-  const model = connectionModel({ observations: null, muse, timeZone: 'UTC' });
+      groupParticipation: { size: 3, members: [[0, '2026-11-27T12:00:00.000Z']] } }] },
+  { source: 'instagram', retrievedAt: '2026-11-12T12:00:00.000Z', records: [
+    { chatType: 'one_to_one', reportedChatId: 'fixture-after-snapshot',
+      reportedLatestSentAt: '2026-11-28T13:00:00.000Z', participants: [slot('Bo Fixture')],
+      directEvents: [[Date.parse('2026-11-28T10:00:00.000Z'), 'incoming'],
+        [Date.parse('2026-11-28T13:00:00.000Z'), 'incoming']] }] }];
+  const buildAt = '2026-11-28T12:00:00.000Z';
+  const model = connectionModel({ observations: null, muse, timeZone: 'UTC', buildAt });
   const [ann, bo] = ['Ann Fixture', 'Bo Fixture'].map(label => model.nodes.find(node => node.label === label));
-  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2021-05-01', '2026-11-13'], 'own date when known, else the chat latest');
-  for (const node of [ann, bo]) node.sheetContactKey = node.label;
-  const dates = savedGroupDates(model, '2026-11-26T12:00:00.000Z');
-  assert.deepEqual([ann, bo].map(node => dates.get(node.label)?.map(row => row.day)), [['2021-05-01'], ['2026-11-13']],
+  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2026-11-27', '2026-11-28'], 'keep eligible same-day contact when the latest event is in the future');
+  assert.equal(bo.ring, 'today');
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAnn Fixture,ann@example.invalid\nBo Fixture,bo@example.invalid\n'),
+    'synthetic', now);
+  for (const [node, contact] of [[ann, snapshot.contacts[0]], [bo, snapshot.contacts[1]]] as const)
+    node.sheetContactKey = contact.sourceKey;
+  const dates = savedGroupDates(model, buildAt);
+  assert.deepEqual([ann, bo].map(node => dates.get(node.sheetContactKey)?.map(row => row.day)), [['2026-11-27'], ['2026-11-13']],
     'Reach out and the detail line use the same date as the ring');
+  const reach = prepareReachOut({ snapshot, graph: model, observations: null, groupDates: dates, buildAt });
+  const annReach = reach.candidates.flatMap(row => row.members).find(row => row.id === ann.sheetContactKey);
+  const boReach = reach.candidates.flatMap(row => row.members).find(row => row.id === bo.sheetContactKey);
+  assert.equal(reachOutRecency(annReach, '2026-11-28', Date.parse(buildAt))?.latest.day, ann.lastActivity);
+  assert.equal(reachOutRecency(boReach, '2026-11-28', Date.parse(buildAt))?.latest.day, bo.lastActivity);
+  const { dashboard } = renderWorkspace({ snapshot, graph: model, activityGraph: model, observations: null, suggestions: [], buildAt });
+  const recent: [string, string][] = JSON.parse(dashboard.match(/id="home-recent-data" type="application\/json">(.*?)<\/script>/)[1]);
+  assert.deepEqual(recent.map(([key, day]) => [key, day]), [[bo.sheetContactKey, bo.lastActivity], [ann.sheetContactKey, ann.lastActivity]]);
+});
+
+test('Gmail keeps morning correspondence and ignores future-only conversations at a noon build', () => {
+  const buildAt = '2026-11-28T12:00:00Z', owner = 'owner@example.invalid';
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nMorning Fixture,morning@example.invalid\nFuture Fixture,future@example.invalid\n'),
+    'synthetic', buildAt);
+  const sent = (hour: number, mailbox: string): GmailRow => ({
+    timestamp: `2026-11-28T${hour}:00:00Z`, direction: 'sent', from: owner, to: [`${mailbox}@example.invalid`], cc: []
+  });
+  const gmail = { account: owner, coverage: { start: '2026-11-01T00:00:00Z', end: '2026-11-29T00:00:00Z',
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [sent(10, 'morning'), sent(13, 'morning'), sent(14, 'future')] };
+  const graph = connectionModel({ observations: null, gmail, contacts: snapshot.contacts, timeZone: 'UTC', buildAt });
+  const morning = graph.nodes.find(node => node.label === 'Morning Fixture');
+  const future = graph.nodes.find(node => node.label === 'Future Fixture');
+  assert.equal(morning?.lastActivity, '2026-11-28');
+  assert.equal(morning?.ring, 'today');
+  assert.equal(future?.ring, 'unknown');
+  const reach = prepareReachOut({ snapshot, graph, observations: null, buildAt });
+  const members = reach.candidates.flatMap(row => row.members);
+  const recent = (key: string) => reachOutRecency(members.find(member => member.id === key), '2026-11-28', Date.parse(buildAt))?.latest.day;
+  assert.equal(recent(snapshot.contacts[0].sourceKey), '2026-11-28');
+  assert.equal(recent(snapshot.contacts[1].sourceKey), undefined);
 });
