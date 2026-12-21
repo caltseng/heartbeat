@@ -903,7 +903,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
         window.dispatchEvent(new Event('focus'))`);
       await waitFor(`${badge} === 0`, 'the badge after the last link is resolved');
       ({ sessionId } = await openPage(browser, `${origin}/dashboard.html`, 900, 800));
-      await waitFor(`!!window.heartbeatSheetMerged`, 'the saved merge on another page');
+      await waitFor(`!!window.heartbeatSheetMerged?.ids.has('contact-b')`, 'the saved merge on another page');
       assert.equal(await run(badge), 0);
       assert.equal(await run(`!!document.querySelector('[data-review-tile]')`), false);
       assert.equal(await run(`document.getElementById('home-attention-empty').hidden`), false);
