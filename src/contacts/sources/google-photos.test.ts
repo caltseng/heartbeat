@@ -17,10 +17,11 @@ import type { GmailSource } from './gmail-metadata.ts';
 const now = '2026-11-27T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic raster fixture')]);
 const digest = hash(png), filename = `google-photo-${digest}.png`;
-const asset = () => ({ url: 'https://lh3.googleusercontent.com/fixture', default: false,
-  sourceType: 'PROFILE', redirectUrls: [] as string[], file: filename, sha256: digest });
+const asset = (sourceId = 'fixture') => ({ url: 'https://lh3.googleusercontent.com/fixture', default: false,
+  sourceType: 'PROFILE', sourceId, redirectUrls: [] as string[], file: filename, sha256: digest });
+const profileAddress = (value: string, sourceId = 'fixture') => ({ value, sourceId, sourceType: 'PROFILE' });
 const connection = (id = 'fixture') => ({ resourceName: `people/${id}`,
-  emailAddresses: [{ value: 'ada@example.invalid' }], phoneNumbers: [{ value: '+1 (202) 555-0100' }], photos: [asset()] });
+  emailAddresses: [profileAddress('ada@example.invalid', id)], phoneNumbers: [profileAddress('+1 (202) 555-0100', id)], photos: [asset(id)] });
 const manifest = (dataClass = 'synthetic') => ({ schemaVersion: 1, dataClass, kind: 'google-connections-photo-assets',
   observedAt: now, coverage: 'partial', connections: [connection()] });
 function fixture(t: { after: (fn: () => void) => void }, value = manifest()) {
@@ -63,7 +64,7 @@ test('only an unambiguous account PROFILE is eligible, not a local CONTACT photo
 test('a couple sharing one Google portrait file never shows the same face on both people', t => {
   const value = manifest();
   const partner: ReturnType<typeof connection> = {
-    ...connection('partner'), emailAddresses: [{ value: 'pat@example.invalid' }], phoneNumbers: []
+    ...connection('partner'), emailAddresses: [profileAddress('pat@example.invalid', 'partner')], phoneNumbers: []
   };
   value.connections.push(partner);
   const { read, file } = fixture(t, value);
@@ -83,6 +84,22 @@ test('a couple sharing one Google portrait file never shows the same face on bot
   const unambiguous = build();
   assert.deepEqual([...unambiguous.contactPhotos], [['ada', filename]]);
   assert.equal(unambiguous.nodes.find(node => node.platforms.includes('gmail'))?.photo, filename);
+});
+
+test('a merged Google record cannot lend its profile photo to a contact-only phone', t => {
+  const value = manifest();
+  const spouse = person(['phone', '+12025550100']);
+  const owner = person(['email', 'ada@example.invalid']);
+  value.connections[0].phoneNumbers[0].sourceType = 'CONTACT';
+  const { read, file } = fixture(t, value);
+  assert.equal(matchGooglePhotos([spouse], read()).size, 0);
+  assert.equal(matchGooglePhotos([owner], read()).get(owner).file, filename);
+  value.connections[0].phoneNumbers[0] = profileAddress('+12025550100', 'different-profile');
+  fs.writeFileSync(file, JSON.stringify(value));
+  assert.equal(matchGooglePhotos([spouse], read()).size, 0);
+  value.connections[0].emailAddresses[0].sourceId = undefined;
+  fs.writeFileSync(file, JSON.stringify(value));
+  assert.equal(matchGooglePhotos([owner], read()).size, 0, 'legacy provenance is not inferred');
 });
 
 test('Google bundle rejects remote/credential/redirect, path, digest, signature and bounded-size violations', t => {
@@ -157,12 +174,13 @@ test('exact email or phone attaches one portrait; Google Contacts beats GroupMe,
   const nameOnly = { ...bundle, connections: bundle.connections.map(row => ({ ...row, addresses: [] })) };
   assert.equal(build(nameOnly, contacts).nodes[0].photo, null);
   const aliasOnly = { ...bundle, connections: bundle.connections.map(row => ({ ...row,
-    addresses: [{ type: 'email', value: 'absent@example.invalid' }] })) };
+    addresses: [{ type: 'email', value: 'absent@example.invalid', profileSourceId: 'fixture' }] })) };
   const aliases = [{ type: 'email', value: 'ada@example.invalid' }, { type: 'email', value: 'absent@example.invalid' }];
   const aliasedContact = [{ displayName: 'Ada', addresses: aliases }];
   assert.equal(build(aliasOnly, aliasedContact).nodes[0].photo, null,
     'the phone bridge must not promote a secondary CSV email absent from the graph');
-  const bothAddresses = { ...bundle, connections: bundle.connections.map(row => ({ ...row, addresses: aliases })) };
+  const bothAddresses = { ...bundle, connections: bundle.connections.map(row => ({ ...row,
+    addresses: [...row.addresses.filter(address => address.type === 'email'), aliases[1]] })) };
   assert.equal(build(bothAddresses, aliasedContact).nodes[0].photo, filename,
     'a second address on the same contact does not negate a confirmed match');
   const facebook = { inputDigest: 'fixture', photos: [{ key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest }] };
@@ -187,6 +205,21 @@ test('exact email or phone attaches one portrait; Google Contacts beats GroupMe,
     assert.deepEqual(model.linkedPhotos.map(photo => photo.file), [expected]);
     assert.equal(model.photoCoverage[source], 1);
   }
+});
+
+test('a chat-only portrait correction key follows the account across node reordering', () => {
+  const avatar = { key: '12', file: filename, bytes: png, digest };
+  const build = (ids: string[]) => connectionModel({ observations: null, muse: [{
+    source: 'groupme', avatarPhotos: new Map([['12', avatar]]),
+    records: ids.map(id => ({ chatType: 'one_to_one', reportedChatId: id,
+      participants: [{ id, name: `Fixture ${id}` }], reportedLatestSentAt: now }))
+  }] });
+  const [before] = build(['12']).nodes;
+  const after = build(['11', '12']).nodes.find(node => node.label === before.label);
+  assert.equal(after?.photo, filename);
+  assert.notEqual(after?.id, before.id);
+  assert.ok(before.portraitKey && before.portraitKey !== before.id);
+  assert.equal(after?.portraitKey, before.portraitKey);
 });
 
 test('distinct profiles sharing a contact address keep only their own platform photos', t => {

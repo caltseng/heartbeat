@@ -2806,7 +2806,8 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 
 // `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
 // Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
-function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true) {
+function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true,
+  sharedAvatar = false) {
   const folder = tempFolder(t, 'same-as-sheet-synthetic-');
   const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
   const full = 'William Alder', address = 'alder@example.invalid';
@@ -2823,6 +2824,10 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
     ...social('groupme', full, '17', 'group'), avatarPhotos: new Map([['17', avatar]])
   }];
   muse[2].records[0].groupName = 'Synthetic book club';
+  if (sharedAvatar) {
+    muse[2].avatarPhotos.set('18', { ...avatar, key: '18' });
+    muse[2].records.push({ ...social('groupme', 'Robin Fixture', '18').records[0], reportedChatId: 'distinct-fixture' });
+  }
   if (bystanders) muse[1].records.push({ chatType: 'one_to_one', reportedChatId: 'messenger-bystander',
     participants: [{ name: 'Bill Alder', id: null }], reportedLatestSentAt: '2026-11-22T12:00:00Z' });
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
@@ -2856,6 +2861,16 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
     return readPeopleLinks(file, 'synthetic');
   } };
 }
+
+test('a name-linked GroupMe account still blocks its duplicate portrait on another account', t => {
+  const { build, rule, full } = sheetNicknameFixture(t, undefined, false, true, true);
+  const graph = build(rule);
+  const sheetPerson = graph.nodes.find(node => node.label === full);
+  const otherAccount = graph.nodes.find(node => node.label === 'Robin Fixture');
+  assert.equal(sheetPerson?.photo, null);
+  assert.equal(otherAccount?.photo, null);
+  assert.equal(graph.photoCoverage.duplicatePortraitFiles, 1);
+});
 
 test('confirming a Sheet nickname joins every source without turning group activity into direct activity', t => {
   const { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review } = sheetNicknameFixture(t);

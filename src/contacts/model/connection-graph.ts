@@ -1470,33 +1470,36 @@ function attachConnectionPhotos(context: ConnectionContext) {
   }
   type Source = NonNullable<GraphNode['photoSource']>;
   const priority: Record<Source, number> = { contacts: 0, groupme: 1, facebook: 2 };
-  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean };
+  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string; inferred: boolean };
   const claims: Claim[] = [];
-  const offer = (person: Person, source: Source, photo: Photo, confirmed = false) => {
-    claims.push({ person, source, photo, confirmed });
+  const offer = (person: Person, source: Source, photo: Photo, account: string, inferred = false, confirmed = false) => {
+    claims.push({ person, source, photo, account: hashJSON(['portrait-account', source, account]), inferred, confirmed });
   };
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
-    (key, person) => !blockedAliases.get(key)?.has(person))) offer(person, 'contacts', photo);
+    (key, person) => !blockedAliases.get(key)?.has(person))) offer(person, 'contacts', photo, photo.profileSourceId ?? photo.key);
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
-    if (inferredRoots.has(root)) continue;
+    const inferred = inferredRoots.has(root);
     const person = personFor(root);
-    if (entry.photo) offer(person, 'facebook', entry.photo, entry.profile === 'confirmed');
+    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, inferred, entry.profile === 'confirmed');
     if (entry.member?.source === 'groupme') {
       const photo = avatars?.get(entry.member.userId);
-      if (photo) offer(person, 'groupme', photo);
+      if (photo) offer(person, 'groupme', photo, entry.member.userId, inferred);
     }
   }
   const groupAssets = new Set([...linked.values()].flatMap(photo => [photo.file, photo.digest]));
-  const byAsset = new Map<string, Map<Person, boolean>>();
-  for (const { person, photo, confirmed } of claims) for (const key of [photo.file, photo.digest]) {
-    const matches = byAsset.get(key) ?? new Map<Person, boolean>();
-    matches.set(person, matches.get(person) === true || confirmed);
+  type Claimant = Person | string;
+  const claimant = (claim: Claim): Claimant => claim.inferred ? claim.account : claim.person;
+  const byAsset = new Map<string, Map<Claimant, boolean>>();
+  for (const claim of claims) for (const key of [claim.photo.file, claim.photo.digest]) {
+    const matches = byAsset.get(key) ?? new Map<Claimant, boolean>();
+    const identity = claimant(claim);
+    matches.set(identity, matches.get(identity) === true || claim.confirmed && !claim.inferred);
     byAsset.set(key, matches);
   }
   // Without a unique confirmed pairing, the same asset on competing accounts has no provable owner.
-  const ambiguous = new Map<string, Person | null>();
+  const ambiguous = new Map<string, Claimant | null>();
   for (const [key, owners] of byAsset) if (owners.size > 1) {
     const confirmed = [...owners].filter(([, verified]) => verified);
     ambiguous.set(key, confirmed.length === 1 ? confirmed[0][0] : null);
@@ -1507,7 +1510,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     const { person, source, photo } = claim;
     const keys = [photo.file, photo.digest];
     if (keys.some(key => ambiguous.has(key))) duplicateFiles.add(photo.file);
-    if (keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
+    if (claim.inferred || keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
     const current = preferred.get(person);
     if (!current || priority[source] < priority[current.source] ||
         source === current.source && photo.file < current.photo.file) preferred.set(person, claim);
@@ -1539,7 +1542,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     const { source, file } = use(selected);
     node.photo = file;
     node.photoSource = source;
-    node.portraitKey = 'addresses' in person ? person.sourceKey : node.id;
+    node.portraitKey = ('addresses' in person && person.sourceKey) || selected.account;
     if (source === 'contacts') googleAttached.add(node.id);
   }
   for (const contact of contacts ?? []) {

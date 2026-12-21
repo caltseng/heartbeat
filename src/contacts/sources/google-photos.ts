@@ -7,10 +7,11 @@ interface GooglePhoto {
   file: string;
   bytes: Buffer;
   digest: string;
+  profileSourceId?: string;
 }
 interface GooglePhotoConnection {
   resourceName: string;
-  addresses: { type: string; value: string }[];
+  addresses: { type: string; value: string; profileSourceId?: string }[];
   photo: GooglePhoto | null;
 }
 interface GooglePhotoSet {
@@ -57,14 +58,16 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
       const values = array(row[field], field);
       requireValue(values.length <= 100, 'Connection address field exceeds 100 values.');
       for (const address of values) {
-        object(address, ['value'], 'connection address');
-        addresses.push({ type, value: text(address.value, 'connection address value') });
+        object(address, ['value', 'sourceType', 'sourceId'], 'connection address');
+        addresses.push({ type, value: text(address.value, 'connection address value'),
+          profileSourceId: address.sourceType === 'PROFILE' && address.sourceId !== undefined
+            ? text(address.sourceId, 'connection address profile source ID') : undefined });
       }
     }
     const candidates: { source: string; photo: GooglePhoto }[] = [];
     for (const photo of array(row.photos, 'connection photos')) {
       requireValue(++photoRows <= 100, 'Google photo round exceeds 100 photo records.');
-      object(photo, ['url', 'default', 'sourceType', 'redirectUrls', 'file', 'sha256'], 'Google photo');
+      object(photo, ['url', 'default', 'sourceType', 'sourceId', 'redirectUrls', 'file', 'sha256'], 'Google photo');
       googleImageURL(photo.url);
       requireValue(typeof photo.default === 'boolean' && ['CONTACT', 'PROFILE'].includes(photo.sourceType as string),
         'Each Google photo needs an explicit default flag and CONTACT/PROFILE source.');
@@ -89,7 +92,9 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
           image.length >= 16 && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP',
       'Invalid Google raster signature.', 'google_photo_image_invalid');
       saved++;
-      candidates.push({ source: photo.sourceType as string, photo: { key: resourceName, file: name, bytes: image, digest } });
+      candidates.push({ source: photo.sourceType as string, photo: { key: resourceName, file: name, bytes: image, digest,
+        profileSourceId: photo.sourceType === 'PROFILE' && photo.sourceId !== undefined
+          ? text(photo.sourceId, 'photo profile source ID') : undefined } });
     }
     // A CONTACT photo is assigned to an address book entry, not by the account owner.
     const selected = candidates.filter(candidate => candidate.source === 'PROFILE');
@@ -131,7 +136,12 @@ function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T
     const matches = new Set(keys.flatMap(key => [...owners.get(key) ?? []]));
     if (matches.size !== 1 || keys.some(key => (owners.get(key)?.size ?? 0) > 1 || connections.get(key).size > 1)) continue;
     const person = [...matches][0];
-    if (byPerson.get(person).size !== 1 || canAttach && !keys.some(key => owners.get(key)?.has(person) && canAttach(key, person))) continue;
+    const sourceId = connection.photo.profileSourceId;
+    if (!sourceId || byPerson.get(person).size !== 1 || !connection.addresses.some(address => {
+      if (address.profileSourceId !== sourceId) return false;
+      const key = googlePhotoAddressKey(address);
+      return key !== null && owners.get(key)?.has(person) && (!canAttach || canAttach(key, person));
+    })) continue;
     proposals.set(person, [...proposals.get(person) ?? [], connection.photo]);
   }
   return new Map([...proposals].filter(([, photos]) => photos.length === 1).map(([person, photos]) => [person, photos[0]]));
