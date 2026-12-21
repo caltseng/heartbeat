@@ -130,6 +130,8 @@ export const businessTransfer = (scope: string) =>
 // One browser store for chart controls and directory-only business choices, including an empty chart.
 export const CHART_PREFERENCES_SCRIPT = `(()=>{
 const key=${JSON.stringify(LEGACY_CHART)},transfer=window.heartbeatDecisions,lines={direct:true,text:true,group:false};
+const revisionKey='heartbeat.businessRevisions.v1';
+const legacyRevisions=()=>new Map(Object.entries(JSON.parse(localStorage.getItem(revisionKey)||'{}')));
 ${CHART_EDIT_SOURCE}
 const BASIS={contacts:'Business: saved contact label or company-only record.',rule:'Business: saved in your name rule.',automated:'Business: automated or role email address.'};
 const data=JSON.parse(document.getElementById('sheet-business-data')?.textContent||'[]');
@@ -149,20 +151,23 @@ if(transfer){
 if(!transfer.save(['chart'],'chart',JSON.stringify({before,after})))throw new Error('Graph choice not persisted');
 return read();}
 const current=read(),next=applyChartEdit(current,before,after);
-const revisions=new Map(Object.entries(JSON.parse(localStorage.getItem(key)||'null')?.businessRevisions??{}));
+const revisions=legacyRevisions(),changed=new Set();
 for(const field of ['business','person']){
 const previous=new Set(current[field]),updated=new Set(next[field]);
 for(const tag of new Set([...previous,...updated]))if(previous.has(tag)!==updated.has(tag)){
-const canonical=directory.get(tag)?.tag??tag;
+changed.add(directory.get(tag)?.tag??tag);
+}}
+for(const canonical of changed){
 if(flags(next,canonical).some(pair=>pair.some(Boolean)))revisions.set(canonical,crypto.randomUUID());
 else revisions.delete(canonical);
-}}
-localStorage.setItem(key,JSON.stringify({...next,businessRevisions:Object.fromEntries(revisions)}));return next;}
+}
+if(changed.size)localStorage.setItem(revisionKey,JSON.stringify(Object.fromEntries(revisions)));
+localStorage.setItem(key,JSON.stringify(next));return next;}
 const tagsFor=tag=>{const row=directory.get(tag);return row?[row.tag,...row.aliases.filter(alias=>directory.get(alias)===row)]:[tag];};
 const flags=(edits,tag)=>tagsFor(tag).map(t=>[edits.business.includes(t),edits.person.includes(t)]);
 function businessRevision(tag){
-if(transfer)return transfer.get(['chart'])?.id??null;
-return JSON.parse(localStorage.getItem(key)||'null')?.businessRevisions?.[tagsFor(tag)[0]]??null;}
+if(transfer)return transfer.businessRevision(tagsFor(tag));
+return legacyRevisions().get(tagsFor(tag)[0])??null;}
 function businessState(edits,tag,basis){
 const source=directory.has(tag)?directory.get(tag).basis:basis,states=edits?flags(edits,tag):[];
 const marked=states.some(state=>state[0]),dismissed=states[0]?.[1]||!states[0]?.[0]&&states.some(state=>state[1]);

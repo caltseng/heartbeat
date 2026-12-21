@@ -111,6 +111,16 @@ localStorage.setItem(journal+op.id,JSON.stringify(op));update();return op.id;
 }catch(e){update();return null;}}
 const bridge={
  businessUndoScope:journal,
+businessRevision(tags){
+const state=readStorage();
+if(state.conflicts.has(key(['chart'])))return null;
+const ops=[...accepted.values(),...state.applied];
+for(let i=ops.length-1;i>=0;i--){
+const op=ops[i];if(op.target[0]!=='chart')continue;
+const {before,after}=JSON.parse(op.value);
+if(['business','person'].some(field=>tags.some(tag=>before[field].includes(tag)!==after[field].includes(tag))))return op.id;
+}
+return null;},
 ownsStorageKey:key=>key.startsWith(journal),
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=visibleHead(target,state?.next??storedHeads);

@@ -608,6 +608,42 @@ finishBrowserCheck(checks);
 `);
 });
 
+test('store-backed business Undo survives unrelated decisions and refuses newer choices for the same person', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'store-business-undo-'), file = path.join(folder, 'people.html');
+  const workbookId = 'synthetic-business-undo';
+  const tags = ['Alice', 'Bob'].map(id => chartTag('', dashboardChartKey(id)));
+  const pages = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
+    people: ['Alice', 'Bob'].map(id => ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], catalogue: [], sources: [], direct: [],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [],
+        lines: { direct: true, text: true, group: false } } },
+    history: null, sourceDigest: hash('synthetic business undo'), peopleTab: 'Fixture people'
+  });
+  fs.writeFileSync(file, pages['people.html']);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const p=frame.contentWindow.heartbeatChartPreferences;
+ const [alice,bob]=${JSON.stringify(tags)};
+ const choice=tag=>p.directoryChoice(tag,null);
+ choice(alice).change(true,'Alice Fixture');
+ const first=p.recentBusinessSaves()[0];
+ choice(bob).change(true,'Bob Fixture');
+ const independent=p.undoBusinessSave(first)&&!choice(alice).active&&choice(bob).active;
+ choice(alice).change(true,'Alice Fixture');
+ const stale=p.recentBusinessSaves()[0];
+ choice(alice).change(false);
+ choice(alice).change(true);
+ finishBrowserCheck({independent,staleUndo:!p.undoBusinessSave(stale)&&choice(alice).active});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);
+`);
+});
+
 test('the People sheet fits and Edit tags remains clickable at 1113px and 320px', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
