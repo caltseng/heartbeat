@@ -813,6 +813,14 @@ function quickTagStateShots(folder: string): Shot[] {
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });
+        if (${width === 390 && file === 'no-tags'}) {
+          const chip = card.querySelector('#quick-chips button');
+          const {left, top, width, height, bottom} = chip.getBoundingClientRect();
+          if (bottom > card.querySelector('.quick-card-body').getBoundingClientRect().bottom ||
+              document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') !== chip) {
+            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile.');
+          }
+        }
         const { top, bottom } = card.getBoundingClientRect();
         const header = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
         const scrollWidth = document.documentElement.scrollWidth;

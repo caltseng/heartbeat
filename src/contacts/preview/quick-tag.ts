@@ -87,7 +87,9 @@ body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status:not([data-save-status],[hidden]){display:flex;padding:0 var(--space-2);min-height:32px}
 body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status[data-save-status] > :is(button,p){display:none}
-.quick-card-body{block-size:clamp(160px,calc(40dvh - 144px),378px)}
+#quick-tag{--quick-banner-space:0px}
+main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
+.quick-card-body{block-size:clamp(160px,calc(40dvh - 84px - var(--quick-banner-space)),378px)}
 .quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
 }
