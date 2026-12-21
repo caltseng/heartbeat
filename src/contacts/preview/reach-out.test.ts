@@ -105,7 +105,7 @@ test('Reach out mixes a lapsed regular with strong long-lost ties before large-g
     chat.groupActivity = { size, snapshot: today, members: [[chat.members[0], day]] };
     if (label) {
       chat.label = label;
-      (f.graph.namedGroupChats ??= new Set()).add(chat.id);
+      f.graph.namedGroupChats = new Set([...(f.graph.namedGroupChats ?? []), chat.id]);
     }
     return chat;
   };

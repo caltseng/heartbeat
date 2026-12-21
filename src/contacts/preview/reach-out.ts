@@ -8,7 +8,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
-import { savedGroupDates, type GroupContactDate } from './contact-dates.ts';
+import { contactDateLines, savedGroupDates, type GroupContactDate } from './contact-dates.ts';
 import { trackingMemberKeys, trackingScope, trackingUpgrades } from './tracking-choice.ts';
 
 const formatReachOutDate = contactDateLines;
