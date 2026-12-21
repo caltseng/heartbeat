@@ -11,6 +11,7 @@ import { contactName } from './contact-name.ts';
 import { dashboardBrand } from './dashboard-assets.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
+import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -80,7 +81,7 @@ export function workspaceGroups(graph: ConnectionModel,
 
 export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow[] = [], {
   reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
-  groups = [], portraitKeys
+  groups = [], portraitKeys, groupDates
 }: {
   reviewCount?: number; photoFor?: (key: string) => string | undefined;
   connectionsByContact?: ReadonlyMap<string, string>; addressNames?: ReadonlyMap<string, string>;
@@ -88,6 +89,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
   storeBacked?: boolean;
   groups?: ReturnType<typeof workspaceGroups>;
   portraitKeys?: ReadonlyMap<string, string>;
+  groupDates?: ReadonlyMap<string, readonly GroupContactDate[]>;
 } = {}) {
   const direct = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.direct && row.contactKey) {
@@ -100,7 +102,8 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
       taggable: !!contact.sheet && !untaggableIds?.has(contact.id), business: chartTag('', key), connection: connectionsByContact?.get(key),
-      chats: (direct.get(key) ?? []).map(row => ({ day: row.day, source: PLATFORMS[row.platform] })) };
+      groupDate: groupDates?.get(key)?.[0],
+      chats: (direct.get(key) ?? []).map(row => ({ day: row.day, at: row.at, source: PLATFORMS[row.platform], nameMatched: row.nameMatched })) };
   }) };
 }
 export type WorkspaceChrome = ReturnType<typeof workspaceChrome>;
@@ -213,9 +216,11 @@ ${editor || '<section class="app-tags" hidden></section>'}
 export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
   // Keep the offline search index compact; it travels with every standalone page.
-  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats }) =>
+  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats, groupDate }) =>
     [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
-      chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
+      chats.map(({ day, source, nameMatched, at }) => groupDate?.day === day && at ? [day, source, nameMatched ?? null, at] :
+        nameMatched ? [day, source, nameMatched] : [day, source]), connection ?? null, photo,
+      ...(groupDate ? [groupDate] : [])]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
     ...(chrome.portraitKeys?.size ? { portraitKeys: [...chrome.portraitKeys] } : {}),
@@ -244,13 +249,15 @@ function personTags(person){
  return confirmedSheetTags(saved,retrieved)??person.tags;
 }
 const dashboardChartKey=${dashboardChartKey.toString()};
-const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo])=>
- ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source])=>({day,source})),connection,photo}));
+const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,groupDate])=>
+ ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source,nameMatched,at])=>({day,source,nameMatched,at})),connection,photo,groupDate}));
 const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+const contactDateLines=${contactDateLines.toString()};
+const today=new Intl.DateTimeFormat('en-US',{year:'numeric',timeZone:data.timeZone||'UTC'}).format(new Date());
 const packedConnections=!!$('#connections-bundle'), connectionsReady=window.heartbeatConnectionsReady;
 const detail=cache.querySelector('.app-selection'), groups=new Map(data.groups.map(group=>[group.id,group]));
 const groupsByRoute=new Map(data.groups.filter(group=>group.route).map(group=>[group.route,group]));
@@ -359,7 +366,9 @@ function showSelection(item,from,extra=null,returning=false){
  detail.querySelector('.app-selection-avatar').replaceChildren(portrait);
  detail.querySelector('[data-wrong-photo]').parentElement.querySelector('[role=status]').textContent='';
  window.heartbeatPortrait.action(detail,group?null:item.key,item.photo);
- detail.querySelector('.app-last-talk').textContent=last?.day?
+ const summary=detail.querySelector('.app-last-talk');
+ if(!group&&item.groupDate)summary.replaceChildren(...contactDateLines(last,item.groupDate,today).map(line=>el('span',line,'contact-date-line')));
+ else summary.textContent=last?.day?
   (group?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:
   group?'No saved activity date':'No saved contact date';
  const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
@@ -474,7 +483,10 @@ const shown=recent.filter(([key])=>people.has(key)).slice(0,5);
 if(JSON.stringify(shown)===list.dataset.shown)return;
 list.dataset.shown=JSON.stringify(shown);
 list.replaceChildren(...shown.map(([key,day,source])=>{
-const person=people.get(key), button=row(person,source,date.format(new Date(day)));
+const person=people.get(key), button=person.groupDate?row(person):row(person,source,date.format(new Date(day)));
+if(person.groupDate){
+ const copy=button.querySelector('.ui-row-copy');
+ copy.append(...contactDateLines(person.chats[0],person.groupDate,today).map(line=>el('small',line,'contact-date-line')));}
 button.onclick=()=>{const current=visiblePeople.find(item=>item.key===key);if(current)selectPerson(current,button);};return button;}));
 reveal($('#home-recent-empty'),!shown.length);}
 }

@@ -88,7 +88,7 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.deepEqual(filtered.group.countPill, group.countPill, 'filtering the roster does not change the saved count');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
-  assert.match(pages.people, /Last contact means the latest known one-to-one conversation/);
+  assert.match(pages.people, /One-to-one and group chat dates are separate/);
   assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
 });
 

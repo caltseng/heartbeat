@@ -340,6 +340,8 @@ and compares approved participant/sender names after NFC and trimming. Three
 distinct participants or a group marker means shared-only; otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence keeps verified times/direction,
 not content, sender identities or titles. IDs are native or hashed; coverage is partial.
+Group projections add optional dates per authored roster slot, not sender logs or
+new Messenger/Instagram group titles. Display only [mutual participation](contacts-preview.md#connections-presentation-parity).
 Display repair collapses whitespace, strips other C0/DEL controls and truncates
 to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
 slim reports and receipts count changed fields once.

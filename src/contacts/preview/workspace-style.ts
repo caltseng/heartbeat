@@ -115,6 +115,7 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 @keyframes app-sheet-in{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
 .app-sheet::before{content:"";display:block;width:34px;height:4px;border-radius:var(--radius-pill);background:var(--line);margin:0 auto var(--space-3)}
 .app-last-talk,.app-dialog p:empty{margin:0}.app-action-status:empty{display:none}
+.contact-date-line{display:block;white-space:normal;overflow-wrap:anywhere}
 .app-selection{display:grid;align-content:start;gap:var(--space-card);min-width:0}
 .app-selection .app-dialog-heading{margin:0}
 .app-selection-avatar{flex:none}

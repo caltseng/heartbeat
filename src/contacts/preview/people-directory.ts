@@ -13,6 +13,7 @@ import { chartTag } from '../model/decision-keys.ts';
 import { contactName } from './contact-name.ts';
 import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
+import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
 
 // "Last contacted 3 weeks ago" reads as "3 weeks ago" in a column headed Last contact.
 // Takes reachOutAge output; it is serialized into the page, so it must not call imports.
@@ -23,9 +24,10 @@ function shortAge(age: string): string {
 }
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames }: {
+  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames, groupDates }: {
     triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>;
-    photoFor?: (key: string) => string | undefined; addressNames?: ReadonlyMap<string, string>
+    photoFor?: (key: string) => string | undefined; addressNames?: ReadonlyMap<string, string>;
+    groupDates?: ReadonlyMap<string, readonly GroupContactDate[]>;
   } = {}): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
@@ -38,10 +40,13 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const today = localDate(snapshot.importedAt, zone);
   const rows = snapshot.contacts.map((contact, index) => {
     const activities = indexed.get(contact.sourceKey) ?? [], latest = activities[0];
+    const group = groupDates?.get(contact.sourceKey)?.[0];
+    const lastDay = group && (!latest || group.day > latest.day) ? group.day : latest?.day;
     const triage = triageActivityByContact?.get(contact.id), shared = triage?.group ? triage : undefined;
     const matchNote = (row: ActivityRow | TriageActivity) => row.nameMatched ? ' · matched by name' : '';
     const sharedDetail = shared ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}${matchNote(shared)}` : null;
-    const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
+    const activityDetail = group ? contactDateLines(latest && { ...latest, source: PLATFORMS[latest.platform] }, group, today).join(' / ') :
+      latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
       sharedDetail ?? 'No known activity date.';
     const resolved = contactName(contact, addressNames);
     const named = !resolved.nameMissing && displayNaming(resolved.name) === 'named' && resolved.name !== contact.id &&
@@ -49,21 +54,24 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const name = resolved.name ?? contact.addresses[0]?.value ?? (contact.sheet ? contact.id : 'Unnamed contact');
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const sources = [...new Set([directory, ...nodes.flatMap(node => node.platformLabels),
-      ...activities.map(row => PLATFORMS[row.platform])])];
+      ...activities.map(row => PLATFORMS[row.platform]), ...groupDates?.get(contact.sourceKey)?.map(row => row.source) ?? []])];
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
-    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, shared, sharedDetail, activityDetail, sources, household,
+    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, group, lastDay, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
       photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [],
       methods: contact.addresses.map(address => address.value).join(' · ') || 'No saved phone or email' };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
-    (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||
+    (b.lastDay ?? '').localeCompare(a.lastDay ?? '') ||
+    (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : 0) ||
     (b.shared?.day ?? '').localeCompare(a.shared?.day ?? '') ||
     a.name.localeCompare(b.name));
   const filter = (id: string, label: string, empty: string, options: string[]) =>
     `<label class="people-select" for="${id}"><span class="ui-sr">${label}</span><select id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
       .map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('')}</select></label>`;
   const tagOptions = rows.flatMap(row => row.tags);
-  const lastContact = (row: typeof rows[number]) => row.latest ?
+  const lastContact = (row: typeof rows[number]) => row.group ?
+    contactDateLines(row.latest && { ...row.latest, source: PLATFORMS[row.latest.platform] }, row.group, today)
+      .map(line => `<span class="contact-date-line" title="${escape(line)}">${escape(line)}</span>`).join('') : row.latest ?
     `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
       formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
     row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
@@ -77,7 +85,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;
   const empty = `<div class="ui-empty-state">${icon('users')}<p>People you save will appear here.</p><a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>`;
-  return `<div class="people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
+  return `<div class="people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory${rows.some(row => row.group) ? ' has-group-dates' : ''}" aria-label="Directory">
 ${rows.length ? `<div class="people-toolbar">
 <label class="people-search" for="contact-search"><span class="ui-sr">Find a person</span>${icon('search')}<input id="contact-search" type="search" placeholder="Name, email or phone" autocomplete="off"></label>
 <label class="people-select" for="contact-sort"><span class="ui-sr">Sort</span><select id="contact-sort"><option value="recent">Recent contact first</option><option value="name">Name A to Z</option></select></label>
@@ -165,7 +173,8 @@ const PEOPLE_STYLE = `.people-workspace{overflow-wrap:anywhere}.panel.people-dir
 .people-toolbar input,.people-toolbar select,.people-filters select{min-height:40px;padding:0 var(--space-3)}
 .people-search input{padding-left:38px}.people-select select{width:auto;max-width:220px;padding-right:var(--space-2)}
 #contact-count{margin:0 0 0 auto;white-space:nowrap}
-.people-columns,.contact-select{display:grid;grid-template-columns:36px minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,1fr) 112px;
+.people-directory.has-group-dates{--people-last-column:minmax(112px,2fr)}
+.people-columns,.contact-select{display:grid;grid-template-columns:36px minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,1fr) var(--people-last-column,112px);
 column-gap:var(--space-3);align-items:center}
 .people-columns{padding:var(--space-card) var(--space-card) var(--space-2);border-bottom:1px solid var(--line-soft)}
 .people-columns span{font-size:var(--text-caption);font-weight:600;letter-spacing:.065em;text-transform:uppercase;color:var(--muted)}
@@ -193,7 +202,7 @@ color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;te
 ${CONTACT_METHOD_STYLE}
 .people-duplicates{margin-top:var(--space-section);overflow-wrap:anywhere}
 .people-duplicates h2{font-size:var(--text-heading)}.people-duplicates details{margin:var(--space-2) 0 0}
-@media(min-width:900px) and (max-width:1099px){.people-columns,.contact-select{grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.4fr) 112px}
+@media(min-width:900px) and (max-width:1099px){.people-columns,.contact-select{grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.4fr) var(--people-last-column,112px)}
 .people-columns span:nth-child(3){display:none}.contact-sources{display:none}}
 @media(max-width:899px){
 .people-toolbar,.people-filters{padding-inline:var(--space-3)}.people-toolbar{flex-wrap:wrap}.people-search{flex-basis:100%}

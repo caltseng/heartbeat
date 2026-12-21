@@ -36,7 +36,10 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three suggestions. **See all** opens the queue.
+Home shows three suggestions at most; **See all** opens the queue.
+Cards and details show **Last one-to-one** and **Last in a group chat** separately,
+with the group name when saved. A group counts only if you both sent messages.
+Reach out uses the newer date; smaller groups delay reminders longer without changing snoozes.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
 - **Snooze** for a week, month or quarter. Both actions let you choose household members.

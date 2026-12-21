@@ -4,8 +4,9 @@ import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
-  isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
+  latestReachOutGroup, reachOutRecency, isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
+import { contactDateLines } from './contact-dates.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
 
@@ -55,6 +56,7 @@ const icons=${JSON.stringify(Object.fromEntries(
     (['mail', 'msg', 'phone', 'check', 'clock', 'more'] as const).map(name => [name, icon(name)])))},avatarTone=${avatarTone.toString()};
 const sharedActivityLabel='Last in a group chat',noActivity='No saved messages found';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
+const latestReachOutGroup=${latestReachOutGroup.toString()},reachOutRecency=${reachOutRecency.toString()},contactDateLines=${contactDateLines.toString()};
 const reachOutActivity=${reachOutActivity.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
@@ -162,8 +164,13 @@ if(src){window.heartbeatPortrait?.mark(el,member.id);const img=document.createEl
 img.addEventListener('load',()=>{img.hidden=false;},{once:true});img.src=src;el.append(img);}
 return el;}
 function observedTime(value,label){const time=text('time',label);time.setAttribute('datetime',value);return time;}
-function correspondence(member,latest,shared,household){
+function correspondence(member,latest,shared,household,group){
 const label=text('p',household?member.name+': ':'','reach-out-date');
+if(group){
+ const lines=contactDateLines(latest&&{...latest,source:latest.platform},group,day());
+ label.append(...lines.map(line=>text('span',line,'reach-out-contact-line')));
+ return label;
+}
 if(!latest){
 if(shared)label.append(text('span',sharedActivityLabel+': '),
 observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source+(shared.nameMatched?' · matched by name':'')));
@@ -411,18 +418,26 @@ const datesToggle=text('summary','Contact dates');
 datesToggle.setAttribute('aria-label','Contact dates and why for '+row.label);
 evidence.append(datesToggle,...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
 const direct=[],groups=[];
+const qualified=[];
 for(const member of row.members){
-const {latest,shared}=reachOutActivity(member,data,today,utcToday,viewedAt.getTime());
+const {latest,shared,group}=reachOutActivity(member,data,today,utcToday,viewedAt.getTime());
 if(latest)direct.push(latest);else if(shared)groups.push(shared);
-evidence.append(correspondence(member,latest,shared,household));}
+if(group)qualified.push({latest,group,day:latest?.day>group.day?latest.day:group.day});
+evidence.append(correspondence(member,latest,shared,household,group));}
 const latest=direct.sort((a,b)=>b.day.localeCompare(a.day)||Number(!!b.at)-Number(!!a.at)||
 (a.at&&b.at?Date.parse(b.at)-Date.parse(a.at):0))[0];
 const shared=groups.sort((a,b)=>b.day.localeCompare(a.day))[0];
+const datedGroup=qualified.sort((a,b)=>b.day.localeCompare(a.day))[0];
 const reason=latest?(latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today)
 .replace('Last contacted',household?'Last one-to-one contact':'Last contacted'))+' via '+latest.platform:
 shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
-const age=text('span',compact?reason.replace(/^Last (?:contacted|one-to-one contact) /,'').replace(' via ',' · '):reason,'reach-out-age');
-age.title=reason;title.append(age);
+if(datedGroup&&(!latest||datedGroup.day>=latest.day)){
+ const {latest:direct,group}=datedGroup;
+ for(const line of contactDateLines(direct&&{...direct,source:direct.platform},group,today)){
+  const age=text('span',line,'reach-out-age reach-out-shared-date');age.title=line;title.append(age);}
+}else{
+ const age=text('span',compact?reason.replace(/^Last (?:contacted|one-to-one contact) /,'').replace(' via ',' · '):reason,'reach-out-age');
+ age.title=reason;title.append(age);}
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
 if(transfer&&row.review)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+
 '; desired interval '+(member.desiredMonths==null?'unset':member.desiredMonths+' months')+'.'));
@@ -628,6 +643,8 @@ width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;b
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-card-title h3,.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
+.reach-out-age.reach-out-shared-date{white-space:normal;overflow-wrap:anywhere}
+.reach-out-contact-line{display:block;overflow-wrap:anywhere}
 .reach-out-panel :is(button,summary,select,.reach-out-people){min-height:var(--reach-button)}
 .reach-out-panel :is(button,.reach-out-people,.reach-out-method-links a,.reach-out-icon){
 padding:4px 8px;border:1px solid var(--reach-line);border-radius:10px;background:var(--reach-surface);font-size:13px;
