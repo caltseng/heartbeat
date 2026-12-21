@@ -66,7 +66,7 @@ type SourceCard = {
 };
 
 function sourceCards(sources: FreshnessSource[]): SourceCard[] {
-  const family = (source: FreshnessSource) => source.viaMuse ? 'muse' : source.family;
+  const family = (source: FreshnessSource) => source.viaMuse && source.family !== 'text-messages' ? 'muse' : source.family;
   const guideIds = new Set(IMPORT_GUIDE.map(guide => guide.id));
   function card(id: string, label: string, evidence: FreshnessSource[], guide?: SourceCard['guide']): SourceCard {
     const usable = evidence.filter(source => source.usable !== false);
@@ -114,6 +114,8 @@ function importCard({ attention, latest, evidence, usable, guide }: SourceCard, 
       guide?.gap ?? 'This may not include everything from the source.';
   const mark = guide?.id === 'email' ? 'mail' : guide?.id === 'text-messages' ? 'phone' :
     guide && guide.id !== 'google-sheets' ? 'msg' : 'db';
+  const steps = (label: string, values: readonly string[]) => `<details class="source-disclosure"><summary>${label}</summary>
+<ol class="import-steps">${values.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol></details>`;
   return `<article class="fresh-card" id="${escape(id)}" aria-labelledby="${escape(id)}-title">
 <header><span class="ui-tile-icon">${icon(mark)}</span><h3 id="${escape(id)}-title">${escape(label)}</h3></header>
 ${guide ? `<p class="muted source-contribution">${escape(guide.contribution)}</p>` : ''}
@@ -122,9 +124,9 @@ ${evidence.length ? `<p class="source-date">${latest ? `Last refresh <time datet
     'Last refresh unknown'}</p>` : ''}
 <div class="source-next" data-source-next${'next' in state ? '' : ' hidden'}>${'next' in state ? state.next : ''}</div>
 <div class="source-card-footer">
-${guide ? `<details class="source-disclosure"><summary>${evidence.length ? 'How to refresh' : 'How to import'}</summary>
-<ol class="import-steps">${guide.steps.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol></details>` :
+${guide ? steps(guide.museSteps ? 'Use the browser' : evidence.length ? 'How to refresh' : 'How to import', guide.steps) :
     `<a class="source-guide-link" href="${GUIDE_URL}">Import guide</a>`}
+${guide?.museSteps ? steps('Use Muse on your device', guide.museSteps) : ''}
 ${evidence.length ? `<details class="source-disclosure"><summary>Technical details</summary>
 <p><strong>${coverage}</strong> coverage. ${escape(gap)}</p>
 ${evidence.map(source => sourceDetails(source, builtAt, zone, notes[source.source])).join('')}</details>` : ''}

@@ -6,7 +6,7 @@ import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.t
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
 import { validateGroupName } from '../model/connection-identity.ts';
-import { comparableName, normalized } from '../core/identity.ts';
+import { capturedPhoneKey, comparableName, normalized } from '../core/identity.ts';
 import { repairMetaName } from '../core/meta-name.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
@@ -115,7 +115,7 @@ interface ObservationRunBudget {
 const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
 const MAX_EXPLICIT_BATCHES = 100;
 interface MuseRecency {
-  source: 'messenger' | 'instagram';
+  source: 'messenger' | 'instagram' | 'text-messages';
   retrievedAt: string;
   requestedPeriod?: string;
   coverage?: 'partial';
@@ -126,8 +126,9 @@ interface MuseRecency {
   records: {
     chatType: 'group' | 'direct' | 'private' | 'one-to-one' | 'one_to_one' | 'unknown';
     reportedChatId: string | null;
+    chatName?: string | null;
     groupName?: string | null;
-    participants: { name: string | null; id: string | null }[];
+    participants: { name: string | null; id: string | null; phone?: string | null }[];
     reportedLatestSentAt: string | null;
     latestSnapshotAt?: string;
     nativeEvidenceVerified: false;
@@ -397,6 +398,13 @@ function observedActivityDay(row: { inferredLocalDate: string | null; requestedW
     ? row.inferredLocalDate : null;
 }
 
+function bounded(value: unknown, label: string, max: number, nullable = false) {
+  if (nullable && value === null) return null;
+  const result = text(value, label);
+  requireValue(result.length <= max, `${label} must be at most ${max} characters.`);
+  return result;
+}
+
 function validateIncrementalBatch(input: unknown, dataClass: string): Observations {
   provenanceRecord(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex',
     'retrievedAt', 'sourceRoute', 'selectedScope', 'sourceActionsUsed', 'stop', 'bodyExtraction', 'spamExclusion', 'coverage',
@@ -404,12 +412,6 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   requireValue(input.schemaVersion === 1 && input.dataClass === 'private' && input.dataClass === dataClass &&
     input.kind === INCREMENTAL_KIND && input.bodyExtraction === false,
   'Invalid incremental Messages batch envelope.');
-  const bounded = (value: unknown, label: string, max: number, nullable = false) => {
-    if (nullable && value === null) return null;
-    const result = text(value, label);
-    requireValue(result.length <= max, `${label} must be at most ${max} characters.`);
-    return result;
-  };
   const opaque = (value: unknown, label: string) => {
     const result = bounded(value, label, 200);
     requireValue(!/[\u0000-\u001f\u007f]/.test(result), `${label} must not contain control characters.`);
@@ -1049,35 +1051,59 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   }
   object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'retrievedAt', 'requestedPeriod', 'records', 'coverage', 'gaps', 'request', 'selfIds'], 'Muse recency');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
-    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram'].includes(value.source) &&
+    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram', 'text-messages'].includes(value.source) &&
     value.coverage === 'partial', 'Invalid bounded Muse recency snapshot.');
+  const texts = value.source === 'text-messages';
   text(value.requestedPeriod, 'requested period');
   if (value.request !== undefined) text(value.request, 'retrieval request');
   const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
-  requireValue(rows.length <= 100, 'Muse snapshot exceeds its approved source budget.');
+  requireValue(rows.length <= (texts ? 1000 : 100), 'Muse snapshot exceeds its approved source budget.');
   const ids = new Set<string>();
   const records: MuseRecency['records'] = [];
   for (const row of rows) {
-    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified'], 'chat recency record');
-    requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', 'unknown'].includes(row.chatType) &&
+    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified',
+      ...(texts ? ['chatName'] : [])], 'chat recency record');
+    requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', ...(texts ? [] : ['unknown'])].includes(row.chatType) &&
       row.nativeEvidenceVerified === false, 'Muse results must preserve their unverified native evidence.');
-    if (row.groupName !== undefined) {
+    const chatName = texts && row.chatName !== undefined ? bounded(row.chatName, 'chat name', 200, true) : undefined;
+    if (row.groupName !== undefined && !(texts && row.groupName === null)) {
       requireValue(row.chatType === 'group', 'Group names are supported only for group chats.');
       validateGroupName(row.groupName);
+    }
+    if (texts && row.chatType === 'group' && chatName) {
+      validateGroupName(chatName);
+      requireValue(!row.groupName || row.groupName.trim() === chatName.trim(), 'Muse group names disagree.');
     }
     if (row.reportedChatId !== null) {
       text(row.reportedChatId, 'reported chat ID');
       requireValue(!ids.has(row.reportedChatId), 'Duplicate reported chat ID.'); ids.add(row.reportedChatId);
     }
-    if (row.reportedLatestSentAt !== null) instant(row.reportedLatestSentAt, 'reported latest sent timestamp');
-    const participants = array(row.participants, 'reported participants').map(participant => {
-      object(participant, ['name', 'id'], 'reported participant');
-      if (participant.name !== null) text(participant.name, 'participant name');
-      if (participant.id !== null) text(participant.id, 'participant ID');
-      requireValue(participant.name !== null || participant.id !== null, 'Participant evidence is missing.');
-      return { name: repairMetaName(participant.name), id: participant.id };
+    const latest = row.reportedLatestSentAt;
+    if (texts && typeof latest === 'string' && /^\d{4}-\d\d-\d\d$/.test(latest)) {
+      requireValue(Number.isFinite(Date.parse(latest)) && new Date(latest).toISOString().slice(0, 10) === latest,
+        'Reported latest date must be a real calendar day.');
+    } else if (latest !== null) {
+      const at = instant(latest, 'reported latest sent timestamp');
+      if (texts) {
+        requireValue(at <= retrievedAt, 'Reported latest timestamp is after retrieval.');
+      }
+    }
+    const members = array(row.participants, 'reported participants');
+    requireValue(!texts || members.length <= 100, 'Muse text chat exceeds its participant budget.');
+    const participants = members.map(participant => {
+      object(participant, ['name', 'id', ...(texts ? ['phone'] : [])], 'reported participant');
+      const name = texts ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
+      const id = texts ? participant.id ?? null : participant.id;
+      const phone = texts && participant.phone !== undefined ? bounded(participant.phone, 'participant phone', 40, true) : undefined;
+      requireValue(!phone || capturedPhoneKey(phone) !== null, 'Invalid Muse participant phone.');
+      if (!texts && name !== null) text(name, 'participant name');
+      if (id !== null) text(id, 'participant ID');
+      requireValue(name !== null || id !== null || !!phone, 'Participant evidence is missing.');
+      return { name: repairMetaName(name), id, ...(phone !== undefined && { phone }) };
     });
-    records.push({ ...row, ...(row.groupName !== undefined && { groupName: repairMetaName(row.groupName) }), participants });
+    const groupName = texts && row.chatType === 'group' ? row.groupName ?? chatName : row.groupName;
+    records.push({ ...row, ...(chatName !== undefined && { chatName: repairMetaName(chatName) }),
+      ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest, participants });
   }
   const gaps = array(value.gaps, 'Muse gaps');
   requireValue(gaps.length > 0, 'Partial Muse snapshots need explicit gaps.');

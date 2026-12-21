@@ -196,6 +196,10 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'a correlated Details name is identity evidence for one participant slot of a retained conversation in its run; it never titles a chat, dates a message or links on its own: only an owner-reviewed details-name binding of a direct conversation with one non-owner participant links it to a Sheet contact, after exact numbers' } : null,
       museSources: muse.map(source => ({ source: source.source, file: `muse-${source.source}.original.json`,
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
+        ...(source.source === 'text-messages' && { gaps: source.gaps,
+          directWithoutParticipants: source.records.filter(row => row.chatType !== 'group' && !row.participants.length).length,
+          directWithoutParticipantPhones: source.records.filter(row => row.chatType !== 'group' &&
+            !row.participants.some(participant => participant.phone)).length }),
         evidenceKind: source.nativeEvidence?.kind ?? 'muse-reported-chat-recency', schemaVersion: source.nativeEvidence?.schemaVersion ?? 1 })),
       nativeMetaSources: preview.nativeMeta.map(source => ({ source: source.source, profile: source.profile,
         profileStatus: source.profileStatus, inputDigest: source.inputDigest, runId: source.runId, accountId: source.accountId,
@@ -339,7 +343,8 @@ function publishContactPreview(preview: ContactPreview) {
         }
         fs.rmdirSync(photoDir);
       }
-      for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file), 'muse-messenger.original.json', 'muse-instagram.original.json',
+      for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file),
+              ...muse.map(source => `muse-${source.source}.original.json`),
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
               REVIEWED_PEOPLE_LINKS_FILE, REVIEW_EDITS_FILE,

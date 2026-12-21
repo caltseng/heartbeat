@@ -16,9 +16,10 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   for (const [slot, nodeId] of model.fieldTrace?.nodes ?? []) {
     const [kind, index] = slot.split('|', 2);
     const record = kind === 'muse' ? input.graphMuse[Number(index)] : undefined;
-    if (!record || record.source !== 'instagram' && record.source !== 'messenger' && record.source !== 'groupme') continue;
+    if (!record) continue;
     const sources = bySource.get(nodeId) ?? new Set<CoverageSource>();
-    const source = record.source !== 'groupme' && Number(index) < input.museCount ? `muse-${record.source}` as const : record.source;
+    const source = record.source === 'text-messages' ? 'muse-text-messages' :
+      record.source !== 'groupme' && Number(index) < input.museCount ? `muse-${record.source}` as const : record.source;
     sources.add(source);
     bySource.set(nodeId, sources);
   }
@@ -47,6 +48,7 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     rosterByNode.set(nodeId, keys);
   }
   const chartNames = new Map<string, Person[]>();
+  const browserChats = new Set(model.textThreadChats?.values());
   const addChartName = (name: string, person: Person) => {
     const peers = chartNames.get(name) ?? [];
     peers.push(person);
@@ -61,6 +63,7 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     const sources = new Set(bySource.get(node.id));
     for (const platform of node.platforms) {
       if ((platform === 'instagram' || platform === 'messenger') && sources.has(`muse-${platform}`)) continue;
+      if (platform === 'messages' && sources.has('muse-text-messages') && !node.chats.some(id => browserChats.has(id))) continue;
       if (platform !== 'whatsapp') sources.add(platform === 'messages' ? 'google-messages' : platform);
     }
     if (row) { sources.add('sheet'); linkedKeys.add(row.sourceKey); }

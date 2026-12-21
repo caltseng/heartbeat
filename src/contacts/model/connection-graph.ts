@@ -7,7 +7,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate } from './connection-types.ts';
 import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
-  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
+  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesPersonName, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
@@ -100,7 +100,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const linked = new Map<string, Photo>();
   // Only reported account IDs that resolve and match a participant in every source identify the owner;
   // name-based hiding can miss differently named slots.
-  const selfIdentified = muse.length > 0, selfHidden = 0;
+  const selfIdentified = muse.some(source => source.source !== 'text-messages'), selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
     member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string }[] = [];
@@ -201,6 +201,7 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
   let sourceIndex = -1;
   for (const source of muse) {
     sourceIndex++;
+    if (source.source === 'text-messages') continue;
     const platform: Platform = source.source;
     const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
     const sourceDay = dayOf(source.retrievedAt);
@@ -436,18 +437,49 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   const slots = captured?.every(row => row.isSelf !== null) ? participants.length : null;
   const { roster, ownerNames } = reconcileMessagesRoster(group.memberNames ?? [], captured ?? [], linkedSlots, reviewed,
     { owner, separate: context.separateRosterSlots?.get(thread?.threadUiId) });
-  return { linked: [...linked.values()], roster, slots, ownerNames, originalKeys,
+  return { linked: [...linked.values()], roster, slots, ownerNames, originalKeys, linkedSlots, participants,
     unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
 }
 
+type TextPeer = { name: string | null; phones: readonly string[]; contact?: SavedContact; key?: string };
+type TextThreadPeers = { chat: GraphChat; title: string | null; peers: TextPeer[] };
+
+function addTextContact(context: ConnectionContext, chat: GraphChat, contact: SavedContact,
+  profile: 'phone' | 'memberPhone' | 'reviewed' | 'reviewedDirect', phone: string | null, origins = new Set<string>()) {
+  const { phoneContact, textContactKeys } = context;
+  if (phone && phoneContact.each(phone) === contact) {
+    const alias = context.sheetAliasAddresses.get(contact)?.get(`phone:${capturedPhoneKey(phone)}`);
+    if (alias) origins.add(alias.sourceKey);
+  }
+  const original = origins.size === 1 ? [...origins][0] : contact.sourceKey;
+  const keys = textContactKeys.get(contact) ?? new Map<string, string>();
+  const first = keys.values().next().value;
+  const key = keys.get(original) ?? (first ? `${first}|${keys.size + 1}` : `messages|contact|${textContactKeys.size + 1}`);
+  keys.set(original, key);
+  textContactKeys.set(contact, keys);
+  context.businessKeys.set(key, JSON.stringify(['messages', contact.sourceKey]));
+  if (contact.business) context.businessAnchors.add(key);
+  const name = contact.displayName.trim();
+  context.add(key, name, 'messages', chat, profile, null, null, phone, name);
+  if (contact.sheet) context.sheetAnchors.set(key, contact.sourceKey);
+  if (context.sheetAliasNames.has(contact)) {
+    const originalKeys = context.memberSheetOrigins.get(key) ?? new Set<string>();
+    for (const sourceKey of origins.size ? origins : [original]) originalKeys.add(sourceKey);
+    context.memberSheetOrigins.set(key, originalKeys);
+  }
+  return key;
+}
+
 function collectTextEntries(context: ConnectionContext) {
-  const { observations, chats, dayOf, contacts, contactFor, add, textContactKeys, phoneContact,
+  const { observations, chats, dayOf, contacts, contactFor, add, phoneContact,
     groupMembers: stats, textProjection, selfLinks } = context;
   const declared = new Map((observations?.threads ?? []).map(thread => [thread.threadUiId, thread]));
   const capturedTextPhone = phoneContact;
   const latest = threadActivityDays(observations);
   const owner = messagesOwner(contacts ?? [], selfLinks, observations?.threads, phoneContact, context.mergedOwner);
   const { name: ownerName, phones: ownerPhones, contact: isOwner } = owner;
+  const browser: TextThreadPeers[] = [];
+  const mergeMuse = context.muse.some(source => source.source === 'text-messages');
   const directName = (thread: TextThread | undefined) => {
     if (!thread?.incremental || thread.kind !== 'direct' || thread.participantsConflicted ||
       thread.participants?.length && !capturedDirectParticipant(thread)) return null;
@@ -519,37 +551,18 @@ function collectTextEntries(context: ConnectionContext) {
     const personKeys = new Map<SavedContact, string>();
     if (reviewed && !exact) context.directIdentities.linkedByReview++;
     for (const person of people) {
-      const { contact, phone } = person, name = contact.displayName.trim();
+      const { contact, phone } = person;
       const origins = new Set(members?.originalKeys.get(contact));
       if (reviewed?.originalKey) origins.add(reviewed.originalKey);
-      if (phone && phoneContact.each(phone) === contact) {
-        const alias = context.sheetAliasAddresses.get(contact)?.get(`phone:${capturedPhoneKey(phone)}`);
-        if (alias) origins.add(alias.sourceKey);
-      }
       // Preserve original rows through name matching; final coalescing joins the compatible roots.
-      const original = origins.size === 1 ? [...origins][0] : contact.sourceKey;
-      const keys = textContactKeys.get(contact) ?? new Map<string, string>();
-      const first = keys.values().next().value;
-      const key = keys.get(original) ?? (first ? `${first}|${keys.size + 1}` : `messages|contact|${textContactKeys.size + 1}`);
-      keys.set(original, key);
-      textContactKeys.set(contact, keys);
+      const key = addTextContact(context, chat, contact, person.via === 'direct' ? 'phone' :
+        person.via === 'reviewedDirect' ? 'reviewedDirect' : person.via === 'phone' ? 'memberPhone' : 'reviewed', phone, origins);
       personKeys.set(contact, key);
-      context.businessKeys.set(key, JSON.stringify(['messages', person.contact.sourceKey]));
-      if (person.contact.business) context.businessAnchors.add(key);
-      add(key, name, 'messages', chat, person.via === 'direct' ? 'phone' : person.via === 'reviewedDirect' ? 'reviewedDirect' :
-        person.via === 'phone' ? 'memberPhone' : 'reviewed',
-        null, null, person.phone, name);
-      if (person.contact.sheet) context.sheetAnchors.set(key, person.contact.sourceKey);
-      if (context.sheetAliasNames.has(contact)) {
-        const originalKeys = context.memberSheetOrigins.get(key) ?? new Set<string>();
-        for (const sourceKey of origins.size ? origins : [original]) originalKeys.add(sourceKey);
-        context.memberSheetOrigins.set(key, originalKeys);
-      }
     }
+    const directKey = `messages|${chat.id}|direct`;
     if (unlinked) {
-      const key = `messages|${chat.id}|direct`;
-      add(key, chat.label, 'messages', chat, null, null);
-      if (name) context.textNamePhones.set(key, participant?.phones ?? []);
+      add(directKey, chat.label, 'messages', chat, null, null);
+      if (name) context.textNamePhones.set(directKey, participant?.phones ?? []);
     }
     for (const { slots, label, phones, contact } of roster) {
       const keys = slots.map(slot => messagesRosterKey(evidence?.scope, evidence?.sourceThreadUiId ?? thread, slot));
@@ -566,9 +579,155 @@ function collectTextEntries(context: ConnectionContext) {
       stats.ambiguous += members.ambiguous;
       if (members.unlinked === null) stats.uncounted++; else stats.unlinked += members.unlinked;
     }
+    if (!mergeMuse || evidence?.participantsConflicted) return;
+    if (group) {
+      const peers: TextPeer[] = roster.map(({ slots, label, phones, contact }) => ({
+        name: label, phones, contact, key: contact ? personKeys.get(contact) : messagesRosterKey(evidence?.scope,
+          evidence?.sourceThreadUiId ?? thread, slots[0])
+      }));
+      const representedSlots = new Set(roster.flatMap(row => row.slots));
+      for (const slot of members.participants ?? []) {
+        if (representedSlots.has(slot.key)) continue;
+        const contact = members.linkedSlots.get(slot.key);
+        peers.push({ name: slot.displayName ?? contact?.displayName ?? null, phones: slot.phones, contact,
+          key: contact ? personKeys.get(contact) : undefined });
+      }
+      for (const [contact, key] of personKeys) if (!peers.some(peer => peer.key === key))
+        peers.push({ name: contact.displayName, phones: [], contact, key });
+      browser.push({ chat, title: group.groupName?.trim() || null, peers });
+    } else if (evidence?.kind === 'direct' && (linked || unlinked)) {
+      const phones = participant?.phones ?? (linked?.phone ? [linked.phone] : []);
+      browser.push({ chat, title: null, peers: [{ name: name ?? linked?.contact.displayName ?? null,
+        phones, contact: linked?.contact, key: linked ? personKeys.get(linked.contact) : directKey }] });
+    }
   });
   requireValue(!context.memberLinks || context.usedMemberLinks.size === context.memberLinks.bindings.length,
     'A reviewed Messages member binding has no retained group conversation or direct participant in the supplied snapshots.', 'messages_member_link_stale');
+  if (mergeMuse) collectMuseTextEntries(context, browser, owner);
+}
+
+function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadPeers[], owner: ReturnType<typeof messagesOwner>) {
+  const { dayOf, phoneContact, fieldTrace: trace, chats, textProjection } = context;
+  const directory = indexContactNames(context.contacts ?? [], context.sheetAliasNames, fullNameKey);
+  const separate = new Set((context.selfLinks?.separateNames ?? []).map(fullNameKey));
+  const sharedPhone = (a: TextPeer, b: TextPeer) => a.phones.some(phone => {
+    const key = capturedPhoneKey(phone);
+    return key !== null && b.phones.some(other => capturedPhoneKey(other) === key);
+  });
+  const samePeer = (a: TextPeer, b: TextPeer) => {
+    if (a.contact && b.contact && a.contact !== b.contact) return false;
+    if (sharedPhone(a, b)) return true;
+    if (a.phones.length && b.phones.length) return false;
+    const name = fullNameKey(a.name);
+    if (!name || name !== fullNameKey(b.name) || separate.has(name) || (directory.get(name)?.length ?? 0) > 1) return false;
+    return [[a, b], [b, a]].every(([reported, saved]) => {
+      if (!reported.phones.length || !saved.contact) return true;
+      const phones = saved.contact.addresses.filter(address => address.type === 'phone').map(address => address.value);
+      return !phones.length || sharedPhone(reported, { ...saved, phones });
+    });
+  };
+  const entriesByKey = new Map(context.entries.map(entry => [`${entry.chat.id}|${entry.key}`, entry]));
+  context.muse.forEach((source, sourceIndex) => {
+    if (source.source !== 'text-messages') return;
+    const self = new Set(source.selfIds ?? []);
+    const asOf = dayOf(source.retrievedAt) ?? source.retrievedAt?.slice(0, 10) ?? null;
+    const rows = source.records.map((row, index) => {
+      const ref = `muse|${sourceIndex}|${index}`, group = row.chatType === 'group';
+      const title = group ? (row.groupName ?? row.chatName)?.trim() || null : null;
+      const peers = row.participants.flatMap((participant, position) => {
+        const phones = participant.phone ? [participant.phone] : [];
+        const contact = phoneContact(phones) ?? undefined;
+        const name = messagesPersonName(participant.name) ? participant.name : null;
+        if (participant.id !== null && self.has(participant.id) ||
+          owner.slot({ displayName: name, phones, ...(contact && !owner.contact(contact) && { isSelf: false }) })) {
+          trace.self.add(`${ref}|${position}`);
+          return [];
+        }
+        return [{ name, phones, contact, position }];
+      });
+      const multipleSlots = new Set(peers.filter((peer, position) => peer.contact &&
+        peers.findIndex(other => other.contact === peer.contact) !== position).map(peer => peer.contact));
+      const ambiguousDirect = !group && peers.length > 1;
+      for (const peer of peers) if (ambiguousDirect || multipleSlots.has(peer.contact)) delete peer.contact;
+      const matches = browser.flatMap(saved => {
+        if (group !== (saved.chat.kind === 'group') || group && title && saved.title && title !== saved.title) return [];
+        const pairs = new Map<typeof peers[number], TextPeer>();
+        for (const peer of peers) {
+          const candidates = saved.peers.filter(other => samePeer(peer, other));
+          if (candidates.length === 1 && peers.filter(other => samePeer(other, candidates[0])).length === 1)
+            pairs.set(peer, candidates[0]);
+        }
+        // Capture-local IDs are not cross-source evidence. Require a unique direct peer or a corroborated group roster.
+        const byPhone = [...pairs].filter(([peer, other]) => sharedPhone(peer, other)).length;
+        const overlap = group ? title && title === saved.title ? byPhone >= 1 || pairs.size >= 2 :
+          byPhone >= 2 && byPhone === peers.length && byPhone === saved.peers.length : peers.length === 1 && pairs.size === 1;
+        return overlap ? [{ saved, pairs }] : [];
+      });
+      return { row, ref, group, title, peers, matches };
+    });
+    for (const { row, ref, group, title, peers, matches } of rows) {
+      const match = matches.length === 1 && rows.filter(other =>
+        other.matches.some(candidate => candidate.saved === matches[0].saved)).length === 1 ? matches[0] : undefined;
+      const reported = row.reportedLatestSentAt;
+      const latest = reported?.slice(0, 10) ?? null;
+      const datedWithOffset = reported && reported.length > 10;
+      requireValue(datedWithOffset || !latest || !asOf || latest <= asOf, 'Reported latest date is after Muse retrieval.');
+      const observedThrough = datedWithOffset && latest > asOf ? latest : asOf;
+      const chat: GraphChat = match?.saved.chat ?? { id: `c${chats.length + 1}`, platform: 'messages',
+        kind: group ? 'group' : peers.length === 1 ? 'one-to-one' : 'text', label: '', members: [], latest: null, asOf: observedThrough,
+        ...(group && { memberDatesUnknown: true }), ...(group && !peers.length && { membersKnown: false }) };
+      chat.includesMuseTexts = true;
+      if (latest && (!chat.latest || latest > chat.latest)) {
+        chat.latest = latest;
+        delete chat.latestFromList;
+        chat.latestFromMuse = true;
+      }
+      if (observedThrough && (!chat.asOf || observedThrough > chat.asOf)) chat.asOf = observedThrough;
+      trace.chats.set(ref, chat.id);
+      if (!match) chats.push(chat);
+      if (group && (!match || !match.saved.title && title)) {
+        const names = peers.map(peer => peer.contact?.displayName ?? peer.name);
+        chat.label = groupChatLabel(title, names);
+        chat.initials = groupInitials(title, names);
+        if (title) context.namedGroupChats.add(chat.id);
+        if (title || peers.length) delete chat.unresolved;
+      }
+      if (peers.length) delete chat.membersKnown;
+      for (const peer of peers) {
+        const kept = match?.pairs.get(peer);
+        // An existing saved binding wins. Otherwise a unique exact phone may fill an unbound browser slot.
+        let key = kept?.key;
+        if (!kept?.contact && peer.contact) {
+          const exact = addTextContact(context, chat, peer.contact, group ? 'memberPhone' : 'phone', peer.phones[0]);
+          if (key) context.parent.set(key, exact);
+          if (!group) {
+            if (key) {
+              textProjection.boundByPhone++;
+              textProjection.unmatched--;
+            }
+            delete chat.unattributed;
+            chat.label = peer.contact.displayName;
+          }
+          key = exact;
+        } else if (!key) {
+          key = `messages|${ref}|${peer.position}`;
+          context.add(key, peer.name ?? peer.phones[0] ?? (group ? 'Member name unknown' : 'Text contact unknown'), 'messages', chat,
+            group ? 'roster' : null, null);
+          if ((group || peers.length === 1) && (peer.name || peer.phones.length)) context.textNamePhones.set(key, peer.phones);
+          if (!group && chat.kind === 'one-to-one') chat.unattributed = true;
+        }
+        const browserEntry = kept?.key && entriesByKey.get(`${chat.id}|${kept.key}`);
+        if (browserEntry && !kept.contact && !peer.contact) {
+          if (!kept.name && peer.name) browserEntry.label = peer.name;
+          if (peer.name || peer.phones.length)
+            context.textNamePhones.set(key, [...new Set([...kept.phones, ...peer.phones])]);
+        }
+        if (kept && !kept.key && (chat.unlinkedMembers ?? 0) > 0) chat.unlinkedMembers--;
+        trace.entries.set(`${ref}|${peer.position}`, key);
+      }
+      if (!chat.label) chat.label = row.chatName ?? peers[0]?.name ?? `Text conversation ${chats.length}`;
+    }
+  });
 }
 
 function collectGmailEntries(context: ConnectionContext) {
@@ -1286,7 +1445,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       (messages && entry.name ? `phone:${capturedPhoneKey(entry.name) ?? entry.name.replace(/\D/g, '')}` : null);
     if (address) fact.addresses.add(address);
     if (textPhones) {
-      if (entry.chat.kind === 'one-to-one') fact.textNames++;
+      if (entry.key === `messages|${entry.chat.id}|direct`) fact.textNames++;
       fact.capturedPhone ||= textPhones.length > 0;
       for (const phone of textPhones) {
         const key = capturedPhoneKey(phone);
@@ -2311,6 +2470,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
             last.chat.kind === 'unknown' ? `contacted on ${PLATFORMS[last.chat.platform]}` :
               last.chat.kind === 'text' ? 'latest observed message (inferred day)' :
                 last.chat.platform === 'gmail' ? 'latest email with only them' :
+                last.chat.platform === 'messages' && last.chat.latestFromMuse ? 'latest text activity reported by Muse' :
                 last.chat.platform === 'messages' && last.chat.latestFromList ?
                   'latest conversation-list activity date (direction unknown)' :
                 last.chat.platform === 'messages' ? 'latest observed one-to-one text (inferred day)' : 'latest one-to-one activity'}`,

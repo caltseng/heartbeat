@@ -111,7 +111,7 @@ and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundar
 ## Chat recency, groups and the connections map
 
 [`--muse`](../../src/contacts/links/messages-observations.ts) supplies unverified
-Messenger/Instagram chat recency and group titles, not per-message history.
+Messenger, Instagram and Google Messages chat recency and group titles, not per-message history.
 Group email counts toward last contact without becoming a group chat on the map.
 The [owner exception](../privacy.md#bounded-processor-access-exception)
 permits filtering exposed content, never saving it.
@@ -120,8 +120,12 @@ Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v
 V2 pins operation/account/self IDs, native/reported chat IDs, snapshot/observation/capture
 times, exact window, nullable roles, sent/activity times and cursor/read/remaining evidence.
 Reject extras; preserve `muse-<source>.original.json` and manifest kind/version.
-Only explicit owner-sent times feed recency. Roster names/IDs aren't automatic bindings or nodes.
-One-to-one text requires one observed peer whose numbers resolve to one contact, without name joins.
+Only explicit owner-sent times feed native Meta recency. Roster names/IDs aren't automatic Meta bindings.
+The [Muse text input](contacts-manual-retrieval.md#google-messages-via-muse) uses v1 only.
+It joins people by a unique exact phone first, then the normal name rules below.
+For a corroborated browser/Muse conversation, keep the saved browser members and
+decisions and show the later contact day. Shared group contact counts without
+adding direct interactions or message counts.
 
 ### Connections presentation parity
 

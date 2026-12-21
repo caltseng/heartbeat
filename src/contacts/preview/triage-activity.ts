@@ -11,7 +11,7 @@ interface ActivityBasis { day: string; asOf: string; source: string; group: bool
 interface TriageActivity extends ActivityBasis { days: number }
 const SHARED_ACTIVITY_LABEL = 'Contacted in a group chat';
 
-type ActivityEvidence = ActivityBasis & { recencyOnly?: true };
+type ActivityEvidence = ActivityBasis & { recencyOnly?: true; museGroup?: true };
 
 function rankActivity(evidence: ReadonlyMap<string, ActivityEvidence[]>, asOf = ''): Map<string, TriageActivity> {
   for (const rows of evidence.values()) for (const row of rows) if (row.asOf > asOf) asOf = row.asOf;
@@ -25,7 +25,8 @@ function rankActivity(evidence: ReadonlyMap<string, ActivityEvidence[]>, asOf = 
       Number(a.group) - Number(b.group) || b.day.localeCompare(a.day) || Number(!!a.nameMatched) - Number(!!b.nameMatched) ||
       b.asOf.localeCompare(a.asOf) || a.source.localeCompare(b.source));
     if (ordered.length) {
-      const { recencyOnly, ...latest } = ordered[0];
+      const latestMuseGroup = ordered.find(row => row.museGroup);
+      const { recencyOnly, museGroup, ...latest } = latestMuseGroup?.day > ordered[0].day ? latestMuseGroup : ordered[0];
       ranked.set(id, { ...latest,
         days: new Set(ordered.filter(row => !row.group && !row.recencyOnly && row.day > since).map(row => row.day)).size });
     }
@@ -116,7 +117,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
   function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true) {
-    if (!chat || chat.unresolved || chat.memberDatesUnknown || chat.membersKnown === false ||
+    if (!chat || chat.unresolved || chat.memberDatesUnknown && !(group && chat.includesMuseTexts) || chat.membersKnown === false ||
       !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
     const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
     if (!asOf || !day || day > asOf) return;
@@ -125,6 +126,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
       rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
+          ...(group && chat.latestFromMuse && { museGroup: true as const }),
         ...(nameMatches.get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
     }
@@ -152,7 +154,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
         continue;
       }
       if (chat.platform === 'messages') {
-        record(chat, dayOf(chat.latest), false, (chat.latestFromList || nameMatches.get(member)?.has(chat.id)) ? true : undefined);
+        record(chat, dayOf(chat.latest), false, (chat.latestFromList || chat.latestFromMuse || nameMatches.get(member)?.has(chat.id)) ? true : undefined);
         continue;
       }
       record(chat, dayOf(chat.latest), false);

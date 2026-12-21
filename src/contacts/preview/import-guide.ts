@@ -6,6 +6,7 @@ type ImportGuide = {
   contribution: string;
   gap: string;
   steps: readonly string[];
+  museSteps?: readonly string[];
 };
 
 const protectedCheck = 'Check with `npm run contacts:native-meta-run -- --request "<approved-run.json>" --check`.';
@@ -43,13 +44,18 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   },
   {
     id: 'text-messages', name: 'Google Messages (texts)',
-    contribution: 'Captured dates, directions, names and phone numbers for direct and group texts; no message photos.',
+    contribution: 'Dates, names and phone numbers for direct and group texts. Browser saves can also include direction.',
     gap: 'Uncaptured chats, dates, names and numbers are not included.',
     steps: [
       'Open messages.google.com/web in the approved browser panel. If pairing is needed, use Google Messages > account menu > Device pairing on Android.',
       'Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.',
       'Save each metadata JSON batch in your private import folder; keep all batches and omit message bodies and attachments.',
       'Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --observations "<batch.json>" --output "<fresh-private-dir>"`; repeat `--observations` for additional batches.'
+    ],
+    museSteps: [
+      'Approve the date range and fields for this run. Ask Muse on your device for Google Messages SMS and RCS chat names, direct or group type, participant names and numbers, and the latest dates. Exclude message text and attachments.',
+      'Save the JSON privately as `muse-reported-chat-recency` with source `text-messages`.',
+      'Add `--muse "<texts.json>"` to the import command. Keep any saved browser batches.'
     ]
   },
   {

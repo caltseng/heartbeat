@@ -21,10 +21,11 @@ type CoverageField = typeof FIELDS[number];
 const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
 const FIELD_LABELS: Record<CoverageField, string> = { personName: 'person name', groupName: 'group chat name',
   chatDate: 'chat date', chatParticipants: 'chat participants', personPhoto: 'person photo' };
-const SOURCES = ['groupme', 'instagram', 'messenger', 'muse-instagram', 'muse-messenger', 'google-messages', 'gmail', 'sheet'] as const;
+const SOURCES = ['groupme', 'instagram', 'messenger', 'muse-instagram', 'muse-messenger', 'muse-text-messages', 'google-messages', 'gmail', 'sheet'] as const;
 type CoverageSource = typeof SOURCES[number];
 const SOURCE_LABELS: Record<CoverageSource, string> = { groupme: 'GroupMe', instagram: 'Instagram', messenger: 'Messenger',
-  'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse', 'google-messages': 'Google Messages',
+  'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse',
+  'muse-text-messages': 'Google Messages via Muse', 'google-messages': 'Google Messages',
   gmail: 'Gmail', sheet: 'Selected Sheet' };
 // Lost items allowed per critical field: half a percent of the raw items carrying it, rounded down, so small sources allow none.
 const TOLERANCE = 0.005;
@@ -84,27 +85,26 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
   input.graphMuse.forEach((source, sourceIndex) => {
     const muse = sourceIndex < input.museCount;
     const id = (muse ? `muse-${source.source}` : source.source) as CoverageSource;
-    const entry = bySource.get(id) ?? { card: muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
+    const text = source.source === 'text-messages';
+    const entry = bySource.get(id) ?? { card: text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
     bySource.set(id, entry);
     const people = new Map<string, { name: boolean; photo: boolean; nodes: Set<string> }>();
     source.records.forEach((record, recordIndex) => {
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
-      let others = 0;
-      record.participants.forEach((participant, position) => {
-        const slot = `muse|${sourceIndex}|${recordIndex}|${position}`;
-        if (trace?.self.has(slot)) return;
-        others++;
+      const group = record.chatType === 'group';
+      const others = record.participants.map((participant, position) => ({ participant, slot: `muse|${sourceIndex}|${recordIndex}|${position}` }))
+        .filter(({ slot }) => !trace?.self.has(slot));
+      for (const { participant, slot } of others) {
         const key = participant.id ? `id|${participant.id}` : slot;
         const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
-        person.name ||= named(participant.name);
+        person.name ||= text ? messagesPersonName(participant.name) : named(participant.name);
         person.photo ||= !!participant.id && !!source.avatarPhotos?.has(participant.id);
         const node = trace?.nodes.get(slot);
         if (node) person.nodes.add(node);
         people.set(key, person);
-      });
-      const group = record.chatType === 'group';
+      }
       note(entry.rows.chatDate, record.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
-      note(entry.rows.chatParticipants, others > 0, chat ? hasParticipants(chat) : null);
+      note(entry.rows.chatParticipants, others.length > 0, chat ? hasParticipants(chat) : null);
       if (group) note(entry.rows.groupName, !!record.groupName?.trim(), chat ? chat.label === record.groupName?.trim() : null);
     });
     for (const person of people.values()) {

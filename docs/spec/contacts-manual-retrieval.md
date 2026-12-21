@@ -63,8 +63,8 @@ historical membership or activity.
 ### Default group-name request for supplemental retrievals
 
 For Google Messages, include group chat display names in the default bounded
-field/approval proposal when the selected route actually exposes them. For Muse,
-do not request or imply support for group names or membership under metadata-only
+field/approval proposal when the selected route actually exposes them. For
+Messenger and Instagram via Muse, do not request or imply support for group names or membership under metadata-only
 rules until an actual field-selective route is verified; the documented
 participants/admin helpers are writes, not membership reads. The historical
 Muse recency/group route used snippet/body-bearing payloads and is not an allowed
@@ -81,13 +81,11 @@ examples: [`contact-csv.test.ts`](../../src/contacts/preview/contact-csv.test.ts
 These saved-data shapes establish local projection behavior only; they do not
 prove that a provider exposes the fields under metadata-only retrieval.
 
-Exclude one-to-one titles, bodies, snippets, email subjects and attachments.
-Google Messages stays in its separate owner-operated browser session, not Muse.
-Their privacy status is in the [privacy policy](../privacy.md#approved-local-contacts-and-dashboard-design)
-and display in the [preview contract](contacts-preview.md); this does not expand
-`ManualRun` or importer allowlists.
+Exclude one-to-one titles from the browser handoff. Bodies, snippets, email
+subjects and attachments are excluded from both routes. These steps do not
+expand `ManualRun`. For the saved Muse text input, see [the steps below](#google-messages-via-muse).
 
-Real handoffs are **not currently importable**; see the
+General-purpose real `ManualRun` handoffs are **not currently importable**; see the
 [synthetic-only importer gate](../privacy.md#existing-importer-enforcement-synthetic-only).
 Never relabel real input synthetic. V0 stops before identity reconciliation,
 aggregation, reports or UI; future private import needs separate controls.
@@ -149,7 +147,7 @@ bindings, approvals, records and operational files stay private.
 
 | Source | Selected route / remaining limit |
 | --- | --- |
-| Android texts | Owner-operated Google Messages Web browser session; the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
+| Android texts | Owner-operated Google Messages Web browser session or [owner-approved Muse text recency](#google-messages-via-muse); the [XML converter](contacts-sources.md#text-messages-015016) stays synthetic-only. |
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | Separately approved [native Meta exports](#native-meta-exports) contain content, not metadata alone. Muse recency/group fetch-and-filter also accesses snippets/bodies; field-selective capability remains unverified, not auth-failed. Saved-evidence projection proves no source capability. Keep Instagram separate; never relabel it Messenger. |
@@ -159,6 +157,29 @@ bindings, approvals, records and operational files stay private.
 Unexplored routes (not selected, each needing separate review): unofficial
 Google Messages protocol clients, native Android Telephony queries, other
 Instagram/WhatsApp APIs and unsupported messaging platforms.
+
+### Google Messages via Muse
+
+1. Approve the date range, fields and private save location for this run. In
+   Muse on your device, ask for Google Messages SMS and RCS chat names, whether
+   each chat is one-to-one or a group, participant names and phone numbers when
+   reported, and each chat's latest date. Stop if the result includes message
+   text, snippets or attachments.
+2. Save the metadata JSON outside Git. Use schema version `1`, `dataClass:
+   private`, `kind: muse-reported-chat-recency`, `source: text-messages`,
+   `coverage: partial`, a retrieval timestamp (`retrievedAt`), the
+   `requestedPeriod` and explicit `gaps`. Each record has `chatType` (`one_to_one`
+   or `group`), `reportedChatId` (or `null`), optional `chatName`, `participants`
+   (with `name`, `phone` and `id` when reported), `reportedLatestSentAt`
+   (the newest message in either direction, as a calendar day, ISO timestamp
+   with an offset, or `null`) and
+   `nativeEvidenceVerified: false`. Do not guess missing names, numbers or dates.
+3. Add `--muse "<texts.json>"` to `npm run contacts:csv --`, alongside the other
+   private inputs. Keep every saved `--observations` browser batch. Heartbeat
+   keeps both originals and uses the later date when it can match the chat
+   unambiguously. Dates keep the reported local day. Chat names without
+   participant evidence do not link to a person, and retrieval gaps leave
+   activity unknown. The Muse report does not add message history or direction.
 
 ### Google clients
 

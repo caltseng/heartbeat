@@ -334,12 +334,16 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
   }).join('');
   const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];
-  const museEvidence = muse.flatMap(source => source.records.map((row, index) => {
+  const museActivity = (texts: boolean, title: string) => {
+    const museEvidence = muse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
     const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
-      `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
-    return `<div class="source-row"><div><strong>${source.source === 'messenger' ? 'Messenger' : 'Instagram'} · ${escape(label)}</strong>
-<small>Latest sent as returned: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
-  }));
+      row.chatName ?? `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
+    const platform = source.source === 'text-messages' ? 'Google Messages' : PLATFORMS[source.source];
+    return `<div class="source-row"><div><strong>${platform} · ${escape(label)}</strong>
+<small>${texts ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
+    }));
+    return museEvidence.length ? `<details><summary>${title}</summary>${museEvidence.join('')}</details>` : '';
+  };
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ACTIVITY_SCRIPT],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({
@@ -360,8 +364,8 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
 <p id="empty-chart" class="notice">No dated messages in this selection.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Shown as outgoing</small></div><div><strong id="incoming-count">—</strong><small>Shown as incoming</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
 <p id="observation-count" class="muted"></p></section>
-${museEvidence.length ? `<details><summary>Reported Messenger and Instagram activity</summary>
-${museEvidence.join('')}</details>` : ''}` });
+${museActivity(false, 'Reported Messenger and Instagram activity')}
+${museActivity(true, 'Google Messages activity reported by Muse')}` });
 
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const autoJoins = autoJoinSection(options.autoJoins);

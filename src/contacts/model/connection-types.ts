@@ -13,15 +13,15 @@ type Kind = 'direct' | 'text' | 'group' | 'unknown';
 interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
-  source: 'messenger' | 'instagram' | 'groupme';
+  source: 'messenger' | 'instagram' | 'groupme' | 'text-messages';
   inputDigest?: string;
   retrievedAt?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
   avatarPhotos?: ReadonlyMap<string, Photo>;
-  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
-    participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
+  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; chatName?: string | null;
+    participants: { name: string | null; id: string | null; phone?: string | null }[]; reportedLatestSentAt: string | null;
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
@@ -100,6 +100,8 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   groupActivity?: GroupActivity;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
+  latestFromMuse?: true;
+  includesMuseTexts?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;

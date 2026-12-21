@@ -17,7 +17,7 @@ import { readGmailMetadata } from '../sources/gmail-metadata.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readObservationBatches,
   readMuseRecency } from '../links/messages-observations.ts';
-import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
+import { renderDashboard, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
 import type { connectionData } from './connection-network.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
@@ -954,6 +954,117 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
     JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
   assert.deepEqual([report.observations.records, report.observations.directTexts.linked], [5, 1]);
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
+});
+
+const museTextRecord = (reportedChatId: string, chatType: 'one_to_one' | 'group', reportedLatestSentAt: string | null,
+  participants: { name?: string; id?: string; phone?: string }[], chatName?: string) =>
+  ({ reportedChatId, chatType, reportedLatestSentAt, participants, chatName, groupName: null, nativeEvidenceVerified: false });
+
+const museTextFixture = (records: ReturnType<typeof museTextRecord>[], dataClass = 'synthetic') =>
+  ({ schemaVersion: 1, dataClass, kind: 'muse-reported-chat-recency', source: 'text-messages', coverage: 'partial',
+    retrievedAt: '2026-12-09T00:00:00Z', requestedPeriod: 'Last 14 days',
+    gaps: ['Dates in the fixture gap were not read.'], records });
+
+test('Muse texts import above 100 records, keep offset days and preserve unknown chat coverage', t => {
+  const folder = tempFolder(t, 'muse-texts-'), file = path.join(folder, 'texts.json');
+  const output = path.join(folder, 'out'), input = path.join(folder, 'contacts.csv');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nAda Fixture,+12025550100\nBo Fixture,+12025550101\n');
+  const fixture = museTextFixture([
+    museTextRecord('direct', 'one_to_one', '2026-12-06T23:30:00-05:00',
+      [{ name: 'Bo Fixture', phone: '(202) 555-0100' }]),
+    museTextRecord('group', 'group', '2026-12-08', [{ phone: '+12025550101' }], 'Fixture Circle'),
+    ...Array.from({ length: 99 }, (_, index) => museTextRecord(`service-${index}`, 'one_to_one', null, [], '12345'))
+  ], 'private');
+  const original = JSON.stringify(fixture);
+  fs.writeFileSync(file, original);
+  const result = importContactCSV({ input, output, museFiles: [file], timeZone: 'UTC' });
+  const preview = path.dirname(result.file);
+  assert.equal(fs.readFileSync(path.join(preview, 'muse-text-messages.original.json'), 'utf8'), original);
+  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.equal(report.observations, null, 'Muse must not produce browser message events');
+  const [{ records, directWithoutParticipants, directWithoutParticipantPhones, gaps }] = report.museSources;
+  assert.deepEqual([records, directWithoutParticipants, directWithoutParticipantPhones, gaps], [101, 99, 99, fixture.gaps]);
+  const sources = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
+  assert.match(sources, /id="source-text-messages"[^]*Google Messages via Muse/);
+  assert.match(sources, /Use the browser[^]*Use Muse on your device/);
+  assert.match(sources, /Dates in the fixture gap were not read/);
+  const activity = fs.readFileSync(path.join(preview, 'activity.html'), 'utf8');
+  assert.match(activity, /Ada Fixture/);
+  assert.match(activity, /Fixture Circle/);
+  const source = readMuseRecency(file, 'private');
+  const snapshot = projectGoogleCSV(fs.readFileSync(input), 'synthetic', fixture.retrievedAt);
+  const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse: [source], timeZone: 'UTC' });
+  const node = (name: string) => model.nodes.find(person => person.label === name);
+  assert.equal(node('Ada Fixture')?.lastActivity, '2026-12-06', 'exact phone wins and the report keeps its Eastern calendar day');
+  assert.equal(node('Bo Fixture')?.lastActivity, '2026-12-08', 'a group-only contact still has a last contact day');
+  assert.equal(model.chats.filter(chat => chat.kind === 'text' && !chat.members.length).length, 99);
+});
+
+test('Muse text overlap keeps browser slots and reviewed members while using the later local contact day', t => {
+  const asOf = '2026-12-07T18:00:00Z';
+  const input = incrementalBatch('fixture-run', asOf, 1, [
+    { id: 'direct', phones: ['+12025550100'], messages: ['m1'] },
+    { id: 'group', kind: 'group', phones: ['+12025550100'], messages: ['m2'],
+      extra: { groupName: 'Fixture Circle', memberNames: ['Reviewed Member'] } }
+  ]);
+  input.conversations.forEach(thread => {
+    thread.observations[0].dateLabel = 'Sunday, Dec 6, 2026 \u00b7 9:41\u202fAM';
+    thread.observations[0].clockLabel = null;
+  });
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const thread = observations.threads.find(thread => thread.sourceThreadUiId === 'group');
+  const csvSnapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Fixture,+12025550100\nBea Fixture,\nCy Fixture,+12025550102\n'),
+    'synthetic', asOf);
+  const snapshot = { ...csvSnapshot, contacts: csvSnapshot.contacts.map(contact => ({ ...contact, sheet: {
+    householdId: null, fields: {}, householdReview: null, householdStatus: 'blank' as const, friendshipTags: []
+  } })) };
+  const bea = snapshot.contacts.find(contact => contact.displayName === 'Bea Fixture');
+  const memberLinks = { sheetNamespace: 'fixture', confirmedAt: asOf,
+    bindings: [{ scope: thread.scope, threadUiId: 'group', member: 'member-name:0', memberName: 'Reviewed Member',
+      contactId: bea.id, contactSourceKey: bea.sourceKey, contactName: bea.displayName }] };
+  const fixture = museTextFixture([
+    museTextRecord('other-direct-id', 'one_to_one', '2026-12-05', [{ phone: '(202) 555-0100' }]),
+    museTextRecord('other-group-id', 'group', '2026-12-08', [{ phone: '+12025550100' }, { name: 'Cy Fixture' }], 'Fixture Circle')
+  ]);
+  const file = path.join(tempFolder(t, 'muse-text-overlap-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(fixture));
+  const muse = [readMuseRecency(file, 'synthetic')];
+  const options = { observations, contacts: snapshot.contacts, memberLinks };
+  const baseline = connectionModel(options);
+  const graph = connectionModel({ ...options, muse });
+  assert.deepEqual(graph.textThreadChats, baseline.textThreadChats);
+  assert.equal(graph.chats.length, baseline.chats.length);
+  const group = graph.chats.find(row => row.kind === 'group');
+  const direct = graph.chats.find(row => row.kind === 'one-to-one');
+  assert.deepEqual([direct.latest, direct.latestFromMuse, group.latest, group.label, group.initials],
+    ['2026-12-06', undefined, '2026-12-08', 'Fixture Circle', baseline.chats.find(row => row.kind === 'group').initials]);
+  assert.deepEqual(graph.nodes.filter(node => group.members.includes(node.id)).map(node => node.label).sort(),
+    ['Ada Fixture', 'Bea Fixture', 'Cy Fixture'], 'saved review binding and the added name all survive');
+  assert.equal(graph.messagesGroupMembers?.linkedByReview, 1);
+  const activity = workspaceActivity({ snapshot, observations, muse, graph, activityGraph: graph, buildAt: fixture.retrievedAt, suggestions: [] });
+  assert.equal(activity.groupDates.get(bea.sourceKey)?.[0].day, '2026-12-08');
+  assert.equal(activity.activityByContact.get(bea.id)?.days, 0, 'a shared chat does not add direct cadence');
+  assert.equal(activity.activityByContact.get(bea.id)?.day, '2026-12-08');
+  const ada = snapshot.contacts.find(contact => contact.displayName === 'Ada Fixture');
+  assert.deepEqual([activity.activityByContact.get(ada.id)?.day, activity.activityByContact.get(ada.id)?.days],
+    ['2026-12-08', 1], 'a newer Muse group day changes last contact but does not erase or add direct cadence');
+});
+
+test('Muse text metadata rejects message contents and impossible dates', t => {
+  const file = path.join(tempFolder(t, 'muse-text-schema-'), 'texts.json');
+  const fixture = museTextFixture([museTextRecord('fixture', 'one_to_one', '2026-12-07', [{ name: 'Ada Fixture' }])]);
+  const read = (input: unknown) => {
+    fs.writeFileSync(file, JSON.stringify(input));
+    return readMuseRecency(file, 'synthetic');
+  };
+  const [record] = fixture.records;
+  assert.throws(() => read({ ...fixture, body: 'excluded' }), /unsupported fields/);
+  assert.throws(() => read({ ...fixture, records: [{ ...record, preview: 'excluded' }] }), /unsupported fields/);
+  assert.throws(() => read({ ...fixture, records: [{ ...record, participants: [{ ...record.participants[0], text: 'excluded' }] }] }),
+    /unsupported fields/);
+  assert.throws(() => read({ ...fixture, records: [{ ...record, reportedLatestSentAt: '2026-11-31' }] }), /real calendar day/);
+  assert.throws(() => read({ ...fixture, records: [{ ...record, reportedLatestSentAt: '2026-12-09T00:01:00Z' }] }), /after retrieval/);
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {

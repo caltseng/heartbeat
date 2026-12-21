@@ -180,7 +180,7 @@ function readContactImport(options: ContactImportOptions) {
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
-  requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
+  requireValue(museFiles.length <= 3, 'Choose at most one snapshot per Muse source.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
   requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
   requireValue(nativeMetaFiles.length <= 3, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
