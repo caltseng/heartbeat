@@ -893,7 +893,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn{--page:var(--surface);--ink:var(--text);--muted:var(--text-2);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation,.gn-center-hint,.gn-overflow-leaders){display:none}
 #connections-map .gn-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
+#connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:var(--sunken)}
 #connections-map .gn-map:has(+ .gn-priority-group-rail:not([hidden])){border-end-start-radius:0;border-end-end-radius:0}
 #connections-map .gn-priority-group-rail{border-end-start-radius:var(--radius-input);border-end-end-radius:var(--radius-input)}
 #connections-map.compact-group-portraits [data-group-mosaic]{display:none}

@@ -193,7 +193,8 @@ const stable=()=>fitted!==zoomed&&camera()===zoomed&&snapshot()===baseline;
 click(direct.id);
 checks.selected=only(direct.id,second.id)&&stable()&&doc.getElementById('connection-name').textContent===direct.label;
 const style=edges()[0]&&win.getComputedStyle(edges()[0]);
-checks.subtle=parseFloat(style?.strokeOpacity)<=.5&&parseFloat(style?.strokeWidth)<=1.5&&style?.pointerEvents==='none';
+checks.legibleCue=map.querySelector('.gn-map').classList.contains('gn-shaded')&&parseFloat(style?.strokeOpacity)===1&&
+  parseFloat(style?.strokeWidth)<=1.5&&style?.pointerEvents==='none';
 click(second.id);
 checks.replaced=only(second.id,direct.id)&&stable();
 clear();
