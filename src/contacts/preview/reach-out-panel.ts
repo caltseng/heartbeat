@@ -4,7 +4,8 @@ import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
-  latestReachOutGroup, reachOutRecency, isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil } from './reach-out.ts';
+  latestReachOutGroup, reachOutRecency, reachOutRhythm, reachOutTie, reachOutReason,
+  isReachOutDay, isReachOutInstant, isReachOutDecision, snoozeUntil } from './reach-out.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { contactDateLines } from './contact-dates.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
@@ -50,13 +51,14 @@ const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPrefer
 const exclusionStore=transfer||window.heartbeatReachExclusions;
 const panel=source.closest('.reach-out-panel');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()};
-const reachOutAge=${reachOutAge.toString()};
 const initials=${initials.toString()},contactIcon=${contactIcon.toString()};
 const icons=${JSON.stringify(Object.fromEntries(
     (['mail', 'msg', 'phone', 'check', 'clock', 'more'] as const).map(name => [name, icon(name)])))},avatarTone=${avatarTone.toString()};
 const sharedActivityLabel='Last contacted',noActivity='No saved messages found';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const latestReachOutGroup=${latestReachOutGroup.toString()},reachOutRecency=${reachOutRecency.toString()},contactDateLines=${contactDateLines.toString()};
+const formatReachOutDate=contactDateLines;
+const reachOutRhythm=${reachOutRhythm.toString()},reachOutTie=${reachOutTie.toString()},reachOutReason=${reachOutReason.toString()};
 const reachOutActivity=${reachOutActivity.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
@@ -167,13 +169,13 @@ function observedTime(value,label){const time=text('time',label);time.setAttribu
 function correspondence(member,latest,shared,household,group){
 const label=text('p',household?member.name+': ':'','reach-out-date');
 if(group){
- const lines=contactDateLines(latest&&{...latest,source:latest.platform},group,day());
+ const lines=contactDateLines(latest&&{...latest,source:latest.platform},group,day(),true);
  label.append(...lines.map(line=>text('span',line,'reach-out-contact-line')));
  return label;
 }
 if(!latest){
 if(shared)label.append(text('span',sharedActivityLabel+': '),
-observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source+(shared.nameMatched?' · matched by name':'')));
+observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source));
 else label.append(text('span',noActivity));
 return label;}
 const sameDayUnknown=!!latest.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
@@ -183,7 +185,7 @@ label.append(observedTime(hasTime?latest.at:latest.day,date));
 if(sameDayUnknown)label.append(text('span',' (time order unknown; timed observation: '),
 observedTime(latest.at,formatInstant(latest.at,timeZone,true)),text('span',')'));
 else if(!hasTime)label.append(text('span',' (day only)'));
-label.append(text('span',' via '+latest.platform+(latest.nameMatched?' · matched by name':'')));
+label.append(text('span',' via '+latest.platform));
 return label;}
 function methodGroup(parent,label,methods,{shared=false,showLabel=true,workspaceIcons=compact}={}){
 const group=text('div','','reach-out-method-links');
@@ -222,11 +224,11 @@ if(!panel){render();report(message);return;}
 for(const effect of effects)effect.cancel();
 panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.remove());
 if(report!==status){render();report(message);return;}
-const old=[...list.children],before=new Map(old.map(el=>[el.dataset.reachOutId,el.getBoundingClientRect()]));
+const old=[...list.querySelectorAll('.reach-out-item')],before=new Map(old.map(el=>[el.dataset.reachOutId,el.getBoundingClientRect()]));
 const oldBox=list.getBoundingClientRect(),acted=card&&old.find(el=>el.dataset.reachOutId===card);
 const actedIndex=old.indexOf(acted);
 render();
-const current=[...list.children],keys=new Set(current.map(el=>el.dataset.reachOutId));
+const current=[...list.querySelectorAll('.reach-out-item')],keys=new Set(current.map(el=>el.dataset.reachOutId));
 const replacement=current.find(el=>!before.has(el.dataset.reachOutId));
 const target=(restoring&&current.find(el=>el.dataset.reachOutId===card))||replacement||current[actedIndex]||current.at(-1)||$('reach-out-heading');
 target.focus({preventScroll:true});
@@ -387,12 +389,22 @@ const paused=new Set([...untrackedPeople,...active.filter(op=>current(op.target)
 const expanded=!compact&&location.hash==='#reach-out-heading';
 const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),
 ...(compact||expanded?{limit:Infinity}:{})}):[];
-const rows=compact?queue.slice(0,3):queue;list.replaceChildren();
+const sections=expanded?[
+ ['People you usually contact',queue.filter(row=>row.category==='regular')],
+ ['Long-lost contacts',queue.filter(row=>row.longLost)],
+ ['Other people to reach out to',queue.filter(row=>row.category!=='regular'&&!row.longLost)]
+]:[['',compact?queue.slice(0,3):queue]];
+list.replaceChildren();
 if(seeAll){
   const moveFocus=!queue.length&&document.activeElement===seeAll;
   seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
   seeAll.hidden=!queue.length;
   if(moveFocus)$('reach-out-heading').focus();
+}
+for(const [section,rows] of sections){
+if(section&&rows.length){
+ const heading=text('li','','reach-out-section');heading.setAttribute('role','presentation');
+ heading.append(text('h3',section));list.append(heading);
 }
 for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
@@ -402,7 +414,7 @@ const heading=text('div','','reach-out-card-heading'),portraits=text('div','','r
 portraits.setAttribute('aria-hidden','true');portraits.append(...row.members.slice(0,2).map(portrait));
 const memberNames=row.members.map(member=>member.name).join(' & ');
 const name=household?(row.label===memberNames?'Household':row.label):row.members[0].name;
-const cardName=text('h3',name);cardName.title=name;title.append(cardName);
+const cardName=text(expanded?'h4':'h3',name);cardName.title=name;title.append(cardName);
 if(compact){
   const open=button(name,event=>{
     if(!household&&window.heartbeatOpenWorkspacePerson?.(row.members[0].id,open))return;
@@ -416,30 +428,16 @@ heading.append(portraits,title);li.append(heading);
 const evidence=document.createElement('details');evidence.className='reach-out-evidence';
 const datesToggle=text('summary','Contact dates');
 datesToggle.setAttribute('aria-label','Contact dates and why for '+row.label);
-evidence.append(datesToggle,...row.category==='regular'?[text('p','It has been longer than usual in the saved history.')]:[]);
-const direct=[],groups=[];
-const qualified=[];
+evidence.append(datesToggle);
+let utcOnly=false;
 for(const member of row.members){
 const {latest,shared,group}=reachOutActivity(member,data,today,utcToday,viewedAt.getTime());
-if(latest)direct.push(latest);else if(shared)groups.push(shared);
-if(group)qualified.push({latest,group,day:latest?.day>group.day?latest.day:group.day});
+utcOnly ||= !!latest?.utcFallback;
 evidence.append(correspondence(member,latest,shared,household,group));}
-const latest=direct.sort((a,b)=>b.day.localeCompare(a.day)||Number(!!b.at)-Number(!!a.at)||
-(a.at&&b.at?Date.parse(b.at)-Date.parse(a.at):0))[0];
-const shared=groups.sort((a,b)=>b.day.localeCompare(a.day))[0];
-const datedGroup=qualified.sort((a,b)=>b.day.localeCompare(a.day))[0];
-const reason=latest?(latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform:
-shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
-if(datedGroup&&(!latest||datedGroup.day>=latest.day)){
- const {latest:direct,group}=datedGroup;
- for(const line of contactDateLines(direct&&{...direct,source:direct.platform},group,today)){
-  const age=text('span',line,'reach-out-age reach-out-shared-date');age.title=line;title.append(age);}
-}else{
- const age=text('span',compact?reason.replace(/^Last (?:contacted|one-to-one contact) /,'').replace(' via ',' · '):reason,'reach-out-age');
- age.title=reason;title.append(age);}
+const reason=row.category==='directory'?row.reason:[row.reason,
+ row.evidence==='No saved contact date'&&utcOnly?'Local contact date unknown':row.evidence].filter(Boolean).join('; ');
+const age=text('span',reason,'reach-out-age reach-out-shared-date');age.title=reason;title.append(age);
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
-if(transfer&&row.review)for(const member of row.members)evidence.append(text('p',member.name+': '+row.review[member.id]+
-'; desired interval '+(member.desiredMonths==null?'unset':member.desiredMonths+' months')+'.'));
 const methods=text('div','','reach-out-methods'),hasMethods=row.members.some(member=>member.methods.length)||row.household?.methods.length;
 if(household||hasMethods){
 const addMethods=(label,items,options)=>{
@@ -516,8 +514,8 @@ li.append(tools,done);
 }else{
 const controls=text('div','','reach-out-controls');controls.append(done,snooze.details,more.details);
 li.append(methods,controls);}
-list.append(li);}
-$('reach-out-empty').hidden=rows.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
+list.append(li);}}
+$('reach-out-empty').hidden=queue.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
 const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
 for(const op of exclusionHeads){
@@ -633,14 +631,15 @@ text-shadow:0 0 12px #fffdf9;animation:reach-out-pop 370ms ease-out both}
 @keyframes reach-out-pop{from{opacity:0;transform:scale(.55)}35%{opacity:1;transform:scale(1.18)}to{opacity:0;transform:translateY(-20px) scale(1)}}
 @media(prefers-reduced-motion:reduce){.reach-out-sparks{animation:none}}
 .reach-out-card-heading{display:flex;gap:12px;align-items:center}.reach-out-card-title{flex:1;min-width:0}
-.reach-out-card-title h3{font-size:14px;font-weight:600}
+.reach-out-card-title :is(h3,h4){margin:0;font-size:14px;font-weight:600}
 .reach-out-portraits{display:flex;flex:none}.reach-out-portrait{position:relative;display:grid;place-items:center;
 width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;background:#5a7997;color:#fff;font-size:15px;font-weight:700;overflow:hidden}
 .reach-out-portrait[data-hue="1"]{background:#607d64}.reach-out-portrait[data-hue="2"]{background:#8b6b96}
 .reach-out-portrait[data-hue="3"]{background:#4c7f81}.reach-out-portrait[data-hue="4"]{background:#6074ae}
 .reach-out-portrait+.reach-out-portrait{margin-inline-start:-5px}
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.reach-out-card-title h3,.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reach-out-card-title :is(h3,h4),.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reach-out-section h3{margin:0;font:inherit;font-weight:600}
 .reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
 .reach-out-age.reach-out-shared-date{white-space:normal;overflow-wrap:anywhere}
 .reach-out-contact-line{display:block;overflow-wrap:anywhere}

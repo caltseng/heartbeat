@@ -291,9 +291,21 @@ without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
-Up to five: cadence (four direct days over three weeks per snapshot, median
-≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
-tags), directory (saved method, no contact date within 30 days; ID/week rotation).
+Home shows three suggestions, starting with someone you usually contact if any
+are due, then a long-lost contact when available. **See all** separates people
+you usually contact, long-lost contacts, and other suggestions. Connections
+shows up to five suggestions before **See all**.
+
+A usual rhythm needs four distinct one-to-one contact days spanning at least
+three weeks in a saved conversation, with evidence from the past two years and
+a median gap of at most 90 days. The reminder is due at twice that person's
+usual gap, with a minimum of 14 days. Long-lost contacts have been out of touch
+for about a year or more. One-to-one chats, small groups, and saved tags or
+households count much more than a large shared group. People known only from
+large groups without a saved tie are a fallback when there are no better
+reconnection suggestions. Other suggestions can include contact at least 30
+days ago, people with saved tags but no known date, and people with a saved
+contact method (rotated by week).
 Skip self, hidden, business, excluded and paused people. Group correspondence
 counts toward contact recency without changing direct cadence counts. Household
 suggestions and actions include only eligible people. Directory-only follows
@@ -303,7 +315,9 @@ A newer group date delays reminders by 14 days (up to
 six members), seven (7–12), or zero (13+); this doesn't change snoozes.
 
 Show [last contacted](#chat-recency-groups-and-the-connections-map), not a direct
-date that is older than group correspondence. One method row per member;
+date that is older than group correspondence. Cards explain a usual rhythm
+or show the last saved contact date and conversation, without identity-matching
+details. One method row per member;
 shared methods require everyone.
 **Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months. Both
 default to all shown members. **More** offers member selection (preserved on
