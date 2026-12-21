@@ -995,7 +995,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
         !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
     { page: review, name: 'review-comparison', script: choose +
-      `if(!row.textContent.includes('Chidi Okafor')||row.querySelector('input[type=search]'))throw Error("Fixed pair should not offer directory search");
+      `if(!row.textContent.includes('Chidi Okafor')||!row.textContent.includes('Observed and saved email or phone differ'))
+        throw Error("Ambiguous pair should explain the conflicting address");
       row.scrollIntoView({block:"nearest"});` },
     { page: review, name: 'review-saved', script: choose + 'row.querySelector("[data-confirm]:not(:disabled)").click();' },
     { page: review, name: 'review-hidden-draft', script: hideDraft + 'window.scrollTo(0,0);' },
