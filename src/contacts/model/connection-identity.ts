@@ -73,16 +73,26 @@ const messagesPersonName = (name: unknown): name is string => typeof name === 's
 const messagesRosterKey = (scope: string | undefined, thread: string, slot: string) =>
   `messages|roster|${hashJSON([scope ?? null, thread, slot])}`;
 const messagesPhoneKey = (phone: string) => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '');
+export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iterable<{ contact: SavedContact; name: string | null }>,
+  ownerName?: string) {
+  if (!aliases || !ownerName) return null;
+  const targets = new Set<SavedContact>();
+  for (const { contact, name } of aliases) if (comparableName(name) === ownerName) targets.add(contact);
+  if (!targets.size) return null;
+  for (const contact of contacts) if (comparableName(contact.displayName) === ownerName) targets.add(contact);
+  return targets.size === 1 ? [...targets][0] : null;
+}
+
 function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
   return new Set(threads.flatMap(thread => (thread.participants ?? []).filter(row => row.isSelf === true)
     .flatMap(row => row.phones.map(messagesPhoneKey))).filter(Boolean));
 }
 function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
-  threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts)) {
+  threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts), mergedOwner?: SavedContact | null) {
   const name = selfLinks?.ownerName, phones = messagesOwnerPhones(threads);
   const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
   const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
-  const contact = (row: SavedContact) => comparableName(row.displayName) === name || row.addresses.some(({ type, value }) =>
+  const contact = (row: SavedContact) => row === mergedOwner || comparableName(row.displayName) === name || row.addresses.some(({ type, value }) =>
     type === 'email' ? emails.has(email(value)) : type === 'phone' && phones.has(messagesPhoneKey(value)));
   const slot = ({ isSelf, displayName, phones: numbers }: {
     isSelf?: unknown; displayName?: string | null; phones: readonly string[]

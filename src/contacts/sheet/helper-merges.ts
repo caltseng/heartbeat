@@ -1,10 +1,11 @@
 import { canonical, decodeJSON, hashJSON, requireValue } from '../core/lib.ts';
-import { capturedPhoneKey } from '../core/identity.ts';
+import { capturedPhoneKey, mailboxKey } from '../core/identity.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { sheetBusinessEvidence } from '../model/connection-identity.ts';
 import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
+  MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
   friendshipTagKey, isBlankCell, isFormattedChristianStatus, parseChristianStatus, parseFriendshipTags, resolveSheetAliases } from '../model/sheet-tables.ts';
 import type { SavedCell } from './helper-saves.ts';
 
@@ -128,7 +129,8 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
     const fields = active.get(id).sheet.fields, row = values[rows.get(id)];
     return headers.reduce<number>((count, header, column) => {
       if (header === 'Contact ID' || header === MERGED_INTO_COLUMN ||
-        header === MERGE_INHERITED_PHONES_COLUMN || header === MERGE_SHARED_PHONES_COLUMN) return count;
+        header === MERGE_INHERITED_PHONES_COLUMN || header === MERGE_SHARED_PHONES_COLUMN ||
+        header === MERGE_ADDED_MAILBOXES_COLUMN) return count;
       if (header === CHRISTIAN_STATUS_COLUMN) return count + Number(explicitStatus(row[column]) !== null);
       const value = fields[header as string];
       return count + (Array.isArray(value) ? value.length : isBlankCell(value) ? 0 : 1);
@@ -214,6 +216,19 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   const desired = christianConflict ? choice : keepStatus ?? aliasStatus;
   if (status >= 0 && desired !== null && desired !== undefined && desired !== keepStatus)
     set(keep, status, desired, CHRISTIAN_STATUS_COLUMN);
+  const mailboxes = (id: string) => active.get(id).addresses.flatMap(({ type, value }) => {
+    const key = type === 'email' ? mailboxKey(value) : null;
+    return key === null ? [] : [key];
+  });
+  const aliasMailboxes = mailboxes(duplicate);
+  let mailboxColumn = headers.indexOf(MERGE_ADDED_MAILBOXES_COLUMN);
+  if (mailboxColumn < 0 && aliasMailboxes.length)
+    mailboxColumn = addColumn(MERGE_ADDED_MAILBOXES_COLUMN);
+  if (mailboxColumn >= 0 && (aliasMailboxes.length || !isBlankCell(values[alias][mailboxColumn]))) {
+    const prior = new Set(mailboxes(survivor));
+    const added = [...new Set(aliasMailboxes.filter(key => !prior.has(key)))].sort();
+    set(alias, mailboxColumn, JSON.stringify(added), MERGE_ADDED_MAILBOXES_COLUMN);
+  }
   const nameOf = (id: string) => active.get(id).displayName ?? 'Unnamed contact';
   return { cells, survivor, business, summary: `Merged ${nameOf(duplicate)} into ${nameOf(survivor)}`, christianConflict,
     names: [nameOf(survivor), nameOf(duplicate)], rows: [keep + 1, alias + 1],

@@ -1,10 +1,10 @@
 import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
-import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
+import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
-import { sheetContactsBy } from '../model/preview-sheet.ts';
+import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
 import { MAX_STABLE_PEOPLE_LINK_BYTES, packReviewRejections } from '../links/link-files.ts';
 import { reviewPersonKey, withReviewIdentity } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
@@ -57,7 +57,10 @@ graph: ConnectionModel, localPhotos = false) {
     .filter(participant => participant.isSelf === true).flatMap(participant => participant.phones.map(phone =>
       normalized('phone', phone) ?? phone.replace(/\D/g, '')))).filter(Boolean));
   const hidden = new Set(selfLinks?.hiddenNames ?? []);
-  const directory = snapshot.contacts.filter(contact => reviewContactAllowed(contact, selfLinks?.ownerName, hidden, { emails: mailOwner, phones: phoneOwner }))
+  const modelContacts = sheetModelContacts(snapshot);
+  const mergedOwner = sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts)?.values(), selfLinks?.ownerName);
+  const directory = modelContacts.filter(contact => contact !== mergedOwner &&
+    reviewContactAllowed(contact, selfLinks?.ownerName, hidden, { emails: mailOwner, phones: phoneOwner }))
     .sort((a, b) => a.sourceKey < b.sourceKey ? -1 : a.sourceKey === b.sourceKey ? 0 : 1);
   const contacts = directory.map(contact => ({ key: contact.sourceKey, id: contact.id, name: contact.displayName,
     initials: initials(contact.displayName), photo: photos.get(graph.contactPhotos?.get(contact.sourceKey)),

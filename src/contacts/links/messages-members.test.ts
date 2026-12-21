@@ -10,7 +10,7 @@ import { messagesRosterKey } from '../model/connection-identity.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel, contactSnapshotGraph, RINGS } from '../model/connection-graph.ts';
-import { MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
+import { MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
 import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
@@ -30,9 +30,9 @@ const sheet = (rename: Record<string, string> = {}) => ({ schemaVersion: 1, data
     ['c-cy', 'Cy Saved', null], ['c-di', 'Di Saved', '+12025550104']].map(([id, name, phone]) =>
     [id, rename[id] ?? name, [], [], phone ? [{ label: 'Mobile', value: phone }] : [], [], [], ''])] }] });
 const project = (value = sheet()) => projectPreviewSheet(Buffer.from(JSON.stringify(value)), 'private', now);
-const mergeFixtureRows = (before: ReturnType<typeof sheet>) => {
-  const values = before.tabs[0].values.map(row => row.map(cell => typeof cell === 'string' ? cell : JSON.stringify(cell)));
-  const { cells } = planSheetMerge({ sheetId: 1, values, entered: values }, project(before), ['c-ada', 'c-bo'],
+const mergeFixtureRows = (before: ReturnType<typeof sheet>, ids: [string, string] = ['c-ada', 'c-bo']) => {
+  const values = before.tabs[0].values.map(row => row.map(cell => Array.isArray(cell) ? JSON.stringify(cell) : cell));
+  const { cells } = planSheetMerge({ sheetId: 1, values, entered: values }, project(before), ids,
     { limit: 20, isBusiness: () => false });
   const after = structuredClone(before);
   after.tabs[0].values = withMergeCells(values, cells, cell => {
@@ -241,6 +241,83 @@ test('Sheet merge holds colliding Messages roster links without changing the ori
   assert.equal(contactSnapshotGraph(imported).messagesGroupMembers.linkedByReview, 0);
   const invalid = links(bindings.map(binding => ({ ...binding, contactId: 'c-ada', contactName: 'Ada Saved' })));
   assert.throws(() => contactSnapshotGraph({ snapshot: project(value), observations, memberLinks: invalid }), /two displayed group members/);
+});
+
+test('Sheet merge holds otherwise valid Messages approvals targeting the newly resolved owner until Undo', () => {
+  const phone = '+12025550177';
+  const observations = merge(batch('run-a', runA, [
+    { id: 'displayed', names: ['Fixture Follower'] }, { id: 'captured', phones: [phone] }, { id: 'direct', kind: 'direct' }
+  ]));
+  const participantIdentities = identities(observations, sidecar('run-a', runA, [{ thread: 'direct', name: 'Fixture Direct' }]));
+  const captured = observations.threads.find(thread => thread.sourceThreadUiId === 'captured').participants[0];
+  const target = { scope: scope('run-a', runA), contactId: 'c-ada', contactName: 'Ada Saved' };
+  const bindings = [
+    { ...target, threadUiId: 'displayed', member: 'member-name:0', memberName: 'Fixture Follower' },
+    { ...target, threadUiId: 'captured', member: captured.key, evidenceDigest: memberEvidenceDigest(captured.phones) },
+    { ...target, threadUiId: 'direct', member: 'details-name:0', evidenceDigest: participantIdentities.entries[0].evidenceDigest }
+  ];
+  const value = sheet(), rows = value.tabs[0].values, ownerEmail = 'owner@example.invalid';
+  rows[1][3] = ['one@example.invalid', 'two@example.invalid'].map(value => ({ label: 'Home', value }));
+  rows[2][3] = [{ label: 'Home', value: ownerEmail }];
+  const memberLinks = links(bindings);
+  const merged = mergeFixtureRows(value), before = project(value), after = project(merged);
+  assert.ok(after.contacts[0].addresses.some(address => address.value === ownerEmail));
+  for (const owner of [{ ownerName: 'bo saved' }, { ownerAddresses: [ownerEmail] }]) {
+    const selfLinks = Object.assign(new Map(), owner);
+    const build = (snapshot: typeof before, saved = memberLinks) =>
+      contactSnapshotGraph({ snapshot, observations, selfLinks, memberLinks: saved, participantIdentities });
+    const approved = (snapshot: typeof before) => {
+      const model = build(snapshot);
+      return [model.messagesGroupMembers.linkedByReview, model.messagesDirectIdentities.linkedByReview];
+    };
+    assert.deepEqual(approved(before), [2, 1]);
+    assert.deepEqual(approved(after), [0, 0]);
+    assert.deepEqual(sheetMemberBindings(after, memberLinks, observations, { selfLinks, participantIdentities }).held,
+      memberLinks.bindings);
+    assert.throws(() => build(after, links([{ ...bindings[2], evidenceDigest: '0'.repeat(64) }])), /correlated Details-name evidence/);
+    assert.deepEqual(approved(before), [2, 1]);
+  }
+  const selfLinks = Object.assign(new Map(), { ownerAddresses: [ownerEmail] });
+  const held = (value: typeof merged) => sheetMemberBindings(project(value), memberLinks, observations,
+    { selfLinks, participantIdentities }).held;
+  const legacy = structuredClone(merged);
+  const column = legacy.tabs[0].values[0].indexOf(MERGE_ADDED_MAILBOXES_COLUMN);
+  for (const row of legacy.tabs[0].values) row.splice(column, 1);
+  assert.deepEqual(held(legacy), memberLinks.bindings);
+  rows[3][3] = ['three', 'four', 'five', 'six', 'seven'].map(key => ({ label: 'Home', value: `${key}@example.invalid` }));
+  assert.deepEqual(held(mergeFixtureRows(mergeFixtureRows(value), ['c-ada', 'c-cy'])), memberLinks.bindings,
+    'the original survivor keeps its pre-merge non-owner evidence when it becomes an alias');
+  rows[1][3] = [{ label: 'Home', value: ownerEmail.toUpperCase() }, { label: 'Other', value: 'one@example.invalid' }];
+  const shared = mergeFixtureRows(value);
+  assert.deepEqual(held(shared), [], 'a mailbox already on the survivor is not newly inherited');
+  assert.throws(() => contactSnapshotGraph({ snapshot: project(shared), observations, memberLinks, selfLinks, participantIdentities }),
+    /no longer matches its selected Sheet contact/);
+});
+
+test('Sheet merges preserve a hidden Messages phone link across formats, chains and Undo', () => {
+  const value = sheet();
+  value.tabs[0].values[2][4] = [{ label: 'Mobile', value: '(202) 555-0102' }];
+  value.tabs[0].values[3][3] = ['one', 'two', 'three'].map(key => ({ label: 'Home', value: `${key}@example.invalid` }));
+  value.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550103' }];
+  const observations = merge(batch('run-a', runA, [
+    { id: 'former', kind: 'direct', phones: ['+12025550102'] },
+    { id: 'other-survivor', kind: 'direct', phones: ['+12025550103'] },
+    { id: 'survivor', kind: 'direct', phones: ['+12025550100'] },
+    { id: 'other-former', kind: 'direct', phones: ['+12025550104'] }
+  ]));
+  const selfLinks = Object.assign(new Map(), { hiddenNames: ['bo saved'] });
+  const build = (sheet: typeof value) => contactSnapshotGraph({ snapshot: project(sheet), observations, selfLinks });
+  const before = build(value);
+  assert.deepEqual(before.nodes.map(node => [node.label, !!node.hidden]),
+    [['Bo Saved', true], ['Cy Saved', false], ['Ada Saved', false], ['Di Saved', false]]);
+  const first = mergeFixtureRows(value);
+  const after = build(mergeFixtureRows(first, ['c-cy', 'c-di']));
+  assert.deepEqual(after.nodes.map(node => [node.label, !!node.hidden, node.chats.length]), [['Ada Saved', true, 2], ['Cy Saved', false, 2]]);
+  const chained = build(mergeFixtureRows(first, ['c-cy', 'c-ada']));
+  assert.deepEqual(chained.nodes.map(node => [node.label, !!node.hidden, node.chats.length]),
+    [['Cy Saved', true, 3], ['Di Saved', false, 1]]);
+  assert.deepEqual(build(first).nodes.map(node => [node.label, !!node.hidden]), [['Ada Saved', true], ['Cy Saved', false], ['Di Saved', false]]);
+  assert.deepEqual(build(value).nodes, before.nodes);
 });
 
 test('Sheet merge preserves reviewed captured participants when their slots become ambiguous', () => {

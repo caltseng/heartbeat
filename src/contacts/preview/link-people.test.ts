@@ -1564,6 +1564,7 @@ test('Sheet merge projects saved review decisions without rewriting their export
   const [savedRejection] = rejectedFile.rejections;
   assert.equal(savedRejection.contact, duplicate);
 
+  workbook.tabs[0].values[1][1] = 'Morgan Fixture';
   workbook.tabs[0].values[2][8] = 'survivor';
   const sheetFile = save('after.json', workbook);
   const unreviewed = build({ ...options, sheetFile });
@@ -1580,7 +1581,8 @@ test('Sheet merge projects saved review decisions without rewriting their export
   assert.deepEqual(restored.review.activeRejections, rejectedFile.rejections);
 
   const confirmed = build({ ...options, sheetFile, reviewedSheetFile, peopleLinksFile: save('confirmed.json', confirmedFile) });
-  assert.ok(confirmed.graph.nodes.some(node => node.sheetContactKey === survivor && node.confirmed));
+  assert.ok(confirmed.graph.nodes.some(node => node.sheetContactKey === survivor && node.confirmed && node.label === 'Morgan Fixture'));
+  assert.deepEqual(confirmed.review.reviewAttention, []);
   const kept = linkPeopleFile(confirmed.review, [], now);
   assert.deepEqual(kept.people, confirmedFile.people);
   const linked = confirmed.review.rows.find(row => row.confirmedMatch === 'review');

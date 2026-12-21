@@ -8,6 +8,7 @@ export const CHRISTIAN_STATUS_COLUMN = 'christian_status';
 export const MERGED_INTO_COLUMN = 'merged_into';
 export const MERGE_INHERITED_PHONES_COLUMN = 'merge_inherited_phones';
 export const MERGE_SHARED_PHONES_COLUMN = 'merge_shared_phones';
+export const MERGE_ADDED_MAILBOXES_COLUMN = 'merge_added_mailboxes';
 export const isBlankCell = (value: unknown) => value === undefined || value === null || value === '';
 export const isMergedRow = (row: unknown[], column: number) => column >= 0 && !isBlankCell(row[column]);
 
