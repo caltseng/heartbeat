@@ -31,6 +31,7 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import { trackingScope } from './tracking-choice.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { businessList, businessTransfer, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
@@ -268,7 +269,8 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const businessData = sheetBusinessData(business, graph);
-  const reachOutHTML = reachOutPanel(reachOut, reachOutDisplay);
+  const helperManaged = snapshot.dataClass === 'private';
+  const reachOutHTML = reachOutPanel(reachOut, reachOutDisplay, { helperManaged });
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const inspectorDecisions = previewDecisionData(snapshot);
@@ -283,7 +285,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
 <a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>${businessList()}</section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}`;
-  const connectionAbout = `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`;
+  const connectionAbout = `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout(helperManaged ? 'helper' : 'record')}`;
   const connections = shell({ page: 'connections', title: 'Connections',
     style: `${assets.style}
 ${CONNECTIONS_STYLE}
@@ -300,7 +302,8 @@ ${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE 
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), { grouping: groupTagging ?? undefined }) + transfer,
+    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, { compact: true, helperManaged }),
+      { grouping: groupTagging ?? undefined }) + transfer,
     about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
     data: businessData + selectionTagData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
       photos: [...photoURLs] })}</script>` : '') });
@@ -413,7 +416,7 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', snapshot.dataClass === 'private') : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', trackingScope(snapshot), snapshot.dataClass === 'private') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,

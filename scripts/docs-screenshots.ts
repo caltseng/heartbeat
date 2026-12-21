@@ -897,6 +897,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
   };
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
+  const reviewUnmatched = reviewWith('polish-review-unmatched', data => {
+    const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKeys?.length);
+    if (!row) throw new Error('Missing fictional unlinked person');
+    return { ...data, rows: [{ ...row, label: 'Avery Dorian', choices: [], bulkTarget: null, warnings: [] }], rejections: [] };
+  });
   const reviewExact = reviewWith('polish-review-exact', data => {
     const original = data.contacts.findIndex(candidate => candidate.id === 'c-elena');
     const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length &&
@@ -1014,6 +1019,18 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       'throw Error("The no-match decision should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
       click('#link-skipped summary') + 'window.scrollTo(0,0);' },
+    { page: reviewUnmatched, name: 'review-unmatched', script: show('#link-unmatched-title') },
+    { page: reviewUnmatched, name: 'review-unmatched-find', script: click('.link-unmatched-actions [aria-controls]') +
+      `const input=document.querySelector('.link-unmatched-card input');
+      if(document.activeElement!==input)throw Error("Find should focus inline search");
+      input.value='Elena';input.dispatchEvent(new Event('input'));
+      ${show('#link-unmatched-title')}` },
+    { page: reviewUnmatched, name: 'review-unmatched-undo', script:
+      `Array.from(document.querySelectorAll('.link-unmatched-actions button')).find(
+        button=>button.textContent==='Not someone I track').click();
+      if(!document.getElementById('link-not-tracking').open||document.activeElement?.textContent!=='Undo')
+        throw Error("Missing tracking undo");
+      ${show('#link-not-tracking')}` },
     { page: reviewNamesakes, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +
       'if(!row)throw Error("Missing searchable pair");row.querySelector("details").open=true;' +
       'row.querySelector("input").value="Elena";row.querySelector("input").dispatchEvent(new Event("input"));' +
@@ -1070,7 +1087,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     script: js(`${script}
       if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");
       if(innerWidth===390)for(const control of document.querySelectorAll(
-        'main :is(button,input,summary),.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
+        'main :is(button,input,summary),.link-row a.ui-button,.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
         const box=control.getBoundingClientRect();
         if(box.width&&(box.width<44||box.height<44))throw Error("Small touch target: "+(control.id||control.textContent));
       }`),
@@ -1159,7 +1176,31 @@ async function captureHelper(output: string) {
         if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
       })()`
     });
-    await capture([[1440, 900], [390, 844]].flatMap(([width, height]) => [
+    const reachOutShot = (width: number, height: number, confirmation = false) =>
+      shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
+        const done=await wait('#reach-out-list [data-reach-out-done]');
+        const label=await wait('#workspace-save-label');
+        done.click();
+        const panel=$('.reach-out-panel'),message=$('#reach-out-status');
+        if(label.textContent!=='All changes saved'||!message.textContent.includes('Marked reached out')||
+          panel.querySelector('#reach-out-save, #reach-out-save-status')||
+          /Saved in this browser|Save reach-outs/.test(panel.textContent))throw Error('Reach out did not use shared saving');
+        const undo=await wait('#reach-out-undo'),heading=$('.reach-out-heading');
+        await Promise.allSettled(panel.getAnimations({subtree:true}).map(animation=>animation.finished));
+        const narrow=matchMedia('(max-width: 899px)').matches;
+        const sidebar=$('.app-sidebar');
+        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus')" : 'heading'};
+        if(narrow)window.scrollBy({top:frame.getBoundingClientRect().top-sidebar.getBoundingClientRect().bottom-12,behavior:'instant'});
+        const visible=(node,top=0)=>{
+          const rect=node.getBoundingClientRect();
+          return rect.top>=top&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&rect.height>0;
+        };
+        const contentTop=narrow?sidebar.getBoundingClientRect().bottom:0;
+        if(!visible(label)||!(${confirmation ? 'visible(frame,contentTop)&&visible(message,contentTop)' :
+          'visible(heading,contentTop)&&visible(undo,contentTop)&&(narrow||visible(message))'}))
+          throw Error('Reach out evidence is outside the visible viewport');`);
+    await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
+      reachOutShot(width, height),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');
@@ -1261,7 +1302,7 @@ async function captureHelper(output: string) {
         input.value='Rivera household';
         form.requestSubmit();
         await wait('.app-household-edit');
-        if(label.textContent!=='Saved to Sheet')throw Error('Confirmed household save did not clear the warning');
+        if(label.textContent!=='All changes saved')throw Error('Confirmed household save did not clear the warning');
         select('Priya Natarajan');
         const create=await wait('.app-household-edit'),firstId=crypto.randomUUID(),random=crypto.randomUUID;
         crypto.randomUUID=()=>firstId;create.click();crypto.randomUUID=random;
@@ -1342,7 +1383,7 @@ async function captureHelper(output: string) {
           if (result.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(result.exceptionDetails)}`);
         }
       }
-    ]), output);
+    ])], output);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }

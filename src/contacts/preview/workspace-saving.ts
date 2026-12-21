@@ -57,7 +57,8 @@ function render(){
   const needsColumn=count>0&&!paused&&phase==='column-approval';
   const outstanding=count+awaitingHouseholds.length+unconfirmedHouseholds.length,pending=outstanding+' '+(outstanding===1?'change':'changes')+' not saved';
   const text=outstanding?pending:activeHousehold?'Saving to Sheet':
-    paused?'Saving paused':!target||target.storeBacked?'Saved in Heartbeat':reviewed?'No changes waiting':'Saved to Sheet';
+    paused?'Saving paused':store.problem()?'Saving needs attention':
+    !target||target.storeBacked?'Saved in Heartbeat':reviewed?'No changes waiting':'All changes saved';
   const help=[
     phase==='unverified'?phaseMessage:paused&&outstanding?'Paused':!paused&&!needsColumn&&count?
       phase==='waiting-for-approval'?'Saving to Sheet':warning:null,
