@@ -5,7 +5,7 @@ import { directParticipantSlot } from '../links/messages-participant-identities.
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
-  MessagesGroupLinkGap } from './connection-types.ts';
+  MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
 import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
@@ -521,7 +521,7 @@ function collectTextEntries(context: ConnectionContext) {
       ...(unlinked ? { unattributed: true as const } : {}),
       asOf: end ? dayOf(evidence?.incremental ? end : new Date(Date.parse(end) - 1).toISOString()) : null };
     chats.push(chat);
-    if (group?.groupName?.includes(',') && evidence?.incremental && !evidence.participantsConflicted &&
+    if (group?.groupName?.includes(',') && evidence?.incremental && !group.titleInferenceBlocked && !evidence.participantsConflicted &&
       !evidence.participants?.length && !group.memberNames?.length) titleGroups.push({ chat, thread: evidence });
     if (latestDay) textProjection.dated++;
     if (latestEntry?.fromList) textProjection.datedByListLabel++;
@@ -598,6 +598,7 @@ function collectTextEntries(context: ConnectionContext) {
 // A title is only a fallback for a missing roster. Add correspondence to the resolved Sheet person
 // after identity joins, so title text cannot combine other source accounts or create a namesake node.
 function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTitleGroup[], owner: ReturnType<typeof messagesOwner>) {
+  const joins: MessagesTitleNameJoin[] = [];
   if (!groups.length) return;
   const { phoneContact, groupMembers: stats } = context;
   const sheet = (context.contacts ?? []).filter(contact => contact.sheet);
@@ -609,13 +610,16 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
     keys.add(name);
     byToken.set(token, keys);
   }
-  const ownerLabels = [...owner.names, ...sheet.filter(owner.contact).flatMap(contact =>
+  const ownerLabels = [...owner.names, ...owner.capturedSelfNames, ...sheet.filter(owner.contact).flatMap(contact =>
     [contact.displayName, ...context.sheetAliasNames.get(contact) ?? []])];
   const ownerNames = new Set(ownerLabels.map(fullNameKey).filter(Boolean));
   const ownerAliases = new Set(ownerLabels.map(comparableName).filter(Boolean));
   const excluded = new Set([...(context.selfLinks?.separateNames ?? []), ...(context.selfLinks?.hiddenNames ?? []),
     ...(context.selfLinks?.businessNames ?? []), ...context.nameMatches.keptApart].map(fullNameKey).filter(Boolean));
-  const rejected = new Set((context.peopleLinks?.rejections ?? []).filter(row => !row.accounts).map(row => row.contact));
+  const rejections = context.peopleLinks?.rejections ?? [];
+  const rejected = new Set(rejections.filter(row => !row.accounts).map(row => row.contact));
+  const rejectedTitles = new Set(rejections.filter(row => row.accounts?.length === 1)
+    .map(row => JSON.stringify([row.accounts[0], row.contact])));
   const rootsByContact = new Map<SavedContact, string[]>();
   const conflictingRoots = new Set<SavedContact>();
   for (const [root, contacts] of contactsByConnectionRoot(context)) {
@@ -626,7 +630,8 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
     const [contact] = contacts;
     rootsByContact.set(contact, [...rootsByContact.get(contact) ?? [], root]);
   }
-  type Slot = { slot: string; self?: true; phone?: string; contact?: SavedContact; reason?: MessagesGroupLinkGap };
+  type Slot = { slot: string; self?: true; phone?: string; contact?: SavedContact; reason?: MessagesGroupLinkGap;
+    review?: Omit<MessagesTitleNameJoin, 'chatId'> };
   for (const { chat, thread } of groups) {
     const slots = chat.label.split(',').map((part, index): Slot | null => {
       const label = part.trim(), slot = `title:${index}`, comparable = comparableName(label);
@@ -652,7 +657,11 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
       if (excluded.has(name) || excluded.has(savedName) || contact.business || rejected.has(contact.sourceKey) ||
         context.nameGuards.has(name) || context.nameGuards.has(alias) || context.nameGuards.has(savedName))
         return { slot, reason: 'name-kept-separate' };
-      return { slot, contact };
+      const account = hashJSON(['messages', 'title-name', thread.scope, thread.sourceThreadUiId ?? thread.threadUiId, slot, comparable]);
+      const match = [savedName, ...context.sheetAliasNames.get(contact) ?? []]
+        .map(key => obviousNameMatch(alias ?? name, key)).find(Boolean);
+      return { slot, contact, review: { account, contactKey: contact.sourceKey, label,
+        reason: match ?? 'same-name' } };
     });
     if (slots.some(slot => slot === null)) continue;
     const counts = new Map<SavedContact, { phones: number; names: number }>();
@@ -664,12 +673,14 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
     }
     let linked = 0;
     let unresolved = 0;
-    for (const { slot, self, contact, phone, reason } of slots) {
+    for (const { slot, self, contact, phone, reason, review } of slots) {
       if (self) continue;
       const roots = rootsByContact.get(contact) ?? [];
       const count = counts.get(contact);
       const duplicate = count && (phone ? count.phones > 1 : count.phones > 0 || count.names > 1);
-      const gap = reason ?? (duplicate ? 'duplicate-participant' : roots.length > 1 || conflictingRoots.has(contact) ? 'namesake' : null);
+      const rejectedTitle = review && rejectedTitles.has(JSON.stringify([review.account, review.contactKey]));
+      const gap = reason ?? (duplicate ? 'duplicate-participant' : roots.length > 1 || conflictingRoots.has(contact) ? 'namesake' :
+        rejectedTitle ? 'name-kept-separate' : null);
       if (gap) {
         recordGroupLinkGap(stats, chat.id, slot, gap);
         unresolved++;
@@ -687,7 +698,8 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
       context.messagesRoster.set(rosterKey, { entryKey: key, chatId: chat.id });
       linked++;
       if (phone) stats.linkedByPhone++;
-      else {
+      else if (review) {
+        joins.push({ ...review, chatId: chat.id });
         stats.linkedByTitleName = (stats.linkedByTitleName ?? 0) + 1;
         context.nameMatchedChats.set(key, [...context.nameMatchedChats.get(key) ?? [], chat.id]);
       }
@@ -698,6 +710,7 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
       if (!unresolved) stats.uncounted--;
     }
   }
+  return joins;
 }
 
 function collectGmailEntries(context: ConnectionContext) {
@@ -2573,7 +2586,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     joinExplicitNames(context);
   }
   joinSheetAliasRoots(context);
-  if (!options.exactIdentitiesOnly) linkMessagesTitleGroups(context, titleGroups, owner);
+  const messagesTitleNameJoins = options.exactIdentitiesOnly ? undefined : linkMessagesTitleGroups(context, titleGroups, owner);
   for (const [root, reason] of context.nameJoinReasons) {
     if (context.find(root) !== root) context.nameJoinReasons.delete(root);
     else context.nameMatches.byReason[reason] = (context.nameMatches.byReason[reason] ?? 0) + 1;
@@ -2582,6 +2595,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts),
     buildAt);
   if (model.linkEvidence) {
+    if (messagesTitleNameJoins?.length) model.messagesTitleNameJoins = messagesTitleNameJoins;
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
       [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));
   }

@@ -90,7 +90,9 @@ function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
 function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
   threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts), mergedOwner?: SavedContact | null) {
   const name = selfLinks?.ownerName, phones = messagesOwnerPhones(threads);
-  const names = new Set([name, ...(selfLinks?.sameAs ?? []).filter(row => row.as === name).map(row => row.name)].filter(Boolean));
+  const names = new Set([name].filter(Boolean));
+  const capturedSelfNames = (threads ?? []).flatMap(thread => (thread.participants ?? [])
+    .filter(row => row.isSelf === true && messagesPersonName(row.displayName)).map(row => row.displayName));
   const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
   const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
   const contact = (row: SavedContact) => row === mergedOwner || names.has(comparableName(row.displayName)) || row.addresses.some(({ type, value }) =>
@@ -102,7 +104,8 @@ function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionO
       const saved = resolvePhone.each(number);
       return phones.has(messagesPhoneKey(number)) || Boolean(saved && contact(saved));
     });
-  return { name, names, phones, contact, slot };
+  // An explicit self name can rule out a title label, not a different person identified by phone.
+  return { name, names, phones, contact, slot, capturedSelfNames, resolvePhone };
 }
 
 type GroupParticipant = NonNullable<NonNullable<TextObservations['threads']>[number]['participants']>[number];

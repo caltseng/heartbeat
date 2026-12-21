@@ -197,11 +197,11 @@ and aliases; retain verified non-owner Details namesakes. The private report
 records unresolved links. Guarded name joins prefer observed evidence.
 Reviewed pins require matching slot evidence and Sheet IDs; conflicts fail.
 
-Without a roster or capture conflict, use comma-separated titles only when
-each label is a phone or has Sheet or owner evidence. Match exact phones
-and obvious names; leave namesakes unlinked. Partial counts show `N+`.
-An identical custom title is indistinguishable. These links prove neither
-captured-slot coverage nor past membership. The chat date counts as shared contact.
+Use comma-separated titles only when all labels have phone, Sheet or owner
+evidence, with no roster or conflicting capture. Leave namesakes unlinked;
+partial counts show `N+`. Not the same rejects only the title name slot.
+Title links prove neither captured-slot coverage nor past membership.
+The chat date counts as shared contact.
 
 [Binding shape](../../src/contacts/links/messages-member-links.ts).
 

@@ -48,7 +48,7 @@ interface ConfirmedPerson { displayName: string; members: PersonMember[]; carrie
 interface PeopleLinks { people: ConfirmedPerson[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string | null; sheetIdentityFingerprint?: string;
   stableReview?: true; reviewEvidenceDigest?: string; rejections?: SavedLinkRejection[]; mailboxReviewRefs?: string[] }
-interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
+interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[]; titleInferenceBlocked?: true }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
   threads?: { threadUiId: string; kind: string; incremental?: true; conversationName?: string | null; participants: { key?: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null;
@@ -90,6 +90,9 @@ interface GraphNode {
   legacyPhotoPairing?: string;
   isOwner?: true;
   ownerHousehold?: true;
+}
+interface MessagesTitleNameJoin {
+  account: string; chatId: string; contactKey: string; label: string; reason: NameMatchReason;
 }
 interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
@@ -157,6 +160,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     savedNamed: ReadonlySet<string> };
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
+  messagesTitleNameJoins?: MessagesTitleNameJoin[];
   linkEvidence?: Map<string, { members: ChartMember[]; accounts: Map<ChartMember, string>; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
@@ -185,4 +189,4 @@ interface ConnectionOptions {
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
   ConfirmedPerson, ReviewPersonKey, SavedLinkRejection,
   GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesGroupLinkGap, MessagesDirectIdentities, MessagesProjection,
-  NameSeparation, NameGuard, SheetNameDuplicate, ConnectionModel, ConnectionOptions };
+  NameSeparation, NameGuard, SheetNameDuplicate, MessagesTitleNameJoin, ConnectionModel, ConnectionOptions };

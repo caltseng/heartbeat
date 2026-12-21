@@ -25,6 +25,7 @@ interface LinkRow {
   // Connections joined this person to `inferredTarget` automatically because the names obviously match.
   // `name` is the chat name that was joined.
   autoJoin?: { reason: NameMatchReason; name: string; text: string };
+  rejectionOnly?: true;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
@@ -289,6 +290,18 @@ graph: ConnectionModel, localPhotos = false) {
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members, identity.accounts) });
   }
+  for (const { account, chatId, contactKey, label, reason } of graph.messagesTitleNameJoins ?? []) {
+    const index = contactIndex.get(contactKey), chat = byChat.get(chatId);
+    if (index === undefined || !chat) continue;
+    const node = byContact.get(contactKey)?.find(node => chat.members.includes(node.id));
+    if (!node || node.hidden || node.business) continue;
+    const identity = reviewPersonKey([account]);
+    rows.push({ id: node.id, key: identity.person, identity, rejectionOnly: true, inferredTarget: index,
+      autoJoin: { name: label, reason, text: 'Name in a Google Messages group title.' },
+      label, businessTag: nodeBusinessTag(node), initials: initials(label), day: dayOf(chat.latest) ?? '', samples: chat.latest ? 1 : 0,
+      activity: 'Shared activity', sources: node.platformLabels, members: [], facts: { chats: [], profiles: [], photo: null },
+      warnings: [], choices: [], exactTargets: [], observed: [], directDay: null, bulkTarget: null, previous: [] });
+  }
   const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
@@ -313,7 +326,10 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, co
     const [first, second] = [names.get(a) ?? '', names.get(b) ?? ''];
     return { names: [first, second] as [string, string], reason, text: nameMatchReasonText(reason, first, second) };
   });
-  return { draftScope: data?.draftScope ?? null, byReason: graph.nameMatches?.byReason ?? {}, items, duplicates };
+  const byReason = { ...graph.nameMatches?.byReason };
+  for (const row of data?.rows ?? []) if (row.rejectionOnly && row.autoJoin)
+    byReason[row.autoJoin.reason] = (byReason[row.autoJoin.reason] ?? 0) + 1;
+  return { draftScope: data?.draftScope ?? null, byReason, items, duplicates };
 }
 type AutoJoinSummary = ReturnType<typeof autoJoinSummary>;
 
@@ -442,7 +458,8 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
     const target = data.contacts[index];
-    if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
+    if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index) ||
+      (row.rejectionOnly && kind !== 'rejected'))
       throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') {
       if (!rejections.some(saved => saved.person === row.identity.person && (aliases[saved.contact] ?? saved.contact) === contact))

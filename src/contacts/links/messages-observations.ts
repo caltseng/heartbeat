@@ -780,7 +780,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       `${thread.threadUiId}@batch-${index + 1}`;
   };
   const threads = new Map<string, ObservedThread>(), messages = new Map<string, Observation>();
-  const groups = new Map<string, GroupThreadMetadata>();
+  const groups = new Map<string, GroupThreadMetadata>(), blockedTitles = new Set<string>();
   const conflicted = new Set<string>(), localIds = new Set<string>();
   const threadScope = (batch: SavedObservations, thread: ObservedThread) => JSON.stringify(
     thread.idKind === 'provider' ? ['provider', hash(batch.namespace ?? '')] :
@@ -848,7 +848,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
     for (const group of batch.groupThreads ?? []) {
       const id = ids.get(group.threadUiId), existing = groups.get(id);
       if (!existing) groups.set(id, { ...group, threadUiId: id });
-      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) conflicts++;
+      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) {
+        conflicts++;
+        if (group.memberNames?.length || group.groupName !== existing.groupName) blockedTitles.add(id);
+      }
     }
     conflicting += conflicts;
     return { file: single ? 'messages.original.json' : `messages-${index + 1}.original.json`, inputDigest: batch.inputDigest,
@@ -858,6 +861,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         rawObservations: batch.sourceProvenance[0].rawObservations } : {}),
       ...(batch.originalBytes ? { originalBytes: batch.originalBytes } : {}) };
   });
+  for (const id of blockedTitles) groups.get(id).titleInferenceBlocked = true;
   const gaps = [...new Set(order.flatMap(batch => batch.gaps))];
   if (conflicting) gaps.push(`${conflicting} repeated observations differed between saved batches; the earliest saved copy was kept.`);
   if (localIds.size) gaps.push(`${localIds.size} conversations use snapshot-local IDs from separate captures and cannot be matched across them; overlap may be counted more than once.`);
