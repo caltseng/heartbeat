@@ -17,7 +17,7 @@ import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, 
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
 import { rankActivity, type ActivityBasis } from './triage-activity.ts';
-import { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { reachOutPanel, HOME_REACH_STYLE, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutData, type ReachOutMember } from './reach-out.ts';
 import { formatDay, formatInstant, importSourceSection } from './source-freshness.ts';
@@ -93,18 +93,12 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const participation = indexRows(p.groupDates ?? [], row => row.personId);
-  const reachLineages = p.reachOutDirect ? indexRows(p.reachOutDirect, row => row.personId) : lineages;
-  function groupDatesByKey(index: typeof participation) {
-    const dates = new Map<string, ReachOutGroup[]>();
-    for (const [personId, rows] of index) {
-      rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
-      dates.set(dashboardChartKey(personId), rows.map(({ day, at, size, snapshot, platform }) =>
-        ({ day, at, size, snapshot, source: PLATFORMS[platform] })));
-    }
-    return dates;
+  const groupDates = new Map<string, ReachOutGroup[]>();
+  for (const [personId, rows] of participation) {
+    rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
+    groupDates.set(dashboardChartKey(personId), rows.map(({ day, at, size, snapshot, platform }) =>
+      ({ day, at, size, snapshot, source: PLATFORMS[platform] })));
   }
-  const groupDates = groupDatesByKey(participation);
-  const reachGroupDates = p.reachOutGroupDates ? groupDatesByKey(indexRows(p.reachOutGroupDates, row => row.personId)) : groupDates;
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
   const addresses = (rows: typeof methods = []): (PreviewContact['addresses'][number] & { label?: string })[] =>
     rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
@@ -131,7 +125,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
-    const rows = reachLineages.get(person.id) ?? [];
+    const rows = lineages.get(person.id) ?? [];
+    const sample = rows.filter(row => row.medianGap !== null)
+      .sort((a, b) => b.days - a.days || dayOrder(a, b) || a.importId.localeCompare(b.importId))[0];
     const connectionId = connectionsByContact.get(dashboardChartKey(person.id));
     const member: ReachOutMember = { id: person.id, name: name(person),
       ...(connectionId && { connectionId, connectionActions: true as const }),
@@ -141,9 +137,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       businessTag: chartTag('', dashboardChartKey(person.id)),
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
-      group: reachGroupDates.get(dashboardChartKey(person.id)),
+      group: groupDates.get(dashboardChartKey(person.id)),
       desiredMonths: person.interval ?? household?.interval ?? null,
-      samples: rows.flatMap(row => row.contactDays ? [row.contactDays] : []) };
+      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORMS[sample.platform] } : undefined };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);
   }
@@ -317,10 +313,10 @@ ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} 
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + FRIENDSHIP_TAGS_STYLE,
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT], data: decisionData + businessData + inlineData,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT], data: decisionData + businessData + inlineData,
     about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, { compact: true }), { latestSavedDay }) });
   const peoplePage = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + FRIENDSHIP_TAGS_STYLE, reachActions: reach,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT],
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT],
     data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Last contact counts one-to-one chats and every shared group chat.</p>',
     body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact, groupDates })}
@@ -370,7 +366,7 @@ latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).joi
     body: importSourceSection(sourceStatus, p.builtAt, window.timeZone) + transfer,
     about: '' });
   const workspaceScripts = [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT];
-  const chartScripts = assets ? [...workspaceScripts, INLINE_FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
+  const chartScripts = assets ? [...workspaceScripts, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
   const bundle = assets ? gzipSync(JSON.stringify({
     tags: tagData,
     css: assets.style,
@@ -383,7 +379,7 @@ latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).joi
   const connections = shell({ page: 'connections', title: 'Connections', selectionEditor: assets ? undefined : selectionEditor,
     style: CONNECTIONS_STYLE + REACH_OUT_STYLE + FRIENDSHIP_TAGS_STYLE,
     stylePins: assets ? [assets.style] : undefined,
-    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, INLINE_FRIENDSHIP_TAGS_SCRIPT],
+    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT],
     pins: chartScripts, body: connectionBody, about: connectionAbout,
     data: decisionData + businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(compactChart)}</script>` +
       `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : inlineData) });

@@ -627,8 +627,7 @@ test('Connections offers a first tag for an observed-only person and refreshes t
   runChecks(path.join(folder, 'reader.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
 frame.onload=async()=>{
- const doc=frame.contentDocument,win=frame.contentWindow,checks={},errors=[];
- win.addEventListener('error',event=>errors.push(String(event.message)));
+ const doc=frame.contentDocument,win=frame.contentWindow,checks={};
  const $=id=>doc.getElementById(id),refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-created-contacts'));
  let rows=[],confirm;
  win.heartbeatCreatedContacts=()=>rows;
@@ -652,7 +651,6 @@ frame.onload=async()=>{
  checks.saved=$('connection-tags').textContent==='Choir'&&edit.getAttribute('aria-label')==='Edit tags';
  rows=[];refresh();
  checks.undone=$('connection-tags').textContent==='No tags yet'&&edit.getAttribute('aria-label')==='Add tags';
- if(!checks.undone)checks.undoneState=[$('connection-tags').textContent,edit.getAttribute('aria-label'),edit.hidden,errors.join(' | ')];
  finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
