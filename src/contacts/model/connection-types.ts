@@ -16,6 +16,7 @@ interface MuseSource {
   source: 'messenger' | 'instagram' | 'groupme' | 'text-messages';
   inputDigest?: string;
   retrievedAt?: string;
+  retrievedDay?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
