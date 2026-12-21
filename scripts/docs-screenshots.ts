@@ -1398,14 +1398,16 @@ export async function main() {
     cleanFolder(folder, failures);
     return;
   }
-  if (contactInfo) {
+  // Contact info review captures: the Quick tag card plus the shared side panel's filled, long and empty states.
+  const captureContactInfo = async () => {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-info-synthetic-'));
     const failures: unknown[] = [];
     try { await capture(quickTagStateShots(folder).filter(shot => shot.clips[0].file.startsWith('quick-tag-no-tags-')), output); }
     catch (error) { failures.push(error); }
     cleanFolder(folder, failures);
-    return withFictionalPreview(preview => capture(contactInfoShots(preview), output));
-  }
+    await withFictionalPreview(preview => capture(contactInfoShots(preview), output));
+  };
+  if (contactInfo) return captureContactInfo();
   await withFictionalPreview(async preview => {
     const checkConnections = `(() => {
       const warning = document.getElementById('connections-error');
@@ -1637,7 +1639,7 @@ export async function main() {
       readme('dashboard.html', 'home-narrow.png', '', [390, 844])
     ], output);
   }, !polish);
-  if (includeReview) { await captureReview(); await captureHelper(output); }
+  if (includeReview) { await captureReview(); await captureContactInfo(); await captureHelper(output); }
 }
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

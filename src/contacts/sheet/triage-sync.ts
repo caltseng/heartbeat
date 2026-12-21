@@ -19,7 +19,7 @@ import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type Helper
 import { createSaveLog, sameCell, undoPlan, type SavedCell, type SavedTab } from './helper-saves.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
-import { contactMethodAdd, currentMethods, planContactMethodAdd } from './helper-contact-methods.ts';
+import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -715,7 +715,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const plan = planContactMethodAdd(add, values, config.range.rows);
     if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
     if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', contact: plan.current };
-    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null };
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
     const after = currentMethods(selected, add.contactId);
     if (!applied || !after || after.emails.join('\n') !== plan.desired.emails.join('\n') ||

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
-import { contactMethodAdd, planContactMethodAdd, readMethods } from './helper-contact-methods.ts';
+import { contactMethodAdd, planContactMethodAdd, readMethods, type ContactMethods } from './helper-contact-methods.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 
@@ -14,20 +14,21 @@ const contacts = (): unknown[][] => [[...HEADERS],
   ['contact-a', 'Ada Fixture', '[]', '[{"label":"home","value":"ada@example.invalid"}]', '[]', '[]', '[2]', ''],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', ''],
   ['contact-c', 'Cy Fixture', '[]', 'not a list', '[]', '[]', '[4]', '']];
-const add = (value: Record<string, unknown>) => contactMethodAdd({ kind: 'contact-method-add', before: { emails: [], phones: [] }, ...value });
+const nothing = (): ContactMethods => ({ emails: [], phones: [] });
+const add = (value: Record<string, unknown>) => contactMethodAdd({ kind: 'contact-method-add', before: nothing(), ...value });
 
 test('contact info to add is validated as one plain email or phone number with what the panel showed', () => {
   for (const bad of [{ contactId: 'contact-b' }, { contactId: 'contact-b', email: 'not an email' }, { contactId: 'contact-b', phone: 'call me' },
     { contactId: 'contact-b', phone: '12' }, { contactId: 'contact-b', email: 'a@b.c\n' }, { contactId: '', email: 'ben@example.invalid' },
-    { contactId: 'contact-b', email: 'ben@example.invalid', extra: 1 }, { contactId: 'contact-b', email: 'ben@example.invalid', before: null }])
+    { contactId: 'contact-b', email: 'ben@example.invalid', extra: 1 }, { contactId: 'contact-b', email: 'ben@example.invalid', before: null as unknown }])
     assert.throws(() => add(bad), (error: Error) => errorCode(error) === 'invalid_contact', JSON.stringify(bad));
   assert.deepEqual(add({ contactId: 'contact-b', email: ' ben@example.invalid ', phone: '+1 (555) 010-0002' }),
-    { contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 (555) 010-0002', before: { emails: [], phones: [] } });
+    { contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 (555) 010-0002', before: nothing() });
 });
 
 test('planning appends to the Sheet lists, skips values already saved and refuses a stale or unreadable person', () => {
   const plan = planContactMethodAdd(add({ contactId: 'contact-a', email: 'ADA@example.invalid', phone: '+15550100001',
-    before: { emails: ['ada@example.invalid'], phones: [] } }), contacts(), 20);
+    before: { emails: ['ada@example.invalid'], phones: [] as string[] } }), contacts(), 20);
   assert.equal(plan.kind, 'write');
   if (plan.kind !== 'write') return;
   assert.deepEqual(plan.cells.map(cell => [cell.row, cell.column, cell.written, cell.key?.value]),
@@ -89,7 +90,7 @@ test('the side panel adds contact info through the helper with read-back and Und
   const call = (method: string, urlPath: string, value?: unknown, origin = `http://127.0.0.1:${port}`) =>
     api(port, method, urlPath, value, origin);
   const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 555 010 0002',
-    before: { emails: [], phones: [] } };
+    before: nothing() };
   assert.equal((await call('POST', '/v1/contact-methods', body, 'null')).status, 403, 'other origins cannot add contact info');
 
   const saved = await call('POST', '/v1/contact-methods', body);
