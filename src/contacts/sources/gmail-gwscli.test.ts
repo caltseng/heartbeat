@@ -170,7 +170,7 @@ function legacyLedger(folder: string, read: string[]) {
     const bytes = fake.execute(['gmail', 'search_threads', '--query', query, '--pageSize', '50', '--view', 'THREAD_VIEW_IDS_ONLY']);
     save(bytes, 'search_threads', index, null);
     const threadIds: string[] = (JSON.parse(bytes.toString('utf8')).threads ?? []).map((thread: { id: string }) => thread.id);
-    return { start, end, query, pages: 1, nextPageToken: null, done: true, capped: false, threadIds, omittedCount: 0 };
+    return { start, end, query, pages: 1, nextPageToken: null as string | null, done: true, capped: false, threadIds, omittedCount: 0 };
   });
   const threads = [...new Set(partitions.flatMap(partition => partition.threadIds))].map(id => ({ id, response: read.includes(id) ?
     save(fake.execute(['gmail', 'get_thread', '--threadId', id, '--messageFormat', 'METADATA_ONLY']), 'get_thread', null, id) : null }));
