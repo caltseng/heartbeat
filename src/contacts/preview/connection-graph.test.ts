@@ -676,7 +676,9 @@ selected:node(group).classList.contains('gn-selected'), member:painted(button(${
 direct:!!node(person(${beaName})) };`), { focus: 'connection-search', selected: true, member: true, direct: false });
     await evaluate("document.querySelector('#connection-clear').click();");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await evaluate("document.querySelector('.gn-controls button[aria-label=\"Fit map\"]').click();map.scrollIntoView({block:'center'});");
+    await evaluate(`const input=document.querySelector('#connection-search');
+input.value='';input.dispatchEvent(new Event('input',{bubbles:true}));
+document.querySelector('.gn-controls button[aria-label="Fit map"]').click();map.scrollIntoView({block:'center'});`);
     await frame();
     await mouse('mouseMoved', await point(`node(person(${adaName})).querySelector('.gn-node-shape')`));
     await frame();

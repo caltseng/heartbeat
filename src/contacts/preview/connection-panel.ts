@@ -278,13 +278,24 @@ function historyFor(n){
 const rows=personHistory.get(n);
 return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):rows;
 }
-const lastContact=n=>personContacts.get(n)?.find(row=>!selectedSources||selectedSources.has(row.chat.platform));
+const allNodeSources=n=>!selectedSources||n.platforms.every(p=>selectedSources.has(p));
+function lastContact(n){
+const dates=personContacts.get(n)??[];
+const shown=row=>!selectedSources||selectedSources.has(row.chat.platform);
+if(model.storeBacked||!allNodeSources(n))return dates.find(shown);
+// Preserve the projected day and band unless verified participation supplies a newer contact.
+const match=dates.find(row=>shown(row)&&(row.day===n.lastActivity||(row.at&&(!n.lastActivity||row.day>n.lastActivity))));
+if(match?.at&&match.day!==n.lastActivity)return match;
+return n.lastActivity?{day:n.lastActivity,chat:match?.chat,asOf:null}:null;
+}
 function sourceView(n){
 const dated=lastContact(n);
+const allSources=allNodeSources(n);
+if(!model.storeBacked&&allSources&&!dated?.asOf)return n;
 const age=dated?Math.max(0,(Date.parse(dated.asOf)-Date.parse(dated.day))/86400000):NaN;
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const recency={ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
-if(!selectedSources||n.platforms.every(p=>selectedSources.has(p)))return {...n,...recency};
+if(allSources)return {...n,...recency};
 const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
@@ -295,6 +306,7 @@ const row=lastContact(n);
 if(!row)return 'Contact date unknown';
 const {chat,day}=row;
 const label='Last contacted '+calendarDay(day);
+if(!chat)return n.platforms.length===1?label+' on '+n.platformLabels[0]:label;
 const channel=platformLabel.get(chat.platform);
 if(chat.kind==='shared-email')return label+' · group email';
 if(chat.kind==='group')return namedGroupChats.has(chat.id)?label+' in '+chat.label:label+' · '+channel+' group chat';
