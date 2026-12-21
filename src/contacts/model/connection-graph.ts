@@ -1,4 +1,5 @@
 import { hashJSON, requireValue } from '../core/lib.ts';
+import { participantApprovals } from './participant-approvals.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
@@ -99,6 +100,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const nodes = new Map<string, GraphNode & { kinds: Set<GraphChat['kind']>; profile: Profile; reported: Set<string>; mail: Set<string>;
     named: boolean }>();
   const usedLinks = new Set<string>(), usedSelf = new Set<string>();
+  const promotedApprovals = { photo: new Map<string, string | null>(), self: new Map<string, string | null>() };
   const chats: GraphChat[] = [];
   const photoByKey = new Map((photos?.photos ?? []).map(photo => [photo.key, photo]));
   const linked = new Map<string, Photo>();
@@ -148,7 +150,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
   const reviewAccounts = collectLinkEvidence || peopleLinks?.stableReview ? new Map<ChartMember, string>() : null;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
-    timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
+    timeZone, dayOf, nodes, usedLinks, usedSelf, promotedApprovals, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, contactPortraitKeys, photoSources, contactForNode, ownerContacts,
     businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     sheetAliases, sheetAliasNames, sheetAliasAddresses, mergedOwner,
@@ -288,15 +290,28 @@ function indexContactNames(contacts: readonly SavedContact[], aliases: ReadonlyM
 }
 
 function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
-  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, add, usedLinks, usedSelf } = context;
+  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, add, usedLinks, usedSelf, promotedApprovals } = context;
+  const use = <T>(matches: { key: string; value: T; promotedId?: string }[], used: Set<string>, promoted: Map<string, string | null>) => {
+    for (const { key, promotedId } of matches) {
+      used.add(key);
+      if (promotedId !== undefined) {
+        const prior = promoted.get(key);
+        promoted.set(key, prior === undefined || prior === promotedId ? promotedId : null);
+      }
+    }
+  };
   let { selfIdentified, selfHidden } = context;
   const trace = context.fieldTrace;
+  const photoAliases = new Map<string, string>();
   let sourceIndex = -1;
   for (const source of muse) {
     sourceIndex++;
     if (source.source === 'text-messages') continue;
     const platform: Platform = source.source;
-    const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
+    const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(id => id !== null));
+    const selfIdKinds = new Set([...self].map(id => id.split(':', 1)[0]));
+    const resolvePhotos = participantApprovals(photoLinks, platform);
+    const resolveSelf = participantApprovals(selfLinks, platform);
     const sourceDay = dayOf(source.retrievedAt);
     let capture = source.inputDigest;
     let selfMatched = false;
@@ -332,30 +347,46 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
       const anonymousChat = context.reviewAccounts && row.reportedChatId == null ?
         hashJSON([row.chatType, row.groupName, row.participants.map(({ id, name }: MuseSource['records'][number]['participants'][number]) =>
           [id, name])]) : null;
+      const approvedPhotos = resolvePhotos(row.reportedChatId, row.participants);
+      const approvedSelf = resolveSelf(row.reportedChatId, row.participants);
+      const reportedPeople = approvedPhotos.size ? new Set(row.participants.map(p => participantKey(platform, p.id))) : null;
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         const slot = `muse|${sourceIndex}|${index}|${position}`;
-        if (reported && self.has(reported)) { selfMatched = true; trace.self.add(slot); return; }
-        const at = `${platform}|${row.reportedChatId}|${position}`;
-        if (selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName) {
-          requireValue(reported !== null || !photoLinks?.has(at), 'The owner name rule conflicts with a confirmed photo link.');
-          selfHidden++; trace.self.add(slot);
-          return;
+        const photoMatches = approvedPhotos.get(position) ?? [];
+        const selfMatches = approvedSelf.get(position) ?? [];
+        const link = photoMatches[0]?.value;
+        const reportedSelf = reported !== null && self.has(reported);
+        const namedSelf = selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName;
+        const isSelf = reportedSelf || namedSelf || selfMatches.length > 0;
+        requireValue(!link || !isSelf && !self.has(link.key) && photoMatches.every(match => match.value.key === link.key) &&
+          (reported === link.key || !reportedPeople?.has(link.key) &&
+            !(reported?.startsWith('id:') && link.key.startsWith('id:'))),
+        'A confirmed photo link conflicts with the identity of its matched chat participant.');
+        requireValue(!selfMatches.length || reported === null || reportedSelf ||
+          !selfIdKinds.has(reported.split(':', 1)[0]) && !row.participants.some(p => {
+            const key = participantKey(platform, p.id);
+            return key !== null && self.has(key);
+          }), 'A confirmed self link conflicts with the reported owner.');
+        if (link && reported && reported !== link.key) {
+          const reportedAccount = `${platform}|${reported}`, approvedAccount = `${platform}|${link.key}`;
+          requireValue((photoAliases.get(reportedAccount) ?? approvedAccount) === approvedAccount &&
+            (photoAliases.get(approvedAccount) ?? reportedAccount) === reportedAccount,
+          'A confirmed photo link conflicts with another approved participant identity.');
+          photoAliases.set(reportedAccount, approvedAccount);
+          photoAliases.set(approvedAccount, reportedAccount);
         }
-        if (reported === null && selfLinks?.has(at)) {
-          requireValue(selfLinks.get(at) === participant.name && !photoLinks?.has(at),
-            'A confirmed self link no longer matches its chat participant, or conflicts with a photo link.');
-          usedSelf.add(at); selfHidden++; trace.self.add(slot);
+        use(photoMatches, usedLinks, promotedApprovals.photo);
+        use(selfMatches, usedSelf, promotedApprovals.self);
+        if (isSelf) {
+          if (reportedSelf) selfMatched = true;
+          else selfHidden++;
+          trace.self.add(slot);
           return;
         }
         if (kind === 'group') memberNames.push(participant.name);
-        const link = reported === null ? photoLinks?.get(at) : undefined;
-        if (link) {
-          requireValue(link.name === participant.name, 'A confirmed photo link no longer matches its chat participant.');
-          usedLinks.add(at);
-        }
         const key = reported ?? link?.key ?? null;
-        const photo = platform === 'messenger' && key ? photoByKey.get(key) ?? null : null;
+        const photo = platform === 'messenger' && key ? photoByKey.get(link?.key ?? key) ?? null : null;
         const member: ChartMember | null = platform === 'groupme' ?
           (isGroupMeUserId(participant.id) ? { source: platform, userId: participant.id } : null) :
           { source: platform, reportedChatId: row.reportedChatId ?? null,
@@ -407,8 +438,20 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }
-  requireValue(photoLinks === null || usedLinks.size === photoLinks.size, 'A confirmed photo link has no matching chat participant.');
-  requireValue(selfLinks === null || usedSelf.size === selfLinks.size, 'A confirmed self link has no matching chat participant.');
+  if (photoAliases.size) {
+    const accountsByChat = new Map<string, Set<string>>();
+    for (const { chat, key } of context.entries) {
+      const alias = photoAliases.get(key);
+      if (alias === undefined) continue;
+      const accounts = accountsByChat.get(chat.id) ?? new Set<string>();
+      requireValue(!accounts.has(alias), 'A confirmed photo link would join distinct participants in a chat.');
+      accounts.add(key);
+      accountsByChat.set(chat.id, accounts);
+    }
+    // Apply the exact joins before inferred name joins; numeric IDs sort first.
+    for (const [key, alias] of photoAliases)
+      if (key < alias) context.parent.set(alias, key);
+  }
   Object.assign(context, { selfIdentified, selfHidden });
 }
 
@@ -2733,7 +2776,10 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     const person = personFor(root);
     // An inferred identity join cannot make an asset on two previously separate accounts unambiguous.
     const owner = inferredRoots.has(root) ? priorOwner(exactRoot(entry.key)) : person;
-    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, owner, entry.profile === 'confirmed');
+    if (entry.photo) {
+      const account = `messenger|${entry.photo.key}`;
+      offer(person, 'facebook', entry.photo, account, owner, entry.profile === 'confirmed' || entry.key !== account);
+    }
     if (entry.member?.source === 'groupme') {
       const photo = avatars?.get(entry.member.userId);
       if (photo) offer(person, 'groupme', photo, entry.member.userId, owner);
@@ -3027,6 +3073,11 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, ringDay, buildAt, timeZone, gmailHidden,
+    participantApprovals: {
+      photoUsed: context.usedLinks.size, photoUnused: (context.photoLinks?.size ?? 0) - context.usedLinks.size,
+      selfUsed: context.usedSelf.size, selfUnused: (context.selfLinks?.size ?? 0) - context.usedSelf.size,
+      promoted: context.promotedApprovals
+    },
     contactPhotos: context.contactPhotos, contactPortraitKeys: context.contactPortraitKeys, photoCoverage, addressNames: context.addressNames,
     ownerContactKeys: new Set([...context.ownerContacts].flatMap(contact => contact.sourceKey ? [contact.sourceKey] : [])),
     groupReviewMembers: context.groupReviewMembers,

@@ -137,7 +137,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
   for (const round of photoRounds) {
     for (const [slot, link] of round.links ?? []) {
       const previous = photoLinks.get(slot);
-      requireValue(previous === undefined || previous.key === link.key && previous.name === link.name,
+      requireValue(previous === undefined || previous.key === link.key,
         'Photo rounds contain conflicting owner-confirmed links for one participant.');
       photoLinks.set(slot, link);
     }
@@ -195,8 +195,6 @@ function readContactImport(options: ContactImportOptions) {
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
   const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
-  requireValue(selfLinks === null || selfLinks.ownerName !== undefined || muse.some(source => source.inputDigest === selfLinks.museInputDigest),
-    'Self links were confirmed against a different Muse snapshot.');
   const gmailFiles = gmailFile === undefined ? [] : typeof gmailFile === 'string' ? [gmailFile] : gmailFile;
   const previousGmail = gmailPreviousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(gmailPreviousFile));
   const gmailRead = gmailFiles.length ? readGmailSnapshots(gmailFiles, 'private') : null;
