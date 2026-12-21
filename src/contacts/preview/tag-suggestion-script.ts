@@ -74,7 +74,7 @@ const key=localStorage.key(i),id=idOf(key,REVIEW);
 if(id!==null&&byId.has(id)&&localStorage.getItem(key)==='business')excluded.add(id);}
 }catch{excluded=null;}
 evidenceError=excluded?'':'Saved business choices could not be read. Suggestions are unavailable.';
-const key=excluded&&keywordRules?JSON.stringify([lastKeywords,[...excluded],[...tagChoices],people.map(p=>p.tags)]):null;
+const key=excluded&&keywordRules?JSON.stringify([lastKeywords,[...excluded],tagRevision]):null;
 if(key===suggestionKey)return;
 suggestionKey=key;
 suggestionRows=key===null?new Map():rankSuggestions({people:people.filter(p=>p.hasIdentity),

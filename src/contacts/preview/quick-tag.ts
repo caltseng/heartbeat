@@ -346,7 +346,8 @@ const recognition={
 name,initials:tagInitials(p),
 activity:quickActivity(p),image:null,methods:quickMethods(p,name),chats:quickChats(p)};
 if(p.photo){
-const image=new Image();image.alt='';image.src=p.photo;
+// Lists use the 96 px thumbnail; the larger Quick tag portrait uses its 192 px sibling.
+const image=new Image();image.alt='';image.src=p.photo.replace(/\\.96\\.jpg$/,'.192.jpg');
 image.addEventListener('error',()=>image.remove(),{once:true});
 recognition.image=image;
 // Decode the next portrait before inserting it, with initials as the fallback.
@@ -434,8 +435,10 @@ if(image&&(!image.complete||image.naturalWidth))avatar.append(image);}
 let i=back===null?at+1:historyStep(back,1,businesses)??(finished?round.length:at);
 if(back===null)while(i<round.length&&!canShow(round[i],businesses))i++;
 const next=round[i];
-if(next!==undefined)prepareQuickPerson(next);
-for(const key of preparedPeople.keys())if(key!==id&&key!==next)preparedPeople.delete(key);
+// Previous returns to the person before this one, so keep both neighbours decoded.
+const previous=round[historyStep(historyStart(),-1,businesses)??-1];
+for(const nearby of [next,previous])if(nearby!==undefined&&byId.has(nearby))prepareQuickPerson(nearby);
+for(const key of preparedPeople.keys())if(key!==id&&key!==next&&key!==previous)preparedPeople.delete(key);
 $('quick-activity').textContent=$('quick-activity').title=activity;
 const suggestions=suggestionsFor(id);
 shownSuggestions=new Set((suggestions??[]).map(row=>tagKey(row.tag)));
@@ -796,6 +799,7 @@ else return;e.preventDefault();});
 renderQuick=drawQuick;
 quickUnsaved=()=>{pruneDraftFailures();return [...new Set([...draftFailures.keys(),...quickFailures.keys()])];};
 retryQuickUnsaved=()=>{for(const failure of [...draftFailures.values(),...quickFailures.values()])failure.retry?.();};
+renderQuickSync=()=>{if(quick.hidden||!started)return;drawQuickNotice();if(!$('quick-recap').hidden)quickSyncStatus(businessIds(true));};
 routeQuick();
 `;
 

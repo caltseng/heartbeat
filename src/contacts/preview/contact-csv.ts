@@ -7,6 +7,7 @@ import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActiv
 import { linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
+import { photoThumbnails } from './photo-thumbnails.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
@@ -37,13 +38,15 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
   const graph = contactSnapshotGraph({ ...imported, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
+  graph.photoThumbnails = photoThumbnails(graph.linkedPhotos);
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
   const { suggested, nicknameSuggestions } = pendingLinkSuggestions(linkReview);
-  const exactGraph = () => contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true });
+  const exactGraph = () => ({ ...contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }),
+    photoThumbnails: graph.photoThumbnails });
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview ? linkPeopleQueueRows(linkReview.rows).map(row => row.id) : undefined,
@@ -114,6 +117,12 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
     linkedPhotos, suggested, gainedActivity };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
+
+// Each saved photo with any avatar thumbnails made for it.
+const photoAssets = ({ linkedPhotos, graph }: ContactPreview) => linkedPhotos.flatMap(photo => {
+  const thumbnails = graph.photoThumbnails?.get(photo.file);
+  return thumbnails ? [photo, thumbnails.small, thumbnails.large] : [photo];
+});
 
 function contactImportManifest(preview: ContactPreview) {
   const { snapshot, observations, muse, photos, photoLinks, photoLinkRecords, photoRounds, selfLinks, gmail,
@@ -281,7 +290,7 @@ function publishContactPreview(preview: ContactPreview) {
       preview.reviewedSheetBytes, { flag: 'wx', mode: 0o600 });
     if (linkedPhotos.length) {
       fs.mkdirSync(path.join(staging, 'photos'));
-      for (const photo of linkedPhotos) fs.writeFileSync(path.join(staging, 'photos', photo.file), photo.bytes, { flag: 'wx', mode: 0o600 });
+      for (const photo of photoAssets(preview)) fs.writeFileSync(path.join(staging, 'photos', photo.file), photo.bytes, { flag: 'wx', mode: 0o600 });
     }
     const contactsFile = path.join(staging, 'contacts.json');
     if (snapshot.sheet) {
@@ -304,7 +313,7 @@ function publishContactPreview(preview: ContactPreview) {
     if (!published && fs.existsSync(staging)) {
       const photoDir = path.join(staging, 'photos');
       if (fs.existsSync(photoDir)) {
-        for (const photo of linkedPhotos) {
+        for (const photo of photoAssets(preview)) {
           const file = path.join(photoDir, photo.file);
           if (fs.existsSync(file)) fs.unlinkSync(file);
         }
