@@ -1219,6 +1219,44 @@ test('Sheet merge rechecks saved business choices and preserves a company-only s
   assert.deepEqual(companies.publish().contacts.map(contact => contact.business), ['company', 'label']);
 });
 
+test('Sheet merge refuses a stale business flag rather than writing it back', async t => {
+  const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14 });
+  const [headers, a, b] = sheet.values;
+  headers.push('Business');
+  a.push(true);
+  b.push(true);
+  const fixture = await mergeFixture(t, sheet);
+  b[HEADERS.length] = false;
+  const response = await fixture.post('/v1/sheet-merges/review', fixture.pair);
+  assert.equal(response.status, 400);
+  assert.match(JSON.parse(response.body).message, /business status changed.*Refresh/);
+  assert.equal(sheet.writes.length, 0);
+});
+
+test('Sheet merge and Undo verify the changed cells without pinning independent formulas or columns', async t => {
+  const column = HEADERS.length;
+  const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14,
+    formula: { row: 2, column, value: '=LEN(G3)' },
+    afterWrite: values => { values[2][column] = String(values[2][6]).length; } });
+  sheet.values[0].push('Formula result');
+  sheet.values[2].push(3);
+  const original = structuredClone(sheet.values.slice(1));
+  const fixture = await mergeFixture(t, sheet);
+  assert.equal(JSON.parse((await fixture.commit((await fixture.review()).reviewed)).body).state, 'saved');
+  assert.equal(sheet.values[2][column], 5);
+  sheet.values[0].push('Independent note');
+  sheet.values[2].push(null, 'Keep this note');
+  const [entry] = await fixture.saves();
+  const written = sheet.values[2][6];
+  sheet.values[2][6] = '[9]';
+  assert.equal(JSON.parse((await fixture.post('/v1/saves/undo', { id: entry.id })).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 1);
+  sheet.values[2][6] = written;
+  assert.equal(JSON.parse((await fixture.post('/v1/saves/undo', { id: entry.id })).body).state, 'saved');
+  assert.deepEqual(sheet.values.slice(1).map(row => row.slice(0, column + 1)), original);
+  assert.equal(sheet.values[2][column + 2], 'Keep this note');
+});
+
 test('Sheet merge recovers Undo after an unavailable read-back and helper restart without replaying either write', async t => {
   const sheet = fakeMergeSheet(t, { afterWrite: () => sheet.setUnreachable(true) });
   const original = structuredClone(sheet.values.slice(1));

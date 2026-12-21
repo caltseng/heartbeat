@@ -3,6 +3,7 @@ import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
+import { sheetContactsBy } from '../model/preview-sheet.ts';
 import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
@@ -229,9 +230,14 @@ graph: ConnectionModel, localPhotos = false) {
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members) });
   }
+  const bySource = sheetContactsBy(snapshot, 'sourceKey');
+  const rejections = (peopleLinks?.rejections ?? []).map(({ person, contact }): LinkRejection & { originalContact?: string } => {
+    const key = bySource.get(contact)?.sourceKey ?? contact;
+    return key === contact ? { person, contact } : { person, contact: key, originalContact: contact };
+  });
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
-    dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
+    dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections,
     mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
@@ -292,7 +298,7 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 // Same export path in the offline page and the round-trip tests; no implicit approvals.
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
   const people = data.people.map(person => ({ ...person, members: [...person.members] }));
-  const rejections = [...data.rejections];
+  const rejections = data.rejections.map(({ person, contact, originalContact }) => ({ person, contact: originalContact ?? contact }));
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
   const reversedContacts = new Set(decisions.filter(decision => decision.kind === 'rejected' &&
     data.rows.some(row => row.key === decision.person && row.confirmedMatch === 'review')).map(decision => decision.contact));

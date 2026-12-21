@@ -4,14 +4,14 @@ Recent one-to-one chats lead suggested matches.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
-- **Same person** confirms. **None of these** rejects suggestions and visible
-  results; **Undo** restores both.
-- **Add to Sheet** opens the Sheet. **Find in Sheet** searches saved names.
-  **Not someone I track** also hides reach-out suggestions; restore under
+- **Same person** confirms. **None of these** rejects suggestions and results;
+  **Undo** restores them.
+- **Add to Sheet** opens it; **Find in Sheet** searches saved names.
+  **Not someone I track** hides reach-out suggestions; restore under
   **People you don't track**. Snapshot-only identities don't carry forward.
-- **Later** and **Skip** defer until reload; reopen under **For later**.
+- **Later** and **Skip** defer until reload; **For later** reopens them.
 - Preview or undo exact matches in batches.
-- **Export reviewed links** saves `people-links.json` for `--people-links "<that file>"`.
+- **Export reviewed links** saves `people-links.json` for `--people-links`.
 
 Drafts never edit the Sheet. **Show all people** reverses them.
 Restore exclusions before batch undo or export.
@@ -21,7 +21,7 @@ Restore exclusions before batch undo or export.
 With the helper, review duplicates here or in contact details.
 **Keep separate** hides pairs; **Show kept separate** reopens them. **Merge rows**
 keeps the fuller row (earlier on ties). Resolve conflicting Christian statuses.
-**Recent saves → Undo** restores unchanged rows after restart. Rebuild afterward.
+**Recent saves → Undo** restores merged cells after restart. Rebuild afterward.
 
 ## Same person or not
 

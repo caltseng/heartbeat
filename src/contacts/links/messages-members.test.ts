@@ -7,7 +7,8 @@ import { tempFolder, browserFixture } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
-import { connectionModel, RINGS } from '../model/connection-graph.ts';
+import { connectionModel, contactSnapshotGraph, RINGS } from '../model/connection-graph.ts';
+import { MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts';
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
@@ -190,6 +191,62 @@ test('ambiguous or stale reviewed Messages member bindings fail closed', () => {
   assert.throws(() => links([participant(1, '+12025550177', 'c-cy', 'Cy Saved'), participant(1, '+12025550177', 'c-bo', 'Bo Saved')]),
     /at most one reviewed contact/);
   assert.throws(() => links([slot('participant:1', { memberName: 'Zed', contactId: 'c-cy', contactName: 'Cy Saved' })]), /pin/);
+});
+
+test('Sheet merge holds colliding Messages roster links without changing the original decisions', t => {
+  const captured = batch('run-a', runA, [{ id: 'g1', names: ['First Fixture', 'Second Fixture'] }]);
+  const observations = merge(captured);
+  const bindings = [['First Fixture', 'c-ada', 'Ada Saved'], ['Second Fixture', 'c-bo', 'Bo Saved']]
+    .map(([memberName, contactId, contactName], index) => ({ scope: scope('run-a', runA), threadUiId: 'g1',
+      member: `member-name:${index}`, memberName, contactId, contactName }));
+  const memberLinks = links(bindings);
+  const graph = (snapshot: ReturnType<typeof project>) => contactSnapshotGraph({ snapshot, observations, memberLinks });
+  const value = sheet(), rows = value.tabs[0].values;
+  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
+  rows[1][4] = ['+12025550100', '+12025550102'].map(value => ({ label: 'Mobile', value }));
+  rows[2].push('c-ada');
+  const held = graph(project(value)).messagesGroupMembers;
+  assert.deepEqual([held.linkedByReview, held.reviewedBindings], [0, 0]);
+  assert.equal(graph(project()).messagesGroupMembers.linkedByReview, 2);
+  const folder = tempFolder(t, 'messages-merged-roster-');
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const imported = loadContactImport({ output, sheetFile: save('after.json', value), reviewedSheetFile: save('before.json', sheet()),
+    observationsFile: save('batch.json', captured), messagesMemberLinksFile: save('links.json', {
+      schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-messages-member-links', confirmedAt: now,
+      sheetNamespace: project().namespace, bindings
+    }) });
+  assert.equal(imported.sheetReviewReceipt.carried, 0);
+  assert.deepEqual(imported.sheetReviewReceipt.needsAttention.map(item => item.label), ['Ada Saved', 'Bo Saved']);
+  assert.equal(imported.memberLinks.bindings.length, 2);
+  assert.equal(contactSnapshotGraph(imported).messagesGroupMembers.linkedByReview, 0);
+  const invalid = links(bindings.map(binding => ({ ...binding, contactId: 'c-ada', contactName: 'Ada Saved' })));
+  assert.throws(() => contactSnapshotGraph({ snapshot: project(value), observations, memberLinks: invalid }), /two displayed group members/);
+});
+
+test('Sheet merge preserves reviewed captured participants when their slots become ambiguous', () => {
+  const phone = '+12025550177', boPhone = '+12025550102';
+  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: [phone, boPhone] }]));
+  const ada = { scope: scope('run-a', runA), threadUiId: 'g1', member: 'participant:0',
+    evidenceDigest: memberEvidenceDigest([phone]), contactId: 'c-ada', contactName: 'Ada Saved' };
+  const bo = { ...ada, member: 'participant:1', evidenceDigest: memberEvidenceDigest([boPhone]),
+    contactId: 'c-bo', contactName: 'Bo Saved' };
+  const value = sheet(), rows = value.tabs[0].values;
+  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
+  rows[1][4] = ['+12025550100', boPhone].map(value => ({ label: 'Mobile', value }));
+  rows[2].push('c-ada');
+  for (const bindings of [[ada], [ada, bo]]) {
+    const memberLinks = links(bindings);
+    const graph = (snapshot: ReturnType<typeof project>) => contactSnapshotGraph({ snapshot, observations, memberLinks });
+    const held = graph(project(value)).messagesGroupMembers;
+    assert.deepEqual([held.linkedByReview, held.linkedByPhone, held.reviewedBindings], [0, 1, 0]);
+    assert.equal(graph(project()).messagesGroupMembers.linkedByReview, bindings.length);
+  }
 });
 
 test('offline review path writes candidates, saves owner bindings and rebuilds with retained originals', async t => {

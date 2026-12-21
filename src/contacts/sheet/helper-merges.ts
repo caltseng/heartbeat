@@ -25,7 +25,19 @@ const normalizedRow = (row: unknown[] | undefined, marker: number) => {
   return cells;
 };
 
-// Bind the reviewed rows, column layout and dependent aliases, not an unrelated edit elsewhere in the Sheet.
+export function mergeAliasState({ sheetId, values, entered }: MergeGrid, ids: Pair) {
+  const rows = rowIndices(values), key = values[0].indexOf('Contact ID'), marker = values[0].indexOf(MERGED_INTO_COLUMN);
+  const rawLinks = [...rows].map(([id, row]) => [id, values[row][marker]] as const);
+  const targets = resolveSheetAliases(rawLinks);
+  const participants = [...new Set([...ids, ...rawLinks.map(([id]) => id).filter(id => ids.includes(targets.get(id)))])].sort();
+  return hashJSON([sheetId, key, marker, entered[0]?.[key] ?? null, entered[0]?.[marker] ?? null,
+    participants.map(id => {
+      const row = rows.get(id);
+      return [id, row, entered[row]?.[key] ?? null, values[row]?.[marker] ?? null, entered[row]?.[marker] ?? null];
+    })]);
+}
+
+// Review pins the full evidence; old journals also used this digest for Undo.
 export function mergeState({ sheetId, values, entered }: MergeGrid, ids: Pair) {
   const rows = rowIndices(values), marker = values[0].indexOf(MERGED_INTO_COLUMN);
   const rawLinks = [...rows].map(([id, row]) => [id, values[row][marker]] as const);
@@ -38,6 +50,14 @@ export function mergeState({ sheetId, values, entered }: MergeGrid, ids: Pair) {
       return [id, row, values[row]?.[marker] ?? null, entered[row]?.[marker] ?? null,
         normalizedRow(values[row], marker), normalizedRow(entered[row], marker)];
     })]);
+}
+
+export function mergeCellsMatch({ values, entered }: MergeGrid, cells: SavedCell[], expected: (cell: SavedCell) => unknown) {
+  return cells.every(cell => {
+    const value = expected(cell);
+    return (values[0]?.[cell.column] ?? null) === cell.header && (entered[0]?.[cell.column] ?? null) === cell.header &&
+      (entered[cell.row]?.[cell.column] ?? null) === value && (values[cell.row]?.[cell.column] ?? null) === value;
+  });
 }
 
 export function withMergeCells<T>(values: T[][], cells: SavedCell[], value: (cell: SavedCell) => T): T[][] {
@@ -73,13 +93,19 @@ export function sheetMergeBusiness(page: Buffer, saved: string | undefined) {
     const tag = chartTag('', contact.sourceKey), row = byTag.get(tag);
     requireValue(row, 'Refresh your Heartbeat dashboard before merging rows.', 'invalid_merge');
     const aliases = row.aliases.filter(alias => !byTag.has(alias) && counts.get(alias) === 1);
-    return !dismissed.has(tag) && (marked.has(tag) || !aliases.some(alias => dismissed.has(alias)) &&
-      (Boolean(contact.business || row.basis) || aliases.some(alias => marked.has(alias))));
+    if (dismissed.has(tag)) return false;
+    if (marked.has(tag)) return true;
+    if (aliases.some(alias => dismissed.has(alias))) return false;
+    if (aliases.some(alias => marked.has(alias))) return true;
+    requireValue(row.basis !== 'contacts' || contact.business,
+      'The Sheet business status changed. Refresh your Heartbeat dashboard before merging rows.', 'invalid_merge');
+    return Boolean(contact.business || row.basis);
   };
 }
 
-export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: Pair, limit: number,
-  isBusiness: (contact: PreviewContact) => boolean, choice?: boolean) {
+export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: Pair, {
+  limit, isBusiness, choice,
+}: { limit: number; isBusiness: (contact: PreviewContact) => boolean; choice?: boolean }) {
   const { values, entered } = grid, [headers] = values, rows = rowIndices(values);
   const active = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const contacts = ids.map(id => active.get(id));

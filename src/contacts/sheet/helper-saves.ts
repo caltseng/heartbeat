@@ -15,7 +15,7 @@ export type SaveState = 'saved' | 'undone' | 'undo-failed';
 export interface SaveEntry {
   id: string; at: string; kind: 'tags' | 'household' | 'merge'; summary: string; state: SaveState; message?: string;
   sheetIds: Partial<Record<SavedTab, number>>; cells: SavedCell[];
-  merge?: { ids: [string, string]; before: string; after: string };
+  merge?: { ids: [string, string]; before: string; after: string; guard?: 'written-cells' };
 }
 export const MAX_SAVES = 20;
 type MergeSave = SaveEntry & { kind: 'merge'; sheetIds: { selected: number }; merge: NonNullable<SaveEntry['merge']> };
@@ -58,6 +58,7 @@ export function openMergeLog(receiptFile: string | null, spreadsheetId: string, 
         typeof entry.id === 'string' && typeof entry.at === 'string' && typeof entry.summary === 'string' &&
         index(entry.sheetIds?.selected) && Array.isArray(entry.merge?.ids) && entry.merge.ids.length === 2 &&
         entry.merge.ids.every(id => typeof id === 'string') && digest(entry.merge.before) && digest(entry.merge.after) &&
+        (entry.merge.guard === undefined || entry.merge.guard === 'written-cells') &&
         Array.isArray(entry.cells) && entry.cells.length > 0 && entry.cells.every(c => c?.tab === 'selected' &&
           index(c.row) && index(c.column) && typeof c.header === 'string' && valueCell(c.prior) && valueCell(c.written) &&
           (c.row === 0 ? c.key === null : c.key?.header === 'Contact ID' && index(c.key.column) &&

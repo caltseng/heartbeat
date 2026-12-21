@@ -15,7 +15,7 @@ import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPreviousGmailCoverage, requireGmailKept,
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
-import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, validateSheetReviewBinding } from './preview-sheet.ts';
+import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetMemberBindings, validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
@@ -223,7 +223,7 @@ function readContactImport(options: ContactImportOptions) {
     peopleLinks = { ...peopleLinks, people, contactsInputDigest: snapshot.inputDigest };
   }
   if ((changedSheetReview || translatedLegacy) && peopleLinks && sheetReview) {
-    const { current, priorNames, currentNames, retainsMemberAddress, supportsContact, receipt } = sheetReview;
+    const { current, priorNames, currentNames, retainsMemberAddress, retainsRejection, receipt } = sheetReview;
     const ownerAddresses = selfLinks?.ownerAddresses ?? [];
     const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(mailboxKey));
     const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
@@ -254,7 +254,7 @@ function readContactImport(options: ContactImportOptions) {
       return keep ? [{ ...person, members }] : [];
     });
     peopleLinks = { ...peopleLinks, people,
-      rejections: peopleLinks.rejections?.filter(rejection => supportsContact(rejection.contact)) };
+      rejections: peopleLinks.rejections?.filter(rejection => retainsRejection(rejection.contact)) };
   }
   if (sheetReview) sheetReview.receipt.carried += (peopleLinks?.people ?? []).reduce((count, person) =>
     count + person.members.filter(member => member.source !== 'google-contacts').length, 0);
@@ -282,12 +282,17 @@ function readContactImport(options: ContactImportOptions) {
   const participantIdentities = identityFiles.length === 0 ? null : correlateParticipantIdentities(
     identityFiles.map(file => readParticipantIdentities(path.resolve(file), 'private')), observations);
   if (memberLinks && sheetReview) {
+    const held = new Set(sheetMemberBindings(snapshot, memberLinks, observations, selfLinks).held);
     const priorPhone = phoneResolver(reviewedSnapshot.contacts), currentPhone = phoneResolver(snapshot.contacts);
     const threads = new Map(observations.threads?.map(thread =>
       [JSON.stringify([thread.scope, thread.sourceThreadUiId]), thread] as const));
     const bindings = memberLinks.bindings.filter(binding => {
       const after = sheetReview.current.get(binding.contactSourceKey);
       if (sheetReview.priorNames.get(binding.contactSourceKey) !== binding.contactName) return true;
+      if (held.has(binding)) {
+        sheetReview.receipt.needsAttention.push({ kind: 'Messages binding', label: binding.contactName });
+        return true;
+      }
       const thread = threads.get(JSON.stringify([binding.scope, binding.threadUiId]));
       const phones = binding.member.startsWith('details-name:') ? directParticipantSlot(thread, participantIdentities)?.phones :
         thread?.participants?.find(participant => participant.key === binding.member)?.phones;
@@ -311,7 +316,7 @@ function readContactImport(options: ContactImportOptions) {
       memberLinks = migratedMemberLinks ? { ...memberLinks, bindings,
         inputDigest: hash(JSON.stringify(migratedMemberLinks, null, 2) + '\n') } : null;
     }
-    sheetReview.receipt.carried += bindings.length;
+    sheetReview.receipt.carried += bindings.length - held.size;
   }
   requireValue(timeZone === undefined || observations === null || observations.period.timeZone === timeZone,
     'The time zone must match the saved observations period.');

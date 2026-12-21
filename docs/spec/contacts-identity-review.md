@@ -1,46 +1,44 @@
 # Heartbeat identity review: CONTACTS-022
 
-Synthetic-only canonical overlays use the
-[`contacts-identity-review` skill](../../.agents/skills/contacts-identity-review/SKILL.md).
-No live acquisition, aggregation, rendering or note editing.
-[CONTACTS-027](contacts-curated-records.md) captures notes against these IDs.
+[`contacts-identity-review`](../../.agents/skills/contacts-identity-review/SKILL.md)
+handles synthetic canonical overlays, not acquisition, aggregation or rendering.
+[CONTACTS-027](contacts-curated-records.md) owns notes.
 
 ## Separate offline preview candidate review
 
 [Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
 links conversations without changing Sheet or canonical identities.
 
-Unique Sheet mailboxes bind. Gmail/Googlemail fold local-part case, dots and
-plus suffixes; stored addresses and other domains stay unchanged. Refresh checks
-shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
+Unique Sheet mailboxes bind. Gmail/Googlemail keys ignore case, dots and `+`
+suffixes without rewriting addresses. Refresh rechecks shared-mailbox transfers
+and excludes contradicted approvals and owner aliases.
 
-Full names fold case, accents, punctuation and parentheticals, including ID-less
-and Muse/native entries. Distinct profiles, shared chats, competing Sheet IDs,
-address/household conflicts and exceptions block joins. Exact chat overlaps keep
-IDs; Instagram usernames from folders are hashed.
+Name keys ignore case, accents, punctuation and parentheticals, including ID-less
+and Muse/native entries. Profiles, shared chats, competing IDs, address/household
+conflicts and exceptions can block joins. Exact overlaps retain IDs; Instagram
+folder usernames are hashed.
 
-Confirmed other names join one Sheet contact across sources unless email,
-phone or rejection conflicts.
-**Unlink**, export and rebuild to reverse name links; exact links survive.
-Inferred links say “matched by name.” Gmail
-Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
+Confirmed names join one Sheet contact unless addresses or rejections conflict.
+**Unlink**, export and rebuild to reverse name links, not exact links.
+Inferences say “matched by name.” Gmail Triage uses owner-sent dates, not thread
+recency. Wrapped and tags are unchanged.
 
-The private gate checks pairs, separations, Reach out gaps (including Messages
-rosters), joins and nicknames. Missing eligible name activity fails;
-`identityReview.gainedActivity` counts newly dated Sheet contacts.
+The private gate checks joins, separations, nicknames and Reach out gaps
+(including Messages rosters). Missing eligible name activity fails;
+`identityReview.gainedActivity` counts newly dated contacts.
 
 **Same person as** prefills search. Nicknames, first names and short prefixes
-only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
+require confirmation; bulk confirmation rechecks exact drafts.
 
 ### Merging duplicate Sheet rows
 
 The helper unions details, sources, tags and households, preserves business
-classification and verifies read-back. `merged_into` aliases reject dangling
-targets and cycles. Undo checks the private receipt and keeps headers.
+classification and verifies writes. Aliases preserve rejections and hold
+colliding roster links for review. Undo guards written cells and aliases.
 
 ## Request and workflow
 
-After explicit adoption, the [Sheet directory](#sheet-backed-canonical-directory)
+After adoption, the [Sheet directory](#sheet-backed-canonical-directory)
 owns canonical people, contact details and households.
 
 `npm run contacts:review -- --inspect <request.json>` inspects;
@@ -49,20 +47,17 @@ owns canonical people, contact details and households.
 Shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts).
 Examples: [`identity-review.test.ts`](../../src/contacts/review/identity-review.test.ts).
 Mutations need inspected `expectedRevision` (`0` for new), exact
-`collectionDigest` and a nonempty `reason` citing explicit review. Checkout
-output belongs under `.private/contacts/`. Empty `operations` registers new
-identities or reaffirms a new snapshot digest; no-change repeats fail.
+`collectionDigest` and nonempty `reason` citing review. Output: `.private/contacts/`.
+Empty `operations` registers identities or reaffirms a changed digest.
 
-Unknown fields, payloads, bodies, notes, missing inputs and malformed JSON fail.
-Complete or partial collections must expose CONTACTS-021's version-1
-`reconciliation`; replay legacy synthetic snapshots through the current collector.
-Private requests fail with `private_collection_disabled` before reading
-collection paths, even on inspection. Apply the
+Unknown fields, payloads, bodies, notes, missing inputs and bad JSON fail.
+Collections require CONTACTS-021's version-1 `reconciliation`; replay legacy
+synthetic snapshots through the current collector. Private requests fail with
+`private_collection_disabled` before reading inputs. Follow the
 [shared operating rules](contacts-technical-spec.md#shared-operating-rules).
 
-Person IDs are
-`person-<full SHA-256 of namespaced key>` at registration. Source keys are JSON
-tuples `[source, account, "identity", originalId]`. No display name is an identifier.
+Registration IDs are `person-<full SHA-256 of namespaced key>`. Source keys:
+`[source, account, "identity", originalId]`. Display names aren't identifiers.
 
 ### Operation rules
 

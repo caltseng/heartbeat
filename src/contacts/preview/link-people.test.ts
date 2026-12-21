@@ -14,7 +14,7 @@ import type { FieldCoverageReport } from '../model/field-coverage.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
-import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
@@ -1294,6 +1294,51 @@ test('review files preserve rejections and fail closed on mismatched evidence or
     [{ person: byLabel(phone).key, contact: target, kind: 'confirmed' }], now));
   assert.throws(conflicting.run, /Exact email or phone points to a different contact/);
   assert.deepEqual(fs.readdirSync(conflicting.output), []);
+});
+
+test('Sheet merge keeps a saved conversation rejection active without rewriting its export key', t => {
+  const folder = tempFolder(t, 'link-rejected-merge-');
+  const save = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const workbook = { schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-rejected-merge', selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{
+      title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)', MERGED_INTO_COLUMN],
+        ...['survivor', 'duplicate'].map(id => [id, 'Riley Fixture', [], [], [], [], [], '', ''])]
+    }] };
+  const reviewedSheetFile = save('before.json', workbook);
+  const museFile = save('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
+    retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'riley-fixture-chat', reportedLatestSentAt: instant(24),
+      nativeEvidenceVerified: false, participants: [{ id: null, name: 'Riley Fixture' }] }] });
+  const options = { output, museFiles: [museFile], timeZone: 'UTC' };
+  const build = (input: Parameters<typeof loadContactImport>[0]) => {
+    const imported = loadContactImport(input);
+    const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
+    return { graph, review: prepareLinkPeople(imported, graph) };
+  };
+  const { review: before } = build({ ...options, sheetFile: reviewedSheetFile });
+  const duplicate = before.contacts.find(row => row.id === 'duplicate').key;
+  const survivor = before.contacts.find(row => row.id === 'survivor').key;
+  const [row] = before.rows;
+  const rejection = { person: row.key, contact: duplicate };
+  const peopleLinksFile = save('rejected.json', linkPeopleFile(before, [{ ...rejection, kind: 'rejected' }], now));
+
+  workbook.tabs[0].values[2][8] = 'survivor';
+  const sheetFile = save('after.json', workbook);
+  const unreviewed = build({ ...options, sheetFile });
+  assert.ok(unreviewed.graph.nodes.some(node => node.sheetContactKey === survivor && node.lastActivity !== null));
+  const rejected = build({ ...options, sheetFile, reviewedSheetFile, peopleLinksFile });
+  assert.ok(!rejected.graph.nodes.some(node => node.sheetContactKey === survivor && node.lastActivity !== null));
+  assert.equal(pendingLinkSuggestions(rejected.review).suggested, 0);
+  assert.deepEqual(linkPeopleFile(rejected.review, [], now).rejections, [rejection]);
+  const restored = build({ ...options, sheetFile: reviewedSheetFile, peopleLinksFile });
+  assert.deepEqual(restored.review.rejections, [rejection]);
 });
 
 test('adding a Sheet anchor preserves prior approvals already bound through exact email', (t: TestContext) => {

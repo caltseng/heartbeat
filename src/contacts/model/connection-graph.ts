@@ -14,6 +14,7 @@ import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
+import { sheetContactsBy, sheetMemberBindings } from './preview-sheet.ts';
 
 // Shared by the offline browser and reports; never upgrades a calendar day to a timestamp.
 function chatChronology(chats: GraphChat[], timeZone: string | null = null) {
@@ -1826,10 +1827,9 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
       const alias = byKey.get(key);
       return alias?.displayName === name ? contacts.get(alias.targetId) : undefined;
     };
-    if (memberLinks) memberLinks = { ...memberLinks, bindings: memberLinks.bindings.map(binding => {
-      const target = resolve(binding.contactSourceKey, binding.contactName);
-      return target?.displayName ? { ...binding, contactName: target.displayName, contactSourceKey: target.sourceKey } : binding;
-    }) };
+    if (memberLinks) memberLinks = {
+      ...memberLinks, bindings: sheetMemberBindings(snapshot, memberLinks, observations, selfLinks).bindings
+    };
     if (peopleLinks) {
       const grouped = new Map<string, typeof peopleLinks.people[number]>();
       const original = new Map<ReviewedPerson, ReviewedPerson[]>();
@@ -1859,7 +1859,9 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
         if (person.carriedLegacy !== true) delete prior.carriedLegacy;
         return [];
       });
-      peopleLinks = { ...peopleLinks, people };
+      const bySource = sheetContactsBy(snapshot, 'sourceKey');
+      peopleLinks = { ...peopleLinks, people, rejections: peopleLinks.rejections?.map(rejection =>
+        ({ ...rejection, contact: bySource.get(rejection.contact)?.sourceKey ?? rejection.contact })) };
       if (conflicts && original.size) {
         const report = (onConflict?: ConflictingPerson): ConflictingPerson | undefined => onConflict &&
           (person => (original.get(person) ?? [person]).forEach(onConflict));

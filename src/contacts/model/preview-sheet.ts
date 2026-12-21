@@ -2,8 +2,10 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN,
   parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
-import { exactAddressOwners, observedAddress } from './connection-identity.ts';
-import { mailboxKey } from '../core/identity.ts';
+import { exactAddressOwners, messagesOwner, observedAddress } from './connection-identity.ts';
+import { mailboxKey, phoneResolver } from '../core/identity.ts';
+import { memberEvidenceDigest, type MessagesMemberBinding, type MessagesMemberLinks } from '../links/messages-member-links.ts';
+import type { ConnectionOptions, TextObservations } from './connection-types.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
@@ -119,10 +121,72 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
       friendshipTagsColumn, christianStatusColumn, ...(aliases.length ? { aliases } : {}) } };
 }
 
-export function sheetContactsBy(snapshot: ContactSnapshot, key: 'id' | 'sourceKey') {
+export function sheetContactsBy(snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>, key: 'id' | 'sourceKey') {
   const byId = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   return new Map([...snapshot.contacts.map(contact => [contact[key], contact] as const),
     ...(snapshot.sheet?.aliases ?? []).map(alias => [alias[key], byId.get(alias.targetId)] as const)]);
+}
+
+export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>,
+  links: MessagesMemberLinks, observations: Pick<TextObservations, 'threads' | 'groupThreads'> | null,
+  selfLinks?: ConnectionOptions['selfLinks']) {
+  const aliases = snapshot.sheet?.aliases;
+  if (!aliases?.length) return { bindings: links.bindings, held: [] };
+  const contacts = sheetContactsBy(snapshot, 'sourceKey');
+  const names = new Map(aliases.map(alias => [alias.sourceKey, alias.displayName]));
+  const threadKey = (scope: string, id: string) => JSON.stringify([scope, id]);
+  const groups = new Map(observations?.threads?.filter(thread => thread.kind === 'group')
+    .map(thread => [threadKey(thread.scope, thread.sourceThreadUiId), thread]));
+  const rosters = new Map(observations?.groupThreads?.map(group => [group.threadUiId, group.memberNames]));
+  const slots = new Map<string, string[]>();
+  const phone = phoneResolver(snapshot.contacts);
+  const owner = messagesOwner(snapshot.contacts, selfLinks, observations?.threads, phone);
+  const mergedTargets = new Set(aliases.map(alias => alias.targetId));
+  const exactSlots = new Map<string, Map<string, string[]>>();
+  for (const { threadUiId, participants } of groups.values()) {
+    const byContact = new Map<string, string[]>();
+    for (const slot of participants ?? []) {
+      if (slot.isSelf === null || owner.slot(slot)) continue;
+      const target = phone(slot.phones);
+      if (!target || !mergedTargets.has(target.id)) continue;
+      const keys = byContact.get(target.id) ?? [];
+      keys.push(slot.key);
+      byContact.set(target.id, keys);
+    }
+    exactSlots.set(threadUiId, byContact);
+  }
+  const projected = links.bindings.map(binding => {
+    const originalName = names.has(binding.contactSourceKey) ? names.get(binding.contactSourceKey) :
+      contacts.get(binding.contactSourceKey)?.displayName;
+    const target = originalName === binding.contactName ? contacts.get(binding.contactSourceKey) : null;
+    const current = target?.displayName && target.sourceKey !== binding.contactSourceKey ?
+      { ...binding, contactName: target.displayName, contactId: target.id, contactSourceKey: target.sourceKey } : binding;
+    const thread = groups.get(threadKey(binding.scope, binding.threadUiId));
+    const displayed = binding.memberName !== undefined;
+    const participant = !displayed && thread?.participants?.find(slot => slot.key === binding.member);
+    const validSlot = displayed ?
+      rosters.get(thread?.threadUiId)?.[Number(binding.member.slice('member-name:'.length))] === binding.memberName :
+      participant && participant.isSelf !== null && !owner.slot(participant) &&
+        memberEvidenceDigest(participant.phones) === binding.evidenceDigest;
+    const key = thread && validSlot && target?.displayName && !owner.contact(target) &&
+      JSON.stringify([thread.threadUiId, displayed, target.sourceKey]);
+    const exactConflict = key && participant && participant.phones.every(number => [null, target].includes(phone.each(number))) &&
+      exactSlots.get(thread.threadUiId)?.get(target.id)?.some(slot => slot !== binding.member);
+    if (key) {
+      const originalKeys = slots.get(key) ?? [];
+      originalKeys.push(binding.contactSourceKey);
+      slots.set(key, originalKeys);
+    }
+    return { binding, current, key, exactConflict };
+  });
+  const bindings: MessagesMemberBinding[] = [], held: MessagesMemberBinding[] = [];
+  // Keep the original bindings for Undo, but never apply two distinct slots collapsed by a merge.
+  const collisions = new Set([...slots].flatMap(([key, ids]) => ids.length > 1 && new Set(ids).size === ids.length ? [key] : []));
+  for (const { binding, current, key, exactConflict } of projected) {
+    if (exactConflict || key && collisions.has(key)) held.push(binding);
+    else bindings.push(current);
+  }
+  return { bindings, held };
 }
 
 export function sheetAliasRevision(sheet: ContactSnapshot['sheet']): string {
@@ -164,6 +228,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
   const names = (snapshot: ContactSnapshot) => new Map([...snapshot.contacts, ...(snapshot.sheet?.aliases ?? [])]
     .map(({ sourceKey, displayName }) => [sourceKey, displayName]));
   const priorNames = names(before), currentNames = names(after);
+  const aliasKeys = new Set([...(before.sheet.aliases ?? []), ...(after.sheet.aliases ?? [])].map(alias => alias.sourceKey));
   const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
   const oldLiteralOwners = exactAddressOwners(before.contacts), newLiteralOwners = exactAddressOwners(after.contacts);
   const row = (entry: PreviewContact) => {
@@ -218,7 +283,10 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     }
     return supported;
   }
-  return { receipt, prior, current, priorNames, currentNames, retainsMemberAddress, supportsContact };
+  const retainsRejection = (key: string) => aliasKeys.has(key)
+    ? currentNames.has(key) && priorNames.get(key) === currentNames.get(key)
+    : supportsContact(key);
+  return { receipt, prior, current, priorNames, currentNames, retainsMemberAddress, supportsContact, retainsRejection };
 }
 
 export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {

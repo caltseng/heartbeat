@@ -89,6 +89,17 @@ test('directory backfill follows cadence and reconnects without borrowing group 
   assert.equal(JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]), before);
 });
 
+test('Reach out groups one inherited Sheet household without repeating multi-household survivors', () => {
+  const inherited = contact('a'), ambiguous = contact('b'), original = contact('c', [], 'home');
+  inherited.sheet.householdIds = ['home'];
+  ambiguous.sheet.householdIds = ['home', 'other'];
+  original.sheet.householdIds = ['home', 'other'];
+  const candidates = fixture([inherited, ambiguous, original]).prepare().candidates;
+  assert.deepEqual(candidates.find(row => row.label === 'Fixture household').members.map(member => member.id),
+    [inherited.sourceKey, original.sourceKey]);
+  assert.deepEqual(candidates.find(row => row.label === null).members.map(member => member.id), [ambiguous.sourceKey]);
+});
+
 test('Reach out uses participation dates without counting group messages as one-to-one cadence', () => {
   const people = [...'abcdef'].map(id => contact(id, ['Fixture friends']));
   const [small, large, recent, groupOnly, rosterOnly, newerDirect] = people;
