@@ -620,6 +620,7 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   for (const view of [dashboard, connections]) {
     assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
     assert.match(view, /id="connection-tag-editor"/);
+    assert.ok(!view.includes('function startQuick(') && page.includes('function startQuick('), 'Quick tag code ships only on the Tag page');
     for (const absent of ['id="friendship-tags-title"', 'id="tag-page"', 'id="tag-contact"', 'id="tag-new"', 'x</b>',
       'id="quick-card"', '"christianStatus":']) assert.ok(!view.includes(absent), absent);
     const hashes = scriptHashes(view), policy = csp(view);
