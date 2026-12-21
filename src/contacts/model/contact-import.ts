@@ -358,6 +358,7 @@ function readContactImport(options: ContactImportOptions) {
         gmailInputDigest: peopleLinks.gmailInputDigest, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint
       } : undefined, ...(workspace ? { rejections: peopleLinks.rejections } : {}) };
   }
+  const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta, { photoLinks, selfLinks, peopleLinks });
   for (const folder of options.closePortraitFolders ?? []) {
     const fill = readClosePortraitAssets(folder);
     if (fill.google) googlePhotos = mergeGooglePortraitFill(googlePhotos, fill.google);
@@ -371,7 +372,6 @@ function readContactImport(options: ContactImportOptions) {
   }
   const sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
-  const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta, { photoLinks, selfLinks, peopleLinks });
   return { folder, bytes, snapshot, observations, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailComparison, gmailNames, peopleLinks, originalPeopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, sheetReviewReceipt: sheetReview?.receipt, migratedPeopleLinks,
