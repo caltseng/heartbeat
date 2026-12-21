@@ -382,15 +382,17 @@ function listActivityDay(label: unknown, observedAt: string, timeZone: string): 
 
 // Latest day per conversation: the newest dated observation, or the list label's day when it is newer.
 function threadActivityDays(observations: { messages?: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
-  threads?: { threadUiId: string; displayedActivityDay?: string }[] } | null | undefined) {
+  threads?: { threadUiId: string; displayedActivityDay?: string }[] } | null | undefined, latestDay?: string) {
   const days = new Map<string, { day: string; fromList: boolean }>();
   for (const message of observations?.messages ?? []) {
     const day = observedActivityDay(message), current = days.get(message.threadUiId);
-    if (day && (!current || day > current.day)) days.set(message.threadUiId, { day, fromList: false });
+    if (day && (!latestDay || day <= latestDay) && (!current || day > current.day))
+      days.set(message.threadUiId, { day, fromList: false });
   }
   for (const thread of observations?.threads ?? []) {
     const day = thread.displayedActivityDay, current = days.get(thread.threadUiId);
-    if (day && (!current || day > current.day)) days.set(thread.threadUiId, { day, fromList: true });
+    if (day && (!latestDay || day <= latestDay) && (!current || day > current.day))
+      days.set(thread.threadUiId, { day, fromList: true });
   }
   return days;
 }
@@ -1134,6 +1136,10 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   selfIds?.forEach(id => text(id, 'self ID'));
   return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
     ...(retrievedDay && { retrievedDay }), ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
+}
+
+export function museTextServiceParticipant(participant: { id: string | null; phone?: string }): boolean {
+  return participant.id !== null && !participant.phone;
 }
 
 // Compare instants at the cutoff without converting their source-local calendar day.

@@ -1,7 +1,7 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
 import { hasNameMojibake } from '../core/meta-name.ts';
-import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, observedActivityDay,
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, museTextServiceParticipant, observedActivityDay,
   type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
@@ -120,7 +120,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
     const text = source.source === 'text-messages';
     const entry = bySource.get(id) ?? { card: text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
     bySource.set(id, entry);
-    const people = new Map<string, { name: boolean; photo: boolean; nodes: Set<string> }>();
+    const people = new Map<string, { name: boolean; photo: boolean; serviceNameShown: boolean; nodes: Set<string> }>();
     source.records.forEach((record, recordIndex) => {
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
       const group = record.chatType === 'group';
@@ -129,11 +129,16 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
           (!text || !!(participant.name || participant.id || participant.phone)));
       for (const { participant, slot } of others) {
         const key = participant.id ? `id|${participant.id}` : slot;
-        const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
+        const person = people.get(key) ?? { name: false, photo: false, serviceNameShown: false, nodes: new Set<string>() };
         person.name ||= text ? messagesPersonName(participant.name) : named(participant.name);
         person.photo ||= !!participant.id && !!source.avatarPhotos?.has(participant.id);
         const node = trace?.nodes.get(slot);
-        if (node) person.nodes.add(node);
+        if (node) {
+          person.nodes.add(node);
+          // A short code can show its reported label without naming a person.
+          person.serviceNameShown ||= text && museTextServiceParticipant(participant) && messagesPersonName(participant.name) &&
+            nodes.get(node)?.label === participant.name;
+        }
         people.set(key, person);
       }
       const at = record.reportedLatestSentAt;
@@ -145,7 +150,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
     });
     for (const person of people.values()) {
       const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
-      note(entry.rows.personName, person.name, shown.length ? shown.some(node => node.naming === 'named') : null);
+      note(entry.rows.personName, person.name, shown.length ? person.serviceNameShown || shown.some(node => node.naming === 'named') : null);
       note(entry.rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
     }
   });
@@ -203,7 +208,7 @@ function rawMessageDay(label: unknown, observedAt: unknown, timeZone: string) {
 
 // Reads saved incremental batches straight from their original bytes, so a drop in validation is also caught. Only
 // participants and names the projection may use count: non-owner group names and a direct participant or conversation name when they agree.
-function rawIncrementalThreads(observations: Observations, owner: ReturnType<typeof messagesOwner>) {
+function rawIncrementalThreads(observations: Observations, owner: ReturnType<typeof messagesOwner>, latestDay?: string) {
   const threads = new Map<string, RawThread>();
   const safe = (name: unknown): name is string => displaySafe(name) && comparableName(name) !== owner.name;
   const text = (value: unknown) => nonEmpty(value) ? (value as string).trim() : undefined;
@@ -265,7 +270,7 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
         if (typeof conversation.observedAt === 'string')
           days.push(listActivityDay(conversation.displayedActivityLabel, conversation.observedAt, value.timeZone));
       } catch { /* A malformed observation time carries no date. */ }
-      for (const day of days) if (day && day > (thread.latest ?? '')) thread.latest = day;
+      for (const day of days) if (day && (!latestDay || day <= latestDay) && day > (thread.latest ?? '')) thread.latest = day;
       thread.dated ||= days.some(day => day !== null);
       if (conversation.kind === 'group' && nonEmpty(conversation.groupName)) thread.groupName ??= conversation.groupName.trim();
       threads.set(id, thread);
@@ -448,7 +453,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
       [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
     const covered = new Set<string>(), legacy = new Map<string, string>();
     const owner = coverageMessagesOwner(input);
-    for (const raw of rawIncrementalThreads(observations, owner).values()) {
+    for (const raw of rawIncrementalThreads(observations, owner, cutoff.day).values()) {
       const thread = merged.get(`${raw.scope}|${raw.id}`);
       if (thread === undefined) continue;
       covered.add(thread);
@@ -456,7 +461,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     }
     for (const message of observations.messages) {
       const day = covered.has(message.threadUiId) ? null : observedActivityDay(message);
-      if (day && day > (legacy.get(message.threadUiId) ?? '')) legacy.set(message.threadUiId, day);
+      if (day && (!cutoff.day || day <= cutoff.day) && day > (legacy.get(message.threadUiId) ?? '')) legacy.set(message.threadUiId, day);
     }
     for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
   }
@@ -476,7 +481,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
-      .map(chat => chat.latestFromMuse && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
+      .map(chat => chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
         model.ringDay && chat.latest > model.ringDay) ? null :
         activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.latest, zone))
       .filter(Boolean).sort().at(-1);

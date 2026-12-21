@@ -1132,6 +1132,40 @@ test('a Muse name that conflicts with its exact phone does not claim the named b
   assert.deepEqual(graph.nodes.find(node => node.label === 'Ada Fixture')?.chats, [reported?.id]);
 });
 
+test('a named Muse short code does not match a browser conversation or Sheet contact', t => {
+  const asOf = '2026-12-07T18:00:00Z', name = 'Ada Fixture';
+  const input = incrementalBatch('fixture-short-code', asOf, 1, [
+    { id: 'human', messages: ['m1'], extra: { conversationName: name } }
+  ]);
+  input.conversations[0].observations[0].dateLabel = 'Sunday, Dec 6, 2026';
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const csvSnapshot = projectGoogleCSV(bytes(`Name\n${name}\n`), 'synthetic', asOf);
+  const snapshot = { ...csvSnapshot, contacts: csvSnapshot.contacts.map((contact): ContactSnapshot['contacts'][number] => ({
+    ...contact, sheet: { householdId: null, fields: {}, householdReview: null, householdStatus: 'blank', friendshipTags: [] }
+  })) };
+  const file = path.join(tempFolder(t, 'muse-short-code-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'direct', '2026-12-08', [{ name, id: '12345' }])
+  ])));
+  const muse = [readMuseRecency(file, 'synthetic')];
+  const graph = connectionModel({ observations, contacts: snapshot.contacts, muse,
+    timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' });
+  const browserId = graph.textThreadChats.get(observations.threads[0].threadUiId);
+  const browser = graph.chats.find(chat => chat.id === browserId);
+  const reported = graph.chats.find(chat => chat.id !== browserId);
+  assert.deepEqual([browser?.latest, browser?.includesMuseTexts], ['2026-12-06', undefined]);
+  assert.deepEqual([reported?.label, reported?.latest, reported?.unattributed], [name, '2026-12-08', true]);
+  const person = graph.nodes.find(node => node.sheetContactKey === snapshot.contacts[0].sourceKey);
+  assert.deepEqual(person?.chats, [browserId]);
+  assert.equal(person?.lastActivity, '2026-12-06');
+  const coverage = fieldCoverage({ snapshot, observations, graphMuse: muse, museCount: 1,
+    gmail: null, gmailNames: null, selfLinks: null }, graph);
+  assert.equal(coverage.status, 'passed', JSON.stringify(coverage));
+  const fields = coverage.sources.find(source => source.source === 'muse-text-messages')?.fields;
+  assert.equal(fields?.personName.chart.present, 1);
+  assert.equal(fields?.chatParticipants.chart.present, 1);
+});
+
 test('a conflicting unsaved Muse number does not break an existing browser name link', t => {
   const asOf = '2026-12-07T18:00:00Z', name = 'Ada Fixture';
   const input = incrementalBatch('fixture-direct-unknown-number', asOf, 1, [
@@ -1287,6 +1321,27 @@ test('a same-title Muse group cannot exceed the browser Details participant coun
   }
 });
 
+test('one numbered peer alone does not identify a Muse group across phones', t => {
+  const folder = tempFolder(t, 'muse-single-peer-');
+  const muse = ['Fixture Circle A', 'Fixture Circle B'].map((title, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'group', index ? '2026-12-08' : '2026-12-07', [{ id: '+12025550100' }], title)
+    ])));
+    return readMuseRecency(file, 'synthetic');
+  });
+  const options = { observations: null, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  const { chats } = connectionModel({ ...options, muse });
+  assert.deepEqual(chats.map(chat => [chat.kind, chat.label, chat.latest]), [
+    ['group', 'Fixture Circle A', '2026-12-07'], ['group', 'Fixture Circle B', '2026-12-08']
+  ]);
+  const [first, second] = muse;
+  const matchingTitle = { ...second, records: [{ ...second.records[0],
+    groupName: first.records[0].groupName, chatName: first.records[0].chatName }] };
+  assert.deepEqual(connectionModel({ ...options, muse: [first, matchingTitle] }).chats.map(chat => [chat.kind, chat.latest]),
+    [['group', '2026-12-08']]);
+});
+
 test('a later Muse text report cannot hide eligible browser or phone group activity', t => {
   const buildAt = '2026-12-07T22:40:00Z', phones = ['+12025550100', '+12025550101'];
   const input = incrementalBatch('fixture-cutoff', '2026-12-07T18:00:00Z', 1, [{
@@ -1353,6 +1408,39 @@ test('Muse text instants keep the source day across build zones and link phone-o
   assert.equal(reachOutRecency(member(bea.sourceKey), '2026-12-07', Date.parse(buildAt))?.latest.day, day);
   assert.deepEqual(member(ada.sourceKey)?.samples, [], 'report recency does not assert direct cadence');
   assert.deepEqual(member(cy.sourceKey)?.direct, [], 'an instant after the cutoff is excluded even on the build day');
+});
+
+test('a future browser day cannot suppress an eligible offset-based Muse instant', t => {
+  const buildAt = '2026-12-07T22:40:00Z', at = '2026-12-08T00:15:00+02:00', phone = '+12025550100';
+  const csvSnapshot = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phone}\n`), 'synthetic', buildAt);
+  const snapshot = { ...csvSnapshot, contacts: csvSnapshot.contacts.map((contact): ContactSnapshot['contacts'][number] => ({
+    ...contact, sheet: { householdId: null, fields: {}, householdReview: null, householdStatus: 'blank', friendshipTags: [] }
+  })) };
+  const file = path.join(tempFolder(t, 'muse-browser-cutoff-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([museTextRecord(null, 'direct', at, [{ id: phone }])])));
+  const muse = [readMuseRecency(file, 'synthetic')];
+  for (const browserDay of ['2026-12-08', '2026-12-09']) {
+    const input = incrementalBatch('fixture-browser-cutoff', `${browserDay}T18:00:00Z`, 1, [
+      { id: 'direct', phones: [phone], messages: ['old', 'new'] }
+    ]);
+    const [old, latest] = input.conversations[0].observations;
+    old.dateLabel = 'Monday, Dec 7, 2026';
+    latest.dateLabel = browserDay.endsWith('08') ? 'Tuesday, Dec 8, 2026' : 'Wednesday, Dec 9, 2026';
+    const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'),
+      inputDigest: 'fixture', originalBytes: bytes(JSON.stringify(input)) }]);
+    assert.deepEqual(observations.messages.map(row => row.inferredLocalDate), ['2026-12-07', browserDay]);
+    const activity = workspaceActivity({ snapshot, observations, muse, timeZone: 'UTC', buildAt, suggestions: [] });
+    const [chat] = activity.graph.chats;
+    assert.deepEqual([activity.graph.chats.length, chat.latest, chat.latestMuseAt], [1, '2026-12-08', at]);
+    assert.equal(activity.graph.nodes.find(node => node.label === 'Ada Fixture')?.lastActivity, '2026-12-08');
+    const triage = activity.activityByContact.get(snapshot.contacts[0].id);
+    assert.deepEqual([triage?.day, triage?.days], ['2026-12-08', 1]);
+    const coverage = fieldCoverage({ snapshot, observations, graphMuse: muse, museCount: 1,
+      gmail: null, gmailNames: null, selfLinks: null }, activity.graph);
+    assert.equal(coverage.latestActivity.status, 'passed');
+    const browserDates = coverage.sources.find(source => source.source === 'google-messages')?.fields.chatDate;
+    assert.deepEqual([browserDates?.raw.present, browserDates?.chart.present, browserDates?.lost], [1, 1, 0]);
+  }
 });
 
 test('Tag recency considers newer non-Muse groups without counting them as direct cadence', () => {

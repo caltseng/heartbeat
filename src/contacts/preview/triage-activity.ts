@@ -126,7 +126,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, obser
     { latest = false, onlyMember }: { latest?: boolean; onlyMember?: string } = {}) {
     if (!chat || chat.unresolved || chat.memberDatesUnknown && !(group && chat.includesMuseTexts) || chat.membersKnown === false ||
       !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
-    if (latest && chat.latestFromMuse && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > buildInstant :
+    if (chat.platform === 'messages' && (latest && chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > buildInstant :
       buildDay && day > buildDay)) return;
     const whatsapp = chat.platform === 'whatsapp';
     const source = whatsapp ? whatsappGraph : graph;
