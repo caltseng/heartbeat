@@ -1,26 +1,25 @@
 # Manual metadata retrieval V0
 
-Use the [import guide](../import-data.md) for saved files. For each bounded
-retrieval, use an existing client in a **local Heartbeat project session** under
-the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval). Use mocks
-for development and review; a listed route does not prove access.
+Use the [import guide](../import-data.md) for saved files. For each bounded retrieval, use an existing client in a **local Heartbeat
+project session** under the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval).
+Use mocks for development/review; a listed route doesn't prove access.
 
 ## Owner walkthrough
 
 Follow the [contacts-retrieve skill](../../.agents/skills/contacts-retrieve/SKILL.md)
-for approvals, sign-in, missing capability and closeout. Inspect
-`manual-handoff.json` locally, never in [agent-app artifacts](../privacy.md#agent-app-artifact-stores).
-Exit 2 means usable partial output. Only an approved real trial proves a handoff.
+for approval, sign-in, capability gaps and closeout. Inspect `manual-handoff.json`
+locally, never in [agent-app artifacts](../privacy.md#agent-app-artifact-stores).
+Exit 2 is usable partial output; only an approved real trial proves a handoff.
 
 ## Capability canary, bulk retrieval and closeout
 
-Before content access, verify fields, stable IDs, cursors and omissions.
-Sign-in, schemas, operation names, browser requests and Muse prose/JSON aren't
-enumeration proof. Require structured records with provenance; otherwise report
+Before content access, verify fields, stable IDs, cursors and omissions. Sign-in,
+schemas, operation names, browser requests and Muse prose/JSON don't prove
+enumeration. Require structured records with provenance; otherwise report
 unknown/partial coverage or unsupported capability. Never widen fields or switch
-routes. For content access stop for the [bounded processor exception](../privacy.md#bounded-processor-access-exception):
-direct owner approval covers only disclosed inputs for this run, not saved content,
-other sources or schedules.
+routes. Content access requires the [bounded processor exception](../privacy.md#bounded-processor-access-exception),
+which approves only disclosed inputs for this run, not saved content, other
+sources or schedules.
 
 After approval, follow a selected response through immutable private bytes, versioned
 adapter, validated handoff and saved projection. Require a non-excluded row with
@@ -39,8 +38,7 @@ after contract-valid complete traversal; partial cursors aid recovery, not compl
 
 ## Recurring retrieval
 
-Recurring retrieval is not implemented. See the [privacy requirements for any
-future implementation](../privacy.md#recurring-metadata-retrieval).
+Not implemented; see the [future privacy requirements](../privacy.md#recurring-metadata-retrieval).
 
 ## Exact local handoff boundary
 
@@ -89,23 +87,21 @@ Their privacy status is in the [privacy policy](../privacy.md#approved-local-con
 and display in the [preview contract](contacts-preview.md); this does not expand
 `ManualRun` or importer allowlists.
 
-Real handoffs are **not currently importable**: `collect.ts` and private
-adapters/reducers still fail closed with `private_collection_disabled` or their
-existing private denial. No flag changes that and real input must never be
-relabeled synthetic. This V0 stops before identity reconciliation, aggregation,
-reports or UI; future private import must separately satisfy its own controls.
+Real handoffs are **not currently importable**; see the
+[synthetic-only importer gate](../privacy.md#existing-importer-enforcement-synthetic-only).
+Never relabel real input synthetic. V0 stops before identity reconciliation,
+aggregation, reports or UI; future private import needs separate controls.
 
 ## Processing and failure semantics
 
-Permitted routes and limits are in the
-[manual policy](../privacy.md#owner-authorized-manual-v0-retrieval). A remote-AI
-prompt, prose count or JSON-looking answer alone is not stable provider-record
-evidence; a route that cannot preserve the approved boundary is unsupported.
+Follow the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval).
+Prompts, prose counts and JSON-looking answers aren't stable record evidence;
+stop if a route can't preserve the approved boundary.
 
-For the separately approved Google Messages Web trial, follow the
-[owner-operated browser exception](../privacy.md#owner-authorized-manual-v0-retrieval).
-Use the browser's configured zone without another time-zone question. Ambiguous labels
-and list activity cannot become message events or "last sent" dates.
+For the approved Google Messages Web trial, follow the
+[browser exception](../privacy.md#owner-authorized-manual-v0-retrieval).
+Use its configured zone; ambiguous labels/list activity aren't message events
+or "last sent" dates.
 
 The initially rendered messages are not a history limit; scroll within the
 approved budget, deduplicate snapshot-local IDs and disclose a budget/no-progress
@@ -134,13 +130,13 @@ Never paste JSON records into tools. Never report publication until the file and
 bundle are verified. New bounds require a fresh capture/output; use the `custom`
 period for a fourteen-day window.
 
-On auth failure stop that source and request its normal client sign-in; never
-extract credentials or use another account. On a budget, paging, field or history
-limit save observed supported metadata as partial with specific gaps. Never
-convert failure to zero history. Storage/validation failure exits 1 with a
-sanitized diagnostic and no published bundle; fix locally and choose a fresh
-output after approval when retrieval must be repeated. No source writes, sending, device access, source setup installation or
-scheduler activation are part of one-off V0.
+On auth failure stop that source and request normal client sign-in; never extract
+credentials or use another account. Save supported data as partial with specific
+gaps when budget, paging, field or history limits apply; never turn failure into
+zero history. Storage/validation failure exits 1 with a sanitized diagnostic and
+no bundle. Fix locally; if retrieval must repeat, get approval and use fresh
+output. One-off V0 excludes source writes, sending, device access, setup and
+scheduling.
 
 Synthetic tests use mocked tool responses.
 
@@ -166,13 +162,11 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
 
 ### Google clients
 
-Official `gwscli` contact search is search-only (no phones, provider IDs or
-paging/sync) and cannot supply a full snapshot. The owner approved community
-`gws` as the future full read-only People transport; no live access is proved.
-OAuth client registration, API enablement and sign-in are separate owner
-actions; never request pasted tokens or extract credentials. Use minimum
-service scopes, inspect any extra identity scopes before login, disable
-optional `gwscli` telemetry and never call a union of searches complete.
+Official `gwscli` contact search lacks phones, provider IDs and paging/sync; it
+isn't a snapshot. Community `gws` is a future owner-approved read-only People
+route, not verified live access. OAuth setup is a separate owner action. Never
+request/extract credentials; use minimum scopes, inspect identity scopes,
+disable optional telemetry and don't call search unions complete.
 
 ### Native Meta exports
 
