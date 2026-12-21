@@ -821,6 +821,19 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         assert.equal(after.focus, 'quick-name');
         assert.equal(after.visible, false);
       }
+      await evaluate(`window.removeStorage=Storage.prototype.removeItem;
+      Storage.prototype.removeItem=function(key){
+        if(key.startsWith('heartbeat.friendshipTagReview.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
+        return removeStorage.call(this,key);
+      };Storage.prototype.setItem=function(key,value){
+        if(key.startsWith('heartbeat.friendshipTagReview.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
+        return writeStorage.call(this,key,value);
+      };document.getElementById('quick-undo').click();`);
+      assert.equal((await sample()).visible, true);
+      await evaluate(`document.getElementById('quick-round').dispatchEvent(new Event('change'));
+        Storage.prototype.setItem=writeStorage;Storage.prototype.removeItem=removeStorage;
+        document.getElementById('quick-retry').click();`);
+      assert.equal((await sample()).visible, false);
       await browser.send('Target.closeTarget', { targetId });
     }
   });

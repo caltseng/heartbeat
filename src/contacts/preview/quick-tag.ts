@@ -550,7 +550,11 @@ if(!entry)return;
 const id=entry.u?.id;
 if(!entry.restore()){
 if(id!==undefined&&!verifying(id)&&quickMessage)
-quickFailure(id,()=>{if(historyQuick.at(-1)===entry)undoQuick();});
+quickFailure(id,()=>{
+if(historyQuick.at(-1)===entry){undoQuick();return;}
+if(undo.includes(entry.u)&&!undoEdit(entry.u))return;
+quickFailures.delete(id);message('');render();
+});
 return;}
 if(id!==undefined)quickFailures.delete(id);
 historyQuick.pop();window.heartbeatSaving?.changed();drawQuick(true);message('');}
