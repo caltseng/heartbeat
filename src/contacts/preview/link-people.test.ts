@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
+import { hashJSON } from '../core/lib.ts';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople, unpackLinkPeopleData,
@@ -713,9 +714,9 @@ test('default full-name matching joins across saved sources without confusing na
     'group-only, direct and obvious-nickname name matches count, but prior exact Gmail activity does not');
   const activity = (dir: string, id: string) => f.triage(dir).find(contact => contact.id === id).activity;
   assert.deepEqual(activity(output, 'group'),
-    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true });
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true, exactName: true });
   assert.deepEqual(activity(output, 'mailbox'),
-    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true });
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true, exactName: true });
   assert.equal(activity(output, 'same-a'), null, 'namesake does not gain activity');
   const triage = f.data<{ suggestionGroups?: { name: string | null; members: string[] }[]; contacts: { id: string; shared?: number[] }[] }>(
     output, 'triage.html', 'friendship-tag-data');
@@ -724,7 +725,7 @@ test('default full-name matching joins across saved sources without confusing na
   const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
     .flatMap(candidate => candidate.members);
   const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');
-  assert.deepEqual(reach.direct.filter(row => row.nameMatched).map(({ day, platform }) => [day, platform]).sort(), [
+  assert.deepEqual(reach.direct.filter(row => row.nameMatched && row.platform !== 'Gmail').map(({ day, platform }) => [day, platform]).sort(), [
     ['2026-11-19', 'GroupMe'],
     ['2026-11-23', 'Instagram'], ['2026-11-24', 'Messenger']
   ]);
@@ -742,7 +743,8 @@ test('default full-name matching joins across saved sources without confusing na
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
   assert.match(person, /data-contact-day="2026-11-24"/);
-  assert.match(person, /(?:Last contacted: Nov 24, 2026 · Messenger|Contacted Nov 24 on Messenger) · matched by name/);
+  assert.match(person, /(?:Last contacted: Nov 24, 2026 · Messenger|Contacted Nov 24 on Messenger)/);
+  assert.doesNotMatch(person, /matched by name|Possible contact/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
   const contact = f.target('mailbox');
@@ -1760,16 +1762,17 @@ test('replacing a Muse export preserves historical and stable choices, including
   const decisions = [{ person: pair.key, contact, kind: 'confirmed' as const },
     { person: rejection.key, contact: rejectedContact, kind: 'rejected' as const }];
   const legacyDecisions = decisions.map(decision => ({ ...decision, person: decision.person === pair.key ? pair.legacyKey : rejection.legacyKey }));
-  const journal = (name: string, choices: typeof decisions) => f.save(name, { kind: 'heartbeat-edits',
-    entries: { [draftKey('earlier')]: JSON.stringify(choices) } });
+  const legacyScope = hashJSON([data.inputs.reviewEvidenceDigest, null]);
+  const journal = (name: string, choices: typeof decisions, scope = 'earlier') => f.save(name, { kind: 'heartbeat-edits',
+    entries: { [draftKey(scope)]: JSON.stringify(choices) } });
   const afterMuse = f.save('messenger-after.json', { ...f.muse, records: [
-    chat('rejected-chat', [other, slot(rejected.name, '42')], 21),
-    chat('paired-chat', [other, slot(paired.name, '41')], 22),
-    chat('new-chat', [slot(paired.name, '41'), slot('Another Member')], 25)
+    chat('rejected-chat', [other, slot(rejected.name, '41002')], 21),
+    chat('paired-chat', [other, slot(paired.name, '41001')], 22),
+    chat('new-chat', [slot(paired.name, '41001'), slot('Another Member')], 25)
   ] });
   const refresh = { ...beforeOptions, museFiles: [afterMuse, instagram] };
   const stableJournal = journal('stable-edits.json', decisions);
-  const legacyJournal = journal('legacy-edits.json', legacyDecisions);
+  const legacyJournal = journal('legacy-edits.json', legacyDecisions, legacyScope);
   for (const [name, options] of [
     ['legacy', { reviewEditsFile: legacyJournal, reviewedMuseFiles: [beforeMuse] }],
     ['stable', { reviewEditsFile: stableJournal }]
@@ -1788,9 +1791,14 @@ test('replacing a Muse export preserves historical and stable choices, including
   importContactCSV({ ...refresh, reviewEditsFile: legacyJournal, output: withoutBaseline });
   assert.equal(importManifest(withoutBaseline).reviewEdits.stale.length, 2);
   assert.equal(f.review(withoutBaseline).reviewAttention.length, 2);
+  const wrongScope = f.output('unverified-scope');
+  importContactCSV({ ...refresh, reviewEditsFile: journal('unverified-edits.json', legacyDecisions),
+    reviewedMuseFiles: [beforeMuse], output: wrongScope });
+  assert.equal(importManifest(wrongScope).reviewEdits.stale.length, 2);
+  assert.equal(f.review(wrongScope).people.length, 0);
   const mixed = f.output('mixed-journal');
   const mixedJournal = f.save('mixed-edits.json', { kind: 'heartbeat-edits', entries: {
-    [draftKey('oldest')]: JSON.stringify([legacyDecisions[0]]),
+    [draftKey(legacyScope)]: JSON.stringify([legacyDecisions[0]]),
     [draftKey('newest')]: JSON.stringify([{ ...decisions[0], kind: 'rejected' }])
   } });
   importContactCSV({ ...refresh, reviewEditsFile: mixedJournal, reviewedMuseFiles: [beforeMuse], output: mixed });
@@ -1799,7 +1807,7 @@ test('replacing a Muse export preserves historical and stable choices, including
 
   const ambiguousOutput = f.output('ambiguous-roster');
   const ambiguousMuse = f.save('ambiguous-roster.json', { ...f.muse, records: [
-    chat('paired-chat', [other, slot(paired.name, '41'), slot(paired.name, '43')], 22)
+    chat('paired-chat', [other, slot(paired.name, '41001'), slot(paired.name, '41003')], 22)
   ] });
   importContactCSV({ ...refresh, museFiles: [ambiguousMuse, instagram], reviewEditsFile: stableJournal, output: ambiguousOutput });
   assert.equal(f.review(ambiguousOutput).people.length, 0);
@@ -1808,6 +1816,14 @@ test('replacing a Muse export preserves historical and stable choices, including
   const stableLinks = linkPeopleFile(data, decisions, now);
   const pinnedLinks = { ...v3Review(data), people: stableLinks.people.map(({ identity, ...person }) => person),
     rejections: [{ person: rejection.legacyKey, contact: rejectedContact }] };
+  const { inputs, rejections: _rejections, ...unpinned } = pinnedLinks;
+  assert.ok(inputs.reviewEvidenceDigest);
+  const held = f.output('unpinned-links');
+  const unpinnedResult = importContactCSV({ ...refresh, output: held, reviewedMuseFiles: [beforeMuse],
+    peopleLinksFile: f.save('unpinned-links.json', { ...unpinned, schemaVersion: 1,
+      people: [{ displayName: pair.label, members: pair.members }] }) });
+  assert.equal(unpinnedResult.unresolvedPeopleLinks, 1);
+  assert.equal(f.review(held).people.length, 0);
   for (const [name, file] of [['stable-links', stableLinks], ['pinned-links', pinnedLinks]] as const) {
     const output = f.output(name), peopleLinksFile = f.save(`${name}.json`, file);
     const result = importContactCSV({ ...refresh, peopleLinksFile, reviewedMuseFiles: [beforeMuse], output });
@@ -1818,6 +1834,22 @@ test('replacing a Muse export preserves historical and stable choices, including
     assert.ok(f.graph(output).nodes.some(node => node.sheetContactKey === contact &&
       node.platforms.includes('messenger') && node.platforms.includes('instagram')));
   }
+  const convergedMuse = f.save('converged-roster.json', { ...f.muse, records: [
+    chat('paired-chat', [other, slot(paired.name, '41001')], 22),
+    chat('second-paired-chat', [slot(paired.name, '41001'), other], 23)
+  ] });
+  const converging = f.save('converging-links.json', { ...stableLinks, rejections: [],
+    people: ['paired-chat', 'second-paired-chat'].map(reportedChatId => ({
+      displayName: stableLinks.people[0].displayName,
+      members: [{ source: 'google-contacts', sourceKey: contact },
+        { source: 'messenger', reportedChatId, participantIndex: 0, participantName: paired.name }],
+      identity: { accounts: [hashJSON(['messenger', 'chat-name', reportedChatId, paired.name])] }
+    })) });
+  const converged = f.output('converged-links');
+  importContactCSV({ ...refresh, output: converged, museFiles: [convergedMuse, instagram],
+    reviewedMuseFiles: [beforeMuse], peopleLinksFile: converging });
+  assert.equal(f.review(converged).people.length, 1);
+  assert.equal(JSON.parse(f.page(converged, 'people-links.json')).people.length, 1);
 });
 
 test('a build applies Review links choices saved in the helper edit store under any draft scope, never undone ones', t => {

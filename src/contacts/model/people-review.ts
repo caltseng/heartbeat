@@ -54,10 +54,10 @@ function reviewIndex(graph: ConnectionModel) {
         else if (prior && prior.person !== identity.person) byLegacyKey.set(legacyKey, null);
       };
       remember(members.map(memberRef), accounts.values());
-      if (person.autoJoinRefs?.length) {
-        const variants = new Set(person.autoJoinRefs);
+      for (const { refs } of person.autoJoinVariants ?? []) {
+        const variants = new Set(refs);
         const keys = [...accounts].flatMap(([member, key]) => variants.has(memberRef(member)) ? [key] : []);
-        if (keys.length) remember(person.autoJoinRefs, keys);
+        if (keys.length) remember(refs, keys);
       }
     }
   }
@@ -147,7 +147,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     return nodes.size === 1 ? undefined : 'split-person';
   }
   const hasChatSlot = (person: ConfirmedPerson) => person.members.some(member => 'reportedChatId' in member);
-  const savedPeople = links.people.map(person => {
+  const translatedPeople = links.people.map(person => {
     // An old chat slot and name cannot identify the account the owner originally approved.
     if (person.identity) {
       const groups = translatedGroups(person.together ?? [person.identity.accounts], resolve);
@@ -159,6 +159,23 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     const pinned = withReviewIdentity(person, reviewAccountKey, sourceGroups);
     return pinned.identity.accounts.every(account => byAccount.has(account)) ? pinned : person;
   });
+  const savedPeople: ConfirmedPerson[] = [], byConfirmation = new Map<string, number>();
+  for (const person of translatedPeople) {
+    if (!person.identity) { savedPeople.push(person); continue; }
+    const key = JSON.stringify([memberGroupKey(person.identity.accounts),
+      person.members.flatMap(member => member.source === 'google-contacts' ? [member.sourceKey] : [])]);
+    const index = byConfirmation.get(key);
+    if (index === undefined) {
+      byConfirmation.set(key, savedPeople.length);
+      savedPeople.push(person);
+      continue;
+    }
+    const { together, ...prior } = savedPeople[index];
+    const groups = translatedGroups([...(together ?? [prior.identity.accounts]),
+      ...(person.together ?? [person.identity.accounts])], resolve);
+    savedPeople[index] = { ...prior, ...(person.carriedLegacy ? { carriedLegacy: true } : {}),
+      ...(groups.length > 1 ? { together: groups } : {}) };
+  }
   const people = savedPeople.flatMap<ConfirmedPerson>(person => {
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const contact = anchor && byContact.get(anchor.sourceKey);

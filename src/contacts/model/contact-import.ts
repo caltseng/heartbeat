@@ -410,6 +410,16 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   if (!options.reviewedMuseFiles?.length || !options.sheetFile) return loadReviewedContactImport(options);
   const supplied = options.peopleLinksValue ?? (options.peopleLinksFile && readPeopleLinks(options.peopleLinksFile, 'private'));
   if (!supplied || supplied.stableReview) return loadReviewedContactImport(options);
+  if (!supplied.reviewEvidenceDigest) {
+    const validated = readContactImport({ ...options, peopleLinksValue: supplied });
+    const { packed, value } = packedPeopleReview({
+      schemaVersion: 4, dataClass: 'private', kind: 'owner-confirmed-people-links',
+      confirmedAt: supplied.confirmedAt, people: validated.peopleLinks.people.map(person => ({ ...person, carriedLegacy: true })),
+      rejections: validated.peopleLinks.rejections ?? []
+    });
+    const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
+    return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
+  }
   // Older pinned approvals must be verified on their original inputs before using them on the new roster.
   const readMuse = (file: string) => readMuseRecency(path.resolve(file), 'private');
   const baseline = loadReviewedContactImport(reviewedMuseOptions({ ...options, peopleLinksValue: supplied },
@@ -417,8 +427,7 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   const evidence = { ...baseline, muse: baseline.graphMuse, collectLinkEvidence: true };
   const before = contactSnapshotGraph({ ...evidence, peopleLinks: null });
   const after = contactSnapshotGraph(evidence);
-  const links = { ...supplied, people: baseline.peopleLinks.people.map(person =>
-    supplied.reviewEvidenceDigest ? person : { ...person, carriedLegacy: true as const }) };
+  const links = { ...supplied, people: baseline.peopleLinks.people };
   const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs));
   const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
   return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };

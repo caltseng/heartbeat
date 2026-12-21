@@ -100,7 +100,8 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     return rows.length ? { ...source, fieldCoverage: rows } : source;
   });
   const { activityByContact: triageActivityByContact } = activity;
-  const pages = renderWorkspace({ ...workspace, sources: coveredSources, coverageLedger }, activity);
+  const pages = renderWorkspace({ ...workspace, sources: coveredSources, coverageLedger,
+    remainingIdentityPairs: fieldCoverageReport.duplicates.remainingIdentityPairs }, activity);
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
     timeZone: timeZone ?? null, chrome: activity.chrome, reachActions: activity.reachOut,
@@ -113,6 +114,7 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
   const pageFiles: [string, string][] = [['dashboard.html', html], ['reach-out.html', pages.reachOut], ['connections.html', pages.connections], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
   pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage({ snapshot, sources: coveredSources, data: linkReview,
+    sheetDuplicates: autoJoins.duplicates,
     businessData: sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph), chrome: activity.chrome,
     reachActions: activity.reachOut })]);
   const attachedFiles = new Set(graph.linkedPhotos.map(photo => photo.file));
@@ -401,7 +403,7 @@ export function main() {
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
         '--previous-coverage'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--whatsapp <saved-chat-days.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--whatsapp <saved-chat-days.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>]... [--reviewed-muse <previously-reviewed-recency.json>]... [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       ownerMissesFile: flags.get('--owner-misses'),
       previousCoverageFiles: flags.has('--previous-coverage') ? [flags.get('--previous-coverage')!] : [],

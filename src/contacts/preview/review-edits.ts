@@ -206,10 +206,13 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const original: ContactImportOptions = { ...options, reviewEditsFile: undefined };
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
-  let historical: ReturnType<typeof legacyChoices> | undefined;
+  let historical: { scope: string; keys: ReturnType<typeof legacyChoices> } | undefined;
   if (imported.linkReviewEvidence && imported.reviewedMuse.length && resolved.saved.some(choice => !encodedAccounts(choice.person))) {
-    const baseline = loadContactImport({ ...reviewedMuseOptions(original, imported), reviewedMuseFiles: original.reviewedMuseFiles });
-    historical = legacyChoices(prepareLinkPeople(baseline, graphFor(baseline, buildAt)), true);
+    const baseline = loadContactImport(reviewedMuseOptions(original, imported));
+    const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
+    const mailboxRefs = baseline.mailboxReviewRefs;
+    historical = { scope: hashJSON([data.inputs.reviewEvidenceDigest, baseline.peopleLinks?.inputDigest ?? null,
+      ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : [])]), keys: legacyChoices(data, true) };
   }
   let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
   let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, setAside = 0;
@@ -219,9 +222,10 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
     data = graph ? prepareLinkPeople(imported, graph) : null;
     if (!data) { stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const })); break; }
-    const legacy = historical ?? legacyChoices(data, false);
+    const legacy = legacyChoices(data, false);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
-    const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice, resolveChoice(data, choice, resolve, legacy)]));
+    const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
+      resolveChoice(data, choice, resolve, historical && choice.scope === historical.scope ? historical.keys : legacy)]));
     if (round === 0) {
       ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
       choiceCount = remaining.length;
@@ -272,9 +276,9 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const graph = graphFor(imported, buildAt);
     data = prepareLinkPeople(imported, graph);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
-    const legacy = historical ?? legacyChoices(data, false);
+    const legacy = legacyChoices(data, false);
     for (const choice of submitted) {
-      const current = resolveChoice(data, choice, resolve, legacy);
+      const current = resolveChoice(data, choice, resolve, historical && choice.scope === historical.scope ? historical.keys : legacy);
       if (choiceInEffect(data, current)) applied++;
       else stale.push({ choice, reason: current.unresolved ? 'missing-person' : 'conflict' });
     }

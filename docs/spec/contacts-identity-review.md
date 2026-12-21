@@ -20,7 +20,7 @@ Sender names that shorten or vary a saved mailbox's name don't conflict with it.
 Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
 **Unlink** and rebuild to reverse an approval without undoing exact
-address matches. Inferred matches say “matched by name”.
+address matches. Exact-name joins keep attribution without a display hedge.
 Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
 dates; Wrapped and tags are unchanged.
 
@@ -43,8 +43,9 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 
 `--review-edits <heartbeat-edits.jsonl>` replays choices over `--people-links`.
 When replacing a Muse export, pass the old file as `--reviewed-muse` to recover
-older choices recorded by slot. Review uses reported accounts or exact unique
-names in the same chat, never the new slot. **Saved links to check** lists misses.
+older slot choices whose draft scope matches those inputs. Review uses reported
+accounts or unique exact names in the same chat, never the new slot.
+**Saved links to check** lists choices without verified evidence.
 
 ### Merging duplicate Sheet rows
 
