@@ -49,25 +49,22 @@ Verify tool behavior before reading; names and narrative don't prove selectable
 fields, stable evidence or completeness. Stop if the client can't honor the
 approved boundary. This policy grants no account or run approval.
 
-**Owner-operated browser exception:** a separately approved Google Messages Web
-trial may render incidental bodies/previews while only selected metadata is
-saved. Use only its approved browser route; canvas approval doesn't transfer to
-another interface. No body/snippet analysis, page snapshots, network/app-state
-dumps, content exports, content-bearing API reads or private imports. The owner
-controls sign-in/pairing and may delegate bounded navigation. If the owner
-accepts read-marker changes, unread state isn't a blocker; otherwise don't open
-unread threads automatically. No sending, deletion or other source mutation;
-never extract cookies/tokens or pair as the agent. Inspect selected metadata
-nodes only; preserve unknown IDs, direction, transport, dates and history as
-gaps. Other sources/UIs need separate approval.
+**Owner-operated browser exception:** separately approved Google Messages and
+[WhatsApp Web](spec/contacts-sources.md#whatsapp-019020) runs may render incidental
+content. Read only approved metadata nodes. No page snapshots, content-bearing
+API reads, body/snippet analysis, network/app-state dumps, credential extraction,
+or source changes. The owner controls pairing and may authorize bounded navigation.
+WhatsApp must leave unread chats untouched; Google Messages needs explicit approval
+for any read-marker change. Preserve gaps. Approval doesn't transfer between interfaces.
 
 **Owner-run phone route:** with separate per-run approval, the owner can
 [use Muse on their phone](spec/contacts-manual-retrieval.md#google-messages-via-muse)
 to read Google Messages conversations. Save only approved chat names, kind,
 group membership, participant names/numbers and dates, never bodies or attachments.
 
-Both routes end at private handoff; neither overrides import guards or authorizes
-additional processing. Development, tests and review stay synthetic/account-free.
+These routes end at private handoff and grant no import authority.
+The separate WhatsApp day-batch preview accepts only separately approved saved
+metadata, not TXT or media. Tests and review remain synthetic.
 
 ### Approved local contacts and dashboard design
 

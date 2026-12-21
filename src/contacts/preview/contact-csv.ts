@@ -110,7 +110,7 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagProposals: tagProposals?.value ?? null });
   // Every workspace page is published together; triage.html exists only with a selected Sheet.
-  const pageFiles: [string, string][] = [['dashboard.html', html], ['connections.html', pages.connections], ['people.html', pages.people],
+  const pageFiles: [string, string][] = [['dashboard.html', html], ['reach-out.html', pages.reachOut], ['connections.html', pages.connections], ['people.html', pages.people],
     ['activity.html', pages.activity], ['sources.html', pages.sources], ...(triageHtml ? [['triage.html', triageHtml] as [string, string]] : [])];
   pageFiles.push([LINK_PEOPLE_FILE, renderLinkPeoplePage({ snapshot, sources: coveredSources, data: linkReview,
     businessData: sheetBusinessData(sheetBusinessChoices(snapshot, graph, selfLinks), graph), chrome: activity.chrome,
@@ -174,6 +174,9 @@ function contactImportManifest(preview: ContactPreview) {
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       photoCoverage: graph.photoCoverage,
+      ...(preview.whatsapp && { whatsapp: { coverage: 'partial', chats: preview.whatsapp.chats.size,
+        batches: preview.whatsapp.batches.map(({ file, inputDigest, batch }) => ({ file, inputDigest,
+          retrievedAt: batch.retrievedAt, method: batch.method, chats: batch.chats.length })) } }),
       observations: observations ? { file: observations.batches.length === 1 ? observations.batches[0].file : null,
         inputDigest: observations.inputDigest, retrievedAt: observations.retrievedAt, period: observations.period,
         records: observations.messages.length, coverage: 'partial', sourceCoverage: observations.coverage ?? null,
@@ -283,7 +286,7 @@ function contactImportManifest(preview: ContactPreview) {
 }
 
 function publishContactPreview(preview: ContactPreview) {
-  const { folder, bytes, snapshot, observations, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
+  const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
   const museOriginals = museOriginalNames(muse);
   const staging = path.join(folder, '.staging');
@@ -293,6 +296,7 @@ function publishContactPreview(preview: ContactPreview) {
     fs.writeFileSync(path.join(staging, sheetFile === undefined && googlePeopleFile === undefined ? 'contacts.original.csv' : 'contacts.original.json'),
       bytes, { flag: 'wx', mode: 0o600 });
     for (const batch of observations?.batches ?? []) fs.writeFileSync(path.join(staging, batch.file), batch.originalBytes, { flag: 'wx', mode: 0o600 });
+    for (const batch of whatsapp?.batches ?? []) fs.writeFileSync(path.join(staging, batch.file), batch.originalBytes, { flag: 'wx', mode: 0o600 });
     for (const [index, source] of muse.entries())
       fs.writeFileSync(path.join(staging, museOriginals[index]), source.originalBytes, { flag: 'wx', mode: 0o600 });
     for (const round of photoRounds) {
@@ -358,7 +362,7 @@ function publishContactPreview(preview: ContactPreview) {
         fs.rmdirSync(photoDir);
       }
       for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file),
-              ...museOriginals,
+              ...(whatsapp?.batches ?? []).map(batch => batch.file), ...museOriginals,
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
               REVIEWED_PEOPLE_LINKS_FILE, REVIEW_EDITS_FILE,
@@ -391,7 +395,7 @@ export function main() {
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
         '--previous-coverage'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--whatsapp <saved-chat-days.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       ownerMissesFile: flags.get('--owner-misses'),
       previousCoverageFiles: flags.has('--previous-coverage') ? [flags.get('--previous-coverage')!] : [],

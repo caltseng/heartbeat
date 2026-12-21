@@ -831,9 +831,9 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
-  const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const { dashboard, reachOut } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
   fs.writeFileSync(path.join(folder, 'dashboard.html'), dashboard);
-  fs.writeFileSync(path.join(folder, 'connections.html'), connections);
+  fs.writeFileSync(path.join(folder, 'reach-out.html'), reachOut);
   const port = await helper.listen();
   try {
     const origin = `http://127.0.0.1:${port}`;
@@ -866,8 +866,8 @@ test('helper-managed Reach out uses the shared save status and restores choices 
       // Stop Home's poller, then clear the choice before the new page starts its edit client.
       await browser.send('Target.closeTarget', { targetId: home.targetId });
       const reachKey = JSON.stringify(reach[0]);
-      ({ sessionId } = await openPage(browser, `${origin}/connections.html`, 900, 800, { init: `
-        if (location.pathname === '/connections.html') {
+      ({ sessionId } = await openPage(browser, `${origin}/reach-out.html`, 900, 800, { init: `
+        if (location.pathname === '/reach-out.html') {
           const hadChoice = localStorage.getItem(${reachKey}) !== null;
           localStorage.removeItem(${reachKey});
           window.reachOutChoiceWasUncached = hadChoice && localStorage.getItem(${reachKey}) === null;

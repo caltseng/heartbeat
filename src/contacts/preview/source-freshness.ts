@@ -1,7 +1,7 @@
 import { escape } from '../core/lib.ts';
 import { isTimeZone } from '../core/period.ts';
 import { fieldCoverageDetails } from '../model/field-coverage.ts';
-import type { FreshnessSource } from '../model/source-coverage.ts';
+import { usableRetrievalTimes, type FreshnessSource } from '../model/source-coverage.ts';
 import type { CoverageLedger } from './coverage-ledger.ts';
 import { IMPORT_GUIDE, IMPORT_INTRO } from './import-guide.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
@@ -46,8 +46,6 @@ function ageSpan(retrievedAt: string, builtAt: string): string {
 
 const validTime = (stamp: string | null) => stamp && Number.isFinite(Date.parse(stamp));
 const sortedTimes = (stamps: string[]) => stamps.filter(validTime).sort((a, b) => Date.parse(a) - Date.parse(b));
-const saveTimes = (source: FreshnessSource) => (source.retrievals?.length ? source.retrievals : [source])
-  .filter(row => row.usable !== false).map(row => row.retrievedAt);
 const countLabel = (count: number, unit: string) => `${count.toLocaleString('en-US')} ${unit}${count === 1 ? '' : 's'}`;
 
 export function coverageLedgerSection(ledger: CoverageLedger): string {
@@ -67,7 +65,7 @@ ${row.nextAction ? `<p class="source-next">${escape(row.nextAction)}</p>` : ''}<
 
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
   const usable = sources.filter(source => source.usable !== false);
-  const stamps = usable.flatMap(saveTimes), times = sortedTimes(stamps);
+  const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
     usable.length ? ' · retrieval dates unknown' : '';
   return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a href="${href}">Sources</a></p>`;
@@ -86,7 +84,7 @@ function sourceCards(sources: FreshnessSource[]): SourceCard[] {
   const guideIds = new Set(IMPORT_GUIDE.map(guide => guide.id));
   function card(id: string, label: string, evidence: FreshnessSource[], guide?: SourceCard['guide']): SourceCard {
     const usable = evidence.filter(source => source.usable !== false);
-    const stamps = usable.flatMap(saveTimes), times = sortedTimes(stamps);
+    const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
     return { attention: { id: `source-${id}`, label, failing: evidence.some(source => source.usable === false || source.hasFailedSave),
       oldest: times[0] ?? null, undated: times.length !== stamps.length, saves: stamps.length },
     latest: times.at(-1) ?? null, evidence, usable, guide };
@@ -106,7 +104,7 @@ function sourceDetails(source: FreshnessSource, builtAt: string, zone: string, n
   return `<div class="source-evidence"><small><strong>${escape(source.label)}</strong>${source.retrievals ? '' :
     source.usable === false ? ': no usable save' : `: ${saved(source.retrievedAt)}${retrievalNote}`}</small>
 ${source.retrievals ? `<ul class="lineage">${source.retrievals.map(row =>
-    `<li>${escape(row.label)}: ${row.usable === false ? 'no usable save' : saved(row.retrievedAt)}</li>`).join('')}</ul>` : ''}
+    `<li>${escape(row.label)}: ${row.usable === false ? 'no usable save' : saved(row.retrievedAt)}${row.superseded ? ' · newer saves available' : ''}</li>`).join('')}</ul>` : ''}
 <small>Coverage starts: ${escape(start ? formatInstant(start, zone) : 'Unknown')}. Covers activity before: ${escape(end ? formatInstant(end, zone) : 'Unknown')}.</small>
 <small>${escape(basis)}${source.asOf ? ` Source data as of ${escape(formatInstant(source.asOf, zone))}.` : ''}</small>
 ${!['complete', 'partial'].includes(completeness) ? '<small>Coverage unknown</small>' : ''}
@@ -130,8 +128,9 @@ function importCard({ attention, latest, evidence, usable, guide }: SourceCard, 
       guide?.gap ?? 'This may not include everything from the source.';
   const mark = guide?.id === 'email' ? 'mail' : guide?.id === 'text-messages' ? 'phone' :
     guide && guide.id !== 'google-sheets' ? 'msg' : 'db';
-  const steps = (label: string, values: readonly string[]) => `<details class="source-disclosure"><summary>${label}</summary>
-<ol class="import-steps">${values.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol></details>`;
+  const steps = (label: string, values: readonly string[], whatsapp = false) => `<details class="source-disclosure"><summary>${label}</summary>
+<ol class="import-steps">${values.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol>
+${whatsapp ? `<a class="source-guide-link" href="${GUIDE_URL}#whatsapp-setup">WhatsApp setup guide</a>` : ''}</details>`;
   return `<article class="fresh-card" id="${escape(id)}" aria-labelledby="${escape(id)}-title">
 <header><span class="ui-tile-icon">${icon(mark)}</span><h3 id="${escape(id)}-title">${escape(label)}</h3></header>
 ${guide ? `<p class="muted source-contribution">${escape(guide.contribution)}</p>` : ''}
@@ -140,7 +139,8 @@ ${evidence.length ? `<p class="source-date">${latest ? `Last refresh <time datet
     'Last refresh unknown'}</p>` : ''}
 <div class="source-next" data-source-next${'next' in state ? '' : ' hidden'}>${'next' in state ? state.next : ''}</div>
 <div class="source-card-footer">
-${guide ? steps(guide.museSteps ? 'Use the browser' : evidence.length ? 'How to refresh' : 'How to import', guide.steps) :
+${guide ? steps(guide.museSteps ? 'Use the browser' : evidence.length ? 'How to refresh' : 'How to import',
+    guide.steps, guide.id === 'whatsapp') :
     `<a class="source-guide-link" href="${GUIDE_URL}">Import guide</a>`}
 ${guide?.museSteps ? steps('Use Muse on your device', guide.museSteps) : ''}
 ${evidence.length ? `<details class="source-disclosure"><summary>Technical details</summary>

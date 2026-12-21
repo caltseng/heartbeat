@@ -78,7 +78,7 @@ graph: ConnectionModel, localPhotos = false) {
     bound.push(node); byContact.set(node.sheetContactKey, bound);
   }
   const factsFor = (node: GraphNode): DistinctFacts => ({
-    chats: node.chats.filter(id => ['messenger', 'instagram', 'groupme'].includes(byChat.get(id)?.platform)),
+    chats: node.chats.filter(id => ['messenger', 'instagram', 'groupme', 'whatsapp'].includes(byChat.get(id)?.platform)),
     profiles: linkEvidence?.get(node.id)?.profiles ?? [], photo: node.legacyPhotoPairing ?? null
   });
   const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(node => ({ id: node.id, ...factsFor(node) })));
@@ -87,7 +87,8 @@ graph: ConnectionModel, localPhotos = false) {
 
   const named = (name: string | null) => displayNaming(name) === 'named' ? comparableName(name) : null;
   const memberAddressEvidence = (member: ChartMember) =>
-    member.source === 'gmail' ? member.address : member.source === 'groupme' ? null : member.participantName;
+    member.source === 'gmail' ? member.address : member.source === 'groupme' ? null :
+      member.source === 'whatsapp' ? member.phone : member.participantName;
   const boundObserved = contacts.map(contact => [...new Set((byContact.get(contact.key) ?? []).flatMap(node =>
     (linkEvidence?.get(node.id)?.members ?? []).map(member => observedAddress(memberAddressEvidence(member), mailboxKey)).filter(Boolean)))]);
   const namesFor = (node: GraphNode) => new Set([node.naming === 'named' ? named(node.label) : null, ...(linkEvidence?.get(node.id)?.members ?? [])
@@ -192,13 +193,14 @@ graph: ConnectionModel, localPhotos = false) {
     const dated = node.chats.flatMap(id => {
       const chat = byChat.get(id);
       const asOf = graph.latestSnapshotDays?.get(id) ?? chat?.asOf;
-      const day = chat && dayOf(chat.latest);
+      const day = chat && dayOf(chat.memberDatesOnly ?
+        chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] ?? null : chat.latest);
       return day && asOf && day <= asOf && !chat.memberDatesUnknown ? [{ chat, day, asOf }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day) ||
       Number(b.chat.kind === 'one-to-one') - Number(a.chat.kind === 'one-to-one'));
     if (!dated.length) continue;
     const days = new Set(dated.map(entry => entry.day));
-    for (const { chat, asOf } of dated) for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) {
+    for (const { chat, asOf } of dated) for (const date of chat.memberDatesOnly ? [] : graph.activityDatesByChat?.get(chat.id) ?? []) {
       const day = dayOf(date);
       if (day && day <= asOf) days.add(day);
     }

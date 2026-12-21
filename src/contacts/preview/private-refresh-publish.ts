@@ -11,11 +11,11 @@ import { COVERAGE_LEDGER } from './coverage-ledger.ts';
 const OPTIONAL_PAGES = ['triage.html'];
 // Data published beside the pages; absent from a build, it is removed from the target.
 const OPTIONAL_DATA = [GMAIL_COVERAGE_FILE, COVERAGE_LEDGER];
-const REQUIRED_PAGES = ['connections.html', 'people.html', 'activity.html', 'sources.html', LINK_PEOPLE_FILE, 'dashboard.html'];
+const REQUIRED_PAGES = ['reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', LINK_PEOPLE_FILE, 'dashboard.html'];
 export const REFRESH_PAGES = [...REQUIRED_PAGES.slice(0, -1), ...OPTIONAL_PAGES, 'dashboard.html'];
-// Older recovery journals could record an absent Review links page.
+// Older recovery journals could record absent Reach out and Review links pages.
 const mayBeAbsentInRecovery = (name: string) =>
-  name === LINK_PEOPLE_FILE || OPTIONAL_PAGES.includes(name) || OPTIONAL_DATA.includes(name);
+  name === 'reach-out.html' || name === LINK_PEOPLE_FILE || OPTIONAL_PAGES.includes(name) || OPTIONAL_DATA.includes(name);
 // Saved photos and their 96 px and 192 px avatar thumbnails.
 const PHOTO = /^photos\/(?:profile|google|native)-photo-[a-f0-9]{64}(?:\.(?:96|192))?\.(?:jpg|png|webp)$/;
 const isAsset = (name: string) => REFRESH_PAGES.includes(name) || OPTIONAL_DATA.includes(name) || PHOTO.test(name);

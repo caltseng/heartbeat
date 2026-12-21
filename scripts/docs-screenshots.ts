@@ -263,7 +263,7 @@ type Shot = OpenPageOptions & { page: string; width: number; height: number; scr
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 export const workspacePages = {
-  home: 'dashboard.html', connections: 'connections.html', people: 'people.html',
+  home: 'dashboard.html', 'reach-out': 'reach-out.html', connections: 'connections.html', people: 'people.html',
   activity: 'activity.html', tag: 'triage.html', 'review-links': 'link-people.html', sources: 'sources.html'
 } as const;
 
@@ -1055,6 +1055,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         reportedLatestSentAt: '2026-12-08T00:15:00+02:00' }]
     }]
   }).people);
+  const sourcesWhatsApp = save('polish-sources-whatsapp', pages([...saved, {
+    source: 'whatsapp', family: 'whatsapp', label: 'WhatsApp', retrievedAt: stamp(1), asOf: null, coverage,
+    savedCount: { value: 2, unit: 'chat record' }
+  }]).sources);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
@@ -1214,6 +1218,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       script: `const date = document.querySelector('[data-name="Ada Fixture"] [data-contact-day]');
       if (date?.dateTime !== '2026-12-08' || date?.textContent !== 'Dec 8, 2026')
         throw Error('People must show the reported text date even before that day starts locally');` },
+    { page: sourcesWhatsApp, name: 'sources-whatsapp', script: click('#source-whatsapp details:first-child summary') +
+      `${select('#source-whatsapp')}.scrollIntoView({block:'center'});` },
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
       `if(document.querySelector('.app-sheet-status').textContent.includes('Using saved Sheet'))throw Error("Empty page has a saved Sheet");` },
     { page: sourcesStore, name: 'sources-mixed-imports', script: click('#source-messenger details:last-child summary') + show('#source-messenger') +
@@ -1934,7 +1940,7 @@ export async function main() {
       fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
       fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
       fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
-      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').connections);
+      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').reachOut);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
