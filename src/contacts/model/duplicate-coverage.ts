@@ -76,8 +76,15 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
       add(fullNameKey(row.displayName), { sheet: row, ref: { sheetContactKey: key, sources: ['sheet'] } });
   }
 
+  const rejectedPair = (person: Person, target: Person) => {
+    const contact = target.ref.sheetContactKey;
+    if (contact && contact !== person.ref.sheetContactKey && person.node?.rejectedSheetLinks?.includes(contact))
+      return { nodeIds: [person.node.id], contactKeys: [contact] };
+  };
   const separationFor = (name: string, a: Person, b: Person): Pick<DuplicatePair, 'reason' | 'evidence'> => {
     if (separate.has(name)) return { reason: 'owner-separate' };
+    const rejection = rejectedPair(a, b) ?? rejectedPair(b, a);
+    if (rejection) return { reason: 'owner-separate', evidence: rejection };
     if (a.sheet && b.sheet && a.sheet !== b.sheet &&
       fullNameKey(a.sheet.displayName) === name && fullNameKey(b.sheet.displayName) === name) {
       const left = a.sheet.sheet.householdId, right = b.sheet.sheet.householdId;

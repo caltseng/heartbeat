@@ -1,8 +1,11 @@
 import path from 'node:path';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from '../core/lib.ts';
-import { isGroupMeUserId, memberRef, profileKey } from '../model/connection-identity.ts';
-import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from '../model/connection-types.ts';
+import { isGroupMeUserId, memberGroupKey, memberRef, profileKey } from '../model/connection-identity.ts';
+import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks, LinkRejection, SavedLinkRejection } from '../model/connection-types.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
+
+const MAX_LEGACY_PEOPLE_LINK_BYTES = 1024 * 1024;
+const MAX_STABLE_PEOPLE_LINK_BYTES = 16 * 1024 * 1024;
 
 // Readers for the saved owner-confirmed link files and profile photo manifests that feed the connection graph.
 function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string; observedAt: string | null } {
@@ -129,21 +132,54 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
 
 // Each person is one explicit owner decision; nothing here joins entries by name, address or contact match.
 function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
-  const { value, ...input } = readPrivateJSON(file, dataClass, 'People links', 1024 * 1024,
-    'Choose a bounded, non-redirected people links file.');
+  const message = 'Choose a bounded, non-redirected people links file.';
+  const { value, ...input } = readPrivateJSON(file, dataClass, 'People links', MAX_STABLE_PEOPLE_LINK_BYTES, message);
+  requireValue(value?.schemaVersion === 4 || input.originalBytes.length <= MAX_LEGACY_PEOPLE_LINK_BYTES, message);
   return { ...validatePeopleLinks(value, dataClass), ...input };
 }
 
+function reviewAccounts(value: unknown): string[] {
+  const accounts = array(value, 'reviewed source accounts');
+  requireValue(accounts.length > 0 && accounts.length <= 10000 && accounts.every(isDigest) &&
+    new Set(accounts).size === accounts.length, 'A reviewed person needs distinct source account keys.');
+  return accounts;
+}
+
+function reviewAccountGroups(value: unknown, accounts: string[]) {
+  if (value === undefined) return undefined;
+  requireValue(accounts, 'Reviewed account groups need source accounts.');
+  const groups = array(value, 'reviewed account groups').map(reviewAccounts);
+  const grouped = new Set(groups.flat());
+  requireValue(groups.reduce((total, group) => total + group.length, 0) === accounts.length &&
+    grouped.size === accounts.length && accounts.every(account => grouped.has(account)),
+  'Reviewed account groups must partition the source accounts.');
+  return groups;
+}
+
+function packReviewRejections(rows: SavedLinkRejection[]): (SavedLinkRejection | (LinkRejection & { identityFrom: number }))[] {
+  const first = new Map<string, number>();
+  return rows.map((row, index) => {
+    if (!row.accounts) return row;
+    const key = JSON.stringify([row.person, row.accounts, row.together, row.label]);
+    const identityFrom = first.get(key);
+    if (identityFrom !== undefined) return { person: row.person, contact: row.contact, identityFrom };
+    first.set(key, index);
+    return row;
+  });
+}
+
 function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {
-  const workspace = value?.schemaVersion === 3;
+  const stable = value?.schemaVersion === 4;
+  const workspace = stable || value?.schemaVersion === 3;
   object(value, ['schemaVersion', 'dataClass', 'kind', 'confirmedAt', 'inputs', 'people',
     ...(workspace ? ['rejections', 'mailboxReviewRefs'] : [])], 'people links');
-  requireValue([1, 2, 3].includes(value.schemaVersion as number) && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
+  requireValue([1, 2, 3, 4].includes(value.schemaVersion as number) && value.dataClass === dataClass && value.kind === 'owner-confirmed-people-links' &&
     !Number.isNaN(Date.parse(text(value.confirmedAt, 'confirmation time'))), 'Invalid owner-confirmed people links.');
   const rows = array(value.people, 'confirmed people'), seen = new Set<string>();
   requireValue(rows.length <= 500, 'People links exceed their bounded review.');
   const people = rows.map(row => {
-    object(row, ['displayName', 'members', ...(workspace ? ['carriedLegacy'] : [])], 'confirmed person');
+    object(row, ['displayName', 'members', ...(workspace ? ['carriedLegacy'] : []),
+      ...(stable ? ['identity', 'together'] : [])], 'confirmed person');
     requireValue(row.carriedLegacy === undefined || row.carriedLegacy === true, 'Invalid legacy approval marker.');
     const carriedLegacy = !workspace || row.carriedLegacy === true;
     const members = array(row.members, 'person members').map(member => {
@@ -176,40 +212,77 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
           participantIndex: member.participantIndex as number,
           participantName: !carriedLegacy && member.participantName === null ? null : text(member.participantName, 'participant name') };
       }
-      requireValue(!seen.has(memberRef(parsed)), 'Each entry belongs to at most one confirmed person.');
-      seen.add(memberRef(parsed));
       return parsed;
     });
+    const refs = members.map(memberRef);
+    requireValue(new Set(refs).size === refs.length && (stable || refs.every(ref => !seen.has(ref))),
+      'Each entry belongs to at most one confirmed person.');
+    refs.forEach(ref => seen.add(ref));
     requireValue(members.length >= 2, 'A confirmed person joins at least two entries.');
-    requireValue(carriedLegacy || members.filter(member => member.source === 'google-contacts').length === 1,
+    const anchors = members.filter(member => member.source === 'google-contacts').length;
+    requireValue((carriedLegacy || anchors === 1) && (!stable || anchors <= 1),
       'A dashboard link needs one Sheet contact anchor.');
     const chats = members.filter(m => 'reportedChatId' in m)
       .map(m => JSON.stringify([m.source, m.reportedChatId, m.snapshotChatIndex]));
     requireValue(new Set(chats).size === chats.length, 'Two entries in one chat are different people and never join.');
+    const legacy = row.carriedLegacy === true;
+    let identity: PeopleLinks['people'][number]['identity'], together: string[][] | undefined;
+    if (stable && (row.identity !== undefined || !legacy)) {
+      object(row.identity, ['accounts'], 'confirmed chart person');
+      const accounts = reviewAccounts(row.identity.accounts);
+      identity = { accounts };
+      together = reviewAccountGroups(row.together, accounts);
+    } else requireValue(row.together === undefined, 'Reviewed account groups need source accounts.');
     return { displayName: text(row.displayName, 'person display name'), members,
-      ...(row.carriedLegacy === true ? { carriedLegacy: true as const } : {}) };
+      ...(legacy ? { carriedLegacy: true as const } : {}), ...(identity ? { identity } : {}), ...(together ? { together } : {}) };
   });
   if (workspace) {
-    object(value.inputs, ['contactsInputDigest', 'gmailInputDigest', 'sheetIdentityFingerprint', 'reviewEvidenceDigest'], 'identity review inputs');
-    const { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint, reviewEvidenceDigest } = value.inputs;
-    requireValue(isDigest(contactsInputDigest) && (gmailInputDigest === null || isDigest(gmailInputDigest)) &&
-      isDigest(sheetIdentityFingerprint) && isDigest(reviewEvidenceDigest), 'Dashboard link decisions need pinned Sheet and source evidence.');
     const rows = array(value.rejections, 'rejected people links');
     requireValue(rows.length <= 10000, 'Rejected links exceed their bounded review.');
-    const rejections = rows.map(row => {
-      object(row, ['person', 'contact'], 'rejected people link');
+    const rejections: SavedLinkRejection[] = [];
+    for (const row of rows) {
+      object(row, ['person', 'contact', ...(stable ? ['accounts', 'together', 'label', 'identityFrom'] : [])], 'rejected people link');
       requireValue(isDigest(row.person), 'Rejected links need a reviewed chart-person key.');
-      return { person: row.person, contact: text(row.contact, 'contact source key') };
-    });
+      const contact = text(row.contact, 'contact source key');
+      if (row.identityFrom !== undefined) {
+        requireValue(typeof row.identityFrom === 'number' && Number.isSafeInteger(row.identityFrom) && row.identityFrom >= 0 &&
+          row.identityFrom < rejections.length && Object.keys(row).length === 3,
+        'A shared rejection identity must reference an earlier rejection.');
+        const earlier = rejections[row.identityFrom];
+        requireValue(earlier.person === row.person && earlier.accounts,
+          'The shared rejection identity does not match its source accounts.');
+        rejections.push({ ...earlier, contact });
+        continue;
+      }
+      const accounts = row.accounts === undefined ? undefined : reviewAccounts(row.accounts);
+      requireValue(!accounts || row.person === memberGroupKey(accounts), 'The rejected person key does not match its source accounts.');
+      const together = reviewAccountGroups(row.together, accounts);
+      rejections.push({ person: row.person, contact,
+        ...(accounts ? { accounts } : {}), ...(together ? { together } : {}),
+        ...(row.label === undefined ? {} : { label: text(row.label, 'reviewed person name') }) });
+    }
     requireValue(new Set(rejections.map(row => JSON.stringify([row.person, row.contact]))).size === rejections.length,
       'Rejected links must be distinct.');
     const mailboxReviewRefs = value.mailboxReviewRefs === undefined ? [] :
       array(value.mailboxReviewRefs, 'members awaiting Gmail mailbox review').map(ref => text(ref, 'review member key'));
     requireValue(mailboxReviewRefs.length <= 10000 && new Set(mailboxReviewRefs).size === mailboxReviewRefs.length &&
-      mailboxReviewRefs.every(ref => !seen.has(ref)), 'Mailbox review members must be distinct and not already confirmed.');
-    return { people, confirmedAt: value.confirmedAt as string,
+      (stable || mailboxReviewRefs.every(ref => !seen.has(ref))), 'Mailbox review members must be distinct and not already confirmed.');
+    const common = { people, confirmedAt: value.confirmedAt as string,
+      rejections, ...(mailboxReviewRefs.length ? { mailboxReviewRefs } : {}) };
+    if (stable) {
+      requireValue(value.inputs === undefined, 'Stable dashboard links do not pin input files.');
+      const keys = people.filter(row => row.identity).map(row => JSON.stringify([memberGroupKey(row.identity.accounts),
+        row.members.filter(member => member.source === 'google-contacts').map(member => member.sourceKey)]));
+      requireValue(new Set(keys).size === keys.length, 'Confirmed links must be distinct.');
+      return { ...common, stableReview: true };
+    }
+    object(value.inputs, ['contactsInputDigest', 'gmailInputDigest', 'sheetIdentityFingerprint', 'reviewEvidenceDigest'], 'identity review inputs');
+    const { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint, reviewEvidenceDigest } = value.inputs;
+    requireValue(isDigest(contactsInputDigest) && (gmailInputDigest === null || isDigest(gmailInputDigest)) &&
+      isDigest(sheetIdentityFingerprint) && isDigest(reviewEvidenceDigest), 'Dashboard link decisions need pinned Sheet and source evidence.');
+    return { ...common,
       contactsInputDigest, gmailInputDigest: isDigest(gmailInputDigest) ? gmailInputDigest : null,
-      sheetIdentityFingerprint, reviewEvidenceDigest, rejections, ...(mailboxReviewRefs.length ? { mailboxReviewRefs } : {}) };
+      sheetIdentityFingerprint, reviewEvidenceDigest };
   }
   const anchored = people.some(person => person.members.some(member => member.source === 'google-contacts'));
   let contactsInputDigest: string, gmailInputDigest: string, sheetIdentityFingerprint: string;
@@ -231,4 +304,5 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     ...(anchored ? { contactsInputDigest, gmailInputDigest, ...(sheetIdentityFingerprint ? { sheetIdentityFingerprint } : {}) } : {}) };
 }
 
-export { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks };
+export { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks, packReviewRejections,
+  MAX_STABLE_PEOPLE_LINK_BYTES };
