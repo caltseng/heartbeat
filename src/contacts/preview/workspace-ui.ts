@@ -146,7 +146,7 @@ export const workspaceFind = () => `<button type="button" class="app-find" data-
 export const pageHeading = (title: string, subtitle: string) =>
   `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
 export const PORTRAIT_STYLE = `[data-portrait-hidden] > img{display:none!important}
-.portrait-action:not([hidden]){display:flex;align-items:center;gap:var(--space-2)}`;
+.portrait-action:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}`;
 export const PORTRAIT_SCRIPT = `(()=>{
 const prefix='heartbeat.wrongPhoto.v1:';
 const portraitKeys=new Map(JSON.parse(document.getElementById('workspace-data').textContent).portraitKeys);
