@@ -850,7 +850,7 @@ test('helper-managed Reach out uses the shared save status and restores choices 
 test('a Sheet merge applies in place without locking pages, and the Review links badge follows saved choices', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
-  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits, receiptFile: path.join(folder, 'receipts.jsonl'),
+  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits, receiptFile: path.join(folder, 'receipts.jsonl'), columns: 14, gridWidth: 14,
     session: createHelperSession(SECRETS, () => Date.parse(NOW)), port: Number(new URL(TRIAGE_SYNC_ORIGIN).port) });
   values[1][2] = '[{"givenName":"Ada"}]';
   values[1][4] = '[{"label":"Home","value":"+12025550110"}]';
