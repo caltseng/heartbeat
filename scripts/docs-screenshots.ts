@@ -1240,7 +1240,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: textSources, name: 'sources-muse-text-coverage', script: `
       const about=document.querySelector('.about-data');
       about.open=true;
-      if(!about.textContent.includes('Read gaps shared by all Muse files: 2026-12-05.') ||
+      if(!about.textContent.includes('Read gaps shared by all Muse files: Dec 5, 2026.') ||
+        !about.textContent.includes('No messages were returned for Dec 3, 2026 through Dec 5, 2026') ||
         [...about.querySelectorAll('h4')].map(row=>row.textContent).join(',')!=='File 1,File 2')
         throw Error('Expected the shared gap and one note per file');
       about.scrollIntoView({block:'center'});` },
@@ -1256,8 +1257,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         .find(row=>row.textContent==='Google Messages activity reported by Muse');
       about.open=true;
       label.click();
-      if(!label.parentElement.open||!label.parentElement.textContent.includes('Latest contact reported:'))
-        throw Error('Expected metadata in the Muse activity disclosure');
+      if(!label.parentElement.open||!label.parentElement.textContent.includes('Latest contact reported: Dec 8, 2026')||
+        label.parentElement.textContent.includes('T00:15:00'))
+        throw Error('Expected the source-local day without a timestamp in the Muse activity disclosure');
       label.scrollIntoView({block:'center'});` },
     { page: textConnections, name: 'connections-muse-text-other-title', script: `
       const model=JSON.parse(document.getElementById('connections-data').textContent);
@@ -1286,7 +1288,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         document.getElementById('reach-out-show-more').click();
         row=rows().find(item=>item.querySelector('.reach-out-card-title').textContent.includes('Ada Fixture'));
       }
-      const label=row?.querySelector('summary[aria-label^="Contact dates and why"]');
+      if(!row?.querySelector('.reach-out-age')?.textContent.includes('Last contacted Dec 8, 2026'))
+        throw Error('Expected the day in the contact summary across years');
+      const label=row.querySelector('summary[aria-label^="Contact dates and why"]');
       label.click();
       if(!label.parentElement.textContent.includes('Dec 8')||
         /12:15|AM|PM/.test(label.parentElement.textContent))throw Error('Expected a day without a time');

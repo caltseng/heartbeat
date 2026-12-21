@@ -13,7 +13,7 @@ export function contactDateLines(direct: ContactDate | undefined | null, group: 
   const row: GroupContactDate | undefined | null = groupIsNewer ? group : direct ?? group;
   if (!row) return [];
   const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short',
-    ...(!(plain && row.day.slice(0, 4) !== today.slice(0, 4)) && { day: 'numeric' }),
+    ...((!plain || row.sourceLocalDay || row.day.slice(0, 4) === today.slice(0, 4)) && { day: 'numeric' }),
     ...(row.day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) }).format(new Date(row.day));
   const where = !groupIsNewer && direct ? `on ${row.source}` : row.groupName ? `in ${row.groupName}` :
     row.email ? 'in a group email' : `in ${/^[aeiou]/i.test(row.source) ? 'an' : 'a'} ${row.source} group`;

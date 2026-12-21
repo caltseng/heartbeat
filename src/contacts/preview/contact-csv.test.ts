@@ -1575,7 +1575,8 @@ test('Repeatable Muse text imports keep distinct originals, project the newest d
     { start: '2026-11-01', end: '2026-11-09' }, { start: '2026-12-06', end: '2026-12-06' }
   ]);
   const sources = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
-  assert.match(sources, /Read gaps shared by all Muse files: 2026-11-01 through 2026-11-09; 2026-12-06\./);
+  assert.match(sources, /Read gaps shared by all Muse files: Nov 1, 2026 through Nov 9, 2026; Dec 6, 2026\./);
+  assert.match(sources, /No messages were returned for Dec 4, 2026 through Dec 6, 2026/);
   assert.match(sources, /<h4>File 1<\/h4>[^]*shorter rescan succeeded[^]*<h4>File 2<\/h4>/);
   const contacts = projectGoogleCSV(fs.readFileSync(input), 'synthetic').contacts;
   const graph = connectionModel({ observations: null, contacts, muse: files.map(file => readMuseRecency(file, 'private')), timeZone: 'UTC' });

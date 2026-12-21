@@ -344,21 +344,28 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
   const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.filter(source => source.source !== 'text-messages').flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];
   const textCoverage = museTextCoverage(muse);
-  const readGap = ({ start, end }: { start: string; end: string }) => escape(start === end ? start : `${start} through ${end}`);
+  const readGap = ({ start, end }: { start: string; end: string }) => escape(start === end ? formatDay(start) :
+    `${formatDay(start)} through ${formatDay(end)}`);
+  const textNote = (note: string) => escape(note.replace(/\b\d{4}-\d\d-\d\d\b/g, day => {
+    const date = new Date(day);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? formatDay(day) : day;
+  }));
   const textCoverageNotes = !textCoverage.files.length ? '' : `<h3>Google Messages via Muse</h3>
 <p>Read gaps leave activity unknown.</p>
 ${textCoverage.files.length > 1 ? `<p>Read gaps shared by all Muse files: ${textCoverage.sharedReadGaps.length ?
     textCoverage.sharedReadGaps.map(readGap).join('; ') : 'None confirmed'}.</p>` : ''}
 ${textCoverage.files.map((file, index) => `${textCoverage.files.length > 1 ? `<h4>File ${index + 1}</h4>` : ''}
 ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
-<ul class="limits">${file.notes.map(note => `<li>${escape(note)}</li>`).join('')}</ul>`).join('')}`;
+<ul class="limits">${file.notes.map(note => `<li>${textNote(note)}</li>`).join('')}</ul>`).join('')}`;
   const museActivity = (texts: boolean, title: string) => {
     const museEvidence = muse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
     const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
       row.chatName ?? `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
     const platform = source.source === 'text-messages' ? 'Google Messages' : PLATFORMS[source.source];
+    const reported = row.reportedLatestSentAt;
+    const date = reported ? (texts ? formatDay(reported.slice(0, 10)) : reported) : 'Unknown';
     return `<div class="source-row"><div><strong>${platform} · ${escape(label)}</strong>
-<small>${texts ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
+<small>${texts ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(date)}</small></div></div>`;
     }));
     return museEvidence.length ? `<details><summary>${title}</summary>${museEvidence.join('')}</details>` : '';
   };
