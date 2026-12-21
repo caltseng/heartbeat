@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { planPortraitCalls } from './close-portraits.ts';
+import { mergeGooglePortraitFill } from '../sources/close-portrait-assets.ts';
+import type { GooglePhotoSet } from '../sources/google-photos.ts';
+
+test('closest rings consume the cap before later rings, counting batches and images', () => {
+  const contacts = Array.from({ length: 22 }, (_, index) => ({
+    google: { id: `people/fixture${index}`, addresses: new Set<string>() }
+  }));
+  const group = { groupme: { id: '12', url: 'https://i.groupme.com/fixture' } };
+  const rings = [contacts, [group]];
+  const short = planPortraitCalls(rings, 22);
+  assert.deepEqual(short.plan.map(ring => ring.length), [20, 0], 'a later ring cannot use the closer ring’s reserved capacity');
+  assert.equal(short.estimatedCalls, 21);
+  const tight = planPortraitCalls(rings, 23);
+  assert.deepEqual(tight.plan.map(ring => ring.length), [21, 0]);
+  assert.deepEqual([tight.apiCalls, tight.images, tight.estimatedCalls], [2, 21, 23]);
+  const enough = planPortraitCalls(rings, 25);
+  assert.deepEqual(enough.plan.map(ring => ring.length), [22, 1]);
+  assert.deepEqual([enough.apiCalls, enough.images, enough.estimatedCalls], [2, 23, 25]);
+});
+
+test('a portrait fill cannot overwrite an existing People account or discard its asset', () => {
+  const photo = (file: string) => ({ key: file, file, bytes: Buffer.from(file), digest: file });
+  const row = (id: string, file: string) => ({ resourceName: `people/${id}`, addresses: [], photo: photo(file) });
+  const bundle = (inputDigest: string, connections: GooglePhotoSet['connections']): GooglePhotoSet =>
+    ({ inputDigest, observedAt: '2026-01-01T00:00:00Z', connections, saved: connections.length, skippedDefault: 0 });
+  const existing = bundle('base', [row('same', 'original')]);
+  const overlay = bundle('fill', [row('same', 'replacement'), row('new', 'addition')]);
+  const merged = mergeGooglePortraitFill(existing, overlay);
+  assert.deepEqual(merged.connections.map(connection => connection.photo.file), ['original', 'addition']);
+  assert.equal(merged.saved, 2);
+  assert.equal(existing.connections.length, 1);
+});

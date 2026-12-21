@@ -2069,11 +2069,11 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   type Source = NonNullable<GraphNode['photoSource']>;
   const priority: Record<Source, number> = { contacts: 0, groupme: 1, facebook: 2 };
-  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string; inferred: boolean };
+  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string };
   const claims: Claim[] = [];
   const accountKey = (source: Source, account: string) => hashJSON(['portrait-account', source, account]);
-  const offer = (person: Person, source: Source, photo: Photo, account: string, inferred = false, confirmed = false) => {
-    claims.push({ person, source, photo, account: accountKey(source, account), inferred, confirmed });
+  const offer = (person: Person, source: Source, photo: Photo, account: string, confirmed = false) => {
+    claims.push({ person, source, photo, account: accountKey(source, account), confirmed });
   };
   const matchedGoogle = new Map<string, Person>();
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
@@ -2086,17 +2086,15 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
-    const inferred = blocksPortrait(root);
     const person = personFor(root);
-    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, inferred, entry.profile === 'confirmed');
+    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, entry.profile === 'confirmed');
     if (entry.member?.source === 'groupme') {
       const photo = avatars?.get(entry.member.userId);
-      if (photo) offer(person, 'groupme', photo, entry.member.userId, inferred);
+      if (photo) offer(person, 'groupme', photo, entry.member.userId);
     }
   }
   const groupAssets = new Set([...linked.values()].flatMap(photo => [photo.file, photo.digest]));
   type Claimant = Person | string;
-  const claimant = (claim: Claim): Claimant => claim.inferred ? claim.account : claim.person;
   const byAsset = new Map<string, Map<Claimant, boolean>>();
   const assetFiles = new Map<string, Set<string>>();
   const indexClaim = (photo: Photo, identity: Claimant, confirmed = false) => {
@@ -2111,9 +2109,8 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   };
   const matchedAccounts = new Map<string, Claimant>();
   for (const claim of claims) {
-    const identity = claimant(claim);
-    matchedAccounts.set(claim.account, identity);
-    indexClaim(claim.photo, identity, claim.confirmed && !claim.inferred);
+    matchedAccounts.set(claim.account, claim.person);
+    indexClaim(claim.photo, claim.person, claim.confirmed);
   }
   const indexAccount = (source: Source, id: string, photo: Photo) => {
     const key = accountKey(source, id);
@@ -2135,11 +2132,21 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     ambiguous.set(key, confirmed.length === 1 ? confirmed[0][0] : null);
     for (const file of assetFiles.get(key) ?? []) duplicateFiles.add(file);
   }
+  const joinedPeople = new Set([...inferredRoots, ...context.mergedPhotoConflicts].map(personFor));
+  const blockedGoogle = new Set([...inferredRoots].filter(blocksPortrait).map(personFor));
+  const joinedDigests = new Map<Person, Set<string>>();
+  for (const { person, photo, source } of claims) {
+    if (!joinedPeople.has(person) || (source === 'contacts' && blockedGoogle.has(person))) continue;
+    const digests = joinedDigests.get(person) ?? new Set<string>();
+    digests.add(photo.digest);
+    joinedDigests.set(person, digests);
+  }
   const preferred = new Map<Person, Claim>();
   for (const claim of claims) {
     const { person, source, photo } = claim;
     const keys = [photo.file, photo.digest];
-    if (claim.inferred || keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
+    if ((source === 'contacts' && blockedGoogle.has(person)) || (joinedDigests.get(person)?.size ?? 0) > 1 ||
+        keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
     const current = preferred.get(person);
     if (!current || priority[source] < priority[current.source] ||
         source === current.source && photo.file < current.photo.file) preferred.set(person, claim);
@@ -2166,7 +2173,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
       continue;
     }
     if ('addresses' in person && person.business) continue;
-    const selected = blocksPortrait(root) ? undefined : preferred.get(person);
+    const selected = preferred.get(person);
     if (!selected) continue;
     const { source, file } = use(selected);
     node.photo = file;
@@ -2288,11 +2295,18 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
   const photoCoverage: NonNullable<ConnectionModel['photoCoverage']> = { contacts: 0, groupme: 0, facebook: 0, missing: [], duplicatePortraitFiles,
-    groups: { instagram: 0, messenger: 0 } };
+    groups: { instagram: 0, messenger: 0 },
+    byRing: RINGS.map(({ id, label }) => ({ id, label, people: 0, withPhoto: 0 })) };
+  const coverageByRing = new Map(photoCoverage.byRing.map(ring => [ring.id, ring]));
   const classifiedBusinesses = new Set<SavedContact>();
   for (const node of result) {
     const contact = context.contactForNode.get(node.id);
     if (contact && node.business) classifiedBusinesses.add(contact);
+    if (!node.isOwner && !node.business) {
+      const ring = coverageByRing.get(node.ring);
+      ring.people++;
+      if (node.photo) ring.withPhoto++;
+    }
     if (node.isOwner || node.business || node.kind === 'text' || (contact && contact.sourceKey)) continue;
     if (node.photoSource) photoCoverage[node.photoSource]++;
     else photoCoverage.missing.push({ name: node.label, id: node.id });

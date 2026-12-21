@@ -286,7 +286,7 @@ test('adding Gmail by name keeps only an unambiguous portrait from the existing 
   };
   const broaderJoin = connectionModel({ observations: null, muse: [groupme, otherSource], googlePhotos, ...mail });
   assert.deepEqual(broaderJoin.nodes.map(node => node.platforms), [['groupme', 'instagram', 'gmail']]);
-  assert.equal(broaderJoin.nodes[0].photo, null, 'a join of additional sources is not just a Gmail addition');
+  assert.equal(broaderJoin.nodes[0].photo, avatar.file, 'the exact GroupMe account keeps its portrait across obvious joins');
 });
 
 test('Gmail name joins preserve exact Messenger portraits without adding Google photo evidence', t => {
