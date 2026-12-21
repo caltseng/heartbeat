@@ -36,7 +36,8 @@ ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 <p id="connection-tag-state" class="muted" role="status"></p>
 ${mode === 'triage' ? '' : storeBacked ? '<a class="ui-button" href="sources.html#decision-transfer-export">Backup options</a>' :
   mode === 'selection' ? '<a class="ui-button" href="triage.html">Review drafts in Tag</a>' :
-  '<button type="button" id="connection-tag-download" class="ui-button">Prepare Sheet changes</button>'}
+  `<button type="button" id="connection-tag-download" class="ui-button" aria-describedby="connection-tag-download-privacy">Prepare Sheet changes</button>
+<p id="connection-tag-download-privacy" class="muted">May include private choices.</p>`}
 ${storeBacked || mode !== 'chart' ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
 </div><p id="${mode === 'triage' ? 'selection-tag-status' : 'tag-status'}" class="muted app-action-status" role="status"></p>` : ''}`;
 }

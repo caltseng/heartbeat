@@ -115,7 +115,7 @@ test('only people with one-to-one chats are eligible for a focused line', () => 
     'thread discs carry model initials; people and the center keep Graphiti defaults');
   const guide = connectionsAbout(model);
   assert.doesNotMatch(panel + guide, /solid|dashed|dotted/i);
-  assert.match(guide, /Closer to you means more recent\. Group activity is not one-to-one contact\./);
+  assert.match(guide, /Rings count back from each source's saved date, not today\. Group activity is not one-to-one contact\./);
 });
 
 test('browser harness reports failed check names', t => {

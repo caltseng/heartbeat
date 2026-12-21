@@ -441,7 +441,7 @@ test('fresh business labels block instant writes unless the browser explicitly r
   const [blocked] = await sheet.helper.sync(body([ada]));
   assert.equal(blocked.state, 'conflict');
   assert.equal(blocked.businessBlocked, true);
-  assert.match(blocked.message, /classifies this contact as a business/i);
+  assert.match(blocked.message, /marks this contact as a business/i);
   assert.deepEqual(sheet.writes, []);
   const [restored] = await sheet.helper.sync(body([{ ...ada, notBusiness: true }]));
   assert.equal(restored.state, 'saved');

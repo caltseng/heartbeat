@@ -268,10 +268,17 @@ const {member}=link;
 const allowed=()=>exclusionsReadable&&visibleReachOutMembers(link.candidate,exclusions).includes(member);
 const actions=text('div','','app-person-actions');
 const id=reachOutExclusionId(member,data.storeBacked),excluded=()=>id&&excludedIds.has(id);
-const apply=(action,value,message)=>{
-load();readExclusions();readDecisionExclusions();
-if(!readable||!allowed()||!decisionExclusionsReadable||excluded()){
+const canAct=reachOut=>{
+if(reachOut)load();
+readExclusions();readDecisionExclusions();
+if((reachOut&&!readable)||!exclusionsReadable||!decisionExclusionsReadable){
+report('Could not check reach-out choices. Nothing changed. Try again.');return false;}
+if(!allowed()||(reachOut&&excluded())){
 report('This person is no longer eligible.');return false;}
+return true;
+};
+const apply=(action,value,message)=>{
+if(!canAct(true))return false;
 return transfer?transferChange(['person',member.id],action,value,message,link.candidate.id,report):
 change(member.legacyPersonId??link.candidate.id,value,message,link.candidate.id,report);};
 const done=button('Mark reached out',()=>markReached(apply),'Mark reached out to '+member.name);
@@ -289,9 +296,7 @@ snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label);
 option.className='ui-button ui-ghost';snooze.append(option);}
 tools.append(snooze);
 const toggle=id&&exclusionStore?button('',()=>{
-readExclusions();readDecisionExclusions();
-if(!allowed()||!decisionExclusionsReadable){
-report('This person is no longer eligible.');return;}
+if(!canAct(false))return;
 exclude(id,!excluded(),link.candidate.id,report);
 }):null;
 const more=toggle?document.createElement('details'):null;

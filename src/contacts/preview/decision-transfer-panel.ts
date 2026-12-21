@@ -13,6 +13,7 @@ export function decisionTransferPanel(workbookId: string, acknowledgements: Deci
   if (preview && (preview.dataClass !== 'synthetic' || preview.tab === null)) return data;
   return `<details class="panel decision-transfer"><summary>${preview ? 'Workbook backup' : 'Backup'}</summary>
 <button class="ui-button" id="decision-transfer-export" type="button">Download backup</button>
+<p id="decision-transfer-download-status" role="status"></p>
 <p id="decision-transfer-status" role="status"></p>
 ${data}</details>`;
 }
@@ -91,8 +92,8 @@ const url=URL.createObjectURL(new Blob([JSON.stringify(x)],{type:'application/js
 link.href=url;link.download='heartbeat-decision-recovery-browser.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
 return 'Download requested.';
 }catch(e){return e instanceof RangeError?'Backup is too large to download.':'Could not download the backup.';}}
-document.getElementById('decision-transfer-export')?.addEventListener('click',()=>{
-const message=exportDecisions();update();status.textContent+=' '+message;});
+backup?.addEventListener('click',()=>{
+document.getElementById('decision-transfer-download-status').textContent=exportDecisions();});
 function saveOperation(target,action,value,on,zone,expected,draft=false){
 try{const s=readStorage(),k=key(target);
 if(s.conflicts.has(k)||preview&&target[0]!=='reach-exclusion')return null;
@@ -137,4 +138,5 @@ document.addEventListener('change',()=>queueMicrotask(update));
 })();`;
 
 export const DECISION_TRANSFER_STYLE = `.decision-transfer{margin-top:12px;padding:10px 14px}
+.decision-transfer p:empty{margin:0}
 .decision-transfer button{min-height:44px}.decision-transfer-pending>summary::after{content:' - pending';font-weight:500}`;

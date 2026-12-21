@@ -1734,6 +1734,21 @@ export async function main() {
             throw new Error('Missing page heading or viewport overflow');
         })()`
       }))) : [];
+    if (includeReview) for (const [width, height] of [[1440, 900], [390, 844]]) {
+      copyReview.push({
+        page: preview('triage.html'), width, height, offline: true, clips: [{ file: `quick-recap-privacy-${width}x${height}.png` }],
+        script: `(async () => {
+          await ${QUICK_TAG_SCREENSHOT};
+          const $ = id => document.getElementById(id);
+          $('quick-chips').querySelector('[aria-pressed="false"]').click();
+          $('quick-done').click();
+          $('quick-stop').click();
+          const save = $('quick-save'), cue = $(save.getAttribute('aria-describedby'));
+          if (save.disabled || !cue?.checkVisibility() || document.documentElement.scrollWidth > innerWidth)
+            throw new Error('Quick tag recap is missing its visible privacy cue');
+        })()`
+      });
+    }
     await capture([
       readme('dashboard.html', 'home.png', pick('#home-recent .ui-row', 'Priya Natarajan')),
       readme('connections.html', 'connections.png', `${checkConnections};

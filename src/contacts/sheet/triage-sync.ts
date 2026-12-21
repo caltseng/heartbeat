@@ -26,6 +26,7 @@ import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHou
 export type WriteMode = 'report-only' | 'single-writer';
 export const WRITE_MODE: WriteMode = 'single-writer';
 export const RECEIPT_FILE = 'triage-sync-receipts.jsonl';
+export const BUSINESS_CONFLICT_MESSAGE = 'The Sheet marks this contact as a business. Open an updated Tag page to restore them.';
 
 const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024, MAX_PAGE_BYTES = 64 * 1024 * 1024;
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
@@ -424,7 +425,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       }
       if (businesses.has(change.contactId) && !change.notBusiness) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', businessBlocked: true,
-          message: 'The Sheet now classifies this contact as a business. Rebuild triage before restoring it.' });
+          message: BUSINESS_CONFLICT_MESSAGE });
         continue;
       }
       if (change.verifyOnly) {

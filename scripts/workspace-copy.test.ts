@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
+import { BUSINESS_CONFLICT_MESSAGE } from '../src/contacts/sheet/triage-sync.ts';
 import { openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
 import { findBrowser } from './fixtures.ts';
 
@@ -29,12 +31,26 @@ const checkCopy = String.raw`(() => {
   return [...problems];
 })()`;
 
+const fictionalSheetConflict = `
+  localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)}, 'fictional-copy-test-key');
+  window.fetch = async (url, options) => {
+    const { target } = window.heartbeatTriageSyncBridge;
+    if (url === ${JSON.stringify(TRIAGE_SYNC_ORIGIN + '/v1/status')})
+      return Response.json({ kind: 'heartbeat-triage-sync', ...target, writes: true });
+    if (url === ${JSON.stringify(TRIAGE_SYNC_ORIGIN + '/v1/changes')} && options.method === 'POST')
+      return Response.json({ results: JSON.parse(options.body).changes.map(({ contactId }) =>
+        ({ contactId, state: 'conflict', businessBlocked: true, message: ${JSON.stringify(BUSINESS_CONFLICT_MESSAGE)} })) });
+    throw new Error('Unexpected request in the fictional Sheet helper.');
+  };
+`;
+
 test('workspace copy stays plain across pages and after editing actions', async t => {
   if (!findBrowser() && !process.env.CI) { t.skip('No Chromium browser found.'); return; }
   await withFictionalPreview(preview => withBrowser(async browser => {
     const failures: string[] = [];
     for (const [name, file] of Object.entries(workspacePages)) {
-      const { sessionId, targetId } = await openPage(browser, pathToFileURL(preview(file)).href, 1440, 900, { offline: true });
+      const { sessionId, targetId } = await openPage(browser, pathToFileURL(preview(file)).href, 1440, 900,
+        { offline: true, init: name === 'tag' ? fictionalSheetConflict : undefined });
       const evaluate = async (expression: string) => {
         const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
         assert.equal(reply.exceptionDetails, undefined, `${name}: ${JSON.stringify(reply.exceptionDetails)}`);
@@ -56,6 +72,43 @@ test('workspace copy stays plain across pages and after editing actions', async 
         await check('reached out');
         await evaluate(`document.getElementById('reach-out-undo').click()`);
         await check('undone');
+        if (name === 'home') {
+          const results = await evaluate(`(() => {
+            const data = JSON.parse(document.getElementById('reach-out-data').textContent);
+            const person = data.candidates.flatMap(({ members }) => members).find(member =>
+              window.heartbeatOpenWorkspacePerson(member.id) &&
+              document.querySelector('.app-person-actions button[aria-label^="Mark reached out"]:not([hidden])') &&
+              document.querySelector('.app-person-actions button[aria-label^="Exclude "]:not([hidden])'));
+            if (!person) throw new Error('Missing fictional reach-out inspector');
+            const actions = document.querySelector('.app-person-actions'), status = document.querySelector('.app-action-status');
+            const mark = actions.querySelector('button[aria-label^="Mark reached out"]');
+            const snooze = actions.querySelector('button[aria-label^="Snooze "]');
+            const exclude = actions.querySelector('button[aria-label^="Exclude "]');
+            const saved = () => Object.entries(localStorage).filter(([key]) =>
+              key.startsWith(data.namespace) || window.heartbeatReachExclusions.ownsStorageKey(key));
+            const before = JSON.stringify(saved());
+            const get = Storage.prototype.getItem;
+            Storage.prototype.getItem = function (key) {
+              if (key.startsWith(data.namespace)) throw new Error('Fictional unreadable choice');
+              return get.call(this, key);
+            };
+            mark.click(); const unreadableChoice = status.textContent;
+            Storage.prototype.getItem = get;
+            const bridge = window.heartbeatReachExclusions, all = bridge.all;
+            bridge.all = () => { throw new Error('Fictional unreadable exclusion'); };
+            snooze.click(); const unreadableSnooze = status.textContent;
+            exclude.click(); const unreadableExclusion = status.textContent;
+            bridge.all = all;
+            const unchanged = before === JSON.stringify(saved());
+            exclude.click();
+            mark.click();
+            return { unreadableChoice, unreadableSnooze, unreadableExclusion, unchanged, ineligible: status.textContent };
+          })()`);
+          const failure = 'Could not check reach-out choices. Nothing changed. Try again.';
+          assert.deepEqual(results, { unreadableChoice: failure, unreadableSnooze: failure, unreadableExclusion: failure,
+            unchanged: true, ineligible: 'This person is no longer eligible.' });
+          await check('inspector reach-out feedback');
+        }
       } else if (name === 'tag') {
         assert.equal(await evaluate(`(async () => {
           const tab = document.getElementById('tag-quick-link');
@@ -71,12 +124,34 @@ test('workspace copy stays plain across pages and after editing actions', async 
           return chip()?.getAttribute('aria-pressed') === 'true';
         })()`), true, 'Quick tag did not keep the fictional tag choice');
         await check('quick tag choice');
+        assert.equal(await evaluate(`(async () => {
+          const $ = id => document.getElementById(id);
+          const waitFor = async predicate => {
+            for (let i = 0; i < 100; i++) {
+              if (predicate()) return;
+              await new Promise(resolve => setTimeout(resolve, 50));
+            }
+            throw new Error('Missing fictional Sheet response');
+          };
+          await waitFor(() => $('tag-sync-banner').dataset.state === 'ready');
+          $('quick-done').click();
+          $('quick-stop').click();
+          const queue = $('quick-save');
+          const cue = $(queue.getAttribute('aria-describedby'));
+          if (queue.disabled || queue.textContent !== 'Queue Sheet changes' || !cue?.checkVisibility()) return false;
+          queue.click();
+          await waitFor(() => $('quick-message').textContent.includes(${JSON.stringify(BUSINESS_CONFLICT_MESSAGE)}));
+          return !$('quick-notice').hidden;
+        })()`), true, 'Quick tag did not show the fictional Sheet conflict');
+        await check('live Sheet conflict');
       } else if (name === 'review-links') {
         assert.equal(await evaluate(`(() => {
           const button = document.querySelector('[data-confirm]:not(:disabled)');
           button?.click();
-          return !!button;
-        })()`), true, 'Missing fictional link to review');
+          const download = document.getElementById('link-export');
+          const cue = document.getElementById(download.getAttribute('aria-describedby'));
+          return !!button && !download.disabled && !!cue?.checkVisibility();
+        })()`), true, 'Missing fictional reviewed link or its visible download warning');
         await check('reviewed');
       }
       await browser.send('Target.closeTarget', { targetId });

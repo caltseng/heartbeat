@@ -904,7 +904,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="ui-icon-button ui-ghost" data-dismiss="${id}" aria-label="${label}" title="${label}">${icon('x')}</button>`;
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="ui-button" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
-<p>Closer to you means more recent. Group activity is not one-to-one contact.</p></div>
+<p>Rings count back from each source's saved date, not today. Group activity is not one-to-one contact.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
     'Partial history.' :

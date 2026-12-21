@@ -16,7 +16,7 @@ people without suggestions. Recent one-to-one chats come first in each group.
 - **Preview exact matches** shows which links can be confirmed together.
   **Undo all exact matches** reverses the batch.
 - **Download reviewed links** saves `people-links.json` for a private rebuild:
-  `--people-links "<that file>"`.
+  `--people-links "<that file>"`. The download may contain private contact details.
 
 Drafts don't edit the Sheet. Use **Show all people** to undo drafts. Excluded
 drafts aren't exported; restore exclusions before undoing a batch.

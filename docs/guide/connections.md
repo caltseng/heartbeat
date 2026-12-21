@@ -6,7 +6,7 @@
 
 ## Reading the chart
 
-- Recent activity sits nearer **You**. Find **No date** under **People by last activity**.
+- The rings count back from each source's saved date, not today. Find **No date** under **People by last activity**.
 - Icons show the source. Reveal older entries with search, selection, or **Filters** > **Show older contacts**.
 - Shared groups don't count as direct conversations.
 
@@ -26,6 +26,7 @@ Confirm matches with **Link to a saved contact**.
 
 **Tag group** shows member tags and eligible counts. Eligible members start checked, excluding you and businesses.
 Separate combined people first. Apply, **Undo**, **Prepare Sheet changes**, or review links here.
+Keep prepared choices private.
 **Review member tags** opens [full review](tag-triage.md) for chart-only and Christian-default tags.
 
 ## Same person choices

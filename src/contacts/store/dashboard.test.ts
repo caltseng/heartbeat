@@ -582,6 +582,7 @@ function browser(ack: DecisionAcknowledgements | null, storage: Map<string, stri
   const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack, preview }),
     closest: () => ({ classList: { toggle() {}, add() {} } }) },
   'decision-transfer-status': transferControls ? status : undefined,
+  'decision-transfer-download-status': transferControls ? { textContent: '' } : undefined,
   'decision-transfer-export': transferControls ? { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } : undefined };
   vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, location: { hash: '' }, TextEncoder, setTimeout() {},
     crypto: { randomUUID: () => opId(++opNumber) }, URL: { createObjectURL() { return 'blob:synthetic'; } },

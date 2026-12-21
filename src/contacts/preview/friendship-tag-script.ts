@@ -9,7 +9,8 @@ import { avatarTone } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
-const FRIENDSHIP_TAGS_SCRIPT = `
+// Quick tag only runs on the Tag page (`inline` is false), so pages with an inline editor omit its code.
+const friendshipTagsScript = (quickTag: string) => `
 (()=>{
 const DRAFT='heartbeat.friendshipTagDraft.v1:',FAITH='heartbeat.friendshipStatusDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
 const REVIEW='heartbeat.friendshipTagReview.v1:',reviewValues=['pending','business','done','reopened'];
@@ -1389,7 +1390,7 @@ if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
 if(editorAvailable){${CONNECTION_TAG_EDITOR}}
-if(!inline){advance(1);render();${QUICK_TAG_SCRIPT}
+if(!inline){advance(1);render();${quickTag}
 if(groupTags){groupTags.route();window.addEventListener('hashchange',groupTags.route);}}
 function refreshInlineDrafts(key){
 const target=transfer?null:[DRAFT,REVIEW,SKIP,SAVED].map(prefix=>idOf(key,prefix)).find(id=>byId.has(id))??null;
@@ -1442,5 +1443,7 @@ refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id)
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
 })();
 `;
+const FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript(QUICK_TAG_SCRIPT);
+const INLINE_FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript('');
 
-export { FRIENDSHIP_TAGS_SCRIPT };
+export { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT };

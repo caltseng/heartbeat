@@ -23,7 +23,8 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingSc
 <section class="panel link-tools" aria-labelledby="link-tools-title">
 <div class="link-toolbar"><h2 id="link-tools-title" tabindex="-1">${icon('link')}Link choices</h2>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
-<button class="ui-button" type="button" id="link-export" title="May contain private contact details" disabled>Download reviewed links</button></div></div>
+<button class="ui-button" type="button" id="link-export" aria-describedby="link-download-privacy" disabled>Download reviewed links</button></div></div>
+<p id="link-download-privacy" class="muted">May contain private contact details.</p>
 <p id="link-group-scope" class="muted" hidden>Group members · <a href="${LINK_PEOPLE_FILE}">Show all people</a></p>
 <p id="link-status" class="muted" role="status">Loading choices…</p>
 <p id="link-hidden-drafts" class="muted" hidden></p>
@@ -47,7 +48,7 @@ const LINK_PEOPLE_STYLE = `
 .link-toolbar,.link-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .link-toolbar{justify-content:space-between;gap:var(--space-3)}
 .link-toolbar h2{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-heading);margin:0}
-.link-toolbar h2 .ui-icon{color:var(--muted)}.link-toolbar p,#link-status,#link-hidden-drafts{margin:var(--space-1) 0 0}
+.link-toolbar h2 .ui-icon{color:var(--muted)}#link-download-privacy,#link-status,#link-hidden-drafts{margin:var(--space-1) 0 0}
 #link-group-scope,#link-undo-note{margin:var(--space-2) 0 0}
 #link-group-scope a{display:inline-flex;align-items:center;min-height:var(--control)}
 .link-disclosure{margin:0}.link-disclosure>summary{color:var(--accent);min-height:var(--control);align-content:center}

@@ -620,6 +620,7 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   for (const view of [dashboard, connections]) {
     assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
     assert.match(view, /id="connection-tag-editor"/);
+    assert.ok(!view.includes('function startQuick(') && page.includes('function startQuick('), 'Quick tag code ships only on the Tag page');
     for (const absent of ['id="friendship-tags-title"', 'id="tag-page"', 'id="tag-contact"', 'id="tag-new"', 'x</b>',
       'id="quick-card"', '"christianStatus":']) assert.ok(!view.includes(absent), absent);
     const hashes = scriptHashes(view), policy = csp(view);
@@ -2058,9 +2059,19 @@ checks.noTagBackup=!$('decision-transfer-export');
 const backup=document.createElement('iframe');backup.hidden=true;
 await new Promise(resolve=>{backup.onload=resolve;backup.src=${JSON.stringify(pathToFileURL(sources).href)};document.body.append(backup);});
 const backupWindow=backup.contentWindow,BackupBlob=backupWindow.Blob;
+const backupDoc=backup.contentDocument,download=backupDoc.getElementById('decision-transfer-export');
+const downloadStatus=backupDoc.getElementById('decision-transfer-download-status');
+const createUrl=backupWindow.URL.createObjectURL;
+backupWindow.URL.createObjectURL=()=>{throw new Error('Synthetic download failure');};
+download.click();
+await Promise.resolve();
+checks.backupFailure=downloadStatus?.textContent==='Could not download the backup.';
+backupWindow.URL.createObjectURL=createUrl;
 backupWindow.Blob=class extends BackupBlob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
 backupWindow.HTMLAnchorElement.prototype.click=()=>{};
-backup.contentDocument.getElementById('decision-transfer-export').click();
+download.click();
+await Promise.resolve();
+checks.backupRequested=downloadStatus?.textContent==='Download requested.';
 backup.remove();
 checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&!(key(b) in handoff.entries)&&
 !JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
