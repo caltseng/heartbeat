@@ -9,7 +9,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople,
   type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
-import type { GraphNode } from '../model/connection-types.ts';
+import type { ChartMember, GraphNode } from '../model/connection-types.ts';
 import type { FieldCoverageReport } from '../model/field-coverage.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
@@ -18,6 +18,52 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
+import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
+
+test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
+  const gmail = { source: 'gmail', address: 'synthetic@example.invalid' } as const;
+  const instagram = { source: 'instagram', reportedChatId: 'fixture-chat', participantIndex: 0, participantName: 'Fixture Person' } as const;
+  const positional: ChartMember = { ...instagram, reportedChatId: null, snapshotChatIndex: 0 };
+  const [saved] = trackingMemberKeys([gmail]);
+  assert.ok(trackingMemberKeys([instagram, gmail]).includes(saved));
+  assert.notDeepEqual(trackingMemberKeys([instagram]), trackingMemberKeys([{ ...instagram, participantName: 'Different Person' }]));
+  const moved = { ...instagram, participantIndex: 1, participantName: 'Renamed Fixture' };
+  const account = new Map([['instagram|fixture-chat|0', 'instagram|42']]);
+  const [unverified] = trackingMemberKeys([instagram]);
+  const verified = trackingMemberKeys([instagram], undefined, account);
+  const facts = { members: [instagram], profiles: new Array<string>(), trackingAccounts: account };
+  const scope = 'test:', key = scope + unverified;
+  const records = new Map([[key, JSON.stringify({ label: instagram.participantName, members: [unverified] })]]);
+  const storage = {
+    get length() { return records.size; },
+    key: (index: number) => [...records.keys()][index] ?? null,
+    getItem: (id: string) => records.get(id) ?? null,
+    setItem: (id: string, value: string) => { records.set(id, value); }
+  };
+  const conflicting = new Map([['first', facts], ['second', { ...facts,
+    trackingAccounts: new Map([['instagram|fixture-chat|0', 'instagram|43']]) }]]);
+  assert.deepEqual(readTrackingChoices(scope, trackingUpgrades({ linkEvidence: conflicting }), storage)[0].members, [unverified]);
+  const rosterRefs = new Set(['instagram|fixture-chat|0', 'instagram|fixture-chat|1']);
+  const before = new Map([['instagram', 'capture-a']] as const);
+  const after = new Map([['instagram', 'capture-b']] as const);
+  const rosterChoice = trackingMemberKeys([instagram], before, undefined, rosterRefs);
+  const namesakes = new Map([['first', { ...facts, trackingAccounts: new Map([['instagram|fixture-chat|0', 'instagram|43']]) }],
+    ['second', { ...facts, members: [{ ...instagram, participantIndex: 1 }],
+      trackingAccounts: new Map([['instagram|fixture-chat|1', 'instagram|42']]) }]]);
+  assert.notDeepEqual(rosterChoice, trackingMemberKeys([instagram], after, undefined, rosterRefs));
+  assert.deepEqual(trackingUpgrades({ linkEvidence: namesakes, linkRosterRefs: rosterRefs }), {},
+    'a capture with reordered namesakes cannot promote a roster slot to the wrong account');
+  const upgrades = trackingUpgrades({ linkEvidence: new Map([['person', facts]]) });
+  assert.deepEqual(readTrackingChoices(scope, upgrades, storage)[0].members, verified);
+  const movedAccounts = new Map([['instagram|fixture-chat|1', 'instagram|42']]);
+  const renamed = readTrackingChoices(scope, trackingUpgrades({ linkEvidence: new Map([['person',
+    { ...facts, members: [moved], trackingAccounts: movedAccounts }]]) }), storage);
+  assert.deepEqual(renamed, [{ key, label: instagram.participantName, members: trackingMemberKeys([moved], undefined, movedAccounts) }]);
+  records.delete(renamed[0].key);
+  assert.deepEqual(readTrackingChoices(scope, upgrades, storage), []);
+  assert.notDeepEqual(trackingMemberKeys([positional], new Map([['instagram', 'capture-a']])),
+    trackingMemberKeys([positional], new Map([['instagram', 'capture-b']])));
+});
 
 const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
@@ -920,8 +966,10 @@ frame.onload=()=>{
   }
   const card=id=>d.getElementById(id);
   const control=(id,kind,contact)=>card(id).querySelector('[data-'+kind+'="'+contact+'"]');
-  const search=(id,text)=>{const details=card(id).querySelector('details');details.open=true;
-    const input=details.querySelector('input');input.value=text;input.dispatchEvent(new w.Event('input'));return details;};
+  const search=(id,text)=>{const row=card(id),input=row.querySelector('input'),panel=input.closest('.link-other');
+    if(panel.tagName==='DETAILS')panel.open=true;
+    else if(panel.hidden)row.querySelector('[aria-controls="'+panel.id+'"]').click();
+    input.value=text;input.dispatchEvent(new w.Event('input'));return panel;};
   const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
   if(phase===1){
     phase++;
@@ -990,10 +1038,45 @@ frame.onload=()=>{
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'one undo restores both candidates');
     const noMatch=card(${JSON.stringify(native.id)});
-    check(noMatch.querySelector('[data-none]')&&noMatch.querySelector('input[type=search]'),'no-match card offers search and none');
-    noMatch.querySelector('[data-none]').click();
-    check(d.getElementById('link-export').disabled,'a local no-match choice does not export a made-up rejection');
+    const buttons=[...noMatch.querySelectorAll('.link-unmatched-actions :is(a,button)')];
+    const unmatched=noMatch.closest('.link-unmatched');
+    check(unmatched===d.getElementById('link-rows').lastElementChild&&
+      unmatched.querySelector('h2').textContent==='No suggested matches ('+unmatched.querySelectorAll('.link-row').length+')'&&
+      !unmatched.contains(card(directId)),'unmatched people follow suggested people with a count');
+    check(noMatch.querySelector('h2').textContent.startsWith('No Sheet match suggested for ')&&
+      !noMatch.querySelector('[data-none],.link-comparison')&&
+      buttons.map(b=>b.textContent).join('|')==='Add to Sheet|Find in Sheet|Not someone I track|Later'&&
+      buttons[0].classList.contains('ui-primary')&&buttons[0].href.includes('/spreadsheets/d/synthetic-review-sheet/'),
+      'unmatched card has three choices and a quiet Later, without fake suggestions');
+    const input=noMatch.querySelector('input[type=search]');
+    check(input.closest('.link-other').hidden,'inline search starts closed');
+    buttons[1].click();
+    check(!input.closest('.link-other').hidden&&d.activeElement===input,'Find opens and focuses search');
+    buttons[2].click();
+    check(!card(noMatch.id)&&d.activeElement?.textContent==='Undo'&&d.getElementById('link-export').disabled,
+      'not tracking hides the person, focuses Undo and does not export a rejection');
+    w.location.reload();
+    return;
+  }
+  if(phase===4){
+    phase++;
+    const directId=${JSON.stringify(direct.id)},storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+    const nativeId=${JSON.stringify(native.id)};
+    check(!card(nativeId)&&!d.getElementById('link-not-tracking').hidden,'the helper preserves the choice across reload');
+    d.querySelector('#link-not-tracking button').click();
+    check(d.activeElement===card(nativeId)&&d.getElementById('link-not-tracking').hidden,'Undo restores the person and focus');
+    const trackingScope=JSON.parse(d.getElementById('link-people-data').textContent).trackingScope;
+    const absentKey=trackingScope+'a'.repeat(64);
+    w.localStorage.setItem(absentKey,JSON.stringify({label:'Former Review Fixture',members:['a'.repeat(64)]}));
+    w.dispatchEvent(new w.Event('storage'));
+    const former=d.querySelector('#link-not-tracking button[aria-label="Undo hiding Former Review Fixture"]');
+    check(former,'an exclusion stays undoable when the person is absent from the review queue');
+    former.click();
+    check(w.localStorage.getItem(absentKey)===null,'Undo clears the exclusion without a review row');
+    card(nativeId).querySelector('[data-skip]').click();
+    check(!card(nativeId)&&!d.getElementById('link-skipped').hidden,'Later defers this person');
     d.getElementById('link-undo').click();
+    check(card(nativeId)&&d.getElementById('link-skipped').hidden,'Later can be undone without a saved choice');
     const searched=search(directId,'Group Fixture');
     check(searched.open&&searched.querySelector('[data-confirm="group"]'),'a manual search result is visible');
     card(directId).querySelector('[data-none]').click();
@@ -1070,6 +1153,12 @@ document.body.append(frame);`, served('activity.html')));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
+  const { trackingScope } = f.data<{ trackingScope: string }>(f.first, 'link-people.html', 'link-people-data');
+  const reachData = f.data<ReachOutData>(next, 'dashboard.html', 'reach-out-data');
+  const reachPeople = reachData.candidates.flatMap(row => row.members);
+  assert.equal(reachData.trackingScope, trackingScope);
+  assert.ok(native.trackingKeys?.some(key => reachPeople.find(member => member.exclusionId === 'native')?.trackingKeys
+    ?.includes(key)), 'reach-out carries the same tracking choice even after linking and rebuilding');
   const people = f.data<{ contacts: { id: string }[] }>(next, 'people.html', 'preview-data');
   const personIndex = (id: string) => people.contacts.findIndex(contact => contact.id === id);
   const peopleURL = pathToFileURL(path.join(next, 'preview', 'people.html')).href;
