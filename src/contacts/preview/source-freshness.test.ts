@@ -547,6 +547,115 @@ function taggedSheet(tags = ['Choir']) {
   return projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
 }
 
+test('the person menu saves a business choice across pages and Recent saves can undo it', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-person-business-');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  const pages = renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' });
+  const urls = Object.fromEntries(['people', 'connections'].map(name => {
+    const file = path.join(folder, name + '.html');
+    fs.writeFileSync(file, name === 'people' ? pages.people : pages.connections);
+    return [name, pathToFileURL(file).href];
+  }));
+  runChecks(path.join(folder, 'reader.html'), `
+(async()=>{
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+document.body.append(frame);
+const urls=${JSON.stringify(urls)},checks={};
+async function open(page){
+ await new Promise(resolve=>{frame.onload=resolve;frame.src=urls[page];});
+ return frame.contentDocument;
+}
+const bo=doc=>[...doc.querySelectorAll('.contact-select')].find(button=>button.textContent.includes('Bo Fixture'));
+const menu=doc=>doc.querySelector('[aria-label="More actions for Bo Fixture"]');
+const choice=doc=>menu(doc).parentElement.querySelector('[data-workspace-edit]');
+let doc=await open('people');
+bo(doc).click();menu(doc).click();
+checks.mark=choice(doc).textContent==='Mark as business'&&choice(doc).checkVisibility()&&
+ menu(doc).parentElement.querySelector('[aria-label="Exclude Bo Fixture from reach-out suggestions"]').checkVisibility();
+choice(doc).click();
+await Promise.resolve();
+checks.removed=!bo(doc)?.checkVisibility()&&!doc.querySelector('.app-side .app-selection');
+doc=await open('connections');
+await frame.contentWindow.heartbeatConnectionsReady;
+const chart=JSON.parse(doc.getElementById('connections-data').textContent);
+const id=chart.nodes.find(node=>node.label==='Bo Fixture').id;
+const show=doc.getElementById('business-filter');
+const openGraph=()=>frame.contentWindow.heartbeatOpenGraphPerson(id);
+checks.chartFiltered=!openGraph();
+show.click();openGraph();menu(doc).click();
+checks.opposite=choice(doc).textContent==='Not a business'&&choice(doc).checkVisibility();
+doc=await open('people');
+doc.querySelector('[data-business-saves]').click();
+const recent=doc.querySelector('#app-saves[open]');
+recent.querySelector('[aria-label="Undo: Bo Fixture marked as business"]').click();
+await Promise.resolve();
+checks.undone=bo(doc)?.checkVisibility()&&recent.querySelector('[role="status"]').textContent==='Business choice undone.';
+recent.querySelector('[data-close]').click();
+bo(doc).click();menu(doc).click();
+checks.restoredLabel=choice(doc).textContent==='Mark as business';
+choice(doc).click();
+const preferences=frame.contentWindow.heartbeatChartPreferences;
+const stale=preferences.recentBusinessSaves()[0];
+preferences.directoryChoice(stale.tag,null).change(false);
+preferences.directoryChoice(stale.tag,null).change(true);
+checks.staleUndo=!preferences.undoBusinessSave(stale)&&preferences.directoryChoice(stale.tag,null).active;
+finishBrowserCheck(checks);
+})().catch(error=>finishBrowserCheck({error:String(error)}));
+`);
+});
+
+test('store-backed business Undo survives unrelated decisions and refuses newer choices for the same person', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'store-business-undo-'), file = path.join(folder, 'people.html');
+  const workbookId = 'synthetic-business-undo';
+  const tags = ['Alice', 'Bob'].map(id => chartTag('', dashboardChartKey(id)));
+  const pages = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
+    people: ['Alice', 'Bob'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], catalogue: [], sources: [], direct: [],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [],
+        lines: { direct: true, text: true, group: false } } },
+    history: null, sourceDigest: hash('synthetic business undo'), peopleTab: 'Fixture people'
+  });
+  fs.writeFileSync(file, pages['people.html']);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const p=frame.contentWindow.heartbeatChartPreferences;
+ const [alice,bob]=${JSON.stringify(tags)};
+ const choice=tag=>p.directoryChoice(tag,null);
+ choice(alice).change(true,'Alice Fixture');
+ const first=p.recentBusinessSaves()[0];
+ choice(bob).change(true,'Bob Fixture');
+ const independent=p.undoBusinessSave(first)&&!choice(alice).active&&choice(bob).active;
+ choice(alice).change(true,'Alice Fixture');
+ const stale=p.recentBusinessSaves()[0];
+ choice(alice).change(false);
+ choice(alice).change(true);
+ const staleUndo=!p.undoBusinessSave(stale)&&choice(alice).active;
+ choice(alice).change(false,'Alice Fixture');
+ const racingSave=p.recentBusinessSaves()[0];
+ const bridge=frame.contentWindow.heartbeatDecisions,revision=bridge.businessRevision;
+ bridge.businessRevision=tags=>{
+   const stamp=revision(tags);
+   bridge.businessRevision=revision;
+   choice(alice).change(true);
+   choice(alice).change(false);
+   return stamp;
+ };
+ finishBrowserCheck({independent,staleUndo,concurrentUndo:!p.undoBusinessSave(racingSave)&&!choice(alice).active});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);
+`);
+});
+
 test('the People sheet fits and Edit tags remains clickable at 1113px and 320px', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

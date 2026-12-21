@@ -2367,6 +2367,68 @@ export async function main() {
       if (workspacePolish) {
         shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
       }
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        for (const state of ['menu', 'recent-saves']) {
+          shots.push({ page: preview('people.html'), width, height, offline: true,
+            clips: [{ file: `person-business-${state}-${width}x${height}.png` }],
+            script: `(async () => {
+              const person=[...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Amara Okafor'));
+              person.click();
+              const trigger=document.querySelector('[aria-label="More actions for Amara Okafor"]');
+              trigger.click();
+              const action=[...trigger.parentElement.querySelectorAll('button')].find(button=>button.textContent==='Mark as business');
+              if (!action?.checkVisibility()) throw new Error('The business action is not visible');
+              const done=[...trigger.closest('.app-person-actions').querySelectorAll('button')]
+                .find(button=>button.textContent==='Mark reached out');
+              if (!done?.checkVisibility()) throw new Error('Mark reached out is not visible');
+              const menu=trigger.parentElement.querySelector('.app-person-menu-options').getBoundingClientRect();
+              const primary=done.getBoundingClientRect();
+              if (menu.bottom>primary.top && menu.top<primary.bottom && menu.right>primary.left && menu.left<primary.right)
+                throw new Error('The business menu overlaps Mark reached out');
+              ${state === 'recent-saves' ? `action.click();
+              await Promise.resolve();
+              const saves=document.querySelector('[data-business-saves]');
+              const bounds=saves.getBoundingClientRect();
+              if (!saves.contains(document.elementFromPoint(bounds.right-3,bounds.top+bounds.height/2)))
+                throw new Error('Recent saves button is clipped');
+              saves.click();
+              if (!document.querySelector('#app-saves[open] [aria-label="Undo: Amara Okafor marked as business"]')?.checkVisibility())
+                throw new Error('The business Undo is not visible');` : ''}
+              if (document.documentElement.scrollWidth > innerWidth) throw new Error('Person actions overflow the viewport');
+            })()`,
+            ...(state === 'recent-saves' ? { afterCapture: async (browser, sessionId) => {
+              const result = await browser.send('Runtime.evaluate', {
+                expression: `document.querySelector('#app-saves [aria-label="Undo: Amara Okafor marked as business"]').click()`
+              }, sessionId);
+              if (result.exceptionDetails) throw new Error('Could not reset the fictional business choice after capture');
+            } } : { afterCapture: async (browser, sessionId) => {
+              const point = await browser.send('Runtime.evaluate', {
+                returnByValue: true, expression: `(() => {
+                  const done=document.querySelector('[aria-label="Mark reached out to Amara Okafor"]');
+                  done.addEventListener('click',event=>{
+                    event.stopImmediatePropagation();done.dataset.pointerClick=String(event.isTrusted);
+                  },{capture:true,once:true});
+                  done.scrollIntoView({block:'nearest'});
+                  const rect=done.getBoundingClientRect();
+                  return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+                })()`
+              }, sessionId);
+              const coords = point.result?.value;
+              if (point.exceptionDetails || !coords || typeof coords !== 'object' ||
+                  !('x' in coords) || typeof coords.x !== 'number' ||
+                  !('y' in coords) || typeof coords.y !== 'number')
+                throw new Error('Could not locate Mark reached out for the pointer check');
+              const { x, y } = coords;
+              for (const type of ['mousePressed', 'mouseReleased'])
+                await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+              const click = await browser.send('Runtime.evaluate', {
+                returnByValue: true,
+                expression: `document.querySelector('[aria-label="Mark reached out to Amara Okafor"]').dataset.pointerClick`
+              }, sessionId);
+              if (click.result?.value !== 'true') throw new Error('The open business menu swallowed the Mark reached out click');
+            } }) });
+        }
+      }
       await capture(shots, output);
       if (workspacePolish) await capture(peopleActivityShots(preview), output);
       return;

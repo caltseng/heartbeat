@@ -280,9 +280,40 @@ const item=text('li',' '+kind+(saved.label?' ('+saved.label+')':'')+': '+saved.v
 item.prepend(contactIcon(method.label));list.append(item);}}
 parent.append(list.children.length?list:text('p','No saved phone or email.'));}
 let refreshConnectionActions=null;
-function renderPersonActions(link,element,report){
+function personMenu(name,actions){
+const menu=text('details','','app-person-menu'),trigger=text('summary','','ui-icon-button');
+trigger.innerHTML=icons.more;trigger.title='More actions';trigger.setAttribute('aria-label','More actions for '+name);
+const options=text('div','','app-person-menu-options');options.append(...actions);
+menu.append(trigger,options);
+menu.addEventListener('keydown',event=>{
+if(event.key==='Escape'&&menu.open){event.stopPropagation();event.preventDefault();menu.open=false;trigger.focus();}});
+options.addEventListener('click',event=>{
+if(event.target.closest('button')){menu.open=false;if(menu.isConnected)trigger.focus({preventScroll:true});}});
+return menu;}
+function panelBusinessButton({tag,basis,name,id},report){
+let active;
+const action=button('',()=>{
+const choice=preferences.directoryChoice(tag,basis);
+const next=!active;
+if(choice.active===next||!choice.change(next,name)){
+report('Could not save the business choice. Try again.');refresh();return;}
+refresh();report(next?'Marked as business.':'Marked not a business.');
+});
+action.className='ui-button ui-ghost';action.dataset.workspaceEdit='';
+action.removeAttribute('aria-label');
+if(id)action.id=id;
+function refresh(){
+const choice=preferences.directoryChoice(tag,basis);
+active=choice.active;action.textContent=active?'Not a business':'Mark as business';
+action.disabled=!choice.readable||choice.locked;}
+refresh();return {action,refresh};}
+function renderPersonActions(link,element,report,business){
 refreshConnectionActions=null;
-if(!link)return false;
+const mark=business?.tag&&preferences?panelBusinessButton(business,report):null;
+if(!link){
+if(!mark)return false;
+const tools=text('div','','app-person-tools');tools.append(personMenu(business.name,[mark.action]));
+element.append(tools);refreshConnectionActions=mark.refresh;return true;}
 const {member}=link;
 const allowed=()=>exclusionsReadable&&visibleReachOutMembers(link.candidate,exclusions).includes(member);
 const actions=text('div','','app-person-actions');
@@ -318,12 +349,9 @@ const toggle=id&&exclusionStore?button('',()=>{
 if(!canAct(false))return;
 exclude(id,!excluded(),link.candidate.id,report);
 }):null;
-const more=toggle?document.createElement('details'):null;
-if(more){
-const trigger=text('summary','','ui-icon-button');trigger.innerHTML=icons.more;
-trigger.title='More actions';trigger.setAttribute('aria-label','More actions for '+member.name);
-toggle.className='ui-button ui-ghost';more.append(trigger,toggle);tools.append(more);
-}
+if(toggle)toggle.className='ui-button ui-ghost';
+const more=toggle||mark?personMenu(business?.name??member.name,[toggle,mark?.action].filter(Boolean)):null;
+if(more)tools.append(more);
 refreshConnectionActions=()=>{
 const available=allowed()&&decisionExclusionsReadable,active=excluded();
 methods.replaceChildren();
@@ -332,17 +360,34 @@ if(safe.length)methodGroup(methods,member.name,safe,{showLabel:false,workspaceIc
 done.hidden=snooze.hidden=!available||!readable||!!active;
 if(toggle){
 toggle.hidden=!available;toggle.textContent=active?'Restore':'Exclude';
-toggle.setAttribute('aria-label',active?'Restore '+member.name+' to reach-out suggestions':'Exclude '+member.name+' from reach-out suggestions');
-if(more)more.hidden=!available;}
+toggle.setAttribute('aria-label',active?'Restore '+member.name+' to reach-out suggestions':'Exclude '+member.name+' from reach-out suggestions');}
+mark?.refresh();if(more)more.hidden=!mark&&!available;
 };
 refreshConnectionActions();if(!panel&&readError)report(readError);element.append(actions);return true;
 }
-window.heartbeatRenderConnectionActions=(member,element,report)=>{
+window.heartbeatRenderConnectionActions=(member,element,report,business)=>{
 const link=byConnection.get(member?.connectionId);
-renderPersonActions(link?.member===member?link:null,element,report);
+renderPersonActions(link?.member===member?link:null,element,report,business);
 };
-window.heartbeatRenderWorkspaceActions=(item,element,report)=>
-renderPersonActions(byPerson.get(data.storeBacked?item.id:item.key),element,report);
+window.heartbeatRenderWorkspaceActions=(item,element,report)=>{
+const link=byPerson.get(data.storeBacked?item.id:item.key),tag=item.business;
+return renderPersonActions(link,element,report,{tag,name:item.name,
+basis:link?.member.filters.find(filter=>filter.tag===tag)?.business});};
+function closePersonMenu(event){
+const open=document.querySelector('.app-person-menu[open]');
+if(open&&!open.contains(event.target))open.open=false;}
+let pointerDown=false,pointerReset;
+document.addEventListener('pointerdown',()=>{
+clearTimeout(pointerReset);pointerDown=true;
+},true);
+document.addEventListener('pointerup',()=>{
+pointerReset=setTimeout(()=>{pointerDown=false;},0);
+},true);
+document.addEventListener('pointercancel',()=>{pointerDown=false;},true);
+document.addEventListener('keydown',()=>{pointerDown=false;},true);
+document.addEventListener('click',event=>{pointerDown=false;closePersonMenu(event);});
+// Collapsing the in-flow menu on pointer focus can move the target before click.
+document.addEventListener('focusin',event=>{if(!pointerDown)closePersonMenu(event);});
 function detailsFor(row){
 const details=text('details','','reach-out-details'),summary=text('summary','Details');
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
