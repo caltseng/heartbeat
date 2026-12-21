@@ -5,10 +5,11 @@ import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, observed
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
-import { gmailPeople, messagesOwner, messagesPersonName, messagesRosterKey } from './connection-identity.ts';
+import { gmailPeople, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
+import { sheetModelAliases, sheetModelContacts } from './preview-sheet.ts';
 import { MERGED_INTO_COLUMN, resolveSheetAliases } from './sheet-tables.ts';
 
 // Critical-field coverage gate. Every source reports, from its raw input and again from the chart data, how many people
@@ -129,17 +130,33 @@ const PLACEHOLDER = /^Text conversation \d+$/;
 
 interface RawRosterName { slot: string; name: unknown }
 interface RawDetailName extends RawRosterName { signature: string; name: string | null | undefined; isSelf: unknown; phones: string[] }
+type DetailSlot = Omit<RawDetailName, 'signature'>;
 interface RawThread { scope: string; id: string; dated: boolean; latest: string | null; participants: boolean; groupName: string | null; names: Set<string>;
-  groupRoster?: RawRosterName[]; details?: RawDetailName[]; groupSlots?: string[];
+  groupRoster?: RawRosterName[]; details?: RawDetailName[]; groupSlots?: string[]; recoveredSlots?: string[];
   directNames: Set<string>; directRefused: boolean; signatures: Set<string>; roster: boolean }
 
-function groupNameSlots(roster: readonly RawRosterName[], details: readonly Pick<RawDetailName, 'slot' | 'name' | 'isSelf' | 'phones'>[],
-  owner: ReturnType<typeof messagesOwner>) {
-  const isOwner = (row: Pick<RawDetailName, 'name' | 'isSelf' | 'phones'>) => owner.slot({ ...row, displayName: row.name });
+const ownerDetail = (owner: ReturnType<typeof messagesOwner>, row: DetailSlot) => owner.slot({ ...row, displayName: row.name });
+
+function recoveredGroupSlots(details: readonly DetailSlot[], owner: ReturnType<typeof messagesOwner>) {
+  const slots = details.flatMap(row => {
+    if (ownerDetail(owner, row)) return [];
+    const contact = owner.resolvePhone(row.phones);
+    return contact?.sheet ? [{ row, contact }] : [];
+  });
+  const counts = new Map<string, number>();
+  for (const { contact } of slots) counts.set(contact.sourceKey, (counts.get(contact.sourceKey) ?? 0) + 1);
+  return new Set(slots.filter(({ row, contact }) => !messagesGroupPeer(row.isSelf, true) && counts.get(contact.sourceKey) === 1)
+    .map(({ row }) => row.slot));
+}
+
+function groupNameSlots(roster: readonly RawRosterName[], details: readonly DetailSlot[],
+  owner: ReturnType<typeof messagesOwner>, recovered: ReadonlySet<string>, incremental: boolean) {
+  const isOwner = (row: DetailSlot) => ownerDetail(owner, row);
   const ownerNames = new Set([owner.name, ...details.filter(isOwner).map(row => comparableName(row.name))]);
   return [
     ...roster.filter(row => messagesPersonName(row.name) && !ownerNames.has(comparableName(row.name))),
-    ...details.filter(row => messagesPersonName(row.name) && row.isSelf !== null && !isOwner(row))
+    ...details.filter(row => messagesPersonName(row.name) &&
+      (messagesGroupPeer(row.isSelf, incremental) || recovered.has(row.slot)) && !isOwner(row))
   ].map(row => row.slot);
 }
 
@@ -176,7 +193,8 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
         byIndex.set(row?.participantIndex, entry);
       }
       const rows = [...byIndex.values()];
-      const others = rows.filter(row => row.isSelf !== null && !owner.slot({ ...row, displayName: row.name }));
+      const others = rows.filter(row => (conversation.kind === 'group' ? messagesGroupPeer(row.isSelf, true) : row.isSelf !== null) &&
+        !owner.slot({ ...row, displayName: row.name }));
       // The merge's own participant signature: normalized numbers, role and role evidence.
       const details: RawDetailName[] = [...byIndex].map(([index, row]) => ({
         slot: `participant:${index}`, name: row.name, isSelf: row.isSelf, phones: row.phones,
@@ -224,8 +242,10 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
     thread.participants ||= thread.roster && thread.signatures.size <= 1;
     const details = thread.signatures.size <= 1 ? thread.details ?? [] : [];
     if (thread.groupRoster) {
-      thread.groupSlots = groupNameSlots(thread.groupRoster, details, owner);
-      thread.participants ||= thread.groupSlots.length > 0;
+      const recovered = recoveredGroupSlots(details, owner);
+      thread.recoveredSlots = [...recovered];
+      thread.groupSlots = groupNameSlots(thread.groupRoster, details, owner, recovered, true);
+      thread.participants ||= thread.groupSlots.length > 0 || recovered.size > 0;
     }
     const [name] = thread.directNames;
     if (!thread.directRefused && thread.signatures.size <= 1 && thread.directNames.size === 1 && name) thread.names.add(name);
@@ -233,10 +253,22 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
   return threads;
 }
 
+function coverageMessagesOwner(input: FieldCoverageInput) {
+  const contacts = sheetModelContacts(input.snapshot);
+  const mergedOwner = sheetAliasOwner(contacts, sheetModelAliases(input.snapshot, contacts)?.values(), input.selfLinks?.ownerName);
+  return messagesOwner(contacts, input.selfLinks, input.observations.threads, undefined, mergedOwner);
+}
+
 function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const observations = input.observations, rows = tallies();
-  const owner = messagesOwner(input.snapshot.contacts, input.selfLinks, observations.threads);
+  const owner = coverageMessagesOwner(input);
   const chatOf = (thread: string) => chats.get(model.textThreadChats?.get(thread) ?? '');
+  const rosterNode = (chat: GraphChat, scope: string | undefined, thread: string, slot: string) => {
+    const ref = model.messagesRoster?.get(messagesRosterKey(scope, thread, slot));
+    return ref?.chatId === chat.id && chat.members.includes(ref.nodeId) ? nodes.get(ref.nodeId) : undefined;
+  };
+  const preservesParticipants = (chat: GraphChat, scope: string | undefined, thread: string, recovered: Iterable<string>) =>
+    hasParticipants(chat) && [...recovered].every(slot => rosterNode(chat, scope, thread, slot));
   // Names are compared per conversation, so names another conversation shows never cover a drop here. An unlinked direct
   // conversation shows its accepted name as the chat title.
   const noteNames = (raw: ReadonlySet<string>, chat: GraphChat | undefined) => {
@@ -253,12 +285,10 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
   const noteRoster = (chat: GraphChat | undefined, scope: string | undefined, thread: string, slots: readonly string[]) => {
     const used = new Set<string>();
     for (const slot of slots) {
-      const ref = model.messagesRoster?.get(messagesRosterKey(scope, thread, slot));
-      const node = ref && nodes.get(ref.nodeId);
+      const node = chat && rosterNode(chat, scope, thread, slot);
       // Corroborating slots from the two lists may share a person; two slots on one list cannot.
-      const member = `${slot.split(':', 1)[0]}:${ref?.nodeId}`;
-      const shown = chat && ref?.chatId === chat.id && chat.members.includes(ref.nodeId) &&
-        node?.naming === 'named' && !PLACEHOLDER.test(node.label) && !used.has(member);
+      const member = `${slot.split(':', 1)[0]}:${node?.id}`;
+      const shown = node?.naming === 'named' && !PLACEHOLDER.test(node.label) && !used.has(member);
       if (shown) used.add(member);
       note(rows.personName, true, chat ? !!shown : null);
     }
@@ -271,7 +301,7 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     if (thread) covered.add(thread);
     const chat = thread === undefined ? undefined : chatOf(thread);
     note(rows.chatDate, raw.dated, chat ? chat.latest !== null : null);
-    note(rows.chatParticipants, raw.participants, chat ? hasParticipants(chat) : null);
+    note(rows.chatParticipants, raw.participants, chat ? preservesParticipants(chat, raw.scope, raw.id, raw.recoveredSlots ?? []) : null);
     if (raw.groupName !== null) note(rows.groupName, true, chat ? chat.label === raw.groupName : null);
     if (raw.groupSlots) noteRoster(chat, raw.scope, raw.id, raw.groupSlots);
     else noteNames(raw.names, chat);
@@ -285,13 +315,15 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     const chat = chatOf(thread), group = groups.get(thread), evidence = byThread.get(thread);
     const details = evidence?.kind === 'group' ? (evidence.participants ?? []).map((row, index) =>
       ({ slot: row.key ?? `participant:${index}`, name: row.displayName, isSelf: row.isSelf, phones: row.phones })) : [];
+    const recovered = evidence?.incremental ? recoveredGroupSlots(details, owner) : new Set<string>();
     const slots = group ? groupNameSlots((group.memberNames ?? []).map((name, index) => ({ slot: `member-name:${index}`, name })),
-      details, owner) : [];
-    const participants = slots.length > 0 ||
-      !!evidence?.participants?.some(row => row.isSelf !== null && !owner.slot(row) && row.phones.length);
+      details, owner, recovered, !!evidence?.incremental) : [];
+    const participants = slots.length > 0 || recovered.size > 0 ||
+      !!evidence?.participants?.some(row => (group ? messagesGroupPeer(row.isSelf, evidence.incremental) : row.isSelf !== null) &&
+        !owner.slot(row) && row.phones.length);
     note(rows.chatDate, observations.messages.some(message => message.threadUiId === thread && message.inferredLocalDate !== null),
       chat ? chat.latest !== null : null);
-    note(rows.chatParticipants, participants, chat ? hasParticipants(chat) : null);
+    note(rows.chatParticipants, participants, chat ? preservesParticipants(chat, evidence?.scope, evidence?.sourceThreadUiId ?? thread, recovered) : null);
     if (group?.groupName?.trim()) note(rows.groupName, true, chat ? chat.label === group.groupName.trim() : null);
     if (group) noteRoster(chat, evidence?.scope, evidence?.sourceThreadUiId ?? thread, slots);
   }
@@ -379,7 +411,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     const merged = new Map((observations.threads ?? []).map(thread =>
       [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
     const covered = new Set<string>(), legacy = new Map<string, string>();
-    const owner = messagesOwner(input.snapshot.contacts, input.selfLinks, observations.threads);
+    const owner = coverageMessagesOwner(input);
     for (const raw of rawIncrementalThreads(observations, owner).values()) {
       const thread = merged.get(`${raw.scope}|${raw.id}`);
       if (thread === undefined) continue;

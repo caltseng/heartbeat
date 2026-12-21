@@ -11,6 +11,7 @@ import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
+import { formatDay } from './source-freshness.ts';
 import { trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
@@ -24,7 +25,8 @@ interface LinkRow {
   inferredTarget?: number;
   // Connections joined this person to `inferredTarget` automatically because the names obviously match.
   // `name` is the chat name that was joined.
-  autoJoin?: { reason: NameMatchReason; name: string; text: string };
+  autoJoin?: { reason: NameMatchReason; name: string; text: string; chat?: string };
+  rejectionOnly?: true;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
@@ -290,6 +292,20 @@ graph: ConnectionModel, localPhotos = false) {
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members, identity.accounts) });
   }
+  for (const { account, chatId, contactKey, label, reason } of graph.messagesTitleNameJoins ?? []) {
+    const index = contactIndex.get(contactKey), chat = byChat.get(chatId);
+    if (index === undefined || !chat) continue;
+    const node = byContact.get(contactKey)?.find(node => chat.members.includes(node.id));
+    if (!node || node.hidden || node.business) continue;
+    const identity = reviewPersonKey([account]);
+    const day = dayOf(chat.latest) ?? '';
+    const chatLabel = day ? `${chat.label} · ${formatDay(day)}` : chat.label;
+    rows.push({ id: node.id, key: identity.person, identity, rejectionOnly: true, inferredTarget: index,
+      autoJoin: { name: label, reason, text: `Google Messages group: ${chatLabel}`, chat: chatLabel },
+      label, businessTag: nodeBusinessTag(node), initials: initials(label), day, samples: chat.latest ? 1 : 0,
+      activity: 'Shared activity', sources: node.platformLabels, members: [], facts: { chats: [], profiles: [], photo: null },
+      warnings: [], choices: [], exactTargets: [], observed: [], directDay: null, bulkTarget: null, previous: [] });
+  }
   const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
   // Choices a build already merged from the edit store never reappear as drafts: their page gets a fresh scope.
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
@@ -309,13 +325,17 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, co
   const names = new Map(contacts.map(contact => [contact.sourceKey, contact.displayName ?? '']));
   const items = (data?.rows ?? []).filter(row => row.autoJoin && row.inferredTarget !== undefined).map(row => {
     const contact = data.contacts[row.inferredTarget];
-    return { person: row.key, contact: contact.key, label: row.autoJoin.name, contactName: contact.name ?? '', reason: row.autoJoin.reason, text: row.autoJoin.text };
+    const { name: label, reason, text, chat } = row.autoJoin;
+    return { person: row.key, contact: contact.key, label, contactName: contact.name ?? '', reason, text, ...(chat ? { chat } : {}) };
   });
   const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason }) => {
     const [first, second] = [names.get(a) ?? '', names.get(b) ?? ''];
     return { names: [first, second] as [string, string], reason, text: nameMatchReasonText(reason, first, second) };
   });
-  return { draftScope: data?.draftScope ?? null, byReason: graph.nameMatches?.byReason ?? {}, items, duplicates };
+  const byReason = { ...graph.nameMatches?.byReason };
+  for (const row of data?.rows ?? []) if (row.rejectionOnly && row.autoJoin)
+    byReason[row.autoJoin.reason] = (byReason[row.autoJoin.reason] ?? 0) + 1;
+  return { draftScope: data?.draftScope ?? null, byReason, items, duplicates };
 }
 type AutoJoinSummary = ReturnType<typeof autoJoinSummary>;
 
@@ -444,7 +464,8 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
     const target = data.contacts[index];
-    if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
+    if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index) ||
+      (row.rejectionOnly && kind !== 'rejected'))
       throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') {
       if (!rejections.some(saved => saved.person === row.identity.person && (aliases[saved.contact] ?? saved.contact) === contact))
