@@ -334,7 +334,7 @@ await settle();
 const undated=!dates().length&&doc.querySelector('#connection-undated .connection-chat-title')?.textContent==='Fixture group';
 return {ordered,undated,roomDate};
 })()` }, sessionId);
-    assert.equal(exceptionDetails, undefined, result.description);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
     assert.deepEqual(result.value, { ordered: true, undated: true, roomDate: true });
   });
 });
