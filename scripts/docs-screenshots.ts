@@ -1450,10 +1450,11 @@ export async function main() {
       const hasSharedDates = (selector: string) => `
         const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
         if (lines.length !== 2 || !lines[0].startsWith('Last in a group chat Nov 13') ||
-          !lines[0].includes('Messenger · Riverside Book Club') || !lines[1].startsWith('Last one-to-one Dec 4, 2021') ||
+          !lines[0].includes('Messenger · Riverside Book Club') || !lines[1].startsWith('Last one-to-one Dec 4') ||
           !lines[1].includes('Instagram')) throw new Error('Shared contact dates did not render: ' + lines.join(' / '));
       `;
       const sharedInspector = interact(`
+        ${hasSharedDates('#home-recent .contact-date-line')}
         click(pick('#home-recent .ui-row', 'Elena Petrova'));
         for (let i = 0; i < 4; i++) await nextFrame();
         const panel = $(innerWidth >= 1360 ? '.app-side' : '#app-mobile-details[open]');

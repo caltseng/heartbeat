@@ -20,7 +20,7 @@ interface ReachOutObservation {
   nameMatched?: true;
   coverage?: 'partial' | 'unknown';
 }
-type ReachOutGroup = GroupContactDate & { size: number; at: string; snapshot: string | null };
+export type ReachOutGroup = GroupContactDate & { size: number; at: string; snapshot: string | null };
 interface ReachOutMember {
   id: string;
   exclusionId?: string;
