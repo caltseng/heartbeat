@@ -235,7 +235,7 @@ export class Browser {
       const loaded = await Promise.race([load, pause]).finally(() => clearTimeout(timer));
       if (loaded) return;
       const alive = this.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, sessionId)
-        .then(() => false, (error: Error) => {
+        .then((): boolean => false, (error: Error): boolean => {
           // An error reply is still an answer, for example while the committed document replaces the old one.
           if (error.cause && error.cause !== this.disconnected) return false;
           throw new Error(`${step}: the page stopped responding: ${error.message}`, { cause: error });
