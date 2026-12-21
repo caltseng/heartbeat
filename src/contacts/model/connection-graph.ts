@@ -2019,7 +2019,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
   const preservesPortrait = (root: string) => gmailAdditions.has(root) && !otherAdditions.has(root);
   const retainedContact = (root: string, person: Person) => 'addresses' in person &&
-    exactContacts?.ownerByRoot.get(exactRoot(root)) === person && exactContacts.anchoredContacts.has(person);
+    exactContacts?.ownerByRoot.get(exactRoot(root)) === person;
   const blocksGoogle = (root: string, person: Person) =>
     inferredRoots.has(root) && !preservesPortrait(root) && !retainedContact(root, person);
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]

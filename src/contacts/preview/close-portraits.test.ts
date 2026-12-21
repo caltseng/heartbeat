@@ -23,7 +23,7 @@ test('closest rings consume the cap before later rings, counting batches and ima
 
 test('saved GroupMe rosters exclude the group portrait and URLs shared by distinct users', () => {
   const url = (suffix: string) => `https://i.groupme.com/${suffix}`;
-  const roster = groupMeRoster({ response: { image_url: url('group'), members: [
+  const roster = groupMeRoster({ response: { image_url: 'http://i.groupme.com/group', members: [
     { user_id: '11', image_url: url('group') },
     { user_id: '12', image_url: url('shared') },
     { user_id: '13', image_url: url('shared') },

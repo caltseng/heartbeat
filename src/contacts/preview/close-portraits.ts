@@ -45,7 +45,8 @@ export function groupMeRoster(value: { response?: { image_url?: unknown; members
   const result = new Map<string, Set<string>>();
   const members = value?.response?.members;
   requireValue(Array.isArray(members), 'Provide a saved GroupMe group response with response.members.');
-  const groupImage = cdnURL(value.response?.image_url, 'groupme');
+  const image = value.response?.image_url;
+  const groupImage = cdnURL(typeof image === 'string' ? image.replace(/^http:\/\//i, 'https://') : image, 'groupme');
   const owners = new Map<string, Set<string>>();
   for (const row of members) {
     const id = row?.user_id, url = cdnURL(row?.image_url, 'groupme');
