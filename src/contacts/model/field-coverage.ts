@@ -1,5 +1,6 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
+import { hasNameMojibake } from '../core/meta-name.ts';
 import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
@@ -39,6 +40,7 @@ interface FieldCoverageReport {
   sources: SourceFieldCoverage[];
   duplicates: ReturnType<typeof duplicateCoverage>;
   latestActivity: LatestActivityConsistency;
+  nameMojibake: { source: string; participantNames: number; groupNames: number }[];
 }
 // Chats and people checked against their newest raw evidence; stale ones show an older latest activity than that evidence.
 interface LatestActivityConsistency { status: 'passed' | 'failed'; chats: number; people: number;
@@ -422,14 +424,31 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
     })) as Record<CoverageField, FieldCount> }));
   const duplicates = duplicateCoverage(input, model);
   const latestActivity = latestActivityConsistency(input, model, nodes, chats);
-  const failed = duplicates.unexplainedPairs || duplicates.unexplainedNoMessages || latestActivity.status === 'failed' ||
+  const nameMojibake: FieldCoverageReport['nameMojibake'] = [];
+  for (const [index, source] of input.graphMuse.entries()) {
+    if (source.source === 'groupme') continue;
+    const id = index < input.museCount ? `muse-${source.source}` as const : source.source;
+    let participantNames = 0, groupNames = 0;
+    for (const record of source.records) {
+      participantNames += record.participants.filter(member => hasNameMojibake(member.name)).length;
+      if (hasNameMojibake(record.groupName)) groupNames++;
+    }
+    if (participantNames || groupNames) nameMojibake.push({ source: SOURCE_LABELS[id], participantNames, groupNames });
+  }
+  const participantNames = model.nodes.filter(node => node.naming === 'named' && !node.groupChat && hasNameMojibake(node.label)).length;
+  const groupNames = model.chats.filter(chat => chat.kind === 'group' && hasNameMojibake(chat.label)).length;
+  if (participantNames || groupNames) nameMojibake.push({ source: 'Chart', participantNames, groupNames });
+  const failed = nameMojibake.length || duplicates.unexplainedPairs || duplicates.unexplainedNoMessages || latestActivity.status === 'failed' ||
     sources.some(row => FIELDS.some(field => row.fields[field].status === 'failed'));
   return { schemaVersion: 1, status: failed ? 'failed' : 'passed',
-    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates, latestActivity };
+    tolerance: TOLERANCE, criticalFields: [...CRITICAL], exclusions: [...exclusions], sources, duplicates, latestActivity, nameMojibake };
 }
 
 // Fails with every dropped critical field named by source and field; counts only, never a name or address.
 function requireFieldCoverage(report: FieldCoverageReport): void {
+  requireValue(!report.nameMojibake.length, `Mojibake remains in critical names (${report.nameMojibake.map(row =>
+    `${row.source}: ${row.participantNames} person/participant name(s), ${row.groupNames} group name(s)`).join('; ')}). Fix the importer.`,
+  'critical_name_mojibake');
   const failures = report.sources.flatMap(row => CRITICAL.filter(field => row.fields[field].status === 'failed').map(field => {
     const count = row.fields[field];
     return `${row.label} ${FIELD_LABELS[field]}: ${count.raw.present} in source, ${count.lost} dropped before the chart`;
