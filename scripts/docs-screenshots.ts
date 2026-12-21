@@ -878,10 +878,11 @@ function quickTagStateShots(folder: string): Shot[] {
     graph.namedGroupChats = new Set(graph.chats.map(chat => chat.id));
     const page = path.join(folder, `quick-tag-${file}.html`);
     fs.writeFileSync(page, renderTriagePage({
-      snapshot, observations: null, graph, friendshipTagCatalogue: catalogue, photoFor: () => photo,
+      snapshot, observations: null, graph, friendshipTagCatalogue: catalogue,
+      friendshipTagRules: { christianDefaultTags: ['Family'] }, photoFor: () => photo,
       triageActivityByContact: new Map([[person.id, { source: 'Instagram', group: false, days: 1, day: '2026-12-18', asOf: '2026-12-18' }]])
     }));
-    const summary = `${chosen ? 'Tags: ' + chosenTags.join(', ') : 'No tags chosen'}${suggested ? ' · 3 suggested' : ''}`;
+    const summary = `${chosen ? 'Tags: ' + chosenTags.join(', ') : 'No tags chosen'}${suggested ? ' · 4 suggested' : ''}`;
     return [[1440, 900], [390, 844]].map(([width, height]) => ({
       page, width, height, offline: true, init: `if (location.protocol === 'file:') localStorage.clear();`,
       clips: [{ file: `quick-tag-${file}-${width}x${height}.png` }],
@@ -900,6 +901,9 @@ function quickTagStateShots(folder: string): Shot[] {
         const line = $('quick-tag-line').textContent;
         if (card.hidden || line !== ${json(summary)} || $('quick-chats')?.querySelector('summary')?.textContent !== 'In 38 group chats') {
           throw new Error('Wrong Quick tag fixture for ${file}: ' + line);
+        }
+        if ($('quick-faith').classList.contains('suggested') !== ${suggested}) {
+          throw new Error('Wrong Christian suggestion state for ${file}.');
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });

@@ -1,7 +1,7 @@
 interface TagSuggestionGroup { name: string | null; members: string[] }
 interface TagSuggestionPerson { id: string; tags: string[]; household?: string; domains?: string[]; areaCodes?: string[] }
 interface TagKeywords { groupKeywords: string[]; domains: string[]; areaCodes: string[] }
-interface TagSuggestion { tag: string; confidence: number; reason: string; relatedCount: number }
+interface TagSuggestion { tag: string; confidence: number; reason: string; relatedCount: number; householdSources?: string[] }
 interface TagSuggestionInput {
   people: TagSuggestionPerson[];
   groups: TagSuggestionGroup[];
@@ -99,10 +99,9 @@ function rankTagSuggestions({ people, groups, choices, rules, businesses, tagKey
       if (tagged.size) signals.push({ score: Math.min(85, tagged.size * 25 + Math.min(chats - 1, 2) * 5),
         reason: `Shares ${chats === 1 ? 'a group chat' : `${chats} group chats`} with ${tagged.size === 1 ?
           `someone tagged ${tag}` : `${tagged.size} people tagged ${tag}`}` });
-      const household = p.household ? households.get(p.household)?.get(key) : undefined;
-      let hasHousemate = false;
-      for (const id of household ?? []) if (id !== p.id) { tagged.add(id); hasHousemate = true; }
-      if (hasHousemate) signals.push({ score: 80, reason: `Household with someone tagged ${tag}` });
+      const householdSources = (p.household ? households.get(p.household)?.get(key) ?? [] : []).filter(id => id !== p.id);
+      for (const id of householdSources) tagged.add(id);
+      if (householdSources.length) signals.push({ score: 80, reason: `Household with someone tagged ${tag}` });
       const rule = rules.get(key), domain = p.domains?.find(d => rule?.domains.includes(d));
       if (domain) signals.push({ score: 80, reason: `Email domain ${domain}` });
       const code = p.areaCodes?.find(c => rule?.areaCodes.includes(c));
@@ -110,7 +109,8 @@ function rankTagSuggestions({ people, groups, choices, rules, businesses, tagKey
       if (!signals.length) continue;
       signals.sort((a, b) => b.score - a.score);
       suggestions.push({ tag, relatedCount: tagged.size, confidence: Math.min(100, signals.reduce((sum, s) => sum + s.score, 0)),
-        reason: signals.slice(0, 2).map(s => s.reason).join(' · ') });
+        reason: signals.slice(0, 2).map(s => s.reason).join(' · '),
+        ...(householdSources.length ? { householdSources } : {}) });
     }
     if (suggestions.length) ranked.set(p.id, suggestions.sort((a, b) => b.confidence - a.confidence));
   }

@@ -172,6 +172,50 @@ test('declining a guarded tag addition leaves both drafts retryable', async () =
   deny = false;
   const [retried] = await sheet.helper.sync(body([draft]));
   assert.equal(retried.state, 'saved', retried.message);
+  assert.equal(retried.christianDefaultWritten, true);
+});
+
+test('a guarded save never claims an existing Sheet Christian mark as its own', async () => {
+  const sheet = fakeSheet();
+  sheet.values[1][STATUS] = true;
+  const draft = { ...ada, christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: ada.before } };
+  const [saved] = await sheet.helper.sync(body([draft]));
+  const [verified] = await sheet.helper.sync(body([{ ...draft, verifyOnly: true }]));
+  for (const result of [saved, verified])
+    assert.deepEqual([result.state, result.christianDefaultWritten], ['saved', undefined]);
+  assert.deepEqual(sheet.writes, [[{ range: "'Friends'' tab'!I2", values: [['["Work"]']] }]]);
+
+  const interrupted = fakeSheet({ afterWrite: () => { throw new CollectionError('gwscli_failed', 'synthetic lost response'); } });
+  const [unconfirmed] = await interrupted.helper.sync(body([draft]));
+  assert.deepEqual([unconfirmed.state, unconfirmed.christianDefaultWritten], ['saved', undefined]);
+  assert.equal(interrupted.values[1][STATUS], true, 'readback alone cannot establish who wrote the mark');
+});
+
+test('undo of a saved suggestion clears the native status and restores only that contact’s tags', async () => {
+  const inverse = { contactId: 'contact-a', before: ['Work'], after: [] as string[],
+    christianStatus: { before: true, after: false, restoreBlank: true, expectedTags: ['Work'] } };
+  const sheet = fakeSheet();
+  assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'saved');
+  const [saved] = await sheet.helper.sync(body([inverse]));
+  assert.equal(saved.state, 'saved', saved.message);
+  assert.deepEqual(sheet.writes.at(-1), [{ range: "'Friends'' tab'!I2", values: [['[]']] },
+    { range: "'Friends'' tab'!J2", values: [[null]] }]);
+  assert.equal(sheet.values[1][STATUS], undefined);
+  assert.deepEqual(sheet.values[2], rows()[2]);
+  assert.equal((await sheet.helper.sync(body([{ ...inverse, verifyOnly: true }])))[0].state, 'saved');
+  assert.equal(sheet.writes.length, 2, 'verifying a restored blank never writes');
+
+  for (const [status, formula, tags] of [[false, undefined, '["Work"]'], ['christian', undefined, '["Work"]'],
+    [true, { row: 1, column: STATUS, value: '=TRUE()' }, '["Work"]'], [true, undefined, '["Other"]']] as const) {
+    const changed = fakeSheet({ formula });
+    changed.values[1][TAGS] = tags;
+    changed.values[1][STATUS] = status;
+    const [conflict] = await changed.helper.sync(body([inverse]));
+    assert.equal(conflict.state, 'conflict');
+    if (formula) assert.deepEqual(conflict.current,
+      { tags: ['Work'], christianStatus: true, christianStatusNative: false });
+    assert.equal(changed.writes.length, 0, 'intervening changes leave both fields alone');
+  }
 });
 
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
@@ -247,9 +291,14 @@ test('changed drafts or Sheet columns invalidate approval; a full range never of
 test('a Sheet value that changed since the draft is reported as a conflict and never written', async () => {
   const sheet = fakeSheet();
   sheet.values[1][TAGS] = '["Gym"]';
-  const [result] = await sheet.helper.sync(body([{ contactId: 'contact-a', before: [], after: ['Work'] }], { schemaVersion: 1 }));
+  const changes = body([{ contactId: 'contact-a', before: [], after: ['Work'] }], { schemaVersion: 1 });
+  const [result] = await sheet.helper.sync(changes);
   assert.equal(result.state, 'conflict');
-  assert.deepEqual(result.current, { tags: ['Gym'], christianStatus: false, christianStatusNative: false });
+  assert.deepEqual(result.current, { tags: ['Gym'], christianStatus: false, christianStatusNative: false, christianStatusBlank: true });
+  sheet.values[1][STATUS] = false;
+  assert.deepEqual((await sheet.helper.sync(changes))[0].current, { tags: ['Gym'], christianStatus: false, christianStatusNative: true });
+  sheet.values[0][STATUS] = 'Other';
+  assert.deepEqual((await sheet.helper.sync(changes))[0].current, { tags: ['Gym'] });
   assert.deepEqual(sheet.writes, []);
 });
 
@@ -301,9 +350,15 @@ test('verification-only waits behind an earlier write and respects the latest re
   const [conflict] = await sheet.helper.sync(body([reading]));
   assert.deepEqual([conflict.state, conflict.current], ['conflict',
     { tags: ['Other'], christianStatus: true, christianStatusNative: true }]);
+  sheet.values[0][TAGS] = 'Other tags';
+  const [missingTags] = await sheet.helper.sync(body([reading]));
+  assert.deepEqual([missingTags.state, missingTags.current], ['conflict',
+    { christianStatus: true, christianStatusNative: true }]);
+  sheet.values[0][TAGS] = HEADERS[TAGS];
   sheet.values[1][STATUS] = '';
   const [partlyKnown] = await sheet.helper.sync(body([reading]));
-  assert.deepEqual([partlyKnown.state, partlyKnown.current], ['conflict', { tags: ['Other'] }]);
+  assert.deepEqual([partlyKnown.state, partlyKnown.current],
+    ['conflict', { tags: ['Other'], christianStatus: false, christianStatusNative: false, christianStatusBlank: true }]);
   sheet.values[1][TAGS] = '["Work"]';
   sheet.values[1][STATUS] = 'christian';
   const [inconclusive] = await sheet.helper.sync(body([reading]));
@@ -311,7 +366,7 @@ test('verification-only waits behind an earlier write and respects the latest re
   sheet.values[1][STATUS] = '';
   const [blank] = await sheet.helper.sync(body([{ ...reading, before: [], after: [] }]));
   assert.deepEqual([blank.state, blank.current, sheet.writes.length],
-    ['conflict', { christianStatus: false, christianStatusNative: false }, 1]);
+    ['conflict', { christianStatus: false, christianStatusNative: false, christianStatusBlank: true }, 1]);
   sheet.values[0][STATUS] = 'Other';
   const [missing] = await sheet.helper.sync(body([{ ...reading, before: [], after: [] }]));
   assert.deepEqual([missing.state, missing.current, sheet.writes.length], ['conflict', {}, 1]);

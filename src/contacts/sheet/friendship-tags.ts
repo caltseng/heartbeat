@@ -31,7 +31,9 @@ interface TagPlan {
   changesInputDigest: string; draftedSheetInputDigest: string;
   sheetInputDigest: string; sheetRetrievedAt: string | null; headerRow: { range: string; compare: 'entire-row-ignoring-trailing-blanks'; expected: string[] };
   updates: TagUpdate[];
-  christianStatus?: ColumnPlan<typeof CHRISTIAN_STATUS_COLUMN> & { updates: CellUpdate<boolean, StatusCell, boolean>[] };
+  christianStatus?: ColumnPlan<typeof CHRISTIAN_STATUS_COLUMN> & {
+    updates: (CellUpdate<boolean, StatusCell, boolean | ''> & { restoreBlank?: true })[];
+  };
 }
 
 function isStatusCell(value: unknown): value is StatusCell {
@@ -98,7 +100,7 @@ function requireSameTarget(value: Record<string, unknown>, table: TagTable, labe
 }
 
 function statusChange(value: unknown, version: number) {
-  object(value, ['before', 'after', ...(version === 3 ? ['onlyIfBlank', 'expectedTags'] : [])], 'Christian status change');
+  object(value, ['before', 'after', ...(version === 3 ? ['onlyIfBlank', 'restoreBlank', 'expectedTags'] : [])], 'Christian status change');
   const parse = (status: unknown) => {
     requireValue(version === 2 ? isLegacyChristianStatus(status) : typeof status === 'boolean',
       'Christian status change needs valid before/after values for its schema version.');
@@ -106,10 +108,14 @@ function statusChange(value: unknown, version: number) {
   };
   const before = parse(value.before), after = parse(value.after);
   requireValue(value.before !== value.after, 'Christian status change needs distinct before/after values.');
-  requireValue(value.onlyIfBlank === undefined ? value.expectedTags === undefined :
-    value.onlyIfBlank === true && !before && after && Array.isArray(value.expectedTags),
-    'A catalogue Christian default must mark a blank status and include the Sheet tag baseline.');
-  return { before, after, expectedTags: value.onlyIfBlank === true ? parseFriendshipTags(value.expectedTags) : null };
+  requireValue(value.onlyIfBlank !== undefined ?
+    value.onlyIfBlank === true && value.restoreBlank === undefined && !before && after && Array.isArray(value.expectedTags) :
+    value.restoreBlank !== undefined ?
+      value.restoreBlank === true && before && !after && Array.isArray(value.expectedTags) :
+      value.expectedTags === undefined,
+  'Marking or restoring a blank Christian status requires the matching status and Sheet tag baseline.');
+  return { before, after, restoreBlank: value.restoreBlank === true,
+    expectedTags: value.expectedTags === undefined ? null : parseFriendshipTags(value.expectedTags) };
 }
 
 // Turns private triage drafts into exact cell updates. Rows are located by stable ID in the supplied snapshot,
@@ -160,8 +166,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
     const expectedStatus = changedStatus ? row.statusCell : '';
     requireValue(isStatusCell(expectedStatus),
       'Refresh typed Sheet values before changing a formatted Christian status.', 'friendship_tags_conflict');
-    requireValue(!changedStatus || (changedStatus.expectedTags ? expectedStatus === '' :
-      changedStatus.before === parseChristianStatus(expectedStatus)),
+    requireValue(!changedStatus || (changedStatus.restoreBlank ? expectedStatus === true :
+      changedStatus.expectedTags ? expectedStatus === '' : changedStatus.before === parseChristianStatus(expectedStatus)),
       'Sheet Christian status changed since this draft; review that contact again.',
       'friendship_tags_conflict');
     return [{ row, after, tagChanged, changedStatus, expectedStatus, inherited }];
@@ -196,8 +202,9 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
     updates: tags.map(({ row, after, inherited }) => ({ ...location(row, tagPlan.columnIndex),
       expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after,
       ...(inherited.length ? { inheritedAfter: inherited } : {}) })),
-    ...(statusPlan ? { christianStatus: { ...statusPlan, updates: statuses.map(({ row, expectedStatus, before, after }) => ({
-      ...location(row, statusPlan.columnIndex), expected: expectedStatus, value: after, before, after })) } } : {}) };
+    ...(statusPlan ? { christianStatus: { ...statusPlan, updates: statuses.map(({ row, expectedStatus, before, after, restoreBlank }) => ({
+      ...location(row, statusPlan.columnIndex), expected: expectedStatus, value: restoreBlank ? '' as const : after, before, after,
+      ...(restoreBlank ? { restoreBlank: true as const } : {}) })) } } : {}) };
 }
 
 // Inherited tags implied by catalogue relationships are informational: carried for review, never part of the written value, so a
@@ -252,8 +259,9 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
   const statusResults = statusUpdates.map(update => {
     const contactId = text(update?.contactId, 'Christian status plan ID');
     const { before, after } = statusChange({ before: update.before, after: update.after }, legacy ? 2 : 3);
-    requireValue(legacy ? update.value === (update.after ?? '') && update.expected === (update.before ?? '') :
-      update.value === after && isStatusCell(update.expected) && parseChristianStatus(update.expected) === before,
+    requireValue(legacy ? update.restoreBlank === undefined && update.value === (update.after ?? '') && update.expected === (update.before ?? '') :
+      update.restoreBlank === true ? before && !after && update.expected === true && update.value === '' :
+        update.restoreBlank === undefined && update.value === after && isStatusCell(update.expected) && parseChristianStatus(update.expected) === before,
       'Christian status plan cell values do not match before/after; regenerate the plan.');
     const row = table.rows.get(contactId);
     const state = !newer ? 'pending' : row && table.statusColumn !== null && row.statusCell === update.value ? 'applied' :
