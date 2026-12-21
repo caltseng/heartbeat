@@ -1327,6 +1327,8 @@ if(beforeFaith!==undefined&&beforeFaith!==afterFaith){
 if(beforeFaith===p.christianStatus||guarded&&!u.christianDefaultWritten)faith=undefined;
 else if(prev?.faith?.onlyIfBlank)
 faith=p.christianStatusBlank===true?{...prev.faith,expectedTags:p.tags}:undefined;
+else if(prev?.faith?.restoreBlank)
+faith=p.christianStatusNative===true?{...prev.faith,expectedTags:p.tags}:undefined;
 else faith={before:p.christianStatus,after:beforeFaith,...(restoreBlank?{restoreBlank:true,expectedTags:p.tags}:{})};}
 if(same(p.tags,tags)&&!faith)delete state.drafts[u.id];
 else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),

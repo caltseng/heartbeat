@@ -555,8 +555,15 @@ frame.onload=async()=>{
    const inverse=change(a);
    checks.laterTagSaveKeepsFirstWriteEvidence=inverse?.before.slice().sort().join()==='Later,MCCC'&&
      inverse.after.length===0&&inverse.christianStatus?.restoreBlank===true;
+   control('[data-role="faith"]',a).click();control('[data-role="done"]',a).click();
+   checks.recheckingCancelsPendingClear=change(a)?.after.length===0&&!change(a).christianStatus;
+   settle();
+   $('tag-undo').click();$('tag-undo').click();
+   const restored=change(a)?.christianStatus;
+   checks.rebaseKeepsBlankRestore=restored?.before===true&&restored.after===false&&
+     restored.restoreBlank===true&&restored.expectedTags.length===0;
    win.localStorage.clear();win.sessionStorage.clear();
-   phase=5;frame.src='triage.html#quick-tag';return;
+   phase=5;await tab('tag-quick-link');win.location.reload();return;
  }
  if(phase===5){
    $('quick-skip').click();accept();
