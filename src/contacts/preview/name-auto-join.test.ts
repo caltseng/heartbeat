@@ -28,7 +28,7 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
     tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
       'Postal addresses', 'Source CSV rows', 'Household (review)'],
-    ...sheetRows.map(([id, name, email]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [], [], [], [], ''])] }] })),
+    ...sheetRows.map(([id, name, email]): unknown[] => [id, name, [], email ? [{ label: 'Home', value: email }] : [], [], [], [], ''])] }] })),
   'synthetic', now);
   const records: MuseSource['records'] = chatNames.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `messenger-${index}`,
     participants: [{ name, id: null }], reportedLatestSentAt: `2026-11-${String(10 + index).padStart(2, '0')}T12:00:00Z` }));

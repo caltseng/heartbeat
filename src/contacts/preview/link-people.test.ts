@@ -194,7 +194,8 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false, 
   nativeMetaFiles.push(save('groupme.json', groupMe));
   const selfLinksFile = save('self.json', { kind: 'owner-name-rule', schemaVersion: 1, dataClass: 'private',
     ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner],
-    separateNames: ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared', ...separateNickname ? ['Sam Valley'] : []] });
+    separateNames: separateNickname ? ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared', 'Sam Valley'] :
+      ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared'] });
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
   const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
   const first = output('first');
