@@ -971,7 +971,7 @@ test('older approvals to newly recognized owner aliases are held without droppin
         { source: 'gmail', address: 'other@example.invalid' }] }] }) });
   const legacy = f.review(legacyOutput);
   assert.deepEqual(legacy.people.map(person => person.displayName), ['Separate Approval']);
-  assert.equal(legacy.mailboxReviewRefs.length, 2);
+  assert.ok(legacy.reviewAttention.some(item => item.label === 'Legacy Owner Alias'));
   assert.ok(!f.graph(legacyOutput).nodes.some(node => node.label === 'Legacy Owner Alias'));
 });
 
@@ -1634,8 +1634,10 @@ test('adding a Sheet anchor preserves prior approvals already bound through exac
     participants: [{ id: null, name: 'Prior Fixture' }]
   }] });
   const prior = { source: 'messenger', reportedChatId: 'prior-fixture', participantIndex: 0, participantName: 'Prior Fixture' };
-  const peopleLinksFile = f.save('legacy-links.json', { schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-people-links',
-    confirmedAt: now, inputs: {}, people: [{ displayName: 'Prior Fixture',
+  const baseline = f.output('legacy-anchor-baseline');
+  importContactCSV({ ...f.options, museFiles: [museFile], output: baseline });
+  const peopleLinksFile = f.save('legacy-links.json', { ...v3Review(f.review(baseline)),
+    people: [{ displayName: 'Prior Fixture', carriedLegacy: true,
       members: [prior, { source: 'gmail', address: 'older@example.invalid' }] }] });
   const output = f.output('legacy');
   importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile, output });

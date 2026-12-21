@@ -8,11 +8,12 @@ import { hash, PNG_SIGNATURE } from '../core/lib.ts';
 import { projectPreviewSheet, projectSheetAliases, sheetContactsBy, validateSheetReviewBinding } from './preview-sheet.ts';
 import { sheetDuplicatePairs } from './sheet-duplicates.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { loadContactImport } from './contact-import.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import { connectionModel, contactSnapshotGraph } from './connection-graph.ts';
 import { stablePeopleReview } from './people-review.ts';
-import { prepareLinkPeople } from '../preview/link-people-data.ts';
+import { linkPeopleFile, prepareLinkPeople } from '../preview/link-people-data.ts';
 import { readSelfLinks, validatePeopleLinks } from '../links/link-files.ts';
 import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
@@ -685,11 +686,11 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
       file: photoFile, digest: hash(photoBytes) }] }));
   fs.writeFileSync(ruleFile, encode({ schemaVersion: 1, dataClass: 'private', kind: 'owner-name-rule',
     confirmedAt: now, ownerName: 'Owner Fixture', sameNamePeople: true, separateNames: [], hiddenNames: ['Same Fixture'] }));
+  const options = { sheetFile: f.sheet, gmailFile: f.gmail, museFiles: [museFile], photosFile, selfLinksFile: ruleFile, timeZone: 'UTC' };
   const links = { schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-people-links', confirmedAt: now,
     inputs: { contactsInputDigest: legacy.inputDigest, gmailInputDigest: hash(fs.readFileSync(f.gmail)) },
     people: [{ displayName: 'Legacy Fixture', members: [{ source: 'google-contacts', sourceKey: legacy.contacts[0].sourceKey },
-      { source: 'gmail', address: 'a@example.invalid' },
-      { source: 'messenger', reportedChatId: 'fixture-chat', participantIndex: 0, participantName: 'Legacy Chat Fixture' }] }] };
+      { source: 'gmail', address: 'a@example.invalid' }] }] };
   const aliases = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-contact-aliases',
     sheetInputDigest: hash(fs.readFileSync(f.sheet)), legacyContactsInputDigest: legacy.inputDigest,
     bindings: [{ contactId: 'contact-fixture-a', legacySourceKey: legacy.contacts[0].sourceKey }] };
@@ -698,7 +699,7 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   const notes = encode({ notes: [{ personId: legacy.contacts[0].personId, originalText: 'Unchanged synthetic note' }] });
   fs.writeFileSync(notesFile, notes);
   const stale = f.output('stale');
-  assert.throws(() => importContactCSV({ sheetFile: f.sheet, gmailFile: f.gmail, peopleLinksFile: linksFile, output: stale }),
+  assert.throws(() => importContactCSV({ ...options, peopleLinksFile: linksFile, output: stale }),
     /exact reviewed Sheet/);
   assert.deepEqual(fs.readdirSync(stale), []);
   const output = f.output('out');
@@ -712,10 +713,30 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   assert.deepEqual(fs.readFileSync(notesFile), notes, 'canonical and curated stores are not rewritten by the preview');
   const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   const graph = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  const confirmed = graph.nodes.find(node => node.confirmed && node.label === 'Same Fixture');
+  const aliased = graph.nodes.find(node => node.confirmed && node.label === 'Same Fixture');
+  assert.ok(aliased);
+  assert.deepEqual(aliased.platforms, ['gmail']);
+  assert.equal(aliased.hidden, true, 'saved owner display rules remain effective');
+  const visibleRule = path.join(f.folder, 'visible-rule.json');
+  fs.writeFileSync(visibleRule, encode({ ...JSON.parse(fs.readFileSync(ruleFile, 'utf8')), hiddenNames: [] }));
+  const imported = loadContactImport({ ...options, selfLinksFile: visibleRule, sheetAliasesFile: aliasesFile,
+    peopleLinksFile: linksFile, output: f.output('review-input') });
+  const evidence = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, buildAt: now, collectLinkEvidence: true });
+  const review = prepareLinkPeople(imported, evidence);
+  const chat = review.rows.find(row => row.label === 'Legacy Chat Fixture');
+  const contact = review.contacts.find(row => row.name === 'Same Fixture');
+  assert.ok(chat && contact);
+  const reviewedLinksFile = path.join(f.folder, 'reviewed-links.json');
+  fs.writeFileSync(reviewedLinksFile, encode(linkPeopleFile(review,
+    [{ person: chat.key, contact: contact.key, kind: 'confirmed' }], now)));
+  const reviewedOutput = f.output('reviewed');
+  importContactCSV({ ...options, selfLinksFile: visibleRule, peopleLinksFile: reviewedLinksFile, output: reviewedOutput });
+  const reviewedHtml = fs.readFileSync(path.join(reviewedOutput, 'preview', 'connections.html'), 'utf8');
+  const reviewedGraph = JSON.parse(reviewedHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const confirmed = reviewedGraph.nodes.find((node: { confirmed?: boolean; label: string }) =>
+    node.confirmed && node.label === 'Same Fixture');
   assert.ok(confirmed);
   assert.deepEqual(confirmed.platforms.sort(), ['gmail', 'messenger']);
-  assert.equal(confirmed.hidden, true, 'saved owner display rules remain effective');
   assert.equal(confirmed.photo, photoFile);
   assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', photoFile)), photoBytes);
   assert.ok(!graph.nodes.some(node => node.label === 'Legacy Fixture'));
@@ -725,8 +746,7 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   aliases.sheetInputDigest = hash(fs.readFileSync(f.sheet));
   fs.writeFileSync(aliasesFile, encode(aliases));
   const refreshOutput = f.output('refresh');
-  importContactCSV({ sheetFile: f.sheet, sheetAliasesFile: aliasesFile, gmailFile: f.gmail,
-    peopleLinksFile: linksFile, museFiles: [museFile], photosFile, selfLinksFile: ruleFile, output: refreshOutput, timeZone: 'UTC' });
+  importContactCSV({ ...options, selfLinksFile: visibleRule, peopleLinksFile: reviewedLinksFile, output: refreshOutput });
   const refreshHtml = fs.readFileSync(path.join(refreshOutput, 'preview', 'connections.html'), 'utf8');
   const refreshGraph = JSON.parse(refreshHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const refreshPerson = refreshGraph.nodes.find(node => node.confirmed);
