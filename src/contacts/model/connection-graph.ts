@@ -2208,6 +2208,11 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   const { chats, nodes, contacts, selfLinks, headerNames, dayOf, googleAttached, hiddenNames, linked,
     selfIdentified, selfHidden, timeZone, gmailHidden, gmailNames, aliases, sameAsUnjoined } = context;
   const ringDay = localDate(buildAt, timeZone ?? 'UTC');
+  const buildInstant = Date.parse(buildAt);
+  const contactDay = (at: string | null) => {
+    const day = dayOf(at);
+    return day && day <= ringDay && (at === day || Date.parse(at) <= buildInstant) ? day : null;
+  };
   const sourceDays = [...new Set(chats.map(c => c.asOf).filter((d): d is string => d !== null))].sort();
   const asOf = sourceDays.length === 0 ? null : sourceDays.length === 1 ? sourceDays[0] : `${sourceDays[0]} to ${sourceDays.at(-1)}`;
   const direct = (chat: GraphChat) => chat.kind === 'one-to-one' || chat.kind === 'text';
@@ -2275,7 +2280,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const dated = [...new Set([...node.chats, ...exactDates?.keys() ?? []])].map(id => chatsById.get(id));
     for (const chat of dated) {
       const own = exactGroupActivityByChat.has(chat.id) ? exactDates?.get(chat.id) : ownGroupAt.get(chat.id)?.get(node.id);
-      const day = dayOf(own ?? chat.latest);
+      const day = contactDay(own ?? chat.latest);
       if (day === null) continue;
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, chat };
     }
@@ -2320,7 +2325,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   });
   const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && !chat.unresolved &&
     (chat.members.length || chat.membersKnown === false || chat.groupPhoto)).map(chat => {
-    const day = dayOf(chat.latest);
+    const day = contactDay(chat.latest);
     const ring = ringForDay(day, ringDay);
     return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
       ring: ring.id, ringLabel: ring.label, lastActivity: day,
@@ -2358,7 +2363,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const source = group.platforms[0];
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
-  return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, ringDay, timeZone, gmailHidden,
+  return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, ringDay, buildAt, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, contactPortraitKeys: context.contactPortraitKeys, photoCoverage, addressNames: context.addressNames,
     groupReviewMembers: context.groupReviewMembers,
     nameMatches: { ...context.nameMatches, guards: new Map([...context.nameGuards].map(([name, guards]) => {

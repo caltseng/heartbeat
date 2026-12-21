@@ -1999,7 +1999,7 @@ export async function main() {
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         chart('nodes', 'Elena Petrova');
         await nextFrame();
-        if (!$('#connection-summary').textContent.startsWith('Contacted Dec 4 on Instagram') ||
+        if (!$('#connection-summary').textContent.startsWith('Contacted Dec 4, 2021 on Instagram') ||
           $('#connection-summary').textContent.includes('Riverside Book Club')) {
           throw new Error('Connections showed group activity from a filtered source');
         }

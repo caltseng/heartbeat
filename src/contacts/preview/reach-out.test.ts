@@ -393,7 +393,7 @@ test('explicit self phones and unknown source zones do not become reach-out cand
   const rows = reachOutQueue(f.prepare(), {}, today);
   assert.equal(rows.length, 1); assert.equal(rows[0].members[0].id, people[1].sourceKey);
   f.graph.chats[0].asOf = '2026-09-01';
-  assert.equal(reachOutQueue(f.prepare(), {}, today)[0].category, 'directory', 'future-to-snapshot evidence is not used');
+  assert.notEqual(reachOutQueue(f.prepare(), {}, today)[0].category, 'directory', 'contact after the source snapshot still counts');
 });
 
 test('civil-date snoozes expire in the injected zone, clamp month ends and do not rewrite source activity', () => {

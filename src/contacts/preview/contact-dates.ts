@@ -25,6 +25,7 @@ type SavedGroupDate = GroupContactDate & { size: number; at: string | null; snap
 export function savedGroupDates(graph: ConnectionModel, asOf: string) {
   const zone = graph.timeZone ?? 'UTC';
   const asOfDay = localDate(asOf, zone);
+  const asOfInstant = Date.parse(asOf);
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const byContact = new Map<string, SavedGroupDate[]>();
   const add = (key: string, row: SavedGroupDate) => {
@@ -50,14 +51,14 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
       if (!Number.isFinite(Date.parse(at))) continue;
       const day = dayOnly ? at : localDate(at, zone);
       dated.add(key);
-      if (day > asOfDay) continue;
+      if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
       add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size: activity.size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
     if (chat.latest === null || !Number.isFinite(Date.parse(chat.latest))) continue;
     const dayOnly = /^\d{4}-\d\d-\d\d$/.test(chat.latest);
     const day = dayOnly ? chat.latest : localDate(chat.latest, zone);
-    if (day > asOfDay) continue;
+    if (day > asOfDay || !dayOnly && Date.parse(chat.latest) > asOfInstant) continue;
     const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
     for (const identity of new Set(chat.members)) {
       const { node, key } = contactKey(identity);

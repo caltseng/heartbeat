@@ -3407,7 +3407,10 @@ test('a latest-only Messenger group dates its members and rings count back from 
       participants: [slot('Ann Fixture'), slot('Bo Fixture'), slot('Cy Fixture')] },
     { chatType: 'group', reportedChatId: 'fixture-today', groupName: 'Fixture Today',
       reportedLatestSentAt: '2026-12-21T11:00:00.000Z', nativeEvidenceVerified: false,
-      participants: [slot('Dee Fixture'), slot('Eli Fixture')] }] },
+      participants: [slot('Dee Fixture'), slot('Eli Fixture')] },
+    { chatType: 'group', reportedChatId: 'fixture-future', groupName: 'Fixture Future',
+      reportedLatestSentAt: '2026-12-21T13:00:00.000Z', nativeEvidenceVerified: false,
+      participants: [slot('Ann Fixture'), slot('Fay Fixture')] }] },
   { source: 'instagram', retrievedAt: '2026-11-26T12:00:00.000Z', gaps: ['Synthetic gap'], records: [
     { chatType: 'one_to_one', reportedChatId: 'fixture-old', reportedLatestSentAt: '2021-03-01T12:00:00.000Z',
       nativeEvidenceVerified: false, participants: [slot('Ann Fixture')] }] }];
@@ -3420,6 +3423,7 @@ test('a latest-only Messenger group dates its members and rings count back from 
   assert.equal(model.groups.find(group => group.label === 'Fixture Investing')?.ring, 'older');
   assert.equal(model.nodes.find(node => node.label === 'Dee Fixture')?.ring, 'today');
   assert.equal(model.groups.find(group => group.label === 'Fixture Today')?.ring, 'today');
+  assert.equal(model.groups.find(group => group.label === 'Fixture Future')?.ring, 'unknown');
 });
 
 test('a group with per-member dates rings and lists each member by the same date, falling back to the chat latest', () => {
@@ -3427,11 +3431,14 @@ test('a group with per-member dates rings and lists each member by the same date
   const muse: MuseSource[] = [{ source: 'messenger', retrievedAt: '2026-11-26T12:00:00.000Z', records: [
     { chatType: 'group', reportedChatId: 'fixture-club', groupName: 'Fixture Club', reportedLatestSentAt: '2026-11-13T12:00:00.000Z',
       participants: [slot('Ann Fixture'), slot('Bo Fixture')],
-      groupParticipation: { size: 3, members: [[0, '2026-11-27T12:00:00.000Z']] } }] }];
+      groupParticipation: { size: 3, members: [[0, '2026-11-27T12:00:00.000Z']] } }] },
+  { source: 'instagram', retrievedAt: '2026-11-12T12:00:00.000Z', records: [
+    { chatType: 'one_to_one', reportedChatId: 'fixture-after-snapshot',
+      reportedLatestSentAt: '2026-11-14T12:00:00.000Z', participants: [slot('Bo Fixture')] }] }];
   const buildAt = '2026-11-28T12:00:00.000Z';
   const model = connectionModel({ observations: null, muse, timeZone: 'UTC', buildAt });
   const [ann, bo] = ['Ann Fixture', 'Bo Fixture'].map(label => model.nodes.find(node => node.label === label));
-  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2026-11-27', '2026-11-13'], 'own date when known, else the chat latest');
+  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2026-11-27', '2026-11-14'], 'use the newest contact even after a snapshot');
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAnn Fixture,ann@example.invalid\nBo Fixture,bo@example.invalid\n'),
     'synthetic', now);
   for (const [node, contact] of [[ann, snapshot.contacts[0]], [bo, snapshot.contacts[1]]] as const)

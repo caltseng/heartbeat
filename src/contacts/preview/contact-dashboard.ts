@@ -193,7 +193,7 @@ function workspaceActivity(options: DashboardOptions) {
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
-  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
+  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations, buildAt);
   const groupDates = savedGroupDates(activityGraph, buildAt);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
@@ -205,7 +205,7 @@ function workspaceActivity(options: DashboardOptions) {
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business, groupDates });
+    directIndex, chartIndex, business, groupDates, buildAt });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {

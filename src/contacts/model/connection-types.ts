@@ -119,6 +119,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   // The build day rings count back from; absent, each chat ages against its own source snapshot day.
   ringDay?: string;
+  buildAt?: string;
   nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]>;
     // Name joins to a Sheet contact by reason, and Sheet rows whose names obviously belong to one person.
     byReason?: Partial<Record<NameMatchReason, number>>; sheetDuplicates?: readonly SheetNameDuplicate[] };

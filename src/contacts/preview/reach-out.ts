@@ -125,16 +125,19 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex,
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex, buildAt,
   groupDates = savedGroupDates(graph, snapshot.importedAt),
   business = sheetBusinessChoices(snapshot, graph, selfLinks) }: {
   snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
   reachOutRecord?: { value: unknown }; directIndex?: ReturnType<typeof indexDirectContacts>;
   chartIndex?: ReturnType<typeof indexDirectContacts>;
+  buildAt?: string;
   groupDates?: ReturnType<typeof savedGroupDates>;
   business?: SheetBusinessChoices;
 }): ReachOutData {
   const activity = directIndex ?? indexDirectContacts(snapshot, graph, observations);
+  const buildInstant = buildAt ? Date.parse(buildAt) : Infinity;
+  const buildDay = buildAt ? localDate(buildAt, graph.timeZone ?? 'UTC') : null;
   const { chats, contactsByChat, phones } = activity;
   // Navigation and panel actions address rendered chart nodes, which may differ in a legacy directory.
   const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
@@ -217,7 +220,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
-      tags: contact.sheet?.friendshipTags ?? [], filters, businessTag, direct, group: groupDates.get(contact.sourceKey),
+      tags: contact.sheet?.friendshipTags ?? [], filters, businessTag,
+      direct: direct.filter(row => (!buildDay || row.day <= buildDay) && (!row.at || Date.parse(row.at) <= buildInstant)),
+      group: groupDates.get(contact.sourceKey),
       samples: [...(samples.get(contact.sourceKey)?.values() ?? [])].map(days => [...days].sort()) });
     groups.set(id, candidate);
   }

@@ -88,6 +88,7 @@ const todayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:model.timeZone||'UTC
 const relativeFormat=new Intl.RelativeTimeFormat('en',{numeric:'auto'});
 const todayParts=Object.fromEntries(todayFormat.formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=todayParts.year+'-'+todayParts.month+'-'+todayParts.day;
+const contactDay=model.ringDay||today,buildInstant=model.buildAt?Date.parse(model.buildAt):Date.now();
 const calendarDay=day=>(day.slice(0,4)===todayParts.year?shortDay:dayFormat).format(new Date(day));
 function relativeAge(day){
 const days=(Date.parse(day)-Date.parse(today))/86400000,abs=Math.abs(days);
@@ -263,7 +264,8 @@ const rows=personHistory.get(n);
 return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):rows;
 }
 function contactHistory(n,history){
-if(n.groupChat)return history;
+const eligible=row=>row.day&&row.day<=contactDay&&(row.dayOnly||Date.parse(row.at??row.chat.latest)<=buildInstant);
+if(n.groupChat)return history.filter(eligible);
 const ids=new Set(n.connectionIds??[n.id]),own=new Map();
 for(const id of ids)for(const [chatId,at] of exactGroupDates.get(id)??[]){
  const previous=own.get(chatId);
@@ -284,12 +286,13 @@ return [...history,...extra].flatMap(row=>{
  const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
  const parts=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
  return [{...row,dayOnly,day:dayOnly?at:parts.year+'-'+parts.month+'-'+parts.day,at}];
-}).sort((a,b)=>(b.day??'').localeCompare(a.day??'')||
+}).filter(eligible).sort((a,b)=>(b.day??'').localeCompare(a.day??'')||
  Number(a.dayOnly)-Number(b.dayOnly)||
  (Date.parse(b.at??b.chat.latest)||0)-(Date.parse(a.at??a.chat.latest)||0));
 }
 function sourceView(n){
-if(!selectedSources||n.platforms.every(p=>selectedSources.has(p)))return n;
+if(!selectedSources||n.platforms.every(p=>selectedSources.has(p))&&
+ !(n.connectionIds??[n.id]).some(id=>exactGroupDates.has(id)))return n;
 const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
 const dated=contactHistory(n,historyFor(n)).find(row=>row.day!==null&&(row.dayOnly||model.timeZone));
 const age=dated?Math.max(0,(Date.parse(model.ringDay||today)-Date.parse(dated.day))/86400000):NaN;
