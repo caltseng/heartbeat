@@ -1976,29 +1976,40 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   context.unplacedRejections = [...unplaced];
 }
 
-function attachConnectionPhotos(context: ConnectionContext, exactRoots: ReadonlyMap<string, string>) {
-  const { googlePhotos, nodes, contacts, googleAttached, linked, find, contactPhotos, photoSources } = context;
+function portraitContactOwners(context: ConnectionContext) {
   const contactsByRoot = contactsByConnectionRoot(context);
   const anchoredContacts = new Set([...context.contactAnchors.values(), ...context.textContactKeys.keys()]);
-  const rootsByContact = new Map<SavedContact, Set<string>>();
+  const rootByContact = new Map<SavedContact, string | null>();
   for (const [root, matches] of contactsByRoot) for (const contact of matches) {
-    const roots = rootsByContact.get(contact) ?? new Set<string>();
-    roots.add(root);
-    rootsByContact.set(contact, roots);
+    rootByContact.set(contact, rootByContact.has(contact) ? null : root);
   }
-  const personFor = (root: string) => {
-    const matches = contactsByRoot.get(root);
-    const contact = matches?.size === 1 ? [...matches][0] : null;
-    return contact && rootsByContact.get(contact)?.size === 1 ? contact : nodes.get(root);
-  };
+  const ownerByRoot = new Map<string, SavedContact>();
+  for (const [root, matches] of contactsByRoot) if (matches.size === 1) {
+    const [contact] = matches;
+    if (rootByContact.get(contact) === root) ownerByRoot.set(root, contact);
+  }
+  return { contactsByRoot, anchoredContacts, ownerByRoot };
+}
+
+function attachConnectionPhotos(context: ConnectionContext, exactRoots: ReadonlyMap<string, string>,
+  exactContacts: ReturnType<typeof portraitContactOwners> | undefined) {
+  const { googlePhotos, nodes, contacts, googleAttached, linked, find, contactPhotos, photoSources } = context;
+  const { contactsByRoot, anchoredContacts, ownerByRoot } = portraitContactOwners(context);
+  const personFor = (root: string) => ownerByRoot.get(root) ?? nodes.get(root);
   type Person = NonNullable<ReturnType<typeof personFor>>;
   const owners = new Map<string, Set<Person | string>>();
   const blockedAliases = new Map<string, Set<Person>>();
   const inferredRoots = new Set([...context.sameNameJoined, ...context.sameAsJoined].map(find));
   const gmailAdditions = new Set<string>(), otherAdditions = new Set<string>();
-  if (inferredRoots.size && exactRoots.size) for (const entry of context.entries) {
+  if (inferredRoots.size && exactContacts) for (const entry of context.entries) {
     const root = find(entry.key);
-    if (!inferredRoots.has(root) || contactsByRoot.has(root) || exactRoots.get(entry.key) === root) continue;
+    if (!inferredRoots.has(root) || exactRoots.get(entry.key) === root) continue;
+    const contact = ownerByRoot.get(root);
+    // An inferred contact binding must not make the contact's unobserved aliases eligible.
+    const unchangedOwner = !contactsByRoot.has(root) ? !exactContacts.contactsByRoot.has(root) :
+      contact && exactContacts.ownerByRoot.get(root) === contact &&
+      (!anchoredContacts.has(contact) || exactContacts.anchoredContacts.has(contact));
+    if (!unchangedOwner) continue;
     (entry.platform === 'gmail' ? gmailAdditions : otherAdditions).add(root);
   }
   // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
@@ -2351,6 +2362,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   const groupEvidence = groupReviewEvidence(context);
   context.personOf.forEach((_, key) => context.linkedPeople.add(key));
   const exactRoots = new Map<string, string>();
+  const exactContacts = context.gmail && !options.exactIdentitiesOnly ? portraitContactOwners(context) : undefined;
   if (!options.exactIdentitiesOnly) {
     if (context.gmail) for (const { key } of context.entries)
       if (!exactRoots.has(key)) exactRoots.set(key, context.find(key));
@@ -2363,7 +2375,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     else context.nameMatches.byReason[reason] = (context.nameMatches.byReason[reason] ?? 0) + 1;
   }
   buildConnectionNodes(context, groupEvidence);
-  const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots));
+  const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts));
   if (model.linkEvidence) {
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
       [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));

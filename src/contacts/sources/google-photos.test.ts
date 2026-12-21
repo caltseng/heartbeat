@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
 import { readGooglePhotos, matchGooglePhotos } from './google-photos.ts';
-import { connectionModel } from '../model/connection-graph.ts';
+import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import type { ConnectionOptions } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
 import type { GmailSource } from './gmail-metadata.ts';
@@ -299,16 +300,28 @@ test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t =
       reportedLatestSentAt: now
     })) }]
   };
-  const separate = connectionModel(options);
-  assert.equal(separate.nodes.length, 2);
-  const messenger = separate.nodes.find(node => node.platforms.includes('messenger'));
-  assert.equal(messenger?.photo, facebook.file);
-  assert.equal(separate.nodes.find(node => node.platforms.includes('gmail'))?.photo, null);
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['sheet-fixture', 'Ada Fixture', [], [], [{ label: 'Home', value: '+12025550100' }], [], [], '']] }] })), 'synthetic', now);
+  for (const saved of [false, true]) {
+    const build = (input: ConnectionOptions) =>
+      saved ? contactSnapshotGraph({ ...input, snapshot }) : connectionModel(input);
+    const separate = build(options);
+    assert.equal(separate.nodes.length, 2);
+    const messenger = separate.nodes.find(node => node.platforms.includes('messenger'));
+    assert.equal(messenger?.photo, facebook.file);
+    assert.equal(separate.nodes.find(node => node.platforms.includes('gmail'))?.photo, null);
 
-  const joined = connectionModel({ ...options, gmailNames: adaGmailName });
-  assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
-    [[['messenger', 'gmail'], facebook.file, messenger.portraitKey]]);
-  assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [facebook.file]);
+    const joined = build({ ...options, gmailNames: adaGmailName });
+    assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
+      [[['messenger', 'gmail'], facebook.file, messenger.portraitKey]]);
+    assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [facebook.file]);
+    const expectedContactPhotos = saved ? [[snapshot.contacts[0].sourceKey, facebook.file]] : [];
+    assert.deepEqual([...separate.contactPhotos], expectedContactPhotos);
+    assert.deepEqual([...joined.contactPhotos], expectedContactPhotos);
+  }
 });
 
 test('off-chart accounts still block copies of a portrait on another account', () => {
