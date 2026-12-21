@@ -2692,9 +2692,15 @@ for (const width of [797, 320]) test(`triage removes businesses from work queues
   expanded.contacts[0].displayName = snapshot.contacts[0].displayName;
   expanded.contacts[1].displayName = snapshot.contacts[1].displayName;
   expanded.contacts[2].business = 'label';
-  const expandedPages = renderWorkspace({ ...options, snapshot: expanded });
-  fs.writeFileSync(dashboard, expandedPages.connections);
-  fs.writeFileSync(path.join(folder, 'reach-out.html'), expandedPages.reachOut);
+  const expandedOptions = { ...options, snapshot: expanded };
+  const owner = 'owner@example.invalid';
+  const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
+    coverage: { start: '2026-10-01T00:00:00Z', end: now, completeness: 'partial', basis: 'synthetic' },
+    observations: ['ada@example.invalid', 'b1@example.invalid'].map<GmailSource['observations'][number]>(address => ({
+      timestamp: '2026-10-01T12:00:00Z', direction: 'sent', from: owner, to: [address], cc: []
+    })) };
+  fs.writeFileSync(dashboard, renderWorkspace(expandedOptions).connections);
+  fs.writeFileSync(path.join(folder, 'reach-out.html'), renderWorkspace({ ...expandedOptions, gmail, timeZone: 'UTC' }).reachOut);
   fs.writeFileSync(people, workspace.people);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:${width}px;height:1400px';

@@ -276,7 +276,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(html, /data-workspace-page="home"[^]*id="home-greeting"/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   const [household] = queue.candidates;
-  assert.equal(reachOutQueue(queue, {}, '2026-04-08')[0].review.a, 'Not suggested');
+  assert.deepEqual(reachOutQueue(queue, {}, '2026-04-08'), []);
   assert.equal(reachOutQueue({ ...queue, candidates: [{ ...household, members: household.members.map(member => member.id === 'a'
     ? { ...member, direct: [{ ...member.direct[0], day: '2026-03-24' }] } : member) }] }, {}, '2026-04-08')[0].review.a,
   'Usual-contact review');
@@ -715,6 +715,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(clean.status.textContent, '');
   assert.equal(clean.bridge.get(pause.target).value, snooze);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
+  for (const { members } of queue.candidates) for (const member of members)
+    member.direct = [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }];
   assert.equal(reachOutQueue(queue, {}, date)[0].household.methods.length, 1);
   const [row] = reachOutQueue(queue, {}, date, {}, { excluded: flags(clean.bridge) });
   assert.equal(row.label, 'Synthetic B');
@@ -750,7 +752,8 @@ test('a failed browser write cannot pause a household member; only matching rege
   assert.match(browser({ ...base, operations: [unequal], heads: [unequal] }, storage).status.textContent, /Some choices conflict/);
   const data: ReachOutData = { namespace: workbookId, timeZone: 'UTC', storeBacked: true,
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
-      id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
+      id, name: id, samples: [], filters: [], methods: [],
+      direct: [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }], tags: ['Fixture tag'] })) }] };
   const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
   assert.deepEqual(row.review, { b: 'Reconnect idea' });
   assert.deepEqual(row.members.map(member => member.id), ['b']);
@@ -783,8 +786,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   assert.equal(regenerated.status.textContent, '');
   const reachPage = fs.readFileSync(path.join(folder, 'reach-out.html'), 'utf8');
   const queue: ReachOutData = pageData(reachPage, 'reach-out-data');
-  assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
-  assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
+  assert.equal(reachOutQueue(queue, {}, '2026-04-30').length, 1);
+  assert.equal(reachOutQueue(queue, {}, '2026-04-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
@@ -847,6 +850,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   assert.equal(browser(acceptedLegacy, legacy).status.textContent, '');
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
+  queue.candidates[0].members[0].direct = [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }];
   const { bridge } = browser(acknowledgements, new Map());
   function suggestions(now: string) {
     class Element {
@@ -863,7 +867,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     }
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: () => new Element() })]]);
-    class Clock extends Date { constructor() { super(now); } }
+    class Clock extends Date { constructor(value: string | number = now) { super(value); } }
     vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element, location: { hash: '' },
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),

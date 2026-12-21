@@ -18,6 +18,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
 import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { EDIT_STORE_SCRIPT } from '../preview/edit-store-client.ts';
 import { HELPER_UI_SCRIPT, HELPER_UI_STYLE } from '../preview/helper-ui.ts';
 
@@ -831,7 +832,11 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
-  const { dashboard, reachOut } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const owner = 'owner@example.invalid';
+  const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
+    coverage: { start: '2026-10-01T00:00:00Z', end: NOW, completeness: 'partial', basis: 'synthetic' },
+    observations: [{ timestamp: '2026-10-01T12:00:00Z', direction: 'sent', from: owner, to: ['ada@example.invalid'], cc: [] }] };
+  const { dashboard, reachOut } = renderWorkspace({ snapshot, gmail, observations: null, suggestions: [], timeZone: 'UTC' });
   fs.writeFileSync(path.join(folder, 'dashboard.html'), dashboard);
   fs.writeFileSync(path.join(folder, 'reach-out.html'), reachOut);
   const port = await helper.listen();
