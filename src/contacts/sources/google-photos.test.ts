@@ -324,7 +324,7 @@ test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t =
   }
 });
 
-test('adding Gmail by name keeps the portrait of an already-merged Sheet contact', () => {
+test('adding Gmail by name keeps the portrait on the same account or already-merged Sheet contact', () => {
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
     tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
@@ -333,21 +333,33 @@ test('adding Gmail by name keeps the portrait of an already-merged Sheet contact
     ['sheet-alias-fixture', 'A Fixture', [], [], [{ label: 'Home', value: '+12025550101' }], [], [], '', 'sheet-fixture']] }] })),
   'synthetic', now);
   const facebook = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest };
-  const build = (withGmail: boolean) => contactSnapshotGraph({
-    snapshot, observations: null, photos: { inputDigest: 'synthetic', photos: [facebook] },
-    ...(withGmail ? { gmail: gmail(), gmailNames: adaGmailName } : {}),
-    muse: [{ source: 'messenger', records: [['123456', '+12025550100'], ['234567', '+12025550101']].map(([id, name]) => ({
-      chatType: 'direct', reportedChatId: id, participants: [{ id, name }], reportedLatestSentAt: now
-    })) }]
-  });
-  const before = build(false), joined = build(true);
-  assert.equal(before.nodes.length, 1);
-  const [original] = before.nodes;
-  assert.deepEqual([original.photo, original.chats.length], [facebook.file, 2]);
-  assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
-    [[['messenger', 'gmail'], facebook.file, original.portraitKey]]);
-  assert.deepEqual(joined.nodes[0].chats.filter(id => id !== joined.chats.find(chat => chat.platform === 'gmail')?.id), original.chats);
-  assert.equal(joined.contactPhotos.get(snapshot.contacts[0].sourceKey), facebook.file);
+  const build = (withGmail: boolean, sharedRoster: boolean) => {
+    const participants = [{ id: '123456', name: '+12025550100' }, { id: '234567', name: '+12025550101' }];
+    const records: NonNullable<ConnectionOptions['muse']>[number]['records'] = participants.map(participant => ({
+      chatType: 'direct', reportedChatId: participant.id, participants: [participant], reportedLatestSentAt: now
+    }));
+    if (sharedRoster) records.push({ chatType: 'group', reportedChatId: 'group-fixture', groupName: 'Fixture group',
+      participants, reportedLatestSentAt: now });
+    return contactSnapshotGraph({
+      snapshot, observations: null, photos: { inputDigest: 'synthetic', photos: [facebook] },
+      ...(withGmail ? { gmail: gmail(), gmailNames: adaGmailName } : {}),
+      muse: [{ source: 'messenger', records }]
+    });
+  };
+  for (const sharedRoster of [false, true]) {
+    const before = build(false, sharedRoster), joined = build(true, sharedRoster);
+    assert.equal(before.nodes.length, sharedRoster ? 2 : 1);
+    assert.equal(joined.nodes.length, before.nodes.length);
+    const original = before.nodes.find(node => node.photo === facebook.file);
+    assert.ok(original);
+    const recipient = joined.nodes.find(node => node.platforms.includes('gmail'));
+    assert.deepEqual([recipient?.photo, recipient?.portraitKey], [facebook.file, original.portraitKey]);
+    assert.deepEqual(recipient.chats.filter(id => id !== joined.chats.find(chat => chat.platform === 'gmail')?.id), original.chats);
+    assert.deepEqual(joined.nodes.filter(node => node.photo === facebook.file), [recipient]);
+    const expectedContactPhotos = sharedRoster ? [] : [[snapshot.contacts[0].sourceKey, facebook.file]];
+    assert.deepEqual([...before.contactPhotos], expectedContactPhotos);
+    assert.deepEqual([...joined.contactPhotos], expectedContactPhotos);
+  }
 });
 
 test('off-chart accounts still block copies of a portrait on another account', () => {

@@ -2010,11 +2010,11 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     const root = find(entry.key), original = exactRoot(root);
     if (!inferredRoots.has(root) || exactRoot(entry.key) === original) continue;
     const contact = ownerByRoot.get(root);
-    // An inferred contact binding must not make the contact's unobserved aliases eligible.
-    const unchangedOwner = !contactsByRoot.has(root) ? !exactContacts.contactsByRoot.has(original) :
-      contact && exactContacts.ownerByRoot.get(original) === contact &&
-      (!anchoredContacts.has(contact) || exactContacts.anchoredContacts.has(contact));
-    if (!unchangedOwner) continue;
+    const before = exactContacts.contactsByRoot.get(original), after = contactsByRoot.get(root);
+    // An unchanged chart root can still own its own portrait when Sheet candidates aren't unique.
+    if (exactContacts.ownerByRoot.get(original) !== contact || before?.size !== after?.size ||
+        before && [...before].some(candidate => !after?.has(candidate)) ||
+        contact && anchoredContacts.has(contact) && !exactContacts.anchoredContacts.has(contact)) continue;
     (entry.platform === 'gmail' ? gmailAdditions : otherAdditions).add(root);
   }
   // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
