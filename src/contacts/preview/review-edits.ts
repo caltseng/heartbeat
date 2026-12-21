@@ -115,12 +115,18 @@ function labelFor(data: LinkPeopleData | null, choice: SavedChoice) {
     data?.contacts.find(contact => contact.key === choice.contact)?.name ?? 'An earlier choice';
 }
 
+interface ReviewEditsLoad {
+  report: ReviewEditsReport; entries: [string, string][]; merged: PeopleLinks | undefined;
+  inputPeopleLinks: LoadedContactImport['originalPeopleLinks'];
+}
+
 // Loads the build inputs with every saved Review links choice merged into the people links the build applies.
-function loadWithReviewEdits(options: ContactImportOptions, buildAt: string) {
-  if (options.reviewEditsFile === undefined) return { imported: loadContactImport(options), reviewEdits: undefined };
+function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
+  { imported: LoadedContactImport & { reviewEditsDigest?: string }; reviewEdits?: ReviewEditsLoad } {
+  if (options.reviewEditsFile === undefined) return { imported: loadContactImport(options) };
   const read = readReviewEdits(options.reviewEditsFile);
   const resolved = resolveChoices(read.entries);
-  const original = { ...options, reviewEditsFile: undefined };
+  const original: ContactImportOptions = { ...options, reviewEditsFile: undefined };
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
   let remaining = resolved.choices, applied = 0, alreadyApplied = 0;
