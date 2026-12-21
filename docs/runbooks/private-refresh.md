@@ -1,14 +1,10 @@
 # Private dashboard refresh
 
-Use an owner-operated Windows terminal with Node/npm and Chromium
-(`HEARTBEAT_BROWSER`). Use official `gwscli` for approved Sheet reads and
-native clients for other sign-ins and pairing.
-
-Follow the [per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)
-and [private storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-Approve each run's source, window, fields, budget and destinations. Keep originals
-and hashes unchanged; keep all run files outside Git, sync/sharing, agent-app
-storage, development, CI and review.
+Use owner-operated Windows, Node/npm, Chromium (`HEARTBEAT_BROWSER`), official
+`gwscli` for Sheet and native clients for sign-ins/pairing. Approve source,
+window, fields, budget and destinations [per run](../spec/contacts-manual-retrieval.md#per-source-routes).
+Keep originals and hashes unchanged in [private storage](../privacy.md#owner-authorized-manual-v0-retrieval),
+outside Git, sync/sharing, agent apps, development, CI and review.
 
 ### Restore Graphiti without the npm registry
 
@@ -56,21 +52,16 @@ valid; approve photo access separately.
 
 ### Gmail across run folders
 
-Continue with `npm run contacts:gmail-gwscli` for the same approved account/window
-and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
-Exit 2 gives progress counts and minimum further runs. Keep folders unchanged
-outside Git; pass their parent as `--gmail`.
+Continue `npm run contacts:gmail-gwscli` for the same account/window with
+`--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
+Exit 2 reports progress and remaining runs. Keep all folders; pass their parent as `--gmail`.
 
 ### Gmail from Takeout
 
-1. In [Google Takeout](https://takeout.google.com/), deselect everything except **Mail**, choose the approved labels or all mail, then export once as ZIP.
-2. Keep the downloaded ZIP or `.mbox` unchanged outside Git. Approve local processing of that exact file, including its incidental content. Make an empty private folder for each import:
-
-   ```powershell
-   npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<approved Gmail address>" --output "<empty private folder>"
-   ```
-
-3. Add `--gmail "<empty private folder>\gmail-takeout-metadata.json"` to `recipe.args` without removing the earlier Gmail inputs. Exit 2 means usable but partial. After refresh, check the Gmail coverage comparison in the private `contact-import.json` for names, participant addresses and dated messages gained. If a Takeout message has no Gmail message ID, it cannot be deduplicated against gwscli by thread, address or date alone.
+Export only Mail in [Takeout](https://takeout.google.com/). Keep the ZIP unchanged
+outside Git. With approval, [import headers](../import-data.md#google-takeout-no-gmail-api-calls)
+to a fresh private folder. Add `--gmail "<folder>\gmail-takeout-metadata.json"` to
+`recipe.args`; retain earlier inputs. Check gains in private `contact-import.json`.
 
 ## 2. Run or resume
 
@@ -92,15 +83,13 @@ Conversion never overwrites files. Review replacements for `--output`,
 `--native-meta` and old Sheet directory/baseline flags before typing the
 displayed approval phrase.
 
-In order: pin originals; verify Sheet schema/ranges and save the snapshot;
-validate handoffs; slim GroupMe; run protected extraction and bind its receipt;
-build once. Require a passing critical-field gate and verified manifest (CSV
-or saved People alone is exempt). Build and publish verify Graphiti against the
-locked archive. Refresh verifies `connections.html` before Chromium (**797 px**,
-**320 px**) and again before publication. `rendererDigest` records the inline
-script's SHA-256 (LF line endings). Publish prepares recoveries, backs up and
-removes obsolete optional pages, then copies verified photos and pages with
-`dashboard.html` (Home) last. Never publish exports or manifests.
+Pin originals; verify Sheet schema/ranges; save Sheet; validate handoffs; slim
+GroupMe; bind the protected extraction receipt; build once. Require a passing
+critical-field gate and verified manifest (CSV or saved People alone is exempt).
+Build and publish verify locked Graphiti. Refresh checks `connections.html`
+before Chromium (**797 px**, **320 px**) and publication. `rendererDigest` is
+SHA-256 of its LF inline script. Publish prepares recoveries, backs up and removes
+obsolete pages, then copies verified photos/pages with Home last. Never publish exports or manifests.
 
 Old chart bookmarks redirect to `connections.html`. The sidebar shows
 "Using saved Sheet" until the helper confirms a matching sync. Store group tags

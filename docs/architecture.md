@@ -23,9 +23,8 @@ flowchart LR
 
 1. **Sheet and sources.** The Sheet owns people, households and tags. Other
    sources add dated metadata, never message text ([import guide](import-data.md)).
-2. **Private imports.** Exports, Sheet files and metadata stay unchanged in private
-   folders. `contacts:retrieve-save`, `contacts:gmail-gwscli`, `contacts:gmail-takeout` and
-   `contacts:native-meta-run` save approved runs.
+2. **Private imports.** Keep exports, Sheet files and metadata unchanged in
+   private folders. See [commands](#commands) for approved routes.
 3. **Build.** `contacts:csv` builds once; `contacts:refresh` validates end to end.
    Both match activity to Sheet contacts by exact address or reviewed links
    and write pages and `contact-import.json`.
