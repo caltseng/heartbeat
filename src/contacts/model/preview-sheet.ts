@@ -1,12 +1,13 @@
 import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './contact-data.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus, parseFriendshipTags, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
-import { array, object, text, instant, requireValue, hash, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN,
+  parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
+import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, observedAddress } from './connection-identity.ts';
 import { mailboxKey } from '../core/identity.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
   'Postal addresses', 'Source CSV rows', 'Household (review)'];
-const ARRAY_FIELDS = ['Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows'];
+export const DETAIL_ARRAY_FIELDS = ['Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows'];
 
 // Unlike managed tables, preview fields retain every column and null cell for the identity fingerprint.
 function records(tabs: SheetWorkbook['tabs'], title: string, required: string[]) {
@@ -48,8 +49,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   const headers = tabs.find(tab => tab.title === selectedTab)?.values[0];
   const friendshipTagsColumn = headers?.includes(FRIENDSHIP_TAGS_COLUMN) === true;
   const christianStatusColumn = headers?.includes(CHRISTIAN_STATUS_COLUMN) === true;
-  const contacts: PreviewContact[] = records(tabs, selectedTab, HEADERS).map(fields => {
-    for (const field of ARRAY_FIELDS) {
+  const all: (PreviewContact & { sheet: NonNullable<PreviewContact['sheet']> })[] = records(tabs, selectedTab, HEADERS).map(fields => {
+    for (const field of DETAIL_ARRAY_FIELDS) {
       const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
         new CollectionError('invalid_input', 'Sheet detail, method, address and source fields must be JSON arrays.')) : fields[field];
       requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
@@ -81,7 +82,6 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     const householdId = typeof review === 'string' && review !== '' && Object.hasOwn(households, review) ? review : null;
     const sourceKey = JSON.stringify(['google-sheets', namespace, 'identity', id]);
     const personId = `person-${hash(sourceKey)}`;
-    if (householdId !== null) households[householdId].people.push(personId);
     return { id, idKind: 'provider', sourceKey, personId, displayName: displayName ?? company ?? null, addresses,
       ...(business ? { business } : {}),
       sheet: { fields, householdReview: typeof review === 'string' ? review : null, householdId, friendshipTags, christianStatus,
@@ -89,18 +89,44 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
         householdStatus: review === '' || review === null ? 'blank' as const :
           householdId === null ? 'unrecognized' as const : 'explicit' as const } };
   });
+  const byId = new Map(all.map(contact => [contact.id, contact]));
+  const targets = resolveSheetAliases(all.map(({ id, sheet }) => [id, sheet.fields[MERGED_INTO_COLUMN]]));
+  const contacts = all.filter(contact => !targets.has(contact.id));
+  const aliases = all.flatMap(({ id, sourceKey, personId, displayName }) => targets.has(id) ?
+    [{ id, sourceKey, personId, displayName, targetId: targets.get(id) }] : []);
+  for (const { id, personId, sheet: { householdId } } of all) if (householdId !== null) {
+    const survivor = byId.get(targets.get(id));
+    if (survivor) {
+      const sheet = survivor.sheet;
+      sheet.householdIds ??= sheet.householdId === null ? [] : [sheet.householdId];
+      if (!sheet.householdIds.includes(householdId)) sheet.householdIds.push(householdId);
+    }
+    const people = households[householdId].people, member = survivor?.personId ?? personId;
+    if (!people.includes(member)) people.push(member);
+  }
   // Owner categorization tags are not identity evidence, so tagging never invalidates reviewed links.
   const identityFields = (fields: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(fields).filter(([key]) => key !== FRIENDSHIP_TAGS_COLUMN));
+    Object.fromEntries(Object.entries(fields).filter(([key]) => key !== FRIENDSHIP_TAGS_COLUMN && key !== MERGED_INTO_COLUMN));
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
     contacts: contacts.map(contact => ({ id: contact.id, fields: identityFields(contact.sheet.fields) }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+    ...(aliases.length ? { aliases: [...aliases].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
     householdFields, households: Object.fromEntries(Object.entries(households).map(([id, household]) =>
       [id, { ...household, people: [...household.people].sort() }])) })));
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,
     contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint,
-      friendshipTagsColumn, christianStatusColumn } };
+      friendshipTagsColumn, christianStatusColumn, ...(aliases.length ? { aliases } : {}) } };
+}
+
+export function sheetContactsBy(snapshot: ContactSnapshot, key: 'id' | 'sourceKey') {
+  const byId = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
+  return new Map([...snapshot.contacts.map(contact => [contact[key], contact] as const),
+    ...(snapshot.sheet?.aliases ?? []).map(alias => [alias[key], byId.get(alias.targetId)] as const)]);
+}
+
+export function sheetAliasRevision(sheet: ContactSnapshot['sheet']): string {
+  return hashJSON((sheet?.aliases ?? []).map(({ id, targetId }) => JSON.stringify([id, targetId])).sort());
 }
 
 export function validateSheetReviewBinding(reviewedInputDigest: string, fingerprint: string | undefined,
@@ -134,11 +160,16 @@ export interface SheetReviewReceipt {
 export function compareSheetReviews(before: ContactSnapshot, after: ContactSnapshot) {
   requireValue(before.sheet && after.sheet && sameSheet(before, after),
     'The reviewed Sheet must be from the same spreadsheet and tab.', 'stale_sheet_review');
-  const prior = new Map(before.contacts.map(contact => [contact.sourceKey, contact]));
-  const current = new Map(after.contacts.map(contact => [contact.sourceKey, contact]));
+  const prior = sheetContactsBy(before, 'sourceKey'), current = sheetContactsBy(after, 'sourceKey');
+  const names = (snapshot: ContactSnapshot) => new Map([...snapshot.contacts, ...(snapshot.sheet?.aliases ?? [])]
+    .map(({ sourceKey, displayName }) => [sourceKey, displayName]));
+  const priorNames = names(before), currentNames = names(after);
   const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
   const oldLiteralOwners = exactAddressOwners(before.contacts), newLiteralOwners = exactAddressOwners(after.contacts);
-  const row = (entry: PreviewContact) => ({ ...entry.sheet.fields, [FRIENDSHIP_TAGS_COLUMN]: entry.sheet.friendshipTags });
+  const row = (entry: PreviewContact) => {
+    const { [MERGED_INTO_COLUMN]: _, ...fields } = entry.sheet.fields;
+    return { ...fields, [FRIENDSHIP_TAGS_COLUMN]: entry.sheet.friendshipTags };
+  };
   const edited = after.contacts.filter(contact => {
     const previous = prior.get(contact.sourceKey);
     if (!previous) return false;
@@ -150,7 +181,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     removed: before.contacts.filter(contact => !current.has(contact.sourceKey)).length, edited, carried: 0, needsAttention: [] };
   const supportsAddress = (sourceKey: string, address: string) => {
     const owners = newOwners.get(address);
-    return owners?.size === 1 && owners.has(sourceKey);
+    return owners?.size === 1 && owners.has(current.get(sourceKey)?.sourceKey);
   };
   const retainsMemberAddress = (sourceKey: string, value: string | null) => {
     const address = observedAddress(value, mailboxKey);
@@ -159,17 +190,17 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     if (before?.has(sourceKey)) {
       const literal = observedAddress(value), prior = oldLiteralOwners.get(literal);
       if (prior?.size === 1 && prior.has(sourceKey) && !supportsAddress(sourceKey, address)) {
-        const current = newLiteralOwners.get(literal);
-        if (current?.size !== 1 || !current.has(sourceKey)) return false;
+        const owners = newLiteralOwners.get(literal);
+        if (owners?.size !== 1 || !owners.has(current.get(sourceKey)?.sourceKey)) return false;
       }
       if (after && before.size === after.size && [...before].every(key => after.has(key))) return true;
     }
-    return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey);
+    return (!after || after.size === 1 && after.has(current.get(sourceKey)?.sourceKey)) && supportsContact(sourceKey);
   };
   function supportsContact(sourceKey: string, alias = false) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
-    let supported = previous.displayName === next.displayName;
+    let supported = priorNames.get(sourceKey) === currentNames.get(sourceKey);
     for (const { type, value } of previous.addresses) {
       const key = observedAddress(value, mailboxKey);
       if (!key?.startsWith(`${type}:`)) continue;
@@ -180,14 +211,14 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
         if (type !== 'email' || oldLiteralOwners.get(literal)?.size !== 1) continue;
         if (!supportsAddress(sourceKey, key)) owners = newLiteralOwners.get(literal);
       }
-      requireValue(!alias || !owners?.has(sourceKey) || owners.size === 1,
+      requireValue(!alias || !owners?.has(next.sourceKey) || owners.size === 1,
         `A reviewed Sheet alias conflicts with a newly duplicated ${type === 'email' ? 'email address' : 'phone number'}.`,
         'sheet_alias_conflict');
-      if (owners?.size !== 1 || !owners.has(sourceKey)) supported = false;
+      if (owners?.size !== 1 || !owners.has(next.sourceKey)) supported = false;
     }
     return supported;
   }
-  return { receipt, prior, current, retainsMemberAddress, supportsContact };
+  return { receipt, prior, current, priorNames, currentNames, retainsMemberAddress, supportsContact };
 }
 
 export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, reviewedSnapshot?: ContactSnapshot) {
@@ -204,13 +235,15 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
   const review = changed ? compareSheetReviews(reviewedSnapshot, snapshot) : null;
   const rows = array(value.bindings, 'Sheet alias bindings');
   requireValue(rows.length <= 5000, 'Sheet aliases exceed the 5,000-binding limit.');
-  const contacts = new Map((changed ? reviewedSnapshot : snapshot).contacts.map(contact => [contact.id, contact]));
-  const current = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
+  const contacts = sheetContactsBy(changed ? reviewedSnapshot : snapshot, 'id');
+  const reviewedAliases = new Map((reviewedSnapshot?.sheet?.aliases ?? []).map(alias => [alias.id, alias]));
+  const current = sheetContactsBy(snapshot, 'id');
   const bindings = new Map<string, PreviewContact>();
   const droppedKeys = new Set<string>(), kept: { contactId: string; legacySourceKey: string }[] = [];
   for (const row of rows) {
     object(row, ['contactId', 'legacySourceKey'], 'Sheet alias');
-    const contact = contacts.get(text(row.contactId, 'Sheet alias Contact ID'));
+    const contactId = text(row.contactId, 'Sheet alias Contact ID');
+    const contact = contacts.get(contactId);
     const key = text(row.legacySourceKey, 'legacy contact source key');
     const ref = parseJSON(key, () => new CollectionError('invalid_input', 'Invalid legacy contact key.'));
     requireValue(Array.isArray(ref) && ref.length === 4 && ref[0] === 'google-contacts' &&
@@ -218,13 +251,14 @@ export function projectSheetAliases(bytes: Buffer, snapshot: ContactSnapshot, re
       typeof ref[3] === 'string' && /^csv-row:[1-9]\d*$/.test(ref[3]) && JSON.stringify(ref) === key,
     'Legacy aliases must use exact keys from the pinned CSV export, not names or other snapshots.');
     requireValue(contact !== undefined && !bindings.has(key) && !droppedKeys.has(key), 'Missing Contact ID or ambiguous legacy alias.');
-    if (review && !review.supportsContact(contact.sourceKey, true)) {
+    const original = reviewedAliases.get(contactId) ?? contact;
+    if (review && !review.supportsContact(original.sourceKey, true)) {
       droppedKeys.add(key);
-      review.receipt.needsAttention.push({ kind: 'Legacy alias', label: contact.displayName ?? 'Unnamed contact' });
+      review.receipt.needsAttention.push({ kind: 'Legacy alias', label: original.displayName ?? 'Unnamed contact' });
       continue;
     }
-    bindings.set(key, current.get(contact.id));
-    kept.push({ contactId: contact.id, legacySourceKey: key });
+    bindings.set(key, current.get(contactId));
+    kept.push({ contactId, legacySourceKey: key });
   }
   return { bindings, legacyContactsInputDigest: value.legacyContactsInputDigest, reviewedInputDigest: value.sheetInputDigest,
     droppedKeys, attention: review?.receipt.needsAttention ?? [],

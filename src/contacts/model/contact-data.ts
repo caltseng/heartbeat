@@ -12,6 +12,7 @@ interface PreviewContact {
   // Set when the owner filed the contact under a "Business" label, or saved it with a company and no person's name.
   business?: 'label' | 'company';
   sheet?: { fields: Record<string, unknown>; householdReview: string | null; householdId: string | null;
+    householdIds?: string[];
     householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: boolean;
     christianStatusNative?: boolean; christianStatusBlank?: boolean };
 }
@@ -28,7 +29,8 @@ interface ContactSnapshot {
   ignoredRows: number;
   sheet?: { spreadsheetId: string; selectedTab: string; retrievedAt: string | null; asOf: string | null;
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
-    christianStatusColumn?: boolean };
+    christianStatusColumn?: boolean;
+    aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; targetId: string }[] };
 }
 
 function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {

@@ -5,7 +5,8 @@ import { array, object, text, requireValue, hash, decodeJSON, isDigest, readPriv
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { isGroupTagDrafts } from '../model/group-tag-drafts.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, isFormattedChristianStatus,
-  isLegacyChristianStatus, parseChristianStatus, parseFriendshipTags, type SheetWorkbook } from '../model/sheet-tables.ts';
+  isLegacyChristianStatus, isMergedRow, MERGED_INTO_COLUMN, parseChristianStatus, parseFriendshipTags,
+  type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 
 const CHANGES_KIND = 'friendship-tag-changes', PLAN_KIND = 'friendship-tag-plan', READBACK_KIND = 'friendship-tag-readback';
@@ -71,11 +72,12 @@ function tagTable(bytes: Buffer): TagTable {
   const headers = values[0];
   const idIndex = headers.indexOf(idColumn), nameIndex = headers.indexOf(nameColumn), tagIndex = headers.indexOf(FRIENDSHIP_TAGS_COLUMN);
   const statusIndex = idColumn === 'Contact ID' ? headers.indexOf(CHRISTIAN_STATUS_COLUMN) : -1;
+  const marker = idColumn === 'Contact ID' ? headers.indexOf(MERGED_INTO_COLUMN) : -1;
   const rows = new Map<string, TagRow>();
   let extraCells = false;
   values.forEach((cells, index) => {
     if (cells.length > headers.length && cells.slice(headers.length).some(cell => cell !== '' && cell !== null)) extraCells = true;
-    if (index === 0 || !cells.some(cell => cell !== '' && cell !== null)) return;
+    if (index === 0 || isMergedRow(cells, marker) || !cells.some(cell => cell !== '' && cell !== null)) return;
     const id = cells[idIndex] as string, name = cells[nameIndex];
     const statusCell = statusIndex < 0 ? '' : cells[statusIndex] ?? '';
     requireValue(isStatusCell(statusCell) || isFormattedChristianStatus(statusCell), 'Invalid christian_status cell.');

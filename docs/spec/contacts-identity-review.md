@@ -8,7 +8,7 @@ No live acquisition, aggregation, rendering or note editing.
 ## Separate offline preview candidate review
 
 [Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
-never writes Sheet or canonical identities.
+never writes Sheet or canonical identities when linking a conversation.
 
 Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
 plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
@@ -31,6 +31,23 @@ rosters), joins and nicknames. Missing eligible name activity fails;
 
 **Same person as** prefills search. Nicknames, first names and short prefixes
 only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
+
+### Merging duplicate Sheet rows
+
+The authenticated Sheet helper offers a separate, explicit merge for duplicate
+Contact Details rows. It rereads the reviewed cells before writing, requires a
+choice for conflicting explicit Christian statuses, keeps the more complete row
+(earlier on ties), and combines detail arrays, source rows and tags. Original
+values and household references on the other row stay in place. Its `merged_into`
+cell points to the surviving Contact ID. Refresh resolves these references
+before rendering or counting contacts and keeps both rows' explicit household
+memberships. Missing targets and cycles are invalid.
+
+The helper records exact prior entered values before writing and checks the
+updated rows by reading them back. Undo restores both rows' entered cell values
+after verifying the same rows and their related aliases; a newly added
+`merged_into` header remains. Merges and Undo do not access other private sources
+or automatically rebuild the dashboard.
 
 ## Request and workflow
 

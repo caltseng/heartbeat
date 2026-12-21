@@ -1,4 +1,4 @@
-import { comparableName, displayNaming, emailKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, mailboxKey, nameParts, nicknameMatch, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
@@ -22,16 +22,6 @@ interface LinkRow {
   initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
-const shortForms = new Map([
-  ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
-  ['jim', ['james']], ['johnny', ['john', 'jonathan']], ['jon', ['jonathan', 'john']], ['jonny', ['jonathan', 'john']],
-  ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
-  ['sam', ['samantha', 'samuel']], ['sammi', ['samantha', 'samuel']], ['sammy', ['samantha', 'samuel']],
-  ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
-]);
-const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
-  (shortForms.get(chatGiven)?.includes(sheetGiven) ||
-    (sheetGiven.startsWith(chatGiven) && (chatGiven.match(/\p{L}/gu)?.length ?? 0) >= 3));
 const nicknameEvidencePrefix = 'Nickname of ';
 
 // Two slots in one social chat are distinct even when the source reports the same display name.

@@ -141,7 +141,8 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
   const households = snapshot.sheet.households;
   const contacts = snapshot.contacts.map(contact => {
     const resolved = contactName(contact, addressNames);
-    const photo = photoFor?.(contact.sourceKey), household = contact.sheet.householdStatus === 'explicit' ? contact.sheet.householdId : null;
+    const photo = photoFor?.(contact.sourceKey);
+    const householdIds = (contact.sheet.householdIds ?? [contact.sheet.householdId]).filter(id => id && households[id]);
     const more = groups?.moreByContact.get(contact.id), platforms = groups?.platformsByContact.get(contact.id);
     const named = Boolean(!resolved.nameMissing && resolved.name?.trim() && !/^[+\d\s().-]+$/.test(resolved.name) &&
       resolved.name.toLowerCase() !== contact.id.toLowerCase());
@@ -166,7 +167,7 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
     ...(groups?.byContact.has(contact.id) ? { shared: groups.byContact.get(contact.id) } : {}),
     ...(more ? { sharedMore: more } : {}), ...(platforms?.length ? { platforms } : {}),
     ...(photo ? { photo } : {}), saved: savedMethods(contact.addresses),
-    ...(household && households[household] ? { household } : {}),
+    ...(householdIds.length === 1 ? { household: householdIds[0] } : householdIds.length ? { householdIds } : {}),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(includeFaith ? { christianStatus: contact.sheet.christianStatus === true,
       christianStatusNative: contact.sheet.christianStatusNative === true,
@@ -183,8 +184,8 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
     ...(retiredTags ? { retiredTags } : {}),
     ...(groups?.sharedChats.length ? { sharedChats: groups.sharedChats } : {}),
     ...(groups?.suggestionGroups.length ? { suggestionGroups: groups.suggestionGroups } : {}),
-    ...(contacts.some(contact => contact.household) ? { households: Object.fromEntries(
-      [...new Set(contacts.flatMap(contact => contact.household ? [contact.household] : []))]
+    ...(contacts.some(contact => contact.household || contact.householdIds) ? { households: Object.fromEntries(
+      [...new Set(contacts.flatMap(contact => contact.householdIds ?? (contact.household ? [contact.household] : [])))]
         .map(id => [id, households[id].label])) } : {}),
     ...(catalogue?.relationships.length ? { relationships: catalogue.relationships } : {}),
     ...(proposals === null ? {} : { proposals: proposals.proposals, staleProposals: proposals.stale }) };

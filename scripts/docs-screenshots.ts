@@ -19,12 +19,12 @@ import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { loadContactImport } from '../src/contacts/model/contact-import.ts';
 import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
-import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
+import { projectPreviewSheet, sheetAliasRevision } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
   TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
-import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
+import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
@@ -1071,9 +1071,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
 async function captureHelper(output: string) {
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const duplicateSheet = sheet(), duplicateRows = duplicateSheet.tabs[0].values;
+  duplicateRows.push(['c-maya-copy', 'Maya Rivera', '[]', duplicateRows[1][3], '[]', '[]', '[20]', '', '']);
+  const duplicateSnapshot = projectPreviewSheet(Buffer.from(json(duplicateSheet)), DATA_CLASS, RETRIEVED);
+  const duplicateOptions = { snapshot: duplicateSnapshot, observations: null, suggestions: [], timeZone: 'UTC' };
+  const duplicateActivity = workspaceActivity(duplicateOptions);
+  const duplicatePages = renderWorkspace(duplicateOptions, duplicateActivity);
   const privatePages = new Map([
     ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
-    ['/triage.html', renderTriagePage({ snapshot, observations: null })]
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/duplicate-people.html', duplicatePages.people],
+    ['/link-people.html', renderLinkPeoplePage({ snapshot: duplicateSnapshot, sources: [], chrome: duplicateActivity.chrome,
+      data: null, businessData: '', reachActions: null })]
   ].map(([name, html]) => [name, withHelperUI(html)] as const));
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
@@ -1097,7 +1105,11 @@ async function captureHelper(output: string) {
       case `POST ${EDIT_STORE_PATH}`:
         req.resume(); res.end(json({ ok: true, revision: ++revision })); break;
       case 'GET /v1/status':
-        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true })); break;
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true,
+          aliasRevision: sheetAliasRevision(snapshot.sheet), mergedIds: [] })); break;
+      case 'POST /v1/sheet-merges/review':
+        req.resume(); res.end(json({ state: 'ready', reviewed: 'a'.repeat(64), rows: [2, 16], names: ['Maya Rivera', 'Maya Rivera'],
+          statuses: [true, false], writable: true })); break;
       case 'GET /v1/saves':
         res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
           state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
@@ -1171,6 +1183,18 @@ async function captureHelper(output: string) {
           throw Error('Reach out evidence is outside the visible viewport');`);
     await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
       reachOutShot(width, height),
+      shot('link-people.html', 'sheet-merge-review', width, height, `
+        const merge=await wait('main .app-merge-panel .ui-primary');
+        if(merge.textContent!=='Merge rows')throw Error('Missing duplicate row action');
+        merge.click();
+        await wait('#app-sheet-merge fieldset:not([hidden])');
+        if(!$('#app-sheet-merge').open||!$('#app-sheet-merge [name=samePerson]').required)
+          throw Error('Merge requires a same-person decision');`),
+      shot('duplicate-people.html', 'sheet-merge-side-panel', width, height, `
+        (await wait('[data-contact] [data-person="c-maya"]')).click();
+        const merge=await wait('.app-selection .app-merge-panel .ui-primary');
+        if(merge.textContent!=='Merge rows')throw Error('Missing side-panel duplicate row action');
+        merge.scrollIntoView({block:'center'});`),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');

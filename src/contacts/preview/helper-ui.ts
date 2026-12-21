@@ -1,6 +1,7 @@
 import { scriptHash } from '../core/lib.ts';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import { icon } from './workspace-ui.ts';
+import { SHEET_MERGE_SCRIPT, SHEET_MERGE_STYLE } from './sheet-merge-ui.ts';
 
 // Recent saves, Undo and household editing work only through the Sheet helper, so the helper adds them to the pages it
 // serves. Published files stay within their size budget and never carry controls that can't work from disk.
@@ -43,7 +44,8 @@ border-radius:var(--radius-input);padding:var(--space-3);background:var(--surfac
 .app-household-results .ui-row{min-height:40px}
 .app-household-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
 .app-household-status{margin:var(--space-2) 0 0}.app-household-status:empty{display:none}
-@media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}`;
+@media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}
+${SHEET_MERGE_STYLE}`;
 
 export const HELPER_UI_SCRIPT = `(()=>{
 const ws=window.heartbeatWorkspace,sync=document.querySelector('.app-sheet-status');
@@ -76,11 +78,13 @@ const ago=at=>{const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(at))/1
  return !Number.isFinite(seconds)?'':seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
  seconds<86400?Math.floor(seconds/3600)+' hr ago':Math.floor(seconds/86400)+' days ago';};
 const savesOpen=$('.app-saves-open');
+${SHEET_MERGE_SCRIPT}
 async function sheetStatus(refreshHousehold=true){
  if(!onHelper)return;
  let state=null;
  try{state=await helperCall('/v1/status');}catch{}
  helperReady=state?.kind==='heartbeat-triage-sync'&&state.spreadsheetId===data.sheet.id&&state.selectedTab===data.sheet.tab;
+ showSheetMerges(helperReady?state:null);
  if(savesOpen)reveal(savesOpen,helperReady);
  if(refreshHousehold){const shown=ws.selection();if(shown&&!shown.members)void drawHousehold(shown);}
  if(sync.hasAttribute('data-save-status')||$('[data-tag-sheet-mode]')||savingHousehold||householdFailed)return;
@@ -107,6 +111,7 @@ async function drawSaves(){
     undo.disabled=true;savesStatus.textContent='Undoing…';
     try{
      const result=await helperCall('/v1/saves/undo',{id:save.id});
+     if(result.aliasRevision)showSheetMerges(result);
      savesStatus.textContent=result.state==='saved'?(save.kind==='tags'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
      document.dispatchEvent(new Event('heartbeat-sheet-undo'));
     }catch(error){savesStatus.textContent=error.message;}
@@ -154,6 +159,12 @@ async function drawHousehold(person){
  try{
   const result=await helperCall('/v1/households?contact='+encodeURIComponent(person.id));
   if(householdRead!==read)return;
+  if(result.households.length>1){
+   householdView.replaceChildren(...result.households.map(value=>{
+    const group=el('div');group.append(...householdText(value));return group;
+   }));
+   return;
+  }
   shownHousehold=result.households[0]??null;renderHousehold();householdEdit.hidden=false;
  }catch(error){if(householdRead===read)householdView.replaceChildren(el('p',error.message,'muted'));}
 }

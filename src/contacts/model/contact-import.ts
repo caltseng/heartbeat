@@ -223,7 +223,7 @@ function readContactImport(options: ContactImportOptions) {
     peopleLinks = { ...peopleLinks, people, contactsInputDigest: snapshot.inputDigest };
   }
   if ((changedSheetReview || translatedLegacy) && peopleLinks && sheetReview) {
-    const { prior, current, retainsMemberAddress, supportsContact, receipt } = sheetReview;
+    const { current, priorNames, currentNames, retainsMemberAddress, supportsContact, receipt } = sheetReview;
     const ownerAddresses = selfLinks?.ownerAddresses ?? [];
     const ownerMail = new Set([...ownerAddresses, ...(gmail ? gmailPeople(gmail, ownerAddresses).owner : [])].map(mailboxKey));
     const ownerPhones = new Set((observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
@@ -233,12 +233,12 @@ function readContactImport(options: ContactImportOptions) {
     const people = peopleLinks.people.flatMap(person => {
       const anchors = person.members.filter(member => member.source === 'google-contacts');
       if (!anchors.length) return [person];
-      requireValue(anchors.every(anchor => prior.get(anchor.sourceKey)?.displayName === person.displayName),
+      requireValue(anchors.every(anchor => priorNames.get(anchor.sourceKey) === person.displayName),
         'A confirmed contact link does not match its reviewed Sheet contact.', 'stale_people_review');
       const members = person.members.filter(member => {
         if (member.source === 'google-contacts') {
           const contact = current.get(member.sourceKey);
-          return contact?.displayName === person.displayName &&
+          return currentNames.get(member.sourceKey) === person.displayName && contact?.displayName != null &&
             (!peopleLinks.reviewEvidenceDigest || person.carriedLegacy ||
               reviewContactAllowed(contact, selfLinks?.ownerName, hidden, { emails: ownerMail, phones: ownerPhones }));
         }
@@ -286,22 +286,22 @@ function readContactImport(options: ContactImportOptions) {
     const threads = new Map(observations.threads?.map(thread =>
       [JSON.stringify([thread.scope, thread.sourceThreadUiId]), thread] as const));
     const bindings = memberLinks.bindings.filter(binding => {
-      const before = sheetReview.prior.get(binding.contactSourceKey);
       const after = sheetReview.current.get(binding.contactSourceKey);
-      if (before?.displayName !== binding.contactName) return true;
+      if (sheetReview.priorNames.get(binding.contactSourceKey) !== binding.contactName) return true;
       const thread = threads.get(JSON.stringify([binding.scope, binding.threadUiId]));
       const phones = binding.member.startsWith('details-name:') ? directParticipantSlot(thread, participantIdentities)?.phones :
         thread?.participants?.find(participant => participant.key === binding.member)?.phones;
       const changedPhone = phones?.some(phone => {
         const oldOwner = priorPhone.each(phone)?.sourceKey, newOwner = currentPhone.each(phone)?.sourceKey;
-        return oldOwner !== newOwner && newOwner !== binding.contactSourceKey &&
+        return oldOwner !== newOwner && newOwner !== after?.sourceKey &&
           (thread?.kind !== 'group' || newOwner !== undefined || oldOwner === binding.contactSourceKey);
       });
       const conflictingGroupSlot = thread?.kind === 'group' && !binding.member.startsWith('member-name:') &&
         thread.participants?.some(participant => participant.key !== binding.member &&
           (participant.isSelf === undefined || participant.isSelf === false) &&
-          currentPhone(participant.phones)?.sourceKey === binding.contactSourceKey);
-      if (after?.displayName === binding.contactName && !changedPhone && !conflictingGroupSlot) return true;
+          after && currentPhone(participant.phones)?.sourceKey === after.sourceKey);
+      if (after?.displayName != null && sheetReview.currentNames.get(binding.contactSourceKey) === binding.contactName &&
+        !changedPhone && !conflictingGroupSlot) return true;
       sheetReview.receipt.needsAttention.push({ kind: 'Messages binding', label: binding.contactName });
       return false;
     });

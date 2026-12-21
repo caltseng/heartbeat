@@ -5,6 +5,29 @@ export const HOUSEHOLDS_TAB = 'Heartbeat households';
 // Optional owner-entered friendship/context tags; absent columns mean no tags were recorded, never inferred ones.
 export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
 export const CHRISTIAN_STATUS_COLUMN = 'christian_status';
+export const MERGED_INTO_COLUMN = 'merged_into';
+export const isBlankCell = (value: unknown) => value === undefined || value === null || value === '';
+export const isMergedRow = (row: unknown[], column: number) => column >= 0 && !isBlankCell(row[column]);
+
+// Keep every original ID resolvable; aliases are not separate people.
+export function resolveSheetAliases(rows: readonly (readonly [string, unknown])[]): Map<string, string> {
+  const links = new Map(rows);
+  const targets = new Map<string, string>();
+  for (const [id, target] of rows) if (!isBlankCell(target)) {
+    let current = id;
+    const visited = new Set<string>();
+    while (!isBlankCell(links.get(current)) && !targets.has(current)) {
+      requireValue(!visited.has(current), 'Merged Sheet rows must not form a cycle.');
+      visited.add(current);
+      const next = links.get(current);
+      requireValue(typeof next === 'string' && links.has(next), 'A merged Sheet row needs an existing Contact ID.');
+      current = next;
+    }
+    for (const key of visited) targets.set(key, targets.get(current) ?? current);
+  }
+  return targets;
+}
+
 export const isLegacyChristianStatus = (value: unknown): value is 'christian' | 'not_christian' | 'not_sure' | null =>
   value === 'christian' || value === 'not_christian' || value === 'not_sure' || value === null;
 export const isFormattedChristianStatus = (value: unknown): value is 'TRUE' | 'FALSE' =>

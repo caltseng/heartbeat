@@ -31,6 +31,7 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import { sheetDuplicatePairs } from '../model/sheet-duplicates.ts';
 import { trackingScope } from './tracking-choice.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
@@ -189,6 +190,7 @@ function workspaceActivity(options: DashboardOptions) {
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames,
+    duplicatePairs: snapshot.sheet ? sheetDuplicatePairs(snapshot.contacts.filter(contact => !ownerKeys.has(contact.sourceKey)), selfLinks) : undefined,
     groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
@@ -443,7 +445,8 @@ function renderTriagePage(options: TriageOptions): string {
   return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
-      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
+      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames,
+        duplicatePairs: sheetDuplicatePairs(snapshot.contacts, options.selfLinks) })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '<p>These contacts come from the saved Sheet. Check the sidebar to see whether a change has reached the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,

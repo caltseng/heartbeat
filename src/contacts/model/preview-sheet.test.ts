@@ -5,8 +5,10 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
-import { projectPreviewSheet, projectSheetAliases } from './preview-sheet.ts';
+import { projectPreviewSheet, projectSheetAliases, sheetContactsBy } from './preview-sheet.ts';
+import { sheetDuplicatePairs } from './sheet-duplicates.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
+import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import { connectionModel } from './connection-graph.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
@@ -87,6 +89,63 @@ test('malformed selected Sheet fails explicitly rather than selecting a differen
     { source: 'google-sheets', family: 'google-sheets', label: 'Selected Sheet snapshot (offline; not live sync)', retrievedAt: null, asOf: null,
       coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' },
       savedCount: { value: snapshot.contacts.length, unit: 'contact' } });
+});
+
+test('Sheet duplicate review distinguishes normalized names, nicknames and confirmed rules', () => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[1][1] = 'Alex Fixture';
+  rows[2][1] = 'Alexander Fixture';
+  rows[3][1] = ' Álex  Fixture ';
+  const snapshot = project(value);
+  const pairs = sheetDuplicatePairs(snapshot.contacts);
+  assert.deepEqual(pairs.map(pair => pair.reason), ['name', 'nickname', 'nickname']);
+  rows[3][1] = '';
+  assert.deepEqual(sheetDuplicatePairs(project(value).contacts, {
+    sameAs: [{ name: 'Alex Fixture', as: 'Alexander Fixture' }]
+  }).map(pair => pair.reason), ['confirmed']);
+  assert.deepEqual(sheetDuplicatePairs(snapshot.contacts, { separateNames: ['Alex Fixture'] }), []);
+});
+
+test('Sheet duplicate review uses normalized mailbox and phone evidence', () => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[1][3] = '[{"label":"Work","value":"a.fixture+work@gmail.com"}]';
+  rows[2][3] = '[{"label":"Home","value":"afixture@gmail.com"}]';
+  rows[2][1] = 'Different Name';
+  rows[2][4] = '[{"label":"Home","value":"+12025550110"}]';
+  rows[3][4] = '[{"label":"Work","value":"(202) 555-0110"}]';
+  assert.deepEqual(sheetDuplicatePairs(project(value).contacts).map(pair => [pair.ids, pair.reason]), [
+    [['contact-fixture-a', 'contact-fixture-b'], 'email'], [['contact-fixture-b', 'contact-fixture-c'], 'phone']
+  ]);
+});
+
+test('Sheet merged rows resolve through chains and share the survivor across explicit households', () => {
+  const value = fixture(), rows = value.tabs[0].values;
+  const prior = project(value);
+  rows[0].push('merged_into');
+  rows[1].push('');
+  rows[2].push('contact-fixture-a');
+  rows[3].push('contact-fixture-b');
+  rows[3][7] = 'second-household';
+  value.tabs[1].values.push(['second-household', 'Second fixture household']);
+  const merged = project(value);
+  const [survivor] = merged.contacts;
+  assert.deepEqual(merged.contacts.map(contact => contact.id), ['contact-fixture-a']);
+  const bySource = sheetContactsBy(merged, 'sourceKey');
+  assert.equal(bySource.get(prior.contacts[2].sourceKey), survivor);
+  assert.deepEqual(survivor.sheet.householdIds, ['household-fixture', 'second-household']);
+  assert.deepEqual(merged.sheet.households['second-household'].people, [survivor.personId]);
+  assert.deepEqual(sheetDuplicatePairs(merged.contacts), []);
+  const options = { snapshot: merged, observations: null, suggestions: [], timeZone: 'UTC' };
+  const pages = renderWorkspace(options);
+  const renderedData = (page: string, id: string) => JSON.parse(new RegExp(`<script id="${id}"[^>]*>([^<]*)</script>`).exec(page)[1]);
+  assert.deepEqual(renderedData(pages.people, 'workspace-data').people.map(contact => contact[1]), [survivor.id]);
+  assert.deepEqual(renderedData(renderTriagePage(options), 'friendship-tag-data').contacts.map(contact => contact.id), [survivor.id]);
+  assert.deepEqual(dashboardSources({ snapshot: merged, observations: null, muse: [], photoRounds: [] })[0].savedCount,
+    { value: 1, unit: 'contact' });
+  rows[1][9] = 'contact-fixture-c';
+  assert.throws(() => project(value), /cycle/);
+  rows[1][9] = 'missing-contact';
+  assert.throws(() => project(value), /existing Contact ID/);
 });
 
 function savedInputs(t: Parameters<typeof tempFolder>[0]) {

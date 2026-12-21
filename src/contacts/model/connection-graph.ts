@@ -13,6 +13,7 @@ import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, cont
 import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { chartTag } from './decision-keys.ts';
+import type { ContactSnapshot } from './contact-data.ts';
 
 // Shared by the offline browser and reports; never upgrades a calendar day to a timestamp.
 function chatChronology(chats: GraphChat[], timeZone: string | null = null) {
@@ -1712,8 +1713,49 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
   googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts'> & {
-    snapshot: { contacts: ConnectionOptions['contacts'] };
+    snapshot: { contacts: ConnectionOptions['contacts']; sheet?: ContactSnapshot['sheet'] };
   }, conflicts?: ReviewConflicts) {
+  const aliases = snapshot.sheet?.aliases;
+  if (aliases?.length) {
+    const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
+    const byKey = new Map(aliases.map(alias => [alias.sourceKey, alias]));
+    const resolve = (key: string, name: string) => {
+      const alias = byKey.get(key);
+      return alias?.displayName === name ? contacts.get(alias.targetId) : undefined;
+    };
+    if (memberLinks) memberLinks = { ...memberLinks, bindings: memberLinks.bindings.map(binding => {
+      const target = resolve(binding.contactSourceKey, binding.contactName);
+      return target?.displayName ? { ...binding, contactName: target.displayName, contactSourceKey: target.sourceKey } : binding;
+    }) };
+    if (peopleLinks) {
+      const grouped = new Map<string, typeof peopleLinks.people[number]>();
+      const mergedTargets = new Set(aliases.map(alias => contacts.get(alias.targetId)?.sourceKey));
+      const people = peopleLinks.people.flatMap(person => {
+        const anchor = person.members.find(member => member.source === 'google-contacts');
+        if (!anchor) return [person];
+        const target = resolve(anchor.sourceKey, person.displayName), key = target?.sourceKey ?? anchor.sourceKey;
+        if (!mergedTargets.has(key)) return [person];
+        if (target && !target.displayName) return [person];
+        const members = person.members.map(member => {
+          if (member.source !== 'google-contacts') return member;
+          const resolved = resolve(member.sourceKey, person.displayName);
+          return resolved ? { ...member, sourceKey: resolved.sourceKey } : member;
+        });
+        const prior = grouped.get(key);
+        if (!prior) {
+          const merged = { ...person, displayName: target?.displayName ?? person.displayName, members };
+          grouped.set(key, merged);
+          return [merged];
+        }
+        const unique = new Map([...prior.members, ...members].map(member =>
+          [member.source === 'google-contacts' ? member.sourceKey : memberRef(member), member]));
+        prior.members = [...unique.values()];
+        if (person.carriedLegacy !== true) delete prior.carriedLegacy;
+        return [];
+      });
+      peopleLinks = { ...peopleLinks, people };
+    }
+  }
   return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
     contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs,
     exactIdentitiesOnly }, conflicts);

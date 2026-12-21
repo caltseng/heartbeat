@@ -40,6 +40,15 @@ function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'ema
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
 const nameParts = (name: string | null) => name?.match(/^(\p{L}[\p{L}\p{M}.'’-]*) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
+const shortForms = new Map([
+  ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
+  ['jim', ['james']], ['johnny', ['john', 'jonathan']], ['jon', ['jonathan', 'john']], ['jonny', ['jonathan', 'john']],
+  ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['sam', ['samantha', 'samuel']], ['sammi', ['samantha', 'samuel']], ['sammy', ['samantha', 'samuel']],
+  ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
+]);
+export const nicknameMatch = (short: string, full: string) => short !== full &&
+  (shortForms.get(short)?.includes(full) || (full.startsWith(short) && (short.match(/\p{L}/gu)?.length ?? 0) >= 3));
 // A preview full-name key, not an address key, a nickname match or a canonical ID.
 function fullNameKey(value: string | null | undefined): string | null {
   if (!value) return null;

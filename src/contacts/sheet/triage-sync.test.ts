@@ -32,7 +32,8 @@ const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
-  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number } = {}) {
+  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number;
+  formula?: { row: number; column: number; value: string } } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
   let gridWidth = options.missingStatusColumn ? STATUS : 12;
@@ -53,20 +54,25 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
       gwscliHelp(call.service, call.command).replace('--requests stringArray', '--requests string') : gwscliHelp(call.service, call.command));
     if (args[1] === 'get_spreadsheet') {
       const meta = !args.includes('--includeGridData');
+      const entered = args.includes('--fields=sheets.data.rowData.values.userEnteredValue');
       const rangeWidth = meta ? 1 : args[3].charCodeAt(args[3].length - 3) - 64;
       assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`,
         `--ranges='Friends'' tab'!A1${meta ? '' : ':' + String.fromCharCode(64 + rangeWidth) + '20'}`,
         ...(meta ? [] : ['--includeGridData']),
-        ...(meta ? READ_FIELDS.filter(field => field.startsWith('sheets.properties.')) : READ_FIELDS).map(field => `--fields=${field}`)]);
+        ...(meta ? READ_FIELDS.filter(field => field.startsWith('sheets.properties.')) : READ_FIELDS).map(field => `--fields=${field}`),
+        ...(entered ? ['--fields=sheets.data.rowData.values.userEnteredValue'] : [])]);
       if (options.signedOut || rangeWidth > gridWidth || !meta && (failReads-- > 0 || (options.failReadback && writes.length)))
         throw new CollectionError('gwscli_failed', 'synthetic transient failure');
       const rowData = values.map((row, rowIndex) => ({ values: row.slice(0, rangeWidth).map((cell, column) =>
         rowIndex === 1 && column === options.formulaErrorColumn
           ? { effectiveValue: { errorValue: { type: 'N_A' } }, formattedValue: '#N/A' }
-          : cell === null ? {} : {
-        effectiveValue: typeof cell === 'string' ? { stringValue: cell } :
-          typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell }
-      }) }));
+          : cell === null ? {} : (() => {
+            const effectiveValue = typeof cell === 'string' ? { stringValue: cell } :
+              typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell };
+            const formula = options.formula;
+            return { effectiveValue, ...(entered ? { userEnteredValue: formula?.row === rowIndex && formula.column === column ?
+              { formulaValue: formula.value } : effectiveValue } : {}) };
+          })()) }));
       return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
         { properties: { title: TAB, sheetId: gridId, gridProperties: { columnCount: gridWidth, rowCount: 20 } },
           ...(meta ? {} : { data: [{ rowData }] }) }] } });
@@ -93,8 +99,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
       assert.equal(sheetId, SHEET_GRID_ID);
       assert.equal(fields, 'userEnteredValue');
       assert.ok(column < gridWidth + append);
-      const { stringValue, boolValue } = data[0].values[0].userEnteredValue;
-      const value: unknown = stringValue ?? boolValue;
+      const entered = data[0].values[0].userEnteredValue;
+      const value: unknown = entered?.stringValue ?? entered?.boolValue ?? entered?.numberValue ?? null;
       return [{ column, row, value }];
     });
     writes.push(updates.map(({ column, row, value }) => ({
@@ -104,8 +110,9 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
     gridWidth += append;
     for (const { column, row, value } of updates) {
-      while (values[row].length <= column) values[row].push('');
+      while (values[row].length <= column) values[row].push(null);
       values[row][column] = value;
+      while (values[row].at(-1) === null) values[row].pop();
     }
     options.afterWrite?.(values);
   };
@@ -1082,4 +1089,76 @@ test('each save is listed for the page, and Undo restores prior cells only while
   assert.deepEqual([refused.state, sheet.writes.length, sheet.values[1][TAGS]], ['conflict', writes, '["Edited in the Sheet"]']);
   assert.match(refused.message, /changed since this save/);
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: 'missing' })).body).state, 'conflict');
+});
+
+async function mergeFixture(t: Parameters<typeof tempFolder>[0], sheet: ReturnType<typeof fakeSheet>) {
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const pair = { spreadsheetId: ID, selectedTab: TAB, ids: ['contact-b', 'contact-a'] };
+  const post = (path: string, value: unknown, origin = `http://127.0.0.1:${port}`) => request(port, { method: 'POST', path,
+    headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(value) });
+  const review = async () => JSON.parse((await post('/v1/sheet-merges/review', pair)).body);
+  const commit = (reviewed: string, choice: Record<string, unknown> = {}) =>
+    post('/v1/sheet-merges/commit', { ...pair, reviewed, samePerson: true, ...choice });
+  const saves = async () => JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  return { pair, post, review, commit, saves };
+}
+
+test('Sheet merge keeps the richer row, requires an explicit status choice, and exactly undoes both rows', async t => {
+  const sheet = fakeSheet();
+  const [a, b] = sheet.values.slice(1);
+  a[2] = '[{"givenName":"Ada"}]';
+  a[3] = '[{"label":"Work","value":"a@example.invalid"}]';
+  a[4] = '[{"label":"Home","value":"+12025550110"}]';
+  a[5] = '[{"city":"Fixture One"}]';
+  a[TAGS] = null;
+  a[STATUS] = false;
+  b[3] = '[{"label":"Home","value":"b@example.invalid"}]';
+  b[5] = '[{"city":"Fixture Two"}]';
+  const original = structuredClone(sheet.values.slice(1));
+  const { pair, post, review, commit, saves } = await mergeFixture(t, sheet);
+  assert.equal((await post('/v1/sheet-merges/review', pair, PANEL)).status, 403);
+  const plan = await review();
+  assert.equal(plan.state, 'ready');
+  assert.deepEqual([plan.names, plan.statuses], [['Ada Fixture', 'Ben Fixture'], [false, true]]);
+  assert.equal((await commit(plan.reviewed, { samePerson: false })).status, 400);
+  assert.equal(JSON.parse((await commit(plan.reviewed)).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 0);
+  const saved = JSON.parse((await commit(plan.reviewed, { christianStatus: true })).body);
+  assert.deepEqual([saved.state, saved.mergedIds], ['saved', ['contact-b']]);
+  assert.deepEqual(JSON.parse(String(a[3])).map(method => method.value), ['a@example.invalid', 'b@example.invalid']);
+  assert.deepEqual(JSON.parse(String(a[5])).map(address => address.city), ['Fixture One', 'Fixture Two']);
+  assert.deepEqual([a[6], a[TAGS], a[STATUS], b[HEADERS.length]], ['[2,3]', '["Choir"]', true, 'contact-a']);
+  assert.deepEqual(b.slice(0, HEADERS.length), original[1]);
+  assert.equal((await sheet.helper.sync(body([{ ...ada, contactId: 'contact-b', before: ['Choir'] }])))[0].state, 'conflict');
+  assert.deepEqual(sheet.receipts.slice(0, 2).map(entry => entry.kind), ['helper-cell-write', 'helper-cell-readback']);
+  const [entry] = await saves();
+  assert.equal(entry.kind, 'merge');
+  assert.equal(JSON.parse((await post('/v1/saves/undo', { id: entry.id })).body).state, 'saved');
+  assert.deepEqual(sheet.values.slice(1), original);
+});
+
+test('Sheet merge breaks ties by row and refuses moved rows, overwritten formulas and failed read-back', async t => {
+  const tied = fakeSheet();
+  tied.values[2][TAGS] = ''; tied.values[2][STATUS] = '';
+  const first = await mergeFixture(t, tied);
+  const plan = await first.review();
+  assert.deepEqual(plan.names, ['Ada Fixture', 'Ben Fixture']);
+  [tied.values[1], tied.values[2]] = [tied.values[2], tied.values[1]];
+  assert.equal(JSON.parse((await first.commit(plan.reviewed)).body).state, 'conflict');
+  assert.equal(tied.writes.length, 0);
+
+  const formula = fakeSheet({ formula: { row: 2, column: 6, value: '="[3]"' } });
+  const guarded = await mergeFixture(t, formula);
+  const refused = await guarded.post('/v1/sheet-merges/review', guarded.pair);
+  assert.equal(refused.status, 400);
+  assert.match(JSON.parse(refused.body).message, /formula/);
+  assert.equal(formula.writes.length, 0);
+
+  const failed = fakeSheet({ afterWrite: values => { values[2][6] = '[3]'; } });
+  const readback = await mergeFixture(t, failed);
+  const outcome = JSON.parse((await readback.commit((await readback.review()).reviewed)).body);
+  assert.equal(outcome.state, 'conflict');
+  assert.equal(failed.writes.length, 1);
+  assert.deepEqual(await readback.saves(), []);
 });

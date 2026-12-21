@@ -79,13 +79,14 @@ export function workspaceGroups(graph: ConnectionModel,
 
 export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow[] = [], {
   reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
-  groups = []
+  groups = [], duplicatePairs
 }: {
   reviewCount?: number; photoFor?: (key: string) => string | undefined;
   connectionsByContact?: ReadonlyMap<string, string>; addressNames?: ReadonlyMap<string, string>;
   untaggableIds?: ReadonlySet<string>;
   storeBacked?: boolean;
   groups?: ReturnType<typeof workspaceGroups>;
+  duplicatePairs?: DuplicatePair[];
 } = {}) {
   const direct = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.direct && row.contactKey) {
@@ -93,7 +94,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     if (!rows.some(prior => prior.platform === row.platform)) rows.push(row);
     direct.set(row.contactKey, rows);
   }
-  return { reviewCount, storeBacked, groups, people: snapshot.contacts.map(contact => {
+  return { reviewCount, storeBacked, groups, duplicatePairs, people: snapshot.contacts.map(contact => {
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
@@ -176,7 +177,9 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
       chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
+    duplicatePairs: chrome.duplicatePairs?.length ? chrome.duplicatePairs : undefined,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
+      aliasRevision: sheetAliasRevision(snapshot.sheet),
       ...(chrome.storeBacked ? { storeBacked: true } : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
     sources
   })}</script>`;
@@ -521,3 +524,5 @@ if(sourceTile){
 }
 if(data.sheet)window.heartbeatWorkspace={data,detail,people,row,selection:()=>selection};
 })();`;
+import { sheetAliasRevision } from '../model/preview-sheet.ts';
+import type { DuplicatePair } from '../model/sheet-duplicates.ts';

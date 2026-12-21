@@ -10,8 +10,9 @@ export interface SavedCell {
 }
 export type SaveState = 'saved' | 'undone' | 'undo-failed';
 export interface SaveEntry {
-  id: string; at: string; kind: 'tags' | 'household'; summary: string; state: SaveState; message?: string;
+  id: string; at: string; kind: 'tags' | 'household' | 'merge'; summary: string; state: SaveState; message?: string;
   sheetIds: Partial<Record<SavedTab, number>>; cells: SavedCell[];
+  merge?: { ids: [string, string]; before: string; after: string };
 }
 export const MAX_SAVES = 20;
 
@@ -28,6 +29,12 @@ export function createSaveLog(max = MAX_SAVES) {
       return saved;
     },
     get: (id: unknown) => typeof id === 'string' ? entries.find(entry => entry.id === id) : undefined,
+    newerMergeTouches(entry: SaveEntry): boolean {
+      const ids = new Set(entry.cells.filter(cell => cell.tab === 'selected' && cell.key?.header === 'Contact ID')
+        .map(cell => cell.key.value));
+      return entries.slice(0, entries.indexOf(entry)).some(save =>
+        save.state !== 'undone' && save.merge?.ids.some(id => ids.has(id)));
+    },
     // What the page shows: no cell values, which can hold notes.
     list: () => entries.map(({ id, at, kind, summary, state, message, cells }) => ({ id, at, kind, summary, state,
       ...(message ? { message } : {}), undoable: state === 'saved' && cells.some(c => c.key !== null) }))
