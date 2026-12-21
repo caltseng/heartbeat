@@ -1504,6 +1504,17 @@ export async function main() {
         }
         ${hasSharedDates('.app-selection:not([hidden]) .app-last-talk .contact-date-line')}
       `);
+      const sharedDirectory = interact(`
+        ${hasSharedDates('.contact-last .contact-date-line')}
+        const lineCount = [...document.querySelectorAll('.contact-last .contact-date-line')].reduce((total, line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          return total + range.getClientRects().length;
+        }, 0);
+        if (document.documentElement.scrollWidth > innerWidth || lineCount > 4) {
+          throw new Error('Shared contact dates do not fit comfortably in the directory');
+        }
+      `);
       const sharedConnection = inspect(`
         const messenger = $('[data-platform-filter][value="messenger"]'), older = $('#older-filter');
         const includedOlder = older.checked;
@@ -1600,7 +1611,7 @@ export async function main() {
         return [
           shot('dashboard', 'home'),
           shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
-          shot('shared-contact-people', 'shared-contact-directory', interact(hasSharedDates('.contact-last .contact-date-line'))),
+          shot('shared-contact-people', 'shared-contact-directory', sharedDirectory),
           shot('shared-contact-connections', 'shared-contact-connections', `${checkConnections};${sharedConnection}`),
           ...(width === 390 ? [shot('dashboard', 'home-recent',
             `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),

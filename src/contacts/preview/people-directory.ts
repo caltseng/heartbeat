@@ -85,7 +85,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;
   const empty = `<div class="ui-empty-state">${icon('users')}<p>People you save will appear here.</p><a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>`;
-  return `<div class="people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory" aria-label="Directory">
+  return `<div class="people-workspace" data-zone="${escape(zone)}"><section class="panel people-directory${rows.some(row => row.group) ? ' has-group-dates' : ''}" aria-label="Directory">
 ${rows.length ? `<div class="people-toolbar">
 <label class="people-search" for="contact-search"><span class="ui-sr">Find a person</span>${icon('search')}<input id="contact-search" type="search" placeholder="Name, email or phone" autocomplete="off"></label>
 <label class="people-select" for="contact-sort"><span class="ui-sr">Sort</span><select id="contact-sort"><option value="recent">Recent contact first</option><option value="name">Name A to Z</option></select></label>
@@ -173,7 +173,8 @@ const PEOPLE_STYLE = `.people-workspace{overflow-wrap:anywhere}.panel.people-dir
 .people-toolbar input,.people-toolbar select,.people-filters select{min-height:40px;padding:0 var(--space-3)}
 .people-search input{padding-left:38px}.people-select select{width:auto;max-width:220px;padding-right:var(--space-2)}
 #contact-count{margin:0 0 0 auto;white-space:nowrap}
-.people-columns,.contact-select{display:grid;grid-template-columns:36px minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,1fr) 112px;
+.people-directory.has-group-dates{--people-last-column:minmax(112px,2fr)}
+.people-columns,.contact-select{display:grid;grid-template-columns:36px minmax(0,1.35fr) minmax(0,1.5fr) minmax(0,1fr) var(--people-last-column,112px);
 column-gap:var(--space-3);align-items:center}
 .people-columns{padding:var(--space-card) var(--space-card) var(--space-2);border-bottom:1px solid var(--line-soft)}
 .people-columns span{font-size:var(--text-caption);font-weight:600;letter-spacing:.065em;text-transform:uppercase;color:var(--muted)}
@@ -201,7 +202,7 @@ color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;te
 ${CONTACT_METHOD_STYLE}
 .people-duplicates{margin-top:var(--space-section);overflow-wrap:anywhere}
 .people-duplicates h2{font-size:var(--text-heading)}.people-duplicates details{margin:var(--space-2) 0 0}
-@media(min-width:900px) and (max-width:1099px){.people-columns,.contact-select{grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.4fr) 112px}
+@media(min-width:900px) and (max-width:1099px){.people-columns,.contact-select{grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.4fr) var(--people-last-column,112px)}
 .people-columns span:nth-child(3){display:none}.contact-sources{display:none}}
 @media(max-width:899px){
 .people-toolbar,.people-filters{padding-inline:var(--space-3)}.people-toolbar{flex-wrap:wrap}.people-search{flex-basis:100%}
