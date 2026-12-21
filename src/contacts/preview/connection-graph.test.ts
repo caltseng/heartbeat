@@ -2313,10 +2313,11 @@ test('private preview copies only exactly linked photos beside the dashboard', t
   const folder = tempFolder(t, 'connection-preview-synthetic-');
   const input = path.join(folder, 'fixture.csv'), output = path.join(folder, 'output'), photoDir = path.join(folder, 'photos');
   fs.writeFileSync(input, 'Name\nFixture\n'); fs.mkdirSync(output); fs.mkdirSync(photoDir);
-  const unlinked = `profile-photo-${'c'.repeat(64)}.png`;
-  fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, unlinked), png);
+  const otherPng = Buffer.concat([png, Buffer.from([1])]), otherDigest = hash(otherPng);
+  const unlinked = `profile-photo-${otherDigest}.png`;
+  fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, unlinked), otherPng);
   const saved = manifest('private');
-  saved.profiles.push({ ...saved.profiles[0], profileReference: 'https://www.facebook.com/someone.else', file: unlinked });
+  saved.profiles.push({ ...saved.profiles[0], profileReference: 'https://www.facebook.com/someone.else', file: unlinked, digest: otherDigest });
   fs.writeFileSync(path.join(photoDir, 'profile-photos.json'), JSON.stringify(saved));
   const { gaps, retrievedAt, ...rest } = muse(['100001']);
   const museFile = path.join(folder, 'muse.private.json');
