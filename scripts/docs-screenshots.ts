@@ -27,7 +27,8 @@ import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRI
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
-import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { exactLinkBatch, pendingLinkSuggestions, type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
@@ -905,6 +906,25 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         bulkTarget: null }] };
     return namesakes;
   });
+  const reviewAutoJoin = reviewWith('polish-review-auto-join', data => {
+    const daniel = data.contacts.findIndex(candidate => candidate.id === 'c-daniel');
+    const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length);
+    if (daniel < 0 || !candidate) throw new Error('Missing fictional automatic-join fixture');
+    const text = nameMatchReasonText('nickname', 'Dan Rivera', data.contacts[daniel].name);
+    const joined: LinkPeopleData['rows'][number] = { ...candidate, id: 'example-auto-join', key: 'example-auto-join-key',
+      label: 'Dan Rivera', initials: 'DR', nameMissing: undefined, warnings: [], inferredTarget: daniel,
+      autoJoin: { reason: 'nickname', text }, choices: [{ contact: daniel, evidence: [text], warnings: [], blocked: false }], bulkTarget: null };
+    return { ...data, rows: [joined, ...data.rows] };
+  });
+  const autoJoins: AutoJoinSummary = { draftScope: 'example-auto-join', byReason: { nickname: 1, 'first-name-prefix': 1, 'middle-name': 1 },
+    items: ([['Dan Rivera', 'Daniel Rivera', 'nickname'], ['Tom Lindqvist', 'Tomas Lindqvist', 'first-name-prefix'],
+      ['Priya S. Natarajan', 'Priya Natarajan', 'middle-name']] as const).map(([label, name, reason], index) => ({
+      person: `example-auto-${index}`, contact: `example-contact-${index}`, label, contactName: name, reason,
+      text: nameMatchReasonText(reason, label, name) })),
+    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'] as [string, string], reason: 'middle-name',
+      text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') }] };
+  const sourcesAutoJoin = save('polish-sources-auto-join',
+    renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC', autoJoins }).sources);
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -1035,6 +1055,19 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: reviewEmpty, name: 'review-empty', script: `if(!document.querySelector('#link-rows .ui-empty') ||
       !document.querySelector('[data-nav-count="link-people"]').hidden)throw Error("Missing empty state");` },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
+    { page: reviewAutoJoin, name: 'review-auto-join', script: `const auto=document.getElementById('link-auto');
+      if(auto.hidden||!auto.querySelector('summary').textContent.includes('Joined automatically'))throw Error("Missing automatic joins");
+      auto.open=true;
+      if(!auto.textContent.includes('Dan is a nickname for Daniel, same last name'))throw Error("Missing plain-words reason");
+      ${show('#link-auto')}` },
+    { page: reviewAutoJoin, name: 'review-auto-join-separated', script: `const auto=document.getElementById('link-auto');auto.open=true;
+      Array.from(auto.querySelectorAll('button')).find(button=>button.textContent==='Not the same').click();
+      if(!document.getElementById('link-auto').textContent.includes('Separation draft saved'))throw Error("Missing separation draft");
+      ${show('#link-auto')}` },
+    { page: sourcesAutoJoin, name: 'sources-auto-join', script: `const section=document.getElementById('joined-automatically');
+      if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.textContent.includes('Possible duplicates in your Sheet'))
+        throw Error("Missing Joined automatically section");
+      ${show('#joined-automatically')}` },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
     { page: review, name: 'review-read-error', init: `const get=Storage.prototype.getItem;
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,

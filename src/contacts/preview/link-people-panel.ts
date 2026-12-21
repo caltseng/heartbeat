@@ -337,7 +337,7 @@ function render(edits=readChoices()){
   autoPanel.querySelector('summary').textContent='Joined automatically ('+autoRows.length+')';
   autoList.replaceChildren(...autoRows.map(row=>{
     const contact=data.contacts[row.inferredTarget],entry=el('li'),copy=el('div');
-    copy.append(el('span',row.label+' → '+contact.name),el('small',row.autoJoin.text));
+    copy.append(el('span',row.label+' \u2192 '+contact.name),el('small',row.autoJoin.text));
     copy.lastChild.className='muted';entry.append(copy);
     if(rejected.some(d=>same(d,row,contact))){entry.append(el('small','Separation draft saved. Export and rebuild to apply.'));return entry;}
     const reject=button('Not the same',()=>append([{person:row.key,contact:contact.key,kind:'rejected'}],
