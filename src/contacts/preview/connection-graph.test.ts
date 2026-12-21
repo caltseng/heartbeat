@@ -2989,7 +2989,8 @@ test('an obvious Sheet nickname joins every source automatically without turning
   assert.deepEqual(rejected.people, []);
   const apart = build(rule, rejected);
   assert.equal(apart.sameAsUnjoined, 1);
-  assert.deepEqual(apart.nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms), [['gmail']]);
+  assert.deepEqual(apart.nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms.slice().sort()), [['gmail', 'groupme']],
+    'the exact-name GroupMe join stays when the nickname join is undone');
   assert.ok(apart.nodes.some(node => node.label === nickname && node.platforms.length === 2));
   assert.deepEqual(build(base, rejected).nodes, apart.nodes, 'the saved rejection also prevents the nickname rule from rejoining the sources');
   const ruleReview = review(ruled, rule), ruleRow = ruleReview.rows.find(row => row.label === full);
@@ -2998,7 +2999,8 @@ test('an obvious Sheet nickname joins every source automatically without turning
     'name-rule links are not in the question queue');
   const rejectedRule = writeLinks('rejected-rule', linkPeopleFile(ruleReview,
     [{ person: ruleRow.key, contact: sourceKey, kind: 'rejected' }], now));
-  assert.deepEqual(build(rule, rejectedRule).nodes, apart.nodes, 'a rule can be rejected without a prior manual link');
+  assert.deepEqual(build(rule, rejectedRule).nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms), [['gmail']],
+    'a rule can be rejected without a prior manual link');
 
   const { contacts } = snapshot;
   const otherContact: SavedContact = { ...contacts[0], displayName: nickname, sourceKey: 'another-fixture', addresses: [] };

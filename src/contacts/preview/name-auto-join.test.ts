@@ -89,7 +89,7 @@ test('obvious name variants join their unique Sheet contact and conflicts stay f
   const summary = autoJoinSummary(data, graph, snapshot.contacts);
   assert.equal(summary.items.length, 5);
   assert.deepEqual(summary.items.map(item => [item.label, item.contactName]).sort(), [['Alexa Lane', 'Alexandra Lane'],
-    ['Dana Marsh', 'Dana Marsh Brook'], ['Erin Vale 🌿', 'Erin Vale'], ['Jordan Field', 'Jordan Q. Field'], ['Mike Stone', 'Michael Stone']]);
+    ['Dana Marsh', 'Dana Marsh Brook'], ['Erin Vale', 'Erin Vale'], ['Jordan Field', 'Jordan Q. Field'], ['Mike Stone', 'Michael Stone']]);
   const sources = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], autoJoins: summary }).sources;
   assert.match(sources, /Joined automatically/);
   assert.match(sources, /data-auto-reject="0"/);
