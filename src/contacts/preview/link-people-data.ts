@@ -18,6 +18,7 @@ interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | n
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
 interface LinkRow {
   id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
+  legacyKey?: string;
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   identity?: ReviewPersonKey;
   rejectedContacts?: string[];
@@ -31,6 +32,8 @@ interface LinkRow {
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
 }
+
+const reviewChoiceKey = (accounts: readonly string[]) => `accounts:${accounts.join('.')}`;
 
 const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
   (NICKNAMES.get(chatGiven)?.includes(sheetGiven) ||
@@ -278,7 +281,8 @@ graph: ConnectionModel, localPhotos = false) {
     const added = node.autoJoinRefs && new Set(node.autoJoinRefs);
     const variantAccounts = added ? [...linkFacts.accounts].filter(([member]) => added.has(memberRef(member))).map(([, account]) => account) : [];
     const identity = reviewPersonKey(variantAccounts.length ? variantAccounts : linkFacts.accounts.values(), sourceGroups);
-    rows.push({ id: node.id, key: variantAccounts.length ? memberGroupKey(node.autoJoinRefs) : memberGroupKey(refs), identity,
+    const legacyKey = variantAccounts.length ? memberGroupKey(node.autoJoinRefs) : memberGroupKey(refs);
+    rows.push({ id: node.id, key: identity.accounts.length ? reviewChoiceKey(identity.accounts) : legacyKey, legacyKey, identity,
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
@@ -310,7 +314,7 @@ graph: ConnectionModel, localPhotos = false) {
   }
   const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
   // Choices a build already merged from the edit store never reappear as drafts: their page gets a fresh scope.
-  return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
+  return { inputs: linkReviewEvidence, draftScope: hashJSON(['review-accounts', linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : []), ...(reviewEditsDigest ? [reviewEditsDigest] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, savedPeople: persisted, applied, accountsByRef,
     contactAliases, rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections, reviewAttention,
@@ -525,5 +529,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
 }
 
 export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, linkReviewItems,
-  pendingLinkSuggestions, prepareLinkPeople, packLinkPeopleData, rejectionMatches, unpackLinkPeopleData };
+  pendingLinkSuggestions, prepareLinkPeople, packLinkPeopleData, rejectionMatches, reviewChoiceKey, unpackLinkPeopleData };
 export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkReviewItems, LinkRow, PackedLinkPeopleData };

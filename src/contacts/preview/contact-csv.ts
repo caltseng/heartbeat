@@ -277,7 +277,7 @@ function contactImportManifest(preview: ContactPreview) {
 }
 
 function publishContactPreview(preview: ContactPreview) {
-  const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
+  const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
   const staging = path.join(folder, '.staging');
   const approvals = preview.graph.participantApprovals;
@@ -306,7 +306,7 @@ function publishContactPreview(preview: ContactPreview) {
     for (const [file, migrated] of migrations) publish(path.join(staging, file), migrated);
     for (const [file, bytes] of gmailOriginals(preview)) fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
-    const providedLinks = preview.reviewEdits?.merged ? preview.reviewEdits.inputPeopleLinks : peopleLinks;
+    const providedLinks = preview.reviewEdits?.merged ? preview.reviewEdits.inputPeopleLinks : preview.originalPeopleLinks;
     if (providedLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), providedLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     if (preview.reviewEdits?.merged) fs.writeFileSync(path.join(staging, REVIEWED_PEOPLE_LINKS_FILE),
       preview.reviewEdits.merged.originalBytes, { flag: 'wx', mode: 0o600 });
@@ -390,7 +390,8 @@ function importContactCSV({ reachOutRecordFile, ownerMissesFile, previousCoverag
   const { imported, reviewEdits } = loadWithReviewEdits(options, buildAt);
   const result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt,
     { ownerMissesFile, previousCoverageFiles }));
-  return { ...result, reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
+  return { ...result, unresolvedPeopleLinks: imported.reviewAttention.length,
+    reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
     stale: reviewEdits.report.stale.length, ambiguous: reviewEdits.report.ambiguous.length, unreadable: reviewEdits.report.unreadable } };
 }
 
@@ -418,8 +419,10 @@ export function main() {
     if (result.reviewEdits) {
       const { applied, alreadyApplied, stale, ambiguous, unreadable } = result.reviewEdits;
       process.stdout.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ${stale} stale, ` +
-        `${ambiguous} replaced by a newer choice, ${unreadable} unreadable.\n`);
+        `${ambiguous} replaced by a newer choice, ${unreadable} unreadable.${stale || unreadable ? ' Review links.' : ''}\n`);
     }
+    if (result.unresolvedPeopleLinks)
+      process.stdout.write(`Saved people-links decisions needing attention: ${result.unresolvedPeopleLinks}. Review links.\n`);
     // Counts only; names stay in the private output.
     if (result.autoJoinedByReason) {
       const counts = Object.entries(result.autoJoinedByReason).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}`);

@@ -1,5 +1,5 @@
-import { memberGroupKey, memberRef, reviewAccountKey } from './connection-identity.ts';
-import type { ChartMember, ConfirmedPerson, ConnectionModel, PeopleLinks, ReviewPersonKey } from './connection-types.ts';
+import { chatReviewNameKey, legacyChatReviewKey, memberGroupKey, memberRef, reviewAccountKey } from './connection-identity.ts';
+import type { ChartMember, ConfirmedPerson, ConnectionModel, MuseSource, PeopleLinks, ReviewPersonKey } from './connection-types.ts';
 import type { SavedContact } from '../core/identity.ts';
 
 interface ReviewAttention {
@@ -47,11 +47,18 @@ function reviewIndex(graph: ConnectionModel) {
       byAccount.set(account, facts);
     }
     if (person && accounts.size) {
-      const legacyKey = memberGroupKey(members.map(memberRef));
-      const identity = reviewPersonKey(accounts.values());
-      const prior = byLegacyKey.get(legacyKey);
-      if (prior === undefined) byLegacyKey.set(legacyKey, { ...identity, label: person.label });
-      else if (prior && prior.person !== identity.person) byLegacyKey.set(legacyKey, null);
+      const remember = (refs: string[], keys: Iterable<string>) => {
+        const legacyKey = memberGroupKey(refs), identity = reviewPersonKey(keys);
+        const prior = byLegacyKey.get(legacyKey);
+        if (prior === undefined) byLegacyKey.set(legacyKey, { ...identity, label: person.label });
+        else if (prior && prior.person !== identity.person) byLegacyKey.set(legacyKey, null);
+      };
+      remember(members.map(memberRef), accounts.values());
+      if (person.autoJoinRefs?.length) {
+        const variants = new Set(person.autoJoinRefs);
+        const keys = [...accounts].flatMap(([member, key]) => variants.has(memberRef(member)) ? [key] : []);
+        if (keys.length) remember(person.autoJoinRefs, keys);
+      }
     }
   }
   return { byRef, byAccount, byLegacyKey };
@@ -88,20 +95,67 @@ function reviewSourceGroups(graph: ConnectionModel) {
   return groupsByAccount(reviewIndex(graph).byAccount);
 }
 
-function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
-  retainsAddress?: (key: string, address: string | null) => boolean) {
+function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly MuseSource[] = []) {
   const { byAccount } = reviewIndex(graph);
+  const names = graph.reviewNameAccounts;
+  const legacy = new Map<string, string>();
+  for (const { source, records } of reviewedMuse) {
+    if (source !== 'messenger' && source !== 'instagram') continue;
+    for (const { reportedChatId, participants } of records) {
+      if (!reportedChatId) continue;
+      const counts = new Map<string, number>();
+      for (const { name } of participants) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      participants.forEach(({ name, id }, participantIndex) => {
+        if (id !== null || !name || counts.get(name) !== 1) return;
+        const member = { source, reportedChatId, participantIndex, participantName: name };
+        legacy.set(legacyChatReviewKey(member), chatReviewNameKey(member));
+      });
+    }
+  }
+  return (key: string) => {
+    const name = legacy.get(key) ?? key;
+    if (names?.has(name)) {
+      const account = names.get(name);
+      return account && byAccount.has(account) ? account : null;
+    }
+    return byAccount.has(key) ? key : null;
+  };
+}
+
+function translatedGroups(groups: readonly string[][], resolve: (key: string) => string | null) {
+  const translated: string[][] = [];
+  for (const group of groups) {
+    const keys = new Set(group.map(key => resolve(key) ?? key));
+    for (let i = translated.length - 1; i >= 0; i--) {
+      if (!translated[i].some(key => keys.has(key))) continue;
+      for (const key of translated.splice(i, 1)[0]) keys.add(key);
+    }
+    translated.push([...keys].sort());
+  }
+  return translated;
+}
+
+function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
+  retainsAddress?: (key: string, address: string | null) => boolean, reviewedMuse?: readonly MuseSource[]) {
+  const { byAccount } = reviewIndex(graph);
+  const resolve = reviewAccountResolver(graph, reviewedMuse);
   const sourceGroups = groupsByAccount(byAccount);
   const attention: ReviewAttention[] = [];
   function identityProblem(accounts: readonly string[]): ReviewAttention['reason'] | undefined {
-    if (accounts.some(account => !byAccount.has(account))) return 'missing-person';
+    if (accounts.some(account => !resolve(account))) return 'missing-person';
     const nodes = new Set(accounts.flatMap(account => [...byAccount.get(account).nodes]));
     return nodes.size === 1 ? undefined : 'split-person';
   }
   const hasChatSlot = (person: ConfirmedPerson) => person.members.some(member => 'reportedChatId' in member);
   const savedPeople = links.people.map(person => {
     // An old chat slot and name cannot identify the account the owner originally approved.
-    if (person.identity || hasChatSlot(person)) return person;
+    if (person.identity) {
+      const groups = translatedGroups(person.together ?? [person.identity.accounts], resolve);
+      const { together, ...base } = person;
+      return { ...base, identity: { accounts: [...new Set(groups.flat())].sort() },
+        ...(groups.length > 1 ? { together: groups } : {}) };
+    }
+    if (hasChatSlot(person)) return person;
     const pinned = withReviewIdentity(person, reviewAccountKey, sourceGroups);
     return pinned.identity.accounts.every(account => byAccount.has(account)) ? pinned : person;
   });
@@ -155,7 +209,19 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
       members: [...anchors, ...members], identity: { accounts } }));
   });
   const titleAccounts = new Set(graph.messagesTitleNameJoins?.map(join => join.account));
-  const rejections = (links.rejections ?? []).filter(rejection => {
+  const seenRejections = new Set<string>();
+  const savedRejections = (links.rejections ?? []).map(rejection => {
+    if (!rejection.accounts) return rejection;
+    const groups = translatedGroups(rejection.together ?? [rejection.accounts], resolve);
+    const { together, ...base } = rejection;
+    return { ...base, ...reviewPersonKey(groups.flat()), ...(groups.length > 1 ? { together: groups } : {}) };
+  }).filter(rejection => {
+    const key = JSON.stringify([rejection.person, rejection.contact]);
+    if (seenRejections.has(key)) return false;
+    seenRejections.add(key);
+    return true;
+  });
+  const rejections = savedRejections.filter(rejection => {
     const contact = byContact.get(rejection.contact);
     const titleSlot = rejection.accounts?.length === 1 && titleAccounts.has(rejection.accounts[0]);
     const reason = !contact ? 'missing-contact' : titleSlot ? undefined : rejection.accounts ?
@@ -164,12 +230,12 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
       label: rejection.label ?? contact?.displayName ?? 'Saved contact', reason });
     return !reason;
   });
-  return { people, rejections, attention, savedPeople };
+  return { people, rejections, attention, savedPeople, savedRejections };
 }
 
 function confirmationConflict(person: ConfirmedPerson): ReviewAttention {
   return { kind: 'Confirmation', label: person.displayName, reason: 'conflict' };
 }
 
-export { confirmationConflict, migrateReviewLinks, reviewPersonKey, reviewSourceGroups, stablePeopleReview, withReviewIdentity };
+export { confirmationConflict, migrateReviewLinks, reviewAccountResolver, reviewPersonKey, reviewSourceGroups, stablePeopleReview, withReviewIdentity };
 export type { ReviewAttention };

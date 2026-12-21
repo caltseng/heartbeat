@@ -3,12 +3,12 @@ import { replayEditJournal } from '../sheet/edit-store.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
 import { memberGroupKey, memberRef } from '../model/connection-identity.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { loadContactImport, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
+import { loadContactImport, reviewedMuseOptions, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
-import type { ReviewAttention } from '../model/people-review.ts';
-import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, type LinkPeopleData } from './link-people-data.ts';
+import { reviewAccountResolver, reviewPersonKey, type ReviewAttention } from '../model/people-review.ts';
+import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, reviewChoiceKey, type LinkPeopleData } from './link-people-data.ts';
 
 // Every Review links choice the owner saves lives in the helper's edit store under one key per draft scope. Builds merge
 // all of them, oldest to newest, into the owner-confirmed people links, so no saved choice waits for a manual download.
@@ -19,7 +19,7 @@ const MAX_REVIEW_EDIT_BYTES = 256 * 1024 * 1024;
 const MAX_ROUNDS = 4;
 
 type Kind = 'confirmed' | 'rejected';
-interface SavedChoice { person: string; contact: string; kind: Kind; scope: string }
+interface SavedChoice { person: string; contact: string; kind: Kind; scope: string; accounts?: string[]; unresolved?: true }
 type StaleReason = ReviewAttention['reason'];
 interface ReportedChoice { kind: Kind; person: string; contact: string; label: string; reason?: StaleReason }
 interface ReviewEditsReport {
@@ -92,35 +92,43 @@ function resolveChoices(entries: [string, string][]) {
       saved.push({ person: draft.person, contact: draft.contact, kind: draft.kind, scope });
     }
   }
-  const pairs = new Map<string, SavedChoice>(), linked = new Map<string, SavedChoice>();
+  return { saved, unreadable, scopes: entries.length };
+}
+
+function newestChoices(saved: SavedChoice[], resolved: ReadonlyMap<SavedChoice, SavedChoice>) {
+  const pairs = new Map<string, SavedChoice>(), linked = new Set<string>();
   const kept: SavedChoice[] = [], ambiguous: SavedChoice[] = [];
   for (const choice of [...saved].reverse()) {
-    const pair = JSON.stringify([choice.person, choice.contact]), newer = pairs.get(pair);
+    const person = resolved.get(choice)?.person ?? choice.person;
+    const pair = JSON.stringify([person, choice.contact]), newer = pairs.get(pair);
     if (newer) { if (newer.kind !== choice.kind) ambiguous.push(choice); continue; }
     if (choice.kind === 'confirmed') {
-      if (linked.has(choice.person)) { ambiguous.push(choice); continue; }
-      linked.set(choice.person, choice);
+      if (linked.has(person)) { ambiguous.push(choice); continue; }
+      linked.add(person);
     }
     pairs.set(pair, choice);
     kept.push(choice);
   }
-  return { choices: kept.reverse(), ambiguous: ambiguous.reverse(), unreadable, scopes: entries.length };
+  return { choices: kept.reverse(), ambiguous: ambiguous.reverse() };
 }
 
 type Outcome = 'applied' | 'apply' | StaleReason;
 
+function choiceInEffect(data: LinkPeopleData, choice: SavedChoice) {
+  if (choice.kind === 'rejected') return data.activeRejections.some(rejection =>
+    rejection.person === (choice.accounts ? memberGroupKey(choice.accounts) : choice.person) && rejection.contact === choice.contact);
+  if (!choice.accounts) return false;
+  const active = new Set(data.people.filter(person => person.members.some(member => member.source === 'google-contacts' &&
+    (data.contactAliases[member.sourceKey] ?? member.sourceKey) === choice.contact)).flatMap(person => person.identity?.accounts ?? []));
+  return choice.accounts.every(account => active.has(account));
+}
+
 // Mirrors the Review links page: a choice applies only to its own person and contact and never over a hard conflict.
 function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoice[]): Outcome {
+  if (choice.unresolved) return 'missing-person';
   const row = data.rows.find(r => r.key === choice.person), index = data.contacts.findIndex(c => c.key === choice.contact);
-  // A saved link made from this exact person is already in the people links even when the linked row now has another key.
-  if (!row && choice.kind === 'confirmed' && [...data.savedPeople, ...data.people].some(person =>
-    person.members.some(member => member.source === 'google-contacts' &&
-      (data.contactAliases[member.sourceKey] ?? member.sourceKey) === choice.contact) &&
-    memberGroupKey(person.members.filter(member => member.source !== 'google-contacts').map(memberRef)) === choice.person))
-    return 'applied';
-  // A separated title slot no longer has a row, but its validated rejection is still in effect.
-  if (!row && choice.kind === 'rejected' && data.activeRejections.some(rejection =>
-    rejection.person === choice.person && rejection.contact === choice.contact)) return 'applied';
+  // A linked row can acquire other accounts; verify the saved accounts against active decisions, not held ones.
+  if ((choice.kind === 'confirmed' || !row) && choiceInEffect(data, choice)) return 'applied';
   if (!row || !row.identity?.accounts.length) return 'missing-person';
   if (index < 0) return 'missing-contact';
   if (row.rejectionOnly && choice.kind === 'confirmed') return 'conflict';
@@ -147,6 +155,38 @@ function peopleLinksValue(file: ReturnType<typeof linkPeopleFile>, dataClass: st
 const graphFor = (loaded: LoadedContactImport, buildAt: string) =>
   contactSnapshotGraph({ ...loaded, buildAt, muse: loaded.graphMuse, collectLinkEvidence: true });
 
+const encodedAccounts = (key: string) => /^accounts:[a-f0-9]{64}(?:\.[a-f0-9]{64})*$/.test(key) ?
+  key.slice('accounts:'.length).split('.') : undefined;
+
+function legacyChoices(data: LinkPeopleData, includeChatSlots: boolean) {
+  const keys = new Map<string, string[] | null>();
+  for (const row of data.rows) {
+    if (!row.legacyKey || !row.identity?.accounts.length ||
+      !includeChatSlots && row.members.some(member => 'reportedChatId' in member)) continue;
+    keys.set(row.legacyKey, keys.has(row.legacyKey) ? null : row.identity.accounts);
+  }
+  return keys;
+}
+
+function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: ReturnType<typeof reviewAccountResolver>,
+  legacy: ReadonlyMap<string, string[] | null>) {
+  const keys = encodedAccounts(choice.person) ?? legacy.get(choice.person);
+  if (!keys) return choice;
+  const current = keys.map(resolve);
+  if (current.some(key => !key)) return { ...choice, unresolved: true as const };
+  const identity = reviewPersonKey(current);
+  const person = reviewChoiceKey(identity.accounts);
+  if (!data.rows.some(row => row.key === person)) {
+    const matches = data.rows.filter(row => identity.accounts.every(account => row.identity?.accounts.includes(account)));
+    if (matches.length === 1) {
+      const [row] = matches;
+      data.rows.push({ ...row, key: person, identity,
+        members: row.members.filter(member => identity.accounts.includes(data.accountsByRef[memberRef(member)])) });
+    }
+  }
+  return { ...choice, person, accounts: identity.accounts };
+}
+
 function labelFor(data: LinkPeopleData | null, choice: SavedChoice) {
   return data?.rows.find(row => row.key === choice.person)?.label ??
     data?.contacts.find(contact => contact.key === choice.contact)?.name ?? 'An earlier choice';
@@ -166,16 +206,28 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const original: ContactImportOptions = { ...options, reviewEditsFile: undefined };
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
-  let remaining = resolved.choices, applied = 0, alreadyApplied = 0, setAside = 0;
+  let historical: ReturnType<typeof legacyChoices> | undefined;
+  if (imported.linkReviewEvidence && imported.reviewedMuse.length && resolved.saved.some(choice => !encodedAccounts(choice.person))) {
+    const baseline = loadContactImport({ ...reviewedMuseOptions(original, imported), reviewedMuseFiles: original.reviewedMuseFiles });
+    historical = legacyChoices(prepareLinkPeople(baseline, graphFor(baseline, buildAt)), true);
+  }
+  let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
+  let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, setAside = 0;
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
+  const submitted: SavedChoice[] = [];
   for (let round = 0; remaining.length; round++) {
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
     data = graph ? prepareLinkPeople(imported, graph) : null;
     if (!data) { stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const })); break; }
+    const legacy = historical ?? legacyChoices(data, false);
+    const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
+    const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice, resolveChoice(data, choice, resolve, legacy)]));
     if (round === 0) {
+      ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
+      choiceCount = remaining.length;
       const isBusiness = businessCheck(imported, graph, read.chart), current = data;
       const eligible = remaining.filter(choice => {
-        const row = current.rows.find(r => r.key === choice.person), contact = current.contacts.find(c => c.key === choice.contact);
+        const row = current.rows.find(r => r.key === candidates.get(choice).person), contact = current.contacts.find(c => c.key === choice.contact);
         return !(row && isBusiness(row.businessTag)) && !(contact && isBusiness(contact.businessTag));
       });
       setAside = remaining.length - eligible.length;
@@ -185,7 +237,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     let apply: SavedChoice[] = [];
     stale = [];
     for (const choice of remaining) {
-      const outcome = classify(data, choice, apply);
+      const outcome = classify(data, candidates.get(choice), apply.map(other => candidates.get(other)));
       if (outcome === 'applied') alreadyApplied++;
       else if (outcome === 'apply') apply.push(choice);
       else stale.push({ choice, reason: outcome });
@@ -194,7 +246,10 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
       stale.push(...apply.map(choice => ({ choice, reason: 'conflict' as const })));
       break;
     }
-    const decisions = (choices: SavedChoice[]) => choices.map(({ person, contact, kind }) => ({ person, contact, kind }));
+    const decisions = (choices: SavedChoice[]) => choices.map(choice => {
+      const { person, contact, kind } = candidates.get(choice);
+      return { person, contact, kind };
+    });
     let file: ReturnType<typeof linkPeopleFile>;
     try { file = linkPeopleFile(data, decisions(apply), buildAt); }
     catch {
@@ -210,8 +265,19 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
     merged = peopleLinksValue(file, data.dataClass);
     imported = loadContactImport({ ...original, peopleLinksValue: merged });
-    applied += apply.length;
+    submitted.push(...apply);
     remaining = stale.map(item => item.choice);
+  }
+  if (submitted.length) {
+    const graph = graphFor(imported, buildAt);
+    data = prepareLinkPeople(imported, graph);
+    const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
+    const legacy = historical ?? legacyChoices(data, false);
+    for (const choice of submitted) {
+      const current = resolveChoice(data, choice, resolve, legacy);
+      if (choiceInEffect(data, current)) applied++;
+      else stale.push({ choice, reason: current.unresolved ? 'missing-person' : 'conflict' });
+    }
   }
   const report = (choice: SavedChoice, reason?: StaleReason): ReportedChoice => ({ kind: choice.kind, person: choice.person,
     contact: choice.contact, label: labelFor(data, choice), ...(reason ? { reason } : {}) });
@@ -220,8 +286,8 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   imported.reviewAttention.push(...staleReports.map((item): ReviewAttention => ({
     kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason })));
   const reviewEdits: ReviewEditsReport = { file: REVIEW_EDITS_FILE, inputDigest: read.inputDigest, scopes: resolved.scopes,
-    choices: resolved.choices.length, applied, alreadyApplied, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
-    ambiguous: resolved.ambiguous.map(choice => report(choice)),
+    choices: choiceCount, applied, alreadyApplied, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
+    ambiguous: ambiguous.map(choice => report(choice)),
     rule: 'every saved Review links choice in the helper edit store, from every draft scope, joins the provided people links; ' +
       'the newest choice wins for each person and contact; older conflicting choices are listed as ambiguous and choices that no longer apply as stale' };
   return { imported: { ...imported, reviewEditsDigest: read.digest },

@@ -1340,7 +1340,7 @@ test('v3 review migration requires the original evidence and preserves both deci
   const target = f.target('group'), directTarget = f.target('groupme-direct');
   const file = { ...v3Review(review),
     people: [{ displayName: direct.label, members: [{ source: 'google-contacts', sourceKey: directTarget }, ...direct.members] }],
-    rejections: [{ person: group.key, contact: target }] };
+    rejections: [{ person: group.legacyKey, contact: target }] };
   const peopleLinksFile = f.save('v3.json', file);
   const rebuild = (name: string, links: string, overrides: Partial<typeof f.options> = {}) => {
     const output = f.output(name);
@@ -1370,9 +1370,9 @@ test('a nearly full v3 export upgrades and re-exports without dropping decisions
   const f = fixture(t), review = f.review(), legacyLimit = 1024 * 1024;
   const row = review.rows.find(row => row.label === 'Group Fixture');
   const contact = f.target('group');
-  const file = { ...v3Review(review), rejections: [{ person: row.key, contact }] };
+  const file = { ...v3Review(review), rejections: [{ person: row.legacyKey, contact }] };
   for (let index = 0, bytes = Buffer.byteLength(JSON.stringify(file)); bytes < legacyLimit - 512; index++) {
-    const rejection = { person: row.key, contact: contact.replace('"group"]', `"saved-${index}"]`) };
+    const rejection = { person: row.legacyKey, contact: contact.replace('"group"]', `"saved-${index}"]`) };
     file.rejections.push(rejection);
     bytes += Buffer.byteLength(JSON.stringify(rejection)) + 1;
   }
@@ -1693,7 +1693,8 @@ test('an old carried chat slot cannot transfer approval to a replacement account
   assert.match(f.page(output, 'link-people.html'), /This older link does not identify the account you reviewed/);
   assert.deepEqual(rebuilt.people, []);
   const replacement = rebuilt.rows.find(row => row.label === 'Native Review Peer');
-  assert.equal(replacement.key, row.key, 'only the provider account changed, not the slot or display name');
+  assert.equal(replacement.legacyKey, row.legacyKey, 'only the provider account changed, not the slot or display name');
+  assert.notEqual(replacement.key, row.key);
   assert.notDeepEqual(replacement.identity, row.identity);
   const unrelated = rebuilt.rows.find(row => row.label === 'Group Fixture');
   const exported = linkPeopleFile(rebuilt, [{ person: unrelated.key, contact: f.target('group'), kind: 'confirmed' }], now);
@@ -1734,6 +1735,90 @@ test('rejecting a suggestion preserves untouched legacy GroupMe approvals withou
 
 const draftKey = (scope: string) => `heartbeat.linkPeople.v1:${scope}`;
 const importManifest = (output: string) => JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+
+test('replacing a Muse export preserves historical and stable choices, including cross-source Sheet bindings', t => {
+  const f = fixture(t), contact = f.target('older'), rejectedContact = f.target('same-a');
+  const chat = (reportedChatId: string, participants: { name: string; id: string | null }[], day: number) => ({
+    chatType: 'group' as const, reportedChatId, participants, reportedLatestSentAt: instant(day), nativeEvidenceVerified: false
+  });
+  const slot = (name: string, id: string | null = null) => ({ name, id });
+  const paired = slot('Paired Fixture'), rejected = slot('Rejected Fixture'), other = slot('Other Member');
+  const beforeMuse = f.save('messenger-before.json', { ...f.muse, records: [
+    chat('paired-chat', [paired, other], 22), chat('rejected-chat', [rejected, other], 21)
+  ] });
+  const instagram = f.save('instagram-synthetic.json', { ...f.muse, source: 'instagram', records: [
+    chat('paired-instagram', [slot(paired.name, 'paired-handle'), slot('Other Instagram')], 23)
+  ] });
+  const beforeOptions = { ...f.options, museFiles: [beforeMuse, instagram] };
+  const before = f.output('before-refresh');
+  importContactCSV({ ...beforeOptions, output: before });
+  const data = f.review(before);
+  const pair = data.rows.find(row => row.label === paired.name);
+  const rejection = data.rows.find(row => row.label === rejected.name);
+  assert.deepEqual(pair.members.map(member => member.source).sort(), ['instagram', 'messenger']);
+  assert.ok(rejection);
+  const decisions = [{ person: pair.key, contact, kind: 'confirmed' as const },
+    { person: rejection.key, contact: rejectedContact, kind: 'rejected' as const }];
+  const legacyDecisions = decisions.map(decision => ({ ...decision, person: decision.person === pair.key ? pair.legacyKey : rejection.legacyKey }));
+  const journal = (name: string, choices: typeof decisions) => f.save(name, { kind: 'heartbeat-edits',
+    entries: { [draftKey('earlier')]: JSON.stringify(choices) } });
+  const afterMuse = f.save('messenger-after.json', { ...f.muse, records: [
+    chat('rejected-chat', [other, slot(rejected.name, '42')], 21),
+    chat('paired-chat', [other, slot(paired.name, '41')], 22),
+    chat('new-chat', [slot(paired.name, '41'), slot('Another Member')], 25)
+  ] });
+  const refresh = { ...beforeOptions, museFiles: [afterMuse, instagram] };
+  const stableJournal = journal('stable-edits.json', decisions);
+  const legacyJournal = journal('legacy-edits.json', legacyDecisions);
+  for (const [name, options] of [
+    ['legacy', { reviewEditsFile: legacyJournal, reviewedMuseFiles: [beforeMuse] }],
+    ['stable', { reviewEditsFile: stableJournal }]
+  ] as const) {
+    const output = f.output(name);
+    importContactCSV({ ...refresh, ...options, reviewedMuseFiles: options.reviewedMuseFiles && [...options.reviewedMuseFiles], output });
+    const { reviewEdits } = importManifest(output);
+    assert.deepEqual([reviewEdits.applied, reviewEdits.alreadyApplied, reviewEdits.stale], [2, 0, []]);
+    const reviewed = f.review(output);
+    assert.deepEqual([reviewed.people.length, reviewed.activeRejections.length, reviewed.reviewAttention.length], [1, 1, 0]);
+    const node = f.graph(output).nodes.find(node => node.sheetContactKey === contact && node.platforms.includes('messenger'));
+    assert.ok(node?.platforms.includes('instagram'));
+    assert.equal(node.lastActivity?.slice(0, 10), '2026-11-25');
+  }
+  const withoutBaseline = f.output('without-baseline');
+  importContactCSV({ ...refresh, reviewEditsFile: legacyJournal, output: withoutBaseline });
+  assert.equal(importManifest(withoutBaseline).reviewEdits.stale.length, 2);
+  assert.equal(f.review(withoutBaseline).reviewAttention.length, 2);
+  const mixed = f.output('mixed-journal');
+  const mixedJournal = f.save('mixed-edits.json', { kind: 'heartbeat-edits', entries: {
+    [draftKey('oldest')]: JSON.stringify([legacyDecisions[0]]),
+    [draftKey('newest')]: JSON.stringify([{ ...decisions[0], kind: 'rejected' }])
+  } });
+  importContactCSV({ ...refresh, reviewEditsFile: mixedJournal, reviewedMuseFiles: [beforeMuse], output: mixed });
+  assert.equal(importManifest(mixed).reviewEdits.ambiguous.length, 1);
+  assert.deepEqual([f.review(mixed).people.length, f.review(mixed).activeRejections.length], [0, 1]);
+
+  const ambiguousOutput = f.output('ambiguous-roster');
+  const ambiguousMuse = f.save('ambiguous-roster.json', { ...f.muse, records: [
+    chat('paired-chat', [other, slot(paired.name, '41'), slot(paired.name, '43')], 22)
+  ] });
+  importContactCSV({ ...refresh, museFiles: [ambiguousMuse, instagram], reviewEditsFile: stableJournal, output: ambiguousOutput });
+  assert.equal(f.review(ambiguousOutput).people.length, 0);
+  assert.ok(importManifest(ambiguousOutput).reviewEdits.stale.some((choice: { contact: string }) => choice.contact === contact));
+
+  const stableLinks = linkPeopleFile(data, decisions, now);
+  const pinnedLinks = { ...v3Review(data), people: stableLinks.people.map(({ identity, ...person }) => person),
+    rejections: [{ person: rejection.legacyKey, contact: rejectedContact }] };
+  for (const [name, file] of [['stable-links', stableLinks], ['pinned-links', pinnedLinks]] as const) {
+    const output = f.output(name), peopleLinksFile = f.save(`${name}.json`, file);
+    const result = importContactCSV({ ...refresh, peopleLinksFile, reviewedMuseFiles: [beforeMuse], output });
+    const reviewed = f.review(output);
+    assert.equal(result.unresolvedPeopleLinks, 0);
+    assert.deepEqual([reviewed.people.length, reviewed.activeRejections.length], [1, 1]);
+    assert.equal(f.page(output, 'people-links.original.json'), fs.readFileSync(peopleLinksFile, 'utf8'));
+    assert.ok(f.graph(output).nodes.some(node => node.sheetContactKey === contact &&
+      node.platforms.includes('messenger') && node.platforms.includes('instagram')));
+  }
+});
 
 test('a build applies Review links choices saved in the helper edit store under any draft scope, never undone ones', t => {
   const f = fixture(t), review = f.review(), contact = f.target('same-a');

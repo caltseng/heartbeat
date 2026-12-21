@@ -18,10 +18,20 @@ function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?
   if (member.source === 'groupme') return hashJSON(['groupme', 'account', member.userId]);
   if (member.source === 'whatsapp') return hashJSON([member.source, member.participantKey]);
   if (reported) return hashJSON([member.source, 'account', reported]);
+  return chatReviewNameKey(member) ?? legacyChatReviewKey(member, anonymousChat);
+}
+
+function chatReviewNameKey(member: ChartMember) {
+  return 'reportedChatId' in member && member.reportedChatId && member.participantName ?
+    hashJSON([member.source, 'chat-name', member.reportedChatId, member.participantName]) : null;
+}
+
+function legacyChatReviewKey(member: Extract<ChartMember, { reportedChatId: unknown }>, anonymousChat?: string) {
   return hashJSON([member.source, 'slot', member.reportedChatId ?? anonymousChat ?? memberRef(member),
     member.participantIndex, member.participantName]);
 }
 
+export { chatReviewNameKey, legacyChatReviewKey };
 function observedAddress(name: string | null, keyOfEmail = emailKey, keyOfPhone = (value: string) => normalized('phone', value)): string | null {
   if (!name) return null;
   const email = keyOfEmail(name);

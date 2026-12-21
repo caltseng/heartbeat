@@ -7,7 +7,7 @@ import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
-import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, memberGroupKey, reviewAccountKey, chatReviewNameKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -161,7 +161,8 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, reviewAccounts, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
+    linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(),
+    linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
       byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
     nameJoinReasons: new Map<string, NameMatchReason>(),
     nameJoinVariants: new Map<string, { label: string; refs: string[] }>(),
@@ -348,6 +349,9 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
       const approvedPhotos = resolvePhotos(row.reportedChatId, row.participants);
       const approvedSelf = resolveSelf(row.reportedChatId, row.participants);
       const reportedPeople = approvedPhotos.size ? new Set(row.participants.map(p => participantKey(platform, p.id))) : null;
+      const nameCounts = new Map<string, number>();
+      if (context.reviewAccounts && row.reportedChatId) for (const { name } of row.participants)
+        if (name) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         const slot = `muse|${sourceIndex}|${index}|${position}`;
@@ -392,8 +396,19 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
             participantIndex: position, participantName: participant.name };
         const nativePeer = kind === 'one-to-one' && row.nativePeerId?.position === position ?
           participantKey(platform, row.nativePeerId.id) : null;
-        if (member && context.reviewAccounts)
-          context.reviewAccounts.set(member, reviewAccountKey(member, reported ?? nativePeer, anonymousChat));
+        if (member && context.reviewAccounts) {
+          const nameKey = chatReviewNameKey(member);
+          const uniqueName = nameCounts.get(participant.name) === 1;
+          const account = nameKey && !uniqueName && !(reported ?? nativePeer) ?
+            hashJSON([platform, 'ambiguous-roster', source.inputDigest, row.reportedChatId, row.participants, position]) :
+            reviewAccountKey(member, reported ?? nativePeer, anonymousChat);
+          context.reviewAccounts.set(member, account);
+          if (nameKey) {
+            const previous = context.reviewNameAccounts.get(nameKey);
+            context.reviewNameAccounts.set(nameKey, uniqueName &&
+              (previous === undefined || previous === account) ? account : null);
+          }
+        }
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           savedRosterContact(context, participant.name);
         const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
@@ -2771,7 +2786,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     rejectedSheetLinks: context.unplacedRejections,
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
-    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs } : {}),
+    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs,
+      reviewNameAccounts: context.reviewNameAccounts } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     ...(contactFallbackDays.size && { contactFallbackDays }),
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,

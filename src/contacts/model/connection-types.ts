@@ -172,6 +172,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   linkEvidence?: Map<string, { members: ChartMember[]; accounts: Map<ChartMember, string>; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
+  reviewNameAccounts?: ReadonlyMap<string, string | null>;
   linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
   collectCreationMethods?: boolean;
