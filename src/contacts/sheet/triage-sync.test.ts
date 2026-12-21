@@ -771,7 +771,8 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   try {
     const origin = `http://127.0.0.1:${port}`;
     await withBrowser(async browser => {
-      const { sessionId } = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      const home = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      let sessionId = home.sessionId;
       const run = async (expression: string) => {
         const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
         assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
@@ -795,15 +796,17 @@ test('helper-managed Reach out uses the shared save status and restores choices 
       const reach = Object.entries(edits.snapshot().entries).find(([key]) => key.startsWith('heartbeat.reachOut.v1:'));
       assert.ok(reach, 'the helper stored the choice without a download');
       assert.equal(JSON.parse(reach[1]).kind, 'reached-out');
-      // Clear before the new document starts its edit client, so the old page cannot repopulate the cache.
-      await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      // Stop Home's poller, then clear the choice before the new page starts its edit client.
+      await browser.send('Target.closeTarget', { targetId: home.targetId });
+      const reachKey = JSON.stringify(reach[0]);
+      ({ sessionId } = await openPage(browser, `${origin}/connections.html`, 900, 800, { init: `
         if (location.pathname === '/connections.html') {
-          localStorage.clear();
-          window.reachOutCacheWasEmpty = localStorage.getItem(${JSON.stringify(reach[0])}) === null;
-        }`
-      }, sessionId);
-      await browser.navigate(`${origin}/connections.html`, sessionId);
-      assert.equal(await run('window.reachOutCacheWasEmpty'), true);
+          const hadChoice = localStorage.getItem(${reachKey}) !== null;
+          localStorage.removeItem(${reachKey});
+          window.reachOutChoiceWasUncached = hadChoice && localStorage.getItem(${reachKey}) === null;
+        }
+      ` }));
+      assert.equal(await run('window.reachOutChoiceWasUncached'), true);
       assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
       assert.match(String(await run("document.getElementById('reach-out-decisions').textContent")), /Ada Fixture: You marked reached out/);
       const undo = `document.querySelector('[aria-label="Undo decision for Ada Fixture"]').click()`;
@@ -870,17 +873,18 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
           retry.click();
         }
         while(Date.now()<end){
-          if(localStorage.getItem(key)===null&&label.textContent==='All changes saved')return pending;
+          if(localStorage.getItem(key)===null&&label.textContent==='All changes saved')
+            return {pending,savedOn:location.pathname};
           await new Promise(resolve=>setTimeout(resolve,25));
         }
         throw new Error('Sheet did not confirm the change: '+label.textContent);
       })()`);
       assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'All changes saved');
       await run(`localStorage.setItem(${pauseKey},'unverified')`);
-      assert.match(String(await save('contact-a', [], ['Work'], true)), /^1 change not saved/);
+      const confirmed = { pending: '1 change not saved', savedOn: '/sources.html' };
+      assert.deepEqual(await save('contact-a', [], ['Work'], true), confirmed);
       await run(`localStorage.setItem(${pauseKey},'reconnect')`);
-      assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
-      assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html All changes saved');
+      assert.deepEqual(await save('contact-b', ['Choir'], ['Garden']), confirmed);
       assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
       const faithKey = JSON.stringify('heartbeat.friendshipStatusDraft.v1:' + JSON.stringify([ID, TAB, 'contact-a']));
       assert.equal(await run(`(async()=>{
