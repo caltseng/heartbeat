@@ -14,11 +14,14 @@ export const SHEET_MERGE_STYLE = `
 .app-merge-list{display:grid;gap:var(--space-2)}
 .app-merge-row{display:flex;gap:var(--space-2);align-items:center;flex-wrap:wrap;padding:var(--space-2) 0;border-bottom:1px solid var(--line-soft)}
 .app-merge-row:last-child{border-bottom:0}.app-merge-row>.ui-row-copy{flex:1 1 12rem;overflow-wrap:anywhere}
+.app-merge-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .app-merge-panel h2,.app-merge-panel h3{margin:0 0 var(--space-2)}
 .app-selection>.app-merge-panel{border-top:1px solid var(--line-soft);padding-top:var(--space-3)}
+.app-selection .app-merge-row>.ui-row-copy{flex-basis:100%}
 .app-merge-notice{border-inline-start:3px solid var(--accent);padding-inline-start:var(--space-3)}
 .app-merge-review fieldset{border:1px solid var(--line);border-radius:var(--radius-input);margin:0 0 var(--space-3)}
 .app-merge-confirm,.app-merge-review fieldset label{display:flex;align-items:center;gap:var(--space-2);min-height:44px}
+.app-merge-review label>input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
 body[data-sheet-merge-stale] main>:not(.app-main-head,.app-merge-panel,.app-merge-notice),
 body[data-sheet-merge-stale] :is([data-find],.app-side,#app-search,#app-mobile-details){display:none}`;
 
@@ -75,13 +78,13 @@ function setupSheetMerges(){
   function fill(panel,pairs,showKept){
    const items=pairs.filter(pair=>showKept||!kept(pair));
    panel.list.replaceChildren(...items.map(pair=>{
-    const row=el('div','','app-merge-row'),copy=el('span','','ui-row-copy');
+    const row=el('div','','app-merge-row'),copy=el('span','','ui-row-copy'),actions=el('div','','app-merge-actions');
     copy.append(el('strong',pair.names.map(name=>name||'Unnamed contact').join(' / ')),el('small',reasons[pair.reason]));
-    row.append(copy);
-    if(kept(pair))row.append(button('Review again',()=>decide(panel,pair,false)));
+    row.append(copy,actions);
+    if(kept(pair))actions.append(button('Review again',()=>decide(panel,pair,false)));
     else {
      const merge=button(pair.reason==='nickname'?'Review match':'Merge rows',()=>void open(pair,merge),true);
-     row.append(merge,button('Keep separate',()=>decide(panel,pair,true)));
+     actions.append(merge,button('Keep separate',()=>decide(panel,pair,true)));
     }
     return row;
    }));
@@ -130,7 +133,10 @@ function setupSheetMerges(){
  dialog.oncancel=event=>{if(busy)event.preventDefault();};
  dialog.onclose=()=>{
   request=null;
-  if(returnFocus?.isConnected)returnFocus.focus();else if(!notice.hidden)notice.focus();
+  if(returnFocus?.isConnected)returnFocus.focus();
+  else if(!notice.hidden)notice.focus();
+  else if(review&&!review.section.hidden)review.heading.focus();
+  else if(!side.section.hidden)side.heading.focus();
   returnFocus=null;
  };
  document.addEventListener('heartbeat-selection',event=>{selected=event.detail;render();});

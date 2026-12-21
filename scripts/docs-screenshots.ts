@@ -1293,12 +1293,20 @@ async function captureHelper(output: string) {
         merge.click();
         await wait('#app-sheet-merge fieldset:not([hidden])');
         if(!$('#app-sheet-merge').open||!$('#app-sheet-merge [name=samePerson]').required)
-          throw Error('Merge requires a same-person decision');`),
+          throw Error('Merge requires a same-person decision');
+        for(const choice of document.querySelectorAll('#app-sheet-merge label')){
+          const control=choice.querySelector('input').getBoundingClientRect(),label=choice.getBoundingClientRect();
+          if(control.width!==20||control.left!==label.left||label.height<44)
+            throw Error('Merge choices need aligned controls and touch-sized labels');
+        }`),
       shot('duplicate-people.html', 'sheet-merge-side-panel', width, height, `
         (await wait('[data-contact] [data-person="c-maya"]')).click();
         const merge=await wait('.app-selection .app-merge-panel .ui-primary');
         if(merge.textContent!=='Merge rows')throw Error('Missing side-panel duplicate row action');
-        merge.scrollIntoView({block:'center'});`),
+        merge.scrollIntoView({block:'nearest'});
+        const separate=merge.nextElementSibling;
+        if(!separate||merge.getBoundingClientRect().top!==separate.getBoundingClientRect().top)
+          throw Error('Duplicate row actions should stay together');`),
       wrongPhotoShot(width, height),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
