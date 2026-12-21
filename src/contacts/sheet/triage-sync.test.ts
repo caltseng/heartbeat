@@ -787,7 +787,7 @@ test('helper-managed Reach out uses the shared save status and restores choices 
           adaSuggested: !!panel.querySelector('[data-reach-out-done][aria-label="Mark reached out to Ada Fixture"]')
         };
       })()`;
-      const saved = { save: 'Saved to Sheet', exportControl: false, browserSaveCopy: false };
+      const saved = { save: 'All changes saved', exportControl: false, browserSaveCopy: false };
       assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
       await run(`document.querySelector('[data-reach-out-done][aria-label="Mark reached out to Ada Fixture"]').click()`);
       assert.match(String(await run("document.getElementById('reach-out-status').textContent")), /Marked reached out/);
@@ -801,7 +801,21 @@ test('helper-managed Reach out uses the shared save status and restores choices 
       await browser.navigate(`${origin}/connections.html`, sessionId);
       assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
       assert.match(String(await run("document.getElementById('reach-out-decisions').textContent")), /Ada Fixture: You marked reached out/);
-      await run(`document.querySelector('[aria-label="Undo decision for Ada Fixture"]').click()`);
+      const undo = `document.querySelector('[aria-label="Undo decision for Ada Fixture"]').click()`;
+      const write = edits.write;
+      edits.write = (key, value, expected) => {
+        if (key === reach[0] && value === null) throw new CollectionError('edit_store_failed', 'Synthetic edit store write failure');
+        return write(key, value, expected);
+      };
+      try {
+        await run(undo);
+        assert.equal(await run('window.heartbeatEditStore.mode()'), 'connected');
+        assert.deepEqual(await run(readState), { ...saved, save: 'Saving needs attention', adaSuggested: false });
+        assert.equal(edits.snapshot().entries[reach[0]], reach[1], 'the refused Undo kept the saved decision');
+      } finally {
+        edits.write = write;
+      }
+      await run(undo);
       assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
       assert.equal(edits.snapshot().entries[reach[0]], undefined);
       await run(`document.querySelector('[aria-label="Exclude from reach-out: Ada Fixture"]').click()`);
@@ -851,17 +865,17 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
           retry.click();
         }
         while(Date.now()<end){
-          if(localStorage.getItem(key)===null&&label.textContent==='Saved to Sheet')return pending;
+          if(localStorage.getItem(key)===null&&label.textContent==='All changes saved')return pending;
           await new Promise(resolve=>setTimeout(resolve,25));
         }
         throw new Error('Sheet did not confirm the change: '+label.textContent);
       })()`);
-      assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
+      assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'All changes saved');
       await run(`localStorage.setItem(${pauseKey},'unverified')`);
       assert.match(String(await save('contact-a', [], ['Work'], true)), /^1 change not saved/);
       await run(`localStorage.setItem(${pauseKey},'reconnect')`);
       assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
-      assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html Saved to Sheet');
+      assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html All changes saved');
       assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
       const faithKey = JSON.stringify('heartbeat.friendshipStatusDraft.v1:' + JSON.stringify([ID, TAB, 'contact-a']));
       assert.equal(await run(`(async()=>{
@@ -877,7 +891,7 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
         const end=Date.now()+9000;
         while(localStorage.getItem(${faithKey})!==null&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
         return document.getElementById('workspace-save-label').textContent;
-      })()`), 'Saved to Sheet');
+      })()`), 'All changes saved');
       assert.deepEqual([values[0][STATUS], values[1][STATUS]], ['christian_status', true]);
     });
   } finally { await helper.close(); }

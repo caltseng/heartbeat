@@ -44,7 +44,7 @@ Home shows up to three suggestions with activity and contact methods.
 - Restore people under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Private choices save automatically and survive [refreshes](refresh.md). Check
+Private choices save in Heartbeat and survive [refreshes](refresh.md). Check
 the shared save status. No messages or history changes.
 
 [Mark a business](businesses-and-hiding.md).
