@@ -8,6 +8,7 @@ import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddr
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
+import { trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
@@ -18,17 +19,20 @@ interface LinkRow {
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
-  initials: string; photo?: string; nameMissing?: true;
+  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
 const shortForms = new Map([
   ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
-  ['jim', ['james']], ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['jim', ['james']], ['johnny', ['john', 'jonathan']], ['jon', ['jonathan', 'john']], ['jonny', ['jonathan', 'john']],
+  ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['sam', ['samantha', 'samuel']], ['sammi', ['samantha', 'samuel']], ['sammy', ['samantha', 'samuel']],
   ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
 ]);
-const nicknameMatch = (a: string, b: string) => a !== b &&
-  (shortForms.get(a)?.includes(b) || shortForms.get(b)?.includes(a) ||
-    (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)));
+const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
+  (shortForms.get(chatGiven)?.includes(sheetGiven) ||
+    (sheetGiven.startsWith(chatGiven) && (chatGiven.match(/\p{L}/gu)?.length ?? 0) >= 3));
+const nicknameEvidencePrefix = 'Nickname of ';
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
 function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
@@ -142,7 +146,7 @@ graph: ConnectionModel, localPhotos = false) {
     linkEvidence?.get(node.id)?.members ?? [])).filter(index => !people[index].members.some(member => member.source === 'google-contacts')));
   const rows: LinkRow[] = [];
   for (const node of nodes) {
-    const members = linkEvidence?.get(node.id)?.members;
+    const linkFacts = linkEvidence?.get(node.id), members = linkFacts?.members;
     const inferredTarget = node.inferredSheetLink || node.reviewableSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
@@ -203,10 +207,13 @@ graph: ConnectionModel, localPhotos = false) {
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const addressMatch = exact.some(owners => owners.has(contact.sourceKey));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
-      if (photo && photosByContact[index].has(photo)) evidence.push('Same saved photo pairing');
+      const photoMatch = photo && photosByContact[index].has(photo);
+      if (photoMatch) evidence.push('Same saved photo pairing');
       if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
       const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
-      if (shortEligible && name && name === nickname) evidence.push('Nickname match');
+      const given = shortEligible && name === nickname && contact.sheet ?
+        contact.displayName?.trim().split(/\s+/u, 1)[0] : undefined;
+      if (given) evidence.push(`${nicknameEvidencePrefix}${given}, same last name`);
       if (nameParts(name) && headerNames.has(name)) evidence.push('Saved email display name matches');
       if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
       else if (addressMatch) evidence.push(needsMailboxReview ? 'Same Gmail mailbox' : 'Same email or phone');
@@ -219,10 +226,11 @@ graph: ConnectionModel, localPhotos = false) {
       else if (conflicting) cautions.push('Observed and saved email or phone differ; verify before linking.');
       if (sheetNames.get(name) > 1) cautions.push('Multiple Sheet contacts have this name.');
       return [{ contact: index, evidence, warnings: cautions, blocked: Boolean(hard),
+        strength: addressMatch || photoMatch ? 2 : given ? 1 : 0,
         score: evidence.reduce((score, reason) => score + (reason === 'Same saved photo pairing' ? 8 :
           reason === 'Same normalized name' || reason === 'Saved email display name matches' ? 4 : 1), 0) }];
-    }).sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.score - a.score || a.contact - b.contact)
-      .map(({ score: _score, ...choice }) => choice);
+    }).sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.strength - a.strength || b.score - a.score || a.contact - b.contact)
+      .map(({ strength: _strength, score: _score, ...choice }) => choice);
     const latest = dated[0];
     const directDay = dated.find(({ chat }) => chat.kind === 'one-to-one' && chat.members.length === 1)?.day ?? null;
     const displayName = named(node.label);
@@ -231,7 +239,9 @@ graph: ConnectionModel, localPhotos = false) {
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: memberGroupKey(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
+    rows.push({ id: node.id, key: memberGroupKey(refs),
+      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, graph.linkRosterRefs),
+      businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
@@ -246,7 +256,7 @@ graph: ConnectionModel, localPhotos = false) {
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
-    mailboxReviewRefs: [...mailboxReviewRefs],
+    mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }
@@ -266,7 +276,7 @@ function pendingLinkSuggestions(data: LinkPeopleData | null) {
     const eligible = viable.filter(choice => !data.rejections.some(rejected =>
       rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
     if (eligible.length || row.needsDecision && !viable.length) suggested++;
-    if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
+    if (eligible.some(choice => choice.evidence.some(reason => reason.startsWith(nicknameEvidencePrefix)))) nicknameSuggestions++;
   }
   return { suggested, nicknameSuggestions };
 }
