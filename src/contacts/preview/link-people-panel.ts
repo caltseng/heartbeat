@@ -1,5 +1,6 @@
-import { jsonForHtml } from '../core/lib.ts';
+import { escape, jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
+import { rejectionMatches } from '../model/people-review.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
@@ -15,11 +16,22 @@ function linkPeopleNotice(count: number): string {
 function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, owner = false) {
   const sheetUrl = /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) ?
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null;
+  const reasons = {
+    'missing-contact': 'The Sheet contact is no longer available.',
+    'missing-person': 'A source account is no longer available.',
+    'split-person': 'The source accounts now appear as separate people.',
+    conflict: 'The current information conflicts with the saved link.'
+  };
   return {
     about: `<p>People with recent one-to-one activity come first. Shared group chats can add context, but they never suggest a match on their own.</p>
-<p>Export reviewed links to a private folder and rebuild with the same saved inputs. Replace any previous link file with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. The live Sheet is never changed by this page.</p>`,
+<p>Export reviewed links to a private folder and use <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code> on later builds. Your choices carry over, and any saved link that needs another look is shown here. The live Sheet is never changed by this page.</p>`,
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
+${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-link-attention">
+<h2 id="saved-link-attention">Saved links to check</h2>
+<p>These choices are still saved, but Heartbeat did not apply them to this build.</p>
+<ul>${data.reviewAttention.map(item =>
+    `<li>${item.kind} for <strong>${escape(item.label)}</strong>: ${reasons[item.reason]}</li>`).join('')}</ul></section>` : ''}
 <section class="panel link-tools" aria-labelledby="link-tools-title">
 <div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">${owner ?
     'Choices are saved in Heartbeat, not in the Sheet.' : 'Export your choices to keep a copy.'}</p></div>
@@ -83,6 +95,7 @@ margin-top:var(--space-3);border-top:1px solid var(--line-soft)}
 const LINK_PEOPLE_SCRIPT = `(()=>{
 const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
 const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBatch.toString()};
+const rejectionMatches=${rejectionMatches.toString()};
 const memberRef=${memberRef.toString()};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
@@ -94,13 +107,13 @@ const bulk=document.getElementById('link-confirm-exact'),undoBulk=document.getEl
 const skippedPanel=document.getElementById('link-skipped'),skippedList=document.getElementById('link-skipped-list');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
 const suggestionLimit=3,searchLimit=10;
-const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
+const same=(decision,row,contact)=>rejectionMatches(decision,row)&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const nameKey=name=>name.toLocaleLowerCase(),nameCounts=new Map();
 for(const contact of data.contacts){
   const key=nameKey(contact.name);nameCounts.set(key,(nameCounts.get(key)??0)+1);
 }
-const baseline=data.rejections;
+const baseline=data.activeRejections;
 let saved=null,stored=[],decisions=[],canSave=true,loadedChoices;
 const skipped=new Map();
 let activeId,groupMembers;

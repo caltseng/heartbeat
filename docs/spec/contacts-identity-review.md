@@ -32,6 +32,25 @@ rosters), joins and nicknames. Missing eligible name activity fails;
 **Same person as** prefills search. Nicknames, first names and short prefixes
 only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
+### Saved Review links decisions
+
+Review links exports version 4. A confirmation or rejection pairs the saved
+source accounts for a conversation person with a Sheet Contact ID. It does not
+pin Gmail, name rules or other source files. Entries with no provider account ID
+use the saved chat and participant evidence instead; a display name alone is
+not an account ID. If a contact or source account is gone, the accounts split
+into different people, or new evidence conflicts with a confirmation, **Saved
+links to check** explains that choice. Other saved decisions still apply.
+
+To upgrade a version 3 Review links file, rebuild once with the saved inputs it
+was reviewed against and the usual `--people-links "<old-file>"` option.
+Heartbeat verifies the old input binding, keeps the original unchanged, and
+writes `preview\people-links.json`. Use this replacement on future builds; no
+new confirmation is needed. If the old file already contained an unplaceable
+rejection, its original record is retained and shown for review, not applied
+to every person at that contact. Keep both files private and out of Git.
+The separate CLI approval of `candidate-links.json` still pins exact inputs.
+
 ## Request and workflow
 
 After explicit adoption, the [Sheet directory](#sheet-backed-canonical-directory)

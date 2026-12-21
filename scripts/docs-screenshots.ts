@@ -822,9 +822,17 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
       friendshipTagProposalsFile: file('example-proposals.json', fixtureProposals), timeZone: 'UTC', output: build });
     // The import format uses the private class; the fixture pages are synthetic and can exercise edits offline.
     const syntheticClass = 'synthetic';
-    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
-      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } });
+    const synthetic = { ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
+      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } } as const;
+    const { pageFiles } = prepareContactPreview(synthetic);
     for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
+    if (reviewFixture) {
+      const held = prepareContactPreview({ ...synthetic, reviewAttention: [
+        { kind: 'Confirmation', label: 'Elena', reason: 'missing-contact' },
+        { kind: 'Rejection', label: 'Chidi Okafor', reason: 'split-person' }
+      ] });
+      fs.writeFileSync(path.join(build, 'review-saved-links.html'), held.pageFiles.find(([name]) => name === 'link-people.html')[1]);
+    }
     await use(name => path.join(build, name));
   } catch (error) {
     failures.push(error);
@@ -966,6 +974,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const card=document.getElementById('source-messenger');
       if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
         !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
+    { page: preview('review-saved-links.html'), name: 'review-saved-links',
+      script: `const notice=document.querySelector('[aria-labelledby="saved-link-attention"]');
+        if(notice.querySelectorAll('li').length!==2||!notice.textContent.includes('now appear as separate people'))
+          throw Error("Saved links needing attention should explain each decision");` },
     { page: review, name: 'review-comparison', script: choose +
       `if(!row.textContent.includes('Chidi Okafor')||row.querySelector('input[type=search]'))throw Error("Fixed pair should not offer directory search");
       row.scrollIntoView({block:"nearest"});` },

@@ -22,6 +22,9 @@ contacts. Recent one-to-one activity comes first.
 Drafts never edit the Sheet. Use **Show all people**
 to undo saved decisions. Restore excluded people or contacts before undoing a batch.
 Drafts hidden by an exclusion are left out of the export.
+Saved choices carry over when you refresh your sources. If one needs another
+look, **Saved links to check** explains why without holding up the other choices.
+For an older export, follow the [one-time upgrade](../spec/contacts-identity-review.md#saved-review-links-decisions).
 The Review links count includes only possible matches or links that need a decision,
 not every conversation you can search for.
 

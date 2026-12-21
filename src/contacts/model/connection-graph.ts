@@ -4,8 +4,8 @@ import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
-  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation } from './connection-types.ts';
-import { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation, SavedLinkRejection } from './connection-types.ts';
+import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -115,6 +115,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const contactEmailKey = contacts?.some(contact => contact.sheet) ? mailboxKey : emailKey;
   const contactFor = contactLookup(contacts ?? [], contactEmailKey);
   const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
+  const reviewAccounts = collectLinkEvidence || peopleLinks?.stableReview ? new Map<ChartMember, string>() : null;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
     parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, photoSources, contactForNode, ownerContacts,
@@ -126,7 +127,7 @@ function createConnectionContext(options: ConnectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
+    linkEvidence, reviewAccounts, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     nativePeerKeys: new Map<string, string>(),
@@ -182,6 +183,8 @@ function collectMuseEntries(context: ConnectionContext) {
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
       const memberNames: (string | null)[] = [];
+      const anonymousChat = context.reviewAccounts && row.reportedChatId == null ?
+        hashJSON([row.chatType, row.groupName, row.participants.map(({ id, name }) => [id, name])]) : null;
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         const slot = `muse|${sourceIndex}|${index}|${position}`;
@@ -213,14 +216,15 @@ function collectMuseEntries(context: ConnectionContext) {
           { source: platform, reportedChatId: row.reportedChatId ?? null,
             ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
             participantIndex: position, participantName: participant.name };
+        const nativePeer = kind === 'one-to-one' && row.nativePeerId?.position === position ?
+          participantKey(platform, row.nativePeerId.id) : null;
+        if (member && context.reviewAccounts)
+          context.reviewAccounts.set(member, reviewAccountKey(member, reported ?? nativePeer, anonymousChat));
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
         const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
-        if (kind === 'one-to-one' && row.nativePeerId?.position === position) {
-          const nativeKey = participantKey(platform, row.nativePeerId.id);
-          if (nativeKey) context.nativePeerKeys.set(entryKey, `${platform}|${nativeKey}`);
-        }
+        if (nativePeer) context.nativePeerKeys.set(entryKey, `${platform}|${nativePeer}`);
         if (username) {
           const usernames = context.instagramUsernameKeys.get(entryKey) ?? new Set<string>();
           usernames.add(username);
@@ -573,6 +577,7 @@ function collectGmailEntries(context: ConnectionContext) {
     const asOf = gmail.coverage.end === null ? null : dayOf(new Date(Date.parse(gmail.coverage.end) - 1).toISOString());
     gmailHidden = people.hiddenAddresses;
     context.gmailDirect.owner = people.owner;
+    const reviewAccounts = context.reviewAccounts, members = new Map<string, ChartMember>();
     people.threads.forEach((thread, index) => {
       const kind = thread.direct ? 'one-to-one' : 'shared-email';
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform: 'gmail', kind, latest: thread.latest, asOf, members: [],
@@ -585,10 +590,16 @@ function collectGmailEntries(context: ConnectionContext) {
       context.activityDatesByChat.set(chat.id, thread.dates);
       if (thread.direct) context.gmailDirect.chats.set(thread.people[0], chat.id);
       for (const address of thread.people) {
+        let member = members.get(address);
+        if (!member) {
+          member = { source: 'gmail', address };
+          members.set(address, member);
+          reviewAccounts?.set(member, reviewAccountKey(member));
+        }
         context.fieldTrace.entries.set(`gmail|${address}`, `gmail|${address}`);
         const contact = contactOf(address)?.[1], google = contact ? undefined : headerNames.get(address);
         add(`gmail|${address}`, contact ?? google ?? address, 'gmail', chat, contact ? 'contact' : 'address', null,
-          { source: 'gmail', address }, address, contact, google);
+          member, address, contact, google);
       }
     });
     // A unique Sheet address can identify a contact even when the contact has no display name.
@@ -631,9 +642,18 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const { entries, peopleLinks, contacts, parent, find, personOf, contactCards } = context;
   // Join confirmed identities without using display photos as identity evidence. Preserve legacy Facebook pairing conflicts.
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
-  const addressOwners = peopleLinks?.reviewEvidenceDigest !== undefined || onSheetConflict ?
+  const byAccount = new Map<string, typeof entries>();
+  if (peopleLinks?.stableReview) for (const entry of entries) {
+    const account = context.reviewAccounts.get(entry.member);
+    if (!account) continue;
+    const matches = byAccount.get(account) ?? [];
+    matches.push(entry);
+    byAccount.set(account, matches);
+  }
+  const workspaceReview = peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest !== undefined;
+  const addressOwners = workspaceReview || onSheetConflict ?
     exactAddressOwners(contacts ?? [], context.contactEmailKey) : null;
-  const literalOwners = onMailboxConflict && context.contactEmailKey === mailboxKey && peopleLinks?.reviewEvidenceDigest !== undefined ?
+  const literalOwners = onMailboxConflict && context.contactEmailKey === mailboxKey && workspaceReview ?
     exactAddressOwners(contacts ?? []) : null;
   const ownerAddresses = [...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner];
   const ownerPhones = new Set((context.observations?.threads ?? []).flatMap(thread => (thread.participants ?? [])
@@ -654,7 +674,12 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
     entry?.platform !== 'gmail' && !!entry?.name && owner.emails.has(mailboxKey(entry.name));
   function joinPerson(person: typeof people[number], detectMailboxOnly = false) {
     const anchor = person.members.find(member => member.source === 'google-contacts');
-    const reviewed = peopleLinks?.reviewEvidenceDigest !== undefined && person.carriedLegacy !== true;
+    const reviewed = workspaceReview && person.carriedLegacy !== true;
+    const hold = () => {
+      requireValue(onSheetConflict, 'A saved link no longer matches its source accounts.');
+      onSheetConflict(person);
+      return false;
+    };
     if (detectMailboxOnly && person.members.some(member => {
       if (member.source === 'google-contacts') return false;
       const entry = byRef.get(memberRef(member));
@@ -666,10 +691,14 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       const allowed = target && reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, owner);
       if (!allowed && detectMailboxOnly && target?.displayName === person.displayName &&
         reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, literalOwner)) return true;
+      if (!allowed && peopleLinks?.stableReview && onSheetConflict) return detectMailboxOnly ? false : hold();
       requireValue(allowed, 'A dashboard link needs a visible, non-owner Sheet contact.');
       if (detectMailboxOnly && person.members.some(member => member.source === 'gmail' &&
         context.gmailDirect.owner.has(member.address) && literalGmail?.correspondents.has(member.address))) return true;
     }
+    const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
+    if (person.identity && (person.identity.accounts.some(account => !byAccount.has(account)) || stableEntries.some(isNativeOwner)))
+      return detectMailboxOnly ? false : hold();
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
@@ -677,10 +706,11 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
           'A confirmed contact link no longer matches the selected contact snapshot.');
         const textKey = context.textContactKeys.get(contact);
         return entries.filter(entry => {
-          if (entry.key === textKey || context.sheetAnchors.get(entry.key) === member.sourceKey) return true;
+          if (entry.key === textKey || context.sheetAnchors.get(find(entry.key)) === member.sourceKey) return true;
           return exactContactForEntry(context, entry)?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
+      if (stableEntries) return [];
       const entry = byRef.get(memberRef(member));
       requireValue(!isNativeOwner(entry), 'A confirmed person includes one of your own entries.');
       if (member.source === 'groupme') {
@@ -690,7 +720,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
       return [find(entry.key)];
-    }))];
+    }).concat(stableEntries?.map(entry => find(entry.key)) ?? []))];
     requireValue(roots.length > 0, 'Confirmed people need a visible source entry.');
     // GroupMe members bind by user ID alone, so two of them must never merge participants of one chat even without an anchor.
     if (person.members.some(member => member.source === 'google-contacts' || member.source === 'groupme')) {
@@ -703,7 +733,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
         if (!roots.includes(root)) continue;
         if (entry.photo) photos.add(entry.photo.file);
         if (anchor && entry.member) {
-          if ((reviewed || onSheetConflict) && entry.platform !== 'groupme') {
+          if ((reviewed || onSheetConflict && !peopleLinks?.stableReview) && entry.platform !== 'groupme') {
             const owners = addressOwners.get(observedAddress(entry.name, context.contactEmailKey));
             if (owners && !owners.has(anchor.sourceKey) && (reviewed || owners.size === 1)) conflictingAddress = true;
             const literal = literalOwners?.get(observedAddress(entry.name));
@@ -735,11 +765,14 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
         'A dashboard link would join different saved profile IDs on one platform.');
       requireValue(photos.size <= 1, 'A confirmed person joins entries with different photos.');
     }
-    requireValue(roots.every(root => !personOf.has(root)), 'Two confirmed people share an entry.');
+    const sharedRoot = roots.some(root => personOf.has(root) &&
+      !(peopleLinks?.stableReview && anchor && context.sheetAnchors.get(root) === anchor.sourceKey));
+    if (sharedRoot && peopleLinks?.stableReview && onSheetConflict) return hold();
+    requireValue(!sharedRoot, 'Two confirmed people share an entry.');
     const sheetKeys = new Set(person.members.flatMap(member => member.source === 'google-contacts' &&
       contacts?.some(contact => contact.sheet && contact.sourceKey === member.sourceKey) ? [member.sourceKey] : []));
     requireValue(sheetKeys.size <= 1, 'Confirmed links would collapse distinct Sheet Contact IDs.');
-    roots.slice(1).forEach(root => parent.set(root, roots[0]));
+    roots.slice(1).forEach(root => { parent.set(root, roots[0]); personOf.delete(root); });
     personOf.set(roots[0], person.displayName);
     if (sheetKeys.size) context.sheetAnchors.set(roots[0], [...sheetKeys][0]);
     const contact = anchor && contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
@@ -753,7 +786,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
           const name = entry && comparableName(entryName(entry));
           if (name) names.add(name);
         }
-        if (names.size > 1) context.confirmedSheetNames.set(contact, names);
+        if (names.size > 1)
+          context.confirmedSheetNames.set(contact, new Set([...context.confirmedSheetNames.get(contact) ?? [], ...names]));
       }
     }
     return false;
@@ -822,6 +856,29 @@ function membersKey(entries: ConnectionContext['entries']) {
   return memberGroupKey(entries.flatMap(entry => entry.member ? [memberRef(entry.member)] : []));
 }
 
+function accountsAt(context: ConnectionContext, entries: ConnectionContext['entries']) {
+  return new Set(entries.flatMap(entry => {
+    const account = entry.member && context.reviewAccounts?.get(entry.member);
+    return account ? [account] : [];
+  }));
+}
+
+function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, ConnectionContext['entries']>) {
+  const byPerson = new Map<string, string>();
+  const byAccount = new Map<string, Set<string>>();
+  for (const [root, entries] of entriesByRoot) {
+    byPerson.set(membersKey(entries), root);
+    for (const account of accountsAt(context, entries)) {
+      const roots = byAccount.get(account) ?? new Set<string>();
+      roots.add(root);
+      byAccount.set(account, roots);
+    }
+  }
+  return ({ person, accounts }: SavedLinkRejection) => accounts ?
+    [...new Set(accounts.flatMap(account => [...byAccount.get(account) ?? []]))] :
+    byPerson.has(person) ? [byPerson.get(person)] : [];
+}
+
 function joinExplicitNames(context: ConnectionContext) {
   const { entries, contacts, parent, find, personOf, linkedPeople, aliases, sameAsJoined, confirmedSheetNames } = context;
   if (!aliases.size && !confirmedSheetNames.size) return;
@@ -841,12 +898,12 @@ function joinExplicitNames(context: ConnectionContext) {
   }
   const bound = contactsByConnectionRoot(context);
   const separate = new Set((context.selfLinks?.separateNames ?? []).map(name => fullNameKey(name) ?? name));
-  // A rejection names one reviewed person (a digest of its entries) and one Sheet contact.
-  const rejectedPeople = new Map<string, Set<string>>();
-  for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
-    const people = rejectedPeople.get(contact) ?? new Set<string>();
-    people.add(person);
-    rejectedPeople.set(contact, people);
+  // Keep the rejected pair apart even if name rules collect more accounts on its current row.
+  const rejectedPeople = new Map<string, SavedLinkRejection[]>();
+  for (const rejection of context.peopleLinks?.rejections ?? []) {
+    const people = rejectedPeople.get(rejection.contact) ?? [];
+    people.push(rejection);
+    rejectedPeople.set(rejection.contact, people);
   }
   const currentPeople = new Set([...entriesByRoot.values()].map(membersKey));
   const emails = new Set([...context.selfLinks?.ownerAddresses ?? [], ...context.gmailDirect.owner].map(mailboxKey));
@@ -890,11 +947,15 @@ function joinExplicitNames(context: ConnectionContext) {
       for (const [key, matches] of bound) if (matches.has(contact)) roots.add(key);
       const rejections = rejectedPeople.get(contact.sourceKey);
       if (rejections) {
-        if (rejections.has(membersKey([...roots].flatMap(root => entriesByRoot.get(root))))) return false;
-        for (const root of [...roots]) if (!bound.get(root)?.has(contact) && rejections.has(membersKey(entriesByRoot.get(root))))
+        const legacy = new Set(rejections.filter(rejection => !rejection.accounts).map(rejection => rejection.person));
+        const accounts = new Set(rejections.flatMap(rejection => rejection.accounts ?? []));
+        if (legacy.has(membersKey([...roots].flatMap(root => entriesByRoot.get(root))))) return false;
+        for (const root of [...roots]) if (!bound.get(root)?.has(contact) &&
+          (legacy.has(membersKey(entriesByRoot.get(root))) ||
+            accounts.size && [...accountsAt(context, entriesByRoot.get(root))].some(account => accounts.has(account))))
           roots.delete(root);
         // An older rejection whose person no longer exists as recorded cannot be placed; keep honoring it.
-        if ([...rejections].some(person => !currentPeople.has(person))) return false;
+        if ([...legacy].some(person => !currentPeople.has(person))) return false;
       }
     }
     // Two unbound entries with different emails or phones are not clearly the same person; keep both separate.
@@ -1111,21 +1172,21 @@ function joinUniqueFullNames(context: ConnectionContext) {
       context.businessAnchors.has(root) || businessNames.has(comparableName(entry.name)) ||
       gmail && !fallback && automatedAddress(entry.name)) fact.blocked = true;
   }
-  // A rejection names one reviewed person (a digest of its entries). Older rejections store a group digest
-  // that may no longer match anyone; a changed grouping must not silently override one.
+  // Older rejections may have only a group digest; v4 resolves each pair before joining.
   const entriesByRoot = new Map<string, typeof entries>();
   for (const entry of entries) {
     const root = find(entry.key), held = entriesByRoot.get(root) ?? [];
     held.push(entry);
     entriesByRoot.set(root, held);
   }
-  const rootsByPerson = new Map([...entriesByRoot].map(([root, held]) => [membersKey(held), root]));
+  const rootsFor = rejectionRoots(context, entriesByRoot);
   const rejectedRoots = new Map<string, Set<string>>(), rejectedContacts = new Set<string>();
-  for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
-    const root = rootsByPerson.get(person);
-    if (!root) rejectedContacts.add(contact);
+  for (const rejection of context.peopleLinks?.rejections ?? []) {
+    const { contact, accounts } = rejection;
+    const matched = rootsFor(rejection);
+    if (!matched.length && !accounts && !context.peopleLinks?.stableReview) rejectedContacts.add(contact);
     const roots = rejectedRoots.get(contact) ?? new Set<string>();
-    if (root) roots.add(root);
+    for (const root of matched) roots.add(root);
     rejectedRoots.set(contact, roots);
   }
   const evaluate = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null) => {
@@ -1224,6 +1285,19 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const roots = new Set([...group.keys(), ...(rootsByContact.get(contact) ?? [])]
       .filter(root => !anchored.has(root) && !(refused.has(root) && !bound.get(root)?.has(contact))));
     if (refused.size) for (const root of group.keys()) if (refused.has(root)) nameMatches.keptApart.add(comparableName(group.get(root)));
+    // The link to the Sheet was refused, not the attribution of safe source accounts to one another.
+    if (contact) for (const rejection of context.peopleLinks?.rejections ?? []) {
+      if (rejection.contact !== contact.sourceKey || !rejection.accounts) continue;
+      const rejectedGroup = new Set(rootsFor(rejection).filter(root =>
+        find(root) === root && group.has(root) && !bound.get(root)?.size));
+      if (rejectedGroup.size < 2) continue;
+      const local = evaluate(name, rejectedGroup, [], null);
+      if (!local.guards.length && !local.unsafe) {
+        join(rejectedGroup, null, group.values().next().value);
+        nameMatches.autoJoined++;
+      }
+    }
+    if (!roots.size) continue;
     if (roots.size < 2 && !directory.some(candidate => candidate.sheet && !bound.get([...roots][0])?.has(candidate))) continue;
     const { guards, unsafe, held, affected } = evaluate(name, roots, directory, contact);
     if (!guards.length && !unsafe) {
@@ -1309,9 +1383,13 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       context.groupReviewMembers.set(entry.chat.id, roster);
     }
     if (linkEvidence && entry.member) {
-      const facts = linkEvidence.get(node.id) ?? { members: [], profiles: [], legacyPhotoDigest: undefined };
+      const facts = linkEvidence.get(node.id) ?? { members: [], accounts: new Map<ChartMember, string>(), profiles: [], legacyPhotoDigest: undefined };
       const seen = refs.get(node.id) ?? new Set<string>(), ref = memberRef(entry.member);
-      if (!seen.has(ref)) { facts.members.push(entry.member); seen.add(ref); }
+      if (!seen.has(ref)) {
+        facts.members.push(entry.member);
+        seen.add(ref);
+      }
+      facts.accounts.set(entry.member, context.reviewAccounts.get(entry.member));
       if (entry.profile === 'reported' && !facts.profiles.includes(entry.key)) facts.profiles.push(entry.key);
       if (entry.photo) facts.legacyPhotoDigest = entry.photo.digest;
       refs.set(node.id, seen);
@@ -1369,12 +1447,6 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   }
   for (const [chat, keys] of musePeers) if (keys.length === 1 && keys[0]) context.exactContactKeysByChat.set(chat, keys[0]);
   for (const [slot, key] of context.fieldTrace.entries) context.fieldTrace.entries.set(slot, nodes.get(find(key))?.id ?? '');
-  const rejectedBy = new Map<string, Set<string>>();
-  for (const { person, contact } of context.peopleLinks?.rejections ?? []) {
-    const contacts = rejectedBy.get(person) ?? new Set<string>();
-    contacts.add(contact);
-    rejectedBy.set(person, contacts);
-  }
   const entriesByNode = new Map<string, typeof entries>();
   for (const entry of entries) {
     const key = find(entry.key), held = entriesByNode.get(key) ?? [];
@@ -1387,13 +1459,21 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     const name = comparableName(contact.displayName);
     sheetNames.set(name, (sheetNames.get(name) ?? 0) + 1);
   }
-  const placed = new Set<string>();
-  for (const [key, node] of nodes) {
-    const held = entriesByNode.get(key) ?? [], person = membersKey(held);
-    if (rejectedBy.has(person)) {
-      node.rejectedSheetLinks = [...rejectedBy.get(person)];
-      placed.add(person);
+  const rootsFor = rejectionRoots(context, entriesByNode);
+  const rejectedBy = new Map<string, Set<string>>();
+  const unplaced = new Set<string>();
+  for (const rejection of context.peopleLinks?.rejections ?? []) {
+    const roots = rootsFor(rejection);
+    if (!roots.length && !rejection.accounts && !context.peopleLinks?.stableReview) unplaced.add(rejection.contact);
+    for (const root of roots) {
+      const contacts = rejectedBy.get(root) ?? new Set<string>();
+      contacts.add(rejection.contact);
+      rejectedBy.set(root, contacts);
     }
+  }
+  for (const [key, node] of nodes) {
+    const held = entriesByNode.get(key) ?? [];
+    if (rejectedBy.has(key)) node.rejectedSheetLinks = [...rejectedBy.get(key)];
     const observed = addressDigests(held.flatMap(entry => entryAddressKeys(context, entry)));
     if (observed.length) node.addressKeys = observed;
     const saved = node.sheetContactKey ? addressDigests(savedAddressKeys(savedBy.get(node.sheetContactKey))) : [];
@@ -1401,8 +1481,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     // Two Sheet contacts share this name, so the browser must not join unpicked namesakes.
     if ([node.label, ...held.map(entry => entry.name)].some(name => (sheetNames.get(comparableName(name ?? '')) ?? 0) > 1)) node.sharedName = true;
   }
-  context.unplacedRejections = [...new Set((context.peopleLinks?.rejections ?? [])
-    .filter(rejection => !placed.has(rejection.person)).map(rejection => rejection.contact))];
+  context.unplacedRejections = [...unplaced];
 }
 
 function attachConnectionPhotos(context: ConnectionContext) {
