@@ -93,8 +93,8 @@ interface GraphNode {
 }
 interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
-// Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
-// date. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
+// Messages groups record observed current membership only (`memberDatesUnknown`); their latest date still counts as contact
+// with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
   groupActivity?: GroupActivity;

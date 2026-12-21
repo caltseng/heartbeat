@@ -585,7 +585,8 @@ test('observed group metadata is bounded and projects current members with legac
     (html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1] ?? '');
   const chart: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  assert.deepEqual(chart.nodes.map(node => [node.label, node.lastActivity]), [['Fixture', null], ['Bo', null], ['Cy', null]]);
+  assert.deepEqual(chart.nodes.map(node => [node.label, node.lastActivity]), [['Fixture', '2026-11-14'], ['Bo', '2026-11-14'], ['Cy', '2026-11-14']],
+    'group chat contact dates every current member');
   assert.deepEqual(chart.groups.map(group => [group.id, group.groupChat]), [['group-c1', 'c1']]);
   assert.equal(chart.chats[0].kind, 'group');
   assert.deepEqual(chart.chats[0].members, chart.nodes.map(node => node.id));
@@ -760,8 +761,8 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
   const model = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(model.nodes.map(node => [node.label, node.kind, node.platforms, node.lastActivity]),
     [['Ada Saved', 'direct', ['messages'], '2026-11-20'], ['Ed National', 'direct', ['messages'], '2026-11-20'],
-      ['Bo Saved', 'direct', ['messages'], '2026-11-20'], ['Ada', 'group', ['messages'], null]],
-    'only exact numbers link direct chats; a roster-only person has no individual date');
+      ['Bo Saved', 'direct', ['messages'], '2026-11-20'], ['Ada', 'group', ['messages'], '2026-11-20']],
+    'only exact numbers link direct chats; a roster-only person is dated by the group chat');
   assert.ok(observations.messages.every(row => row.messageUiId.includes('=')), 'opaque message UI IDs are accepted');
   assert.match(model.nodes[0].identityNote, /captured participant number matches exactly one saved contact/);
   assert.match(model.nodes[0].lastNote, /latest observed one-to-one text \(inferred day\)/);
@@ -988,7 +989,7 @@ test('incremental projection attributes dated direct texts by exact phone or gua
   assert.deepEqual(graph.messagesProjection, { dated: 3, datedByListLabel: 0, boundByPhone: 1, boundByName: 1, unmatched: 2, missingParticipants: 2 });
   assert.deepEqual([chat('phone').latest, chat('legacy').latest, chat('unmatched').latest], ['2026-12-04', null, null]);
   assert.deepEqual(graph.nodes.filter(node => node.sheetContactKey).map(node => [node.sheetContactKey, node.lastActivity, node.platforms]),
-    [['ada', '2026-12-04', ['messages']], ['bo', '2026-12-03', ['messages']]]);
+    [['ada', '2026-12-05', ['messages']], ['bo', '2026-12-03', ['messages']]], 'the Dec 5 Fixture Circle message is Ada\'s latest contact');
   assert.equal(graph.nodes.find(node => node.sheetContactKey === 'ada').nameMatchedChats, undefined);
   assert.deepEqual(graph.nodes.find(node => node.sheetContactKey === 'bo').nameMatchedChats, [chat('name').id]);
   assert.equal(chat('group').label, 'Fixture Circle');
@@ -1332,7 +1333,7 @@ test('dashboard reuses a supplied graph without interpreting graph inputs again'
   const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone,
-    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats] });
+    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: now.slice(0, 10) });
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {
