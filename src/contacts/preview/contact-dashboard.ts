@@ -12,7 +12,7 @@ import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
-import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, groupTagReviewData, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { WORKSPACE_SAVING_SCRIPT } from './workspace-saving.ts';
@@ -279,7 +279,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const inlineTagData = (data: string) => data ? `<script id="friendship-tag-data" type="application/json">${data}</script>` : '';
   const selectionTagData = inlineTagData(options.friendshipTagProposals == null ? tagData :
     connectionTagData({ ...tagOptions, proposals: null }));
-  const inlineScripts = tagEditor ? [FRIENDSHIP_TAGS_SCRIPT] : [];
+  const inlineScripts = tagEditor ? [INLINE_FRIENDSHIP_TAGS_SCRIPT] : [];
   const connectionBody = `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) :
     `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
 <p>Your chats will appear here after you add a source with conversation data.</p>
