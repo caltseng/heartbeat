@@ -57,7 +57,6 @@ const LINK_PEOPLE_STYLE = `
 .link-disclosure>summary:hover,.link-disclosure>summary:active{background:var(--sunken)}
 .link-rows,.link-unmatched{display:grid;gap:var(--space-grid)}.link-rows .panel.link-row{margin:0}
 .link-section-title{font-size:var(--text-heading);margin:0}
-.link-unmatched .link-context{margin-bottom:var(--space-2)}
 .link-unmatched-actions{margin-top:var(--space-3)}
 .link-row:target,.link-row:focus{outline:2px solid var(--accent);outline-offset:2px}
 .link-question{font-size:var(--text-heading);margin:0}
@@ -292,7 +291,7 @@ function lastSkipped(edits){
 function skipRow(row,working,unmatched){
   skipped.set(row.key,lastDecisionKey());
   const next=working.slice(working.indexOf(row)+1).find(item=>!skipped.has(item.key));
-  render();status.textContent=unmatched?'Saved '+row.label+' for later.':'Skipped '+row.label+' for now.';
+  render();status.textContent=unmatched?'Left '+row.label+' for later.':'Skipped '+row.label+' for now.';
   if(next)focusRow(next.id);else skippedPanel.querySelector('summary').focus();
 }
 function render(edits=readChoices()){

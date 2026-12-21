@@ -9,8 +9,7 @@ export function trackingScope(snapshot: ContactSnapshot): string {
 }
 
 export function trackingPersonKey(members: readonly ChartMember[]): string | undefined {
-  const refs = members.filter(member => member.source !== 'google-contacts').map(memberRef);
-  return refs.length ? memberGroupKey(refs) : undefined;
+  return members.length ? memberGroupKey(members.map(memberRef)) : undefined;
 }
 
 export function notTracking(key: string): boolean {
