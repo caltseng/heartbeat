@@ -31,6 +31,8 @@ const SEARCH_BACKOFF_MS = [1000, 2000];
 // rather than spending the approved budget, which reruns never replenish, on every remaining search.
 const MAX_FAILED_SEARCHES = 2;
 const MAX_CONTACT_ADDRESSES = 20000;
+// Date-only months from earlier runs, the sent search and one contact batch per address at most.
+const MAX_PARTITIONS = 1001 + MAX_CONTACT_ADDRESSES;
 const MESSAGE_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sizeEstimate', 'viewUrl', 'sender',
   'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'originalMessageId'];
 const SELECTED_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sender', 'toRecipients',
@@ -171,6 +173,13 @@ function messageAddresses(messages: unknown): string[] {
   return [...new Set((Array.isArray(messages) ? messages : []).flatMap(message => message !== null && typeof message === 'object' ?
     [...keys(message.sender), ...keys(message.toRecipients), ...keys(message.ccRecipients), ...keys(message.bccRecipients)] : []))];
 }
+// Dates of the non-draft messages a search summary shows, in epoch milliseconds. Drafts are never imported, so they never
+// make a saved copy look stale.
+function messageTimes(messages: unknown): number[] {
+  return (Array.isArray(messages) ? messages : []).map(message => message !== null && typeof message === 'object' &&
+    typeof message.date === 'string' && !(Array.isArray(message.labelIds) && message.labelIds.includes('DRAFT')) ?
+    Date.parse(message.date) : NaN).filter(time => Number.isFinite(time));
+}
 
 function searchPage(page: Record<string, unknown>) {
   object(page, ['threads', 'nextPageToken', 'resultCountEstimate', 'omittedContent'], 'gwscli search page');
@@ -182,7 +191,7 @@ function searchPage(page: Record<string, unknown>) {
     const total = Number(thread.messageCount);
     // A summary showing fewer messages than the thread holds (or the full five without a count) may hide participants.
     const truncated = Number.isSafeInteger(total) ? total > shown : shown >= 5;
-    return { id, participants: messageAddresses(thread.messages), truncated };
+    return { id, participants: messageAddresses(thread.messages), truncated, times: messageTimes(thread.messages) };
   });
   const ids = threads.map(thread => thread.id);
   const omitted: Manifest['omitted'] = [];
@@ -232,7 +241,7 @@ function hydrateLedger(run: Manifest, prior: Manifest | undefined, folder: strin
   const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
   const invalid = 'The earlier Gmail run has an invalid discovery or expansion ledger.';
   const { start, end } = run.window;
-  requireValue(Array.isArray(run.partitions) && run.partitions.length <= 1000 + MAX_CONTACT_ADDRESSES &&
+  requireValue(Array.isArray(run.partitions) && run.partitions.length <= MAX_PARTITIONS &&
     (!prior || run.partitions.length >= prior.partitions.length) &&
     Array.isArray(run.threads) && Array.isArray(run.omitted) && Array.isArray(run.responses), invalid);
   for (const [index, partition] of run.partitions.entries()) {
@@ -289,7 +298,7 @@ function hydrateLedger(run: Manifest, prior: Manifest | undefined, folder: strin
   return run;
 }
 
-interface SavedPage { partition: number; threads: { id: string; participants: string[]; truncated: boolean }[] }
+interface SavedPage { partition: number; threads: { id: string; participants: string[]; truncated: boolean; times: number[] }[] }
 
 function loadRunChain(folder: string, digest: string, scope: Parameters<typeof loadLedger>[1], remaining: number):
   { prior: Manifest | undefined; pages: SavedPage[]; full: Map<string, string[]> } {
@@ -441,18 +450,20 @@ function recordGaps(manifest: Manifest, plan: Plan, saved: ReadonlySet<string>) 
   manifest.status = open || pending || failed || capped || omitted ? 'partial' : 'finished';
 }
 
-// Threads another saved Gmail copy already holds, with everyone on their saved messages. They are never read again, and
-// their saved participants stand in for a read when planning.
+// Threads another saved Gmail copy already holds, with everyone on their saved messages and their latest saved date. They
+// are not read again while search shows nothing newer, and their saved participants stand in for a read when planning.
 function savedThreads(inputs: readonly string[], dataClass: string) {
   const { gmail } = readGmailSnapshots(inputs, dataClass);
-  const threads = new Map<string, Set<string>>();
+  const threads = new Map<string, { people: Set<string>; latest: number }>();
   for (const row of gmail.observations) {
     if (typeof row.providerThreadId !== 'string') continue;
-    const people = threads.get(row.providerThreadId) ?? new Set<string>();
-    for (const address of [row.from, ...row.to, ...row.cc, ...(row.bcc ?? [])]) if (address !== null) people.add(address);
-    threads.set(row.providerThreadId, people);
+    const copy = threads.get(row.providerThreadId) ?? { people: new Set<string>(), latest: -Infinity };
+    for (const address of [row.from, ...row.to, ...row.cc, ...(row.bcc ?? [])]) if (address !== null) copy.people.add(address);
+    if (row.timestamp !== null) copy.latest = Math.max(copy.latest, Date.parse(row.timestamp));
+    threads.set(row.providerThreadId, copy);
   }
-  return new Map([...threads].map(([id, people]): [string, string[]] => [id, [...people]]));
+  return new Map([...threads].map(([id, copy]): [string, { people: string[]; latest: number }] =>
+    [id, { people: [...copy.people], latest: copy.latest }]));
 }
 
 // Saves original gwscli responses unchanged within the approved call and time budget; rerunning resumes the same run.
@@ -473,8 +484,9 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
   const clock = dependencies.now ?? Date.now, began = clock();
   const timer = dependencies.now ?? (() => performance.now()), activeStart = dependencies.now ? began : timer();
   const contacts = options.sheet === undefined ? { addresses: [], unsearchable: 0 } : sheetAddresses(options.sheet, dataClass, account);
-  const savedPeople = options.savedGmail?.length ? savedThreads(options.savedGmail, dataClass) : new Map<string, string[]>();
-  const saved: ReadonlySet<string> = new Set(savedPeople.keys());
+  const savedCopies = options.savedGmail?.length ? savedThreads(options.savedGmail, dataClass) :
+    new Map<string, { people: string[]; latest: number }>();
+  const saved = new Set(savedCopies.keys());
   const lock = path.join(folder, RUN_LOCK);
   const fd = openLock(lock, () => new CollectionError('run_locked', 'Another Gmail retrieval is using this folder.'), {});
   try {
@@ -516,11 +528,25 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
       readParticipants(manifest, folder, full);
     }
     addPeoplePartitions(manifest, contacts.addresses);
-    for (const [id, people] of savedPeople) if (!full.has(id)) full.set(id, people);
+    const fromSaved = new Set<string>();
+    for (const [id, copy] of savedCopies) if (!full.has(id)) { full.set(id, copy.people); fromSaved.add(id); }
     const plan = newPlan(manifest, full);
+    // A saved copy stands in for a read only while search shows no newer in-window message in its thread; otherwise the
+    // thread is read again, so a reply in an old thread still refreshes that person's latest date.
+    const windowEnd = Date.parse(iso(end));
+    const refresh = (threads: SavedPage['threads']) => {
+      for (const thread of threads) {
+        const copy = savedCopies.get(thread.id);
+        if (!copy || !saved.has(thread.id) || !thread.times.some(time => time < windowEnd && time > copy.latest)) continue;
+        saved.delete(thread.id);
+        if (fromSaved.has(thread.id)) plan.full.delete(thread.id);
+      }
+    };
     const origin = new Map<string, number>();
-    for (const page of pages)
+    for (const page of pages) {
+      refresh(page.threads);
       for (const id of planPage(plan, manifest.partitions[page.partition], page.threads)) origin.set(id, page.partition);
+    }
     const priorIds = new Map<string, number>(prior?.threads.map(thread => [thread.id, failedAttempts(thread)]));
     manifest.budget = { maxCalls: options.maxCalls, maxMinutes: options.maxMinutes };
     const callsPerRun = manifest.budget.maxCalls - manifest.calls > 0 ? manifest.budget.maxCalls - manifest.calls : manifest.budget.maxCalls;
@@ -663,6 +689,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           const onRead = (id: string, participants: string[]) => learn(plan, partition, id, participants);
           for (const thread of page.threads) {
             if (run.stopped !== null) break;
+            refresh([thread]);
             expandPending(plannedThreads(planPage(plan, partition, [thread])), onRead);
           }
           // Older pages cannot hold a newer thread for anyone, so a contact search stops once each of its people is seen.
@@ -738,7 +765,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   requireValue(savedGaps.length <= 100 && savedGaps.every(gap => typeof gap === 'string' && gap.length <= 500),
     'Gmail gaps exceed their bounds.');
   const parts = array(value.partitions, 'Gmail search partitions') as Partition[];
-  requireValue(parts.length <= 1000 && parts.every(part => part !== null && typeof part === 'object' &&
+  requireValue(parts.length <= MAX_PARTITIONS && parts.every(part => part !== null && typeof part === 'object' &&
     typeof part.done === 'boolean' && typeof part.capped === 'boolean' && Number.isSafeInteger(part.pages)),
   'Invalid Gmail search partitions.');
   const saved = array(value.responses, 'gwscli responses');

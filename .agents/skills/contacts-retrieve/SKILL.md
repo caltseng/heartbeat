@@ -70,9 +70,7 @@ counters; inspect privately (0 complete, 2 partial, 1 none). Never import/report
 records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
 
 For Gmail, run `npm run contacts:gmail-gwscli` with `--sheet` and `--saved-gmail`:
-it searches only people mail (sent threads and Sheet contacts, excluding
-promotions, social, updates, forums, spam and trash) with
-`THREAD_VIEW_METADATA_ONLY` and reads each person's newest thread once with `get_thread
+it searches only people mail and reads each person's newest thread with `get_thread
 --messageFormat METADATA_ONLY` (never `PLAIN_TEXT` or `--fields`). Resume within
 the approved budget, or [continue in a new approved
 folder](../../../docs/runbooks/private-refresh.md#gmail-across-run-folders).

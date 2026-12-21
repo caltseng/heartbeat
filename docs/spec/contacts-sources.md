@@ -141,8 +141,8 @@ are seen; the sent search resolves everyone not on the Sheet and pages to the
 end. A summary of a longer thread can hide the address it matched for, so such a
 thread is read unless visible people already justify it, and its full
 participants are resolved from the read. Threads already read in the run chain
-or held by a `--saved-gmail` copy are never read again; their saved participants
-stand in for a read. Earlier date-only month ledgers keep their saved reads but
+or held by a `--saved-gmail` copy are not read again unless search shows a newer
+in-window, non-draft message; saved participants stand in for a read. Earlier date-only month ledgers keep their saved reads but
 are never searched again; their threads are read only if a people search plans
 them. Other found threads are skipped by design, not gaps.
 

@@ -21,8 +21,8 @@ const received = (id: string, date: string, from: string, labels: string[] = ['I
 
 // Sheet contacts: Amy, Ben and Cat (Cat has no mail in the window), a business and the owner. Others are reached only
 // through sent mail: Dan (two threads), Eve, and Fay, who shares a seven-message thread with Ben.
-function mailbox() {
-  return fakeGmail([
+function mailbox(extra: Record<string, FakeGmailMessage[]> = {}) {
+  return fakeGmail(([
     { id: 't-amy-new', messages: [message('m-amy2', '2026-11-20T09:00:00Z', amy, [owner], ['INBOX', 'CATEGORY_PERSONAL'],
       { addressDisplayNames: [{ emailAddress: amy, displayName: 'Amy Fixture' }] })] },
     { id: 't-amy-old', messages: [sent('m-amy1', '2026-10-10T09:00:00Z', amy)] },
@@ -43,7 +43,7 @@ function mailbox() {
     { id: 't-forums', messages: [received('m-forums', '2026-11-29T09:00:00Z', amy, ['INBOX', 'CATEGORY_FORUMS'])] },
     { id: 't-spam', messages: [received('m-spam', '2026-11-30T09:00:00Z', ben, ['SPAM'])] },
     { id: 't-trash', messages: [message('m-trash', '2026-11-29T10:00:00Z', owner, ['dan@example.invalid'], ['SENT', 'TRASH'])] }
-  ]);
+      ] as { id: string; messages: FakeGmailMessage[] }[]).map(thread => ({ ...thread, messages: [...thread.messages, ...(extra[thread.id] ?? [])] })));
 }
 const JUNK = ['t-promo', 't-amy-promo', 't-social', 't-updates', 't-forums', 't-spam', 't-trash'];
 const WINDOW = 'after:2026/10/01 before:2026/12/01';
@@ -132,6 +132,21 @@ test('people-only searches read each person\'s newest thread once and never prom
   assert.equal(rerun.status, 'finished');
   assert.equal(rerun.progress.alreadySaved, 4);
   assert.equal(rerun.progress.read, 0);
+
+  // Messages a saved copy cannot hold (a draft, or one after the window) never make it stale; a real reply does, and only
+  // that thread is read again.
+  const quiet = mailbox({ 't-amy-new': [message('m-amy-draft', '2026-11-26T09:00:00Z', owner, [amy], ['DRAFT']),
+    sent('m-amy-later', '2026-12-03T09:00:00Z', amy)] });
+  retrieveGmailMetadata({ ...options(newFolder(parent, 'quiet'), path.join(parent, 'sheet.json')), savedGmail: [result.file] },
+    { execute: quiet.execute, now: clock() });
+  assert.deepEqual(asked(quiet.calls), ['contacts', 'sent']);
+  const replied = mailbox({ 't-amy-new': [received('m-amy3', '2026-11-26T09:00:00Z', amy)] });
+  const third = retrieveGmailMetadata({ ...options(newFolder(parent, 'replied'), path.join(parent, 'sheet.json')),
+    savedGmail: [result.file] }, { execute: replied.execute, now: clock() });
+  assert.deepEqual(asked(replied.calls), ['contacts', 't-amy-new', 'sent']);
+  assert.equal(third.status, 'finished');
+  assert.deepEqual(readGmailMetadata(third.file, 'synthetic').observations.map(row => row.providerMessageId).sort(),
+    ['m-amy2', 'm-amy3']);
 });
 
 test('the call budget stops a run with recorded gaps, and rerunning resumes without reading anything twice', t => {
