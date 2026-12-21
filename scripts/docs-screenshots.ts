@@ -136,6 +136,9 @@ const gmail = { dataClass: DATA_CLASS, source: 'email', account: 'owner@example.
     headerNames: [{ address: 'elena+books@example.com', name: 'Elena Petrova' }] }] };
 
 const BROWSER_TIMEOUT = 10_000;
+// A navigation that keeps responding still has to finish within this backstop.
+const LOAD_LIMIT = 60_000;
+const LOAD_PROGRESS_CHECK = 2_000;
 type Reply = { targetId?: string; sessionId?: string; loaderId?: string; errorText?: string; identifier?: string;
   data?: string; exceptionDetails?: unknown; result?: { value: unknown }; root?: { nodeId: number }; nodeId?: number;
   currentIndex?: number; entries?: { id: number; url: string }[]; frameTree?: { frame: { url: string } };
@@ -190,7 +193,7 @@ export class Browser {
     this.disconnected ??= error;
     for (const waiter of this.pending.values()) waiter.reject(this.disconnected);
   }
-  private wait(key: number | string, step: string): Promise<Reply> {
+  private wait(key: number | string, step: string, timeout = BROWSER_TIMEOUT): Promise<Reply> {
     return new Promise((resolve, reject) => {
       if (this.disconnected) {
         reject(new Error(`${step}: ${this.disconnected.message}`, { cause: this.disconnected }));
@@ -199,8 +202,8 @@ export class Browser {
       const finish = () => { clearTimeout(timer); this.pending.delete(key); };
       const timer = setTimeout(() => {
         finish();
-        reject(new Error(`${step} timed out after ${BROWSER_TIMEOUT} ms`));
-      }, BROWSER_TIMEOUT);
+        reject(new Error(`${step} timed out after ${timeout} ms`));
+      }, timeout);
       this.pending.set(key, {
         resolve: value => { finish(); resolve(value); },
         reject: error => { finish(); reject(new Error(`${step}: ${error.message}`, { cause: error })); }
@@ -220,7 +223,26 @@ export class Browser {
     if (errorText || !loaderId) throw new Error(`Page.navigate: ${errorText || 'No document loader returned'}`);
     // The initial about:blank or a fast navigation may finish before the reply arrives.
     const key = `${sessionId}:${loaderId}`;
-    if (!this.loaded.delete(key)) await this.wait(key, 'Page.lifecycleEvent (load)');
+    if (this.loaded.delete(key)) return;
+    // A fresh renderer compiles, runs and lays out a large inline page before `load`. On a busy Windows
+    // runner that took 1-6 s (up to 10+ s) while the same page reloads in 0.1 s. Fail when the page stops
+    // answering between its own tasks, not on a fixed deadline that a slow but live load can exceed.
+    const step = 'Page.lifecycleEvent (load)';
+    const load = this.wait(key, step, LOAD_LIMIT).then(() => true);
+    for (;;) {
+      let timer: NodeJS.Timeout;
+      const pause = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), LOAD_PROGRESS_CHECK); });
+      const loaded = await Promise.race([load, pause]).finally(() => clearTimeout(timer));
+      if (loaded) return;
+      const alive = this.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, sessionId)
+        .then((): boolean => false, (error: Error): boolean => {
+          // An error reply is still an answer, for example while the committed document replaces the old one.
+          if (error.cause && error.cause !== this.disconnected) return false;
+          throw new Error(`${step}: the page stopped responding: ${error.message}`, { cause: error });
+        });
+      alive.catch(() => {});
+      if (await Promise.race([load, alive])) return;
+    }
   }
   async close() {
     try {
