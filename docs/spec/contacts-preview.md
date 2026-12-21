@@ -291,32 +291,27 @@ without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
-Up to five: cadence (four direct days over three weeks per snapshot, median
-≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
-tags), directory (saved method, no contact date within 30 days; ID/week rotation).
-Skip self, hidden, business, excluded and paused people. Group correspondence
-counts toward contact recency without changing direct cadence counts. Household
-suggestions and actions include only eligible people. Directory-only follows
-graph refreshes; decisions preserve position.
+Home (three cards) starts with a due regular, then a long-lost tie when available.
+**See all** groups regulars, long-lost ties, and other suggestions; Connections
+otherwise shows five.
 
-A newer group date delays reminders by 14 days (up to
-six members), seven (7–12), or zero (13+); this doesn't change snoozes.
+Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
+days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
+groups, tags, and households outrank large-group-only ties, used as fallback.
+Other suggestions: ≥30 days, tags without dates, or saved methods (weekly rotation).
+Skip self, hidden, business, excluded and paused people. Use eligible household
+members only; shared methods require everyone.
 
-Show [last contacted](#chat-recency-groups-and-the-connections-map), not a direct
-date that is older than group correspondence. One method row per member;
-shared methods require everyone.
-**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months. Both
-default to all shown members. **More** offers member selection (preserved on
-refresh), reversible exclusions, business marking, **Contact dates** (member
-dates, sources, missing imports) and **Details**. Announce and focus replacements;
-Undo restores focus. Respect reduced motion.
+Cards show cadence and the latest [contact date and source](#chat-recency-groups-and-the-connections-map)
+without match details. All groups count for recency, not cadence; newer groups
+delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
+**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
+**More** selects members, excludes, marks businesses, and shows dates and details.
+Announce replacements, restore focus on Undo, and respect reduced motion.
 
-The helper autosaves owner choices, including Undo and Return to queue.
-Home and Connections share save status; private copies outside the helper are read-only.
-
-Standalone synthetic previews: **Sources → Reach-out backup → Download backup**.
-Keep backups outside Git; restore with `contacts:csv --reach-out-decisions <file>`.
-Download again after Undo or Return to queue.
+The helper autosaves choices with shared status; other private copies are read-only.
+Synthetic backups: **Sources → Reach-out backup → Download backup**; restore via
+`contacts:csv --reach-out-decisions <file>`. Keep backups outside Git.
 
 ### Reach-out Details and business triage
 
