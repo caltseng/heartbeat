@@ -189,7 +189,8 @@ const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.st
 let quickMessage='',retrying=false;
 const quickFailures=new Map(),draftFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
 const quickName=id=>byId.get(id)?.name||'Unnamed contact';
-let staticSaveLabel;
+const sheetMode=document.querySelector('[data-tag-sheet-mode]');
+const staticSaveLabel=document.querySelector('[data-save-status]')?null:$('tag-quick-save-status');
 function quickFailure(id,retry,text=statusMessage,failedDraft=false,rollback){
 (failedDraft?draftFailures:quickFailures).set(id,{text,retry,rollback});
 window.heartbeatSaving?.changed();drawQuickNotice();
@@ -204,13 +205,11 @@ return ['retry','not-sent','conflict','unverified'].includes(state?.state)?state
 }
 function drawQuickNotice(){
 pruneDraftFailures();
-const label=$('workspace-save-label');
-if(label&&!label.closest('[data-save-status]')){
+if(staticSaveLabel){
 const count=new Set([...quickFailures.keys(),...draftFailures.keys(),...[...quickEdited].filter(sheetFailure)]).size;
-if(count){
-staticSaveLabel??=label.textContent;
-label.textContent=count+(count===1?' change':' changes')+' not saved';
-}else if(staticSaveLabel!==undefined){label.textContent=staticSaveLabel;staticSaveLabel=undefined;}
+staticSaveLabel.textContent=count?count+(count===1?' change':' changes')+' not saved':'';
+staticSaveLabel.hidden=!count;
+sheetMode.hidden=!!count;
 }
 const failureKey=failure=>Object.hasOwn(failure,'retry')?failure:JSON.stringify([failure.state,failure.marker,failure.key,failure.message]);
 let id,failure;

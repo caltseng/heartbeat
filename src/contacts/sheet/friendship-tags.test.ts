@@ -562,7 +562,7 @@ frame.onload=async()=>{
    card(a).querySelector('[data-role="retry"]').click();
    checks.allTagsRecoversDraft=skipped(a)&&!done(a)&&exact(draft(a),all)&&
      JSON.parse(win.localStorage.getItem(storageKey('Faith',a)))?.faith?.onlyIfBlank===true&&
-     !$('workspace-save-label').textContent.includes('not saved');
+     $('tag-quick-save-status').hidden;
    await go(()=>$('tag-quick-link').click());
    checks.recoveredDraftClearsNotice=$('quick-notice').hidden;
    finishBrowserCheck(checks);return;
@@ -615,7 +615,7 @@ frame.onload=async()=>{
    };
    failAccept();
    checks.acceptDraftFailureCanRetry=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&
-     !$('quick-retry').hidden&&!$('quick-open').hidden&&$('workspace-save-label').textContent==='1 change not saved';
+     !$('quick-retry').hidden&&!$('quick-open').hidden&&$('tag-quick-save-status').textContent==='1 change not saved';
    $('quick-retry').click();
    checks.retryAcceptCompletes=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all)&&$('quick-notice').hidden;
    quick('z');
@@ -922,8 +922,9 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       assert.equal(failed.name, previous.name);
       assert.ok(failed.visible && failed.notice.includes(failed.name));
       assert.equal(await evaluate(`(()=>{
-        const label=document.getElementById('workspace-save-label');
-        return !label.closest('.app-nav-open')&&label.getClientRects().length>0&&label.textContent==='1 change not saved';
+        const label=document.getElementById('tag-quick-save-status');
+        return label.checkVisibility()&&label.textContent==='1 change not saved'&&
+          document.querySelector('[data-tag-sheet-mode]').hidden;
       })()`), true);
       assert.equal(await evaluate(`['quick-retry','quick-open'].every(id=>!document.getElementById(id).hidden) &&
         getComputedStyle(document.getElementById('quick-notice')).position==='fixed'`), true);
@@ -932,7 +933,8 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(retried);
       assert.notEqual(retried.name, failed.name);
       assert.equal(retried.visible, false);
-      assert.equal(await evaluate(`document.getElementById('workspace-save-label').textContent.includes('not saved')`), false);
+      assert.equal(await evaluate(`document.getElementById('tag-quick-save-status').hidden&&
+        document.querySelector('[data-tag-sheet-mode]').checkVisibility()`), true);
       const failEdit = () => evaluate(`(()=>{
         const chip=document.querySelector('#quick-chips [aria-pressed="false"]');
         window.clickedQuickTag=chip.dataset.quickTag;
