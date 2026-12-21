@@ -170,6 +170,14 @@ localStorage.getItem(keyOf(SKIP,id))!==null;
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
+function rememberSkipped(id,on){
+if(on){if(!state.skipped.includes(id))state.skipped.push(id);}
+else state.skipped=state.skipped.filter(x=>x!==id);
+}
+function setSkipped(id,on){
+if(!persistSkip(id,on))return false;
+rememberSkipped(id,on);
+return true;}
 const reviewOf=id=>reviews.get(id)?.value??null,reviewRevision=id=>reviews.get(id)?.revision??null,done=id=>reviewOf(id)==='done';
 const awaitingDone=id=>reviewOf(id)==='pending'||reviewOf(id)==='business';
 const needsDone=id=>awaitingDone(id)||inline&&reviewOf(id)==='reopened';
@@ -189,6 +197,20 @@ if(revision===null)localStorage.removeItem(key);else localStorage.setItem(key,re
 if(revision===null)reviews.delete(id);else reviews.set(id,{value:next,revision});
 return true;
 }catch{status('This browser could not save the review. Check storage or reload triage if another page changed it.');return false;}}
+function changeReviewSkip(id,on){
+// Validate the persisted review before changing its separate skip marker.
+if(!persistReview(id,reviewOf(id)))return null;
+let before;
+try{before=storedSkip(id);}
+catch{status('Could not check whether this contact was skipped.');return null;}
+if(before===on){rememberSkipped(id,on);return ()=>true;}
+if(!setSkipped(id,on))return null;
+return ()=>setSkipped(id,before);}
+function restoreDraftReview(id,value,previousDone){
+if(!persistReview(id,value))return false;
+// The restored Done has a new revision; only rebind the completion this edit replaced.
+if(value==='done'&&previousDone)previousDone.revision=reviewRevision(id);
+return true;}
 // Connections cannot finalize a private status draft it does not display.
 const hasOtherDraft=id=>{
 if(!inline||data.storeBacked)return false;
@@ -492,8 +514,9 @@ if(changed&&draftState(target)==='conflict')return 'blocked';
 const reviewBefore=reviewOf(target);
 if(!changed&&!declining&&!unsaved.has(target)&&(business===undefined||business===(reviewBefore==='business')))return 'unchanged';
 const reviewAfter=(business??(reviewBefore==='business'))?'business':'pending';
+const previousDone=reviewBefore==='done'&&undo.findLast(u=>u.kind==='done'&&u.id===target&&u.revision===reviewRevision(target));
 if(!persistReview(target,reviewAfter))return 'failed';
-if(!pendingUndo.has(target))pendingUndo.set(target,{before,previous,reviewBefore});
+if(!pendingUndo.has(target))pendingUndo.set(target,{before,previous,reviewBefore,previousDone});
 if(declining)pendingUndo.get(target).declining=true;
 if(changed){
 const base=d&&tagChange(d)?d.base:p.tags;
@@ -509,7 +532,7 @@ pendingUndo.delete(target);}
 // A partial write that could not roll back must stay ineligible for Sheet sync.
 const restoreReview=unsaved.has(target)&&reviewBefore!=='business'?'pending':reviewBefore;
 const message=statusMessage;
-if(restoreReview!==reviewAfter&&!persistReview(target,restoreReview))
+if(restoreReview!==reviewAfter&&!restoreDraftReview(target,restoreReview,previousDone))
 status(message+' The review choice could not be restored. Reload triage before retrying.');
 }
 return saved?'saved':'failed';
@@ -619,18 +642,18 @@ function previousDraftAction(id,before){
 const latest=undo.findLast(u=>u.kind==='draft'&&u.id===id||u.kind==='batch'&&u.actions.some(a=>a.id===id));
 const prior=latest?.kind==='batch'?latest.actions.findLast(a=>a.id===id):latest,written=syncState(id)?.written;
 return prior&&(undoKey(prior)===before||before===null&&written===undoKey(prior))?prior:null;}
-function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id),declining=false){
+function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id),declining=false,previousDone=null){
 const after=snapshot(id);
 const reviewAfter=reviewOf(id);
 if(before!==after||reviewBefore!==reviewAfter||declining)
-undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter,declining});}
+undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter,previousDone,declining});}
 function saveCard(id,options){
 if(waitForReadback(id))return false;
 const pending=pendingUndo.get(id);
 if(!persistDraft(id,{...options,declined:pending?.declining||declinedDefault.has(id)}))return false;
-if(pending){const {before,previous,reviewBefore,declining}=pending;
+if(pending){const {before,previous,reviewBefore,declining,previousDone}=pending;
 pendingUndo.delete(id);
-recordDraftUndo(id,before,previous,reviewBefore,declining);}
+recordDraftUndo(id,before,previous,reviewBefore,declining,previousDone);}
 return true;
 }
 function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
@@ -1061,7 +1084,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[],onWriteFailure=()=>{}){
+function saveDone(id,add=[],{unskip=false,onWriteFailure=()=>{}}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1085,8 +1108,13 @@ suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }
 const restoreBusiness=business?businessChoice(id).change(true):null;
 if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');onWriteFailure();return null;}
+const restoreSkipped=unskip?changeReviewSkip(id,false):null;
+if(unskip&&!restoreSkipped){
+if(restoreBusiness&&!restoreBusiness())status('Could not restore the business choice. Reload triage before retrying.');
+onWriteFailure();return null;}
 if(!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
+if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
 if(suggestionEdit){
 const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
@@ -1094,7 +1122,7 @@ else status(failure+' The suggested tags could not be undone. Check the draft be
 }
 onWriteFailure();return null;}
 if(suggestionEdit)undo.pop();
-const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit};
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit,unskip};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}
@@ -1153,14 +1181,14 @@ if(state.skipped.includes(id)){status('This contact is already skipped.');return
 try{if(storedSkip(id)){
 state.skipped.push(id);status('This contact is already skipped.');return false;}}
 catch{status('Could not check whether this contact was already skipped.');return false;}
-if(!persistSkip(id,true))return false;
-state.skipped.push(id);undo.push({kind:'skip',id});return true;}
+if(!setSkipped(id,true))return false;
+undo.push({kind:'skip',id});return true;}
 $('tag-skip')?.addEventListener('click',()=>skipContact(current));
 const undoIncludes=(u,id)=>u.kind==='business'?u.changes.some(c=>c.id===id):
 u.kind==='batch'?u.actions.some(a=>a.id===id):u.id===id;
 function restoreSkip(u){
-if(!persistSkip(u.id,false))return false;
-state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');return true;}
+if(!setSkipped(u.id,false))return false;
+status('Skip undone.');return true;}
 function forgetDraftUndo(id,includeDone=false){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
@@ -1175,9 +1203,14 @@ status('This contact’s review changed and was not undone.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 if(u.draftEdit&&(!canEdit(u.id)||!draftRestorePath(u.draftEdit,syncState(u.id))))return false;
 if(!resumed){
-if(!persistReview(u.id,u.reviewBefore))return false;
+const restoreSkipped=u.unskip?changeReviewSkip(u.id,true):null;
+if(u.unskip&&!restoreSkipped)return false;
+if(!persistReview(u.id,u.reviewBefore)){
+if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
+return false;}
 if(u.restoreBusiness&&!u.restoreBusiness()){
-persistReview(u.id,'done');status('Business could not be undone. Reload triage to check this contact.');return false;}
+persistReview(u.id,'done');if(restoreSkipped)restoreSkipped();
+status('Business could not be undone. Reload triage to check this contact.');return false;}
 if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 }
 if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;
@@ -1215,7 +1248,7 @@ else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().to
 ...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
-if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
+if(u.reviewBefore!==review&&!restoreDraftReview(u.id,u.reviewBefore,u.previousDone))return false;
 if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
 status('Undone; the previous value is restored.');return true;}
 // Undo restores the previous choices unless changed in another page.
