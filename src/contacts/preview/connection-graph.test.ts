@@ -2544,11 +2544,16 @@ search.dispatchEvent(new Event('change'));`);
     }
     const back = await measure(fit);
     assert.equal(back.url, rebuiltUrl);
-    assert.equal(back.marker, 'again', 'Back loaded the replacement at the original path');
     assert.equal(back.storedOlder, 'false', 'the newer choice is still in profile storage');
     assert.equal(back.checked, false, 'browser history must not restore the old checked value');
     assert.equal(back.showBusinesses, false, 'the older choice must not land in another filter');
     check(back, recent, 'after restoring the rebuilt file from history');
+    // Chromium may restore the previous document from its back-forward cache.
+    await browser.navigate(url, sessionId);
+    await browser.navigate(rebuiltUrl, sessionId);
+    const fresh = await measure('');
+    assert.equal(fresh.marker, 'again', 'a fresh visit loads the replacement at the original path');
+    assert.equal(fresh.checked, false, 'the new build still uses the saved choice');
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.navigate(url, sessionId);
     const fitted = await measure(fit + "map.scrollIntoView({block:'center'});");

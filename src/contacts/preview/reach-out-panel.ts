@@ -661,6 +661,7 @@ transition:background-color 120ms}
 .reach-out-heading-actions button,.reach-out-people,.reach-out-controls>button,.reach-out-snooze button{white-space:nowrap}
 .reach-out-people{display:inline-flex;align-items:center;text-decoration:none;color:var(--reach-accent)}
 .reach-out-controls{display:flex;align-items:center;gap:6px;border-top:1px solid #f1ebe1;padding-top:6px}
+[data-workspace-page="reach-out"] .reach-out-controls{padding-top:var(--space-1)}
 .reach-out-panel [data-reach-out-done]{display:inline-flex;align-items:center;gap:6px;margin-inline-end:auto;
 color:var(--reach-accent);border-color:#cfe0d6;font-weight:600;text-align:start}
 .reach-out-panel [data-reach-out-done]:disabled{opacity:.55}
@@ -696,7 +697,7 @@ ${CONTACT_METHOD_STYLE}
 #reach-out-status:empty,#reach-out-backup-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
-.reach-out-item,.reach-out-exiting{padding:11px 12px;row-gap:4px}}
+.reach-out-item,.reach-out-exiting{padding:12px;row-gap:4px}}
 @media(max-width:360px){
 body[data-workspace-page="reach-out"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
