@@ -85,9 +85,8 @@ read-back and reconciliation.
 Hints never assign tags/faith. Cards show portraits, group chats,
 related tags and Sheet status.
 
-**Contact info** (Quick tag, side panel): saved Sheet emails and phones with
-Email, Text, Call, Copy; **Address** shows postal. Helper **Add** saves missing
-ones, read back, undoable.
+**Contact info** (Quick tag, side panel): Sheet emails/phones, postal under
+**Address**; helper **Add**, undoable.
 
 ## Saved People identity source and per-build review
 

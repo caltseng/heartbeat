@@ -7,14 +7,14 @@
 
 ## Reading the chart
 
-- Recent activity sits nearer **You**. Find **No date** under **People by last activity**.
+- Recent activity sits nearer **You**; **No date** is under **People by last activity**.
 - Icons show the source. Reveal older entries with search, selection, or **Filters** > **Show older contacts**.
 - Shared groups don't count as direct conversations.
 
 ## Finding and selecting people
 
-- Search names, chats and sources, or toggle source checkboxes. Hover for full names or select a search result with **Enter**.
-- Select a circle for details. Hover over groups for members. **Back to group** returns from a member's details.
+- Search names, chats and sources, or toggle source checkboxes. Hover for full names; **Enter** selects a result.
+- Select a circle for details; hover groups for members. **Back to group** returns from a member's details.
 - Zoom or fit moves the chart; hovering and editing don't.
 
 ![Selecting people on the chart](../assets/gifs/connections.gif)
@@ -25,28 +25,27 @@
 **Tag household too** shares a draft. After **Done**, use **Reopen for tagging**.
 Confirm matches with **Link to a saved contact**.
 
-**Tag group** shows member tags and eligible counts. Eligible members start checked, excluding you and businesses.
+**Tag group** shows member tags and eligible counts. Eligible members (not you or businesses) start checked.
 Separate combined people first. Apply, **Undo**, **Prepare Sheet changes**, or review links here.
 **Review member tags** opens [full review](tag-triage.md) for chart-only and Christian-default tags.
 
 ## Same person choices
 
-**Same person as** combines circles locally. Use **Undo** or **Separate again** to reverse it.
+**Same person as** combines circles locally. **Undo** or **Separate again** reverses it.
 Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows three suggestions at most; **See all** opens the queue.
+Home shows up to three; **See all** opens the queue.
 Cards and details show **Last one-to-one** and **Last in a group chat** separately,
-with the group name when saved. A group counts only if you both sent messages.
-Reach out uses the newer date; smaller groups delay reminders longer without changing snoozes.
+with the group name when saved. Groups count only if you both sent messages.
+Reach out uses the newer date; smaller groups delay reminders longer.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
-- **Snooze** for a week, month or quarter. Both actions let you choose household members.
+- **Snooze** for a week, month or quarter. Both can include household members.
 - Restore people under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Private choices survive [refreshes](refresh.md). Check the shared save status.
-These choices don't send messages or change history.
+Private choices survive [refreshes](refresh.md) and never send messages or change history.
 
 [Mark a business](businesses-and-hiding.md).

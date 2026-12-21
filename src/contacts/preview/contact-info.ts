@@ -53,7 +53,7 @@ const PATHS = {
 export const CONTACT_INFO_STYLE = `.ci{display:grid;gap:2px;min-width:0}
 .ci-row,.ci-postal>summary{display:flex;align-items:center;gap:var(--space-2);min-width:0;min-height:32px}
 .ci svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.ci-row>svg,.ci-postal>summary>svg{color:var(--muted)}.ci-value{flex:1;min-width:0;color:var(--text-2)}.ci-actions{display:flex;gap:2px}
+.ci-row>svg,.ci-postal>summary>svg{color:var(--muted)}.ci-value{flex:1;min-width:0;color:var(--text-2)}.ci-actions{display:flex;align-items:center;gap:2px}
 .ci .ui-icon-button{width:30px;min-height:30px;border-color:transparent;background:none;color:var(--accent)}
 .ci .ui-icon-button:hover,.ci .ci-copied{background:var(--sunken)}
 .ci-postal>summary{display:inline-flex;list-style:none;color:var(--text-2);font-weight:600}

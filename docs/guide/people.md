@@ -7,9 +7,8 @@
 - Search names, emails and phones. Filter by source or tag (**Untagged**: Sheet
   contacts without tags); sort by recent contact or name.
 - Rows show picture or initials, name, tags, sources and the latest saved
-  one-to-one contact. Group chats don't count. A missing date doesn't mean you
+  one-to-one contact. Group chats don't count; a missing date isn't proof you
   haven't talked.
 - Select someone to open the side panel shared with Home and Activity.
 - Households come from your Sheet, never from shared names or addresses.
-- **Possible duplicates** lists contacts that share an email or phone. Fix
-  them in your Sheet.
+- **Possible duplicates** share an email or phone; fix them in your Sheet.

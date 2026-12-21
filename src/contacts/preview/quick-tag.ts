@@ -26,7 +26,7 @@ scrollbar-gutter:stable;overflow-anchor:none}
 #quick-avatar{--avatar-size:56px}
 .quick-recognition{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-top:var(--space-2)}
 #quick-details{flex:1;min-width:0}
-#quick-contact:empty{display:none}#quick-contact{margin-bottom:var(--space-2)}
+#quick-contact:empty{display:none}#quick-contact{margin-bottom:var(--space-2);max-inline-size:36rem}
 #quick-contact .ci-row,#quick-contact .ci-postal>summary{min-height:28px}
 #quick-contact .ci-value{font-size:var(--text-small)}
 #quick-tag #quick-contact .ui-icon-button{--icon-button:28px;width:28px;min-height:28px}
@@ -84,7 +84,7 @@ body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
 #quick-tag{--quick-banner-space:0px}
 main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
 .quick-card-body{block-size:clamp(160px,calc(40dvh - 84px - var(--quick-banner-space)),378px)}
-.quick-card-body{display:flex;flex-direction:column}#quick-contact{order:1;margin:var(--space-2) 0 0}
+#quick-contact{margin:var(--space-2) 0 0}
 .quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
 #quick-tag #quick-contact .ui-icon-button{width:44px;min-height:44px}
@@ -411,6 +411,8 @@ notice.textContent=keywordError||evidenceError||(suggestions===null?'Suggestions
 notice.hidden=!notice.textContent;
 const details=$('quick-contact'),chatSlot=$('quick-chat-slot');
 if(details.firstElementChild!==contact)details.replaceChildren(...(contact?[contact]:[]));
+// Phones keep the first tag choice in view: contact info follows the tag picker there and leads the card body elsewhere.
+if(matchMedia('(max-width:899px)').matches)$('quick-household-offer').after(details);else $('quick-card-body').prepend(details);
 if(chatSlot.firstElementChild!==chats){if(chats)chats.open=false;chatSlot.replaceChildren(...(chats?[chats]:[]));}
 quickChips(id,suggestions);
 fillHouseholdOffer($('quick-household-offer'),'quick',quickHousehold,()=>$('quick-name').focus({preventScroll:true}));
