@@ -294,13 +294,13 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
 <p>There are no saved chats in this date range. Saved contacts are still available.</p>
 <a class="ui-button" href="people.html">${icon('users')}See people</a></div>${businessList()}</section>`}
-${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} most recent contacts shown. <a href="activity.html">See all activity</a></p>` : ''}`;
+${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} most recent contacts shown. <a class="ui-link" href="activity.html">See all activity</a></p>` : ''}`;
   const connectionAbout = hasGraph ? connectionsAbout(graph, true) : '';
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
-      ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
+      ` <a class="ui-link" href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
   const personRow = (person: typeof people[number]) =>
-    `<details ${businessAttr(person.id)}><summary>${escape(name(person))} (${escape(person.id)})</summary>
+    `<details ${businessAttr(person.id)}><summary class="ui-disclosure">${escape(name(person))} (${escape(person.id)})</summary>
 <p>Desired interval: ${person.interval == null ? 'Unset for this person' : `${person.interval} months`}</p>
 <strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
   const visibleIds = new Set(visible.map(person => person.id));
@@ -327,11 +327,11 @@ ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} 
     data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Last contact counts one-to-one chats and every shared group chat.</p>',
     body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact, groupDates })}
-<details class="panel"><summary>Households and saved contact methods</summary>
+<details class="panel"><summary class="ui-disclosure">Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel" data-person-business-group><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
 ${(byHousehold.get(household.id) ?? []).map(personRow).join('')}
-<details><summary>Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
+<details><summary class="ui-disclosure">Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
 ${visible.filter(person => person.householdId === null).map(person => `<section class="panel" data-person-business-group>${personRow(person)}</section>`).join('')}</div></details>` });
   const latestDecisions = new Map([...decisions.legacyHeads, ...decisions.heads].map(op => [JSON.stringify(op.target), op]));
   const outreach = new Map<string, Set<string>>();
@@ -355,17 +355,17 @@ at least ${row.days} one-to-one day(s) · Latest ${escape(formatDay(row.lastDay)
     data: decisionData + businessData,
     about: `<p>Partial history · ${escape(formatInstant(window.start, window.timeZone))} to before ${escape(formatInstant(window.end, window.timeZone))}</p>`,
     body: `${activitySummary(activityData, window.timeZone)}
-<details class="panel"><summary>All saved people and contact evidence</summary>
+<details class="panel"><summary class="ui-disclosure">All saved people and contact evidence</summary>
 <div class="activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
 <th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {
     const rows = lineages.get(person.id) ?? [], states = outreach.get(person.id);
     return `<tr ${businessAttr(person.id)}><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0] ? formatDay(rows[0].latestDay) : 'Unknown')}</td>
-<td>${rows.length ? `<details><summary>Source activity</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
+<td>${rows.length ? `<details><summary class="ui-disclosure">Source activity</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
 <td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
-  }).join('')}</tbody></table></div></details>${p.history ? `<details ${businessAttr(p.history.personId)}><summary>Recent one-to-one activity for ${escape(names.get(p.history.personId))}</summary>
+  }).join('')}</tbody></table></div></details>${p.history ? `<details ${businessAttr(p.history.personId)}><summary class="ui-disclosure">Recent one-to-one activity for ${escape(names.get(p.history.personId))}</summary>
 ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(formatDay(row.day))}: ${row.sources.map(source =>
     escape(`${PLATFORMS[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}
-${p.whatsapp?.length ? `<details><summary>WhatsApp activity</summary><p>People unknown · Partial history</p>
+${p.whatsapp?.length ? `<details><summary class="ui-disclosure">WhatsApp activity</summary><p>People unknown · Partial history</p>
 <ul>${p.whatsapp.map(row => `<li>${row.kind === 'group' ? 'Group chat' : 'Unlinked conversation'}:
 latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
   const sources = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE, reachActions: reach,

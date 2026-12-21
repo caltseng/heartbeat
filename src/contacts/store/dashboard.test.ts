@@ -348,7 +348,7 @@ test('a Facebook Accounts Center archive reaches the published Messenger filter 
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
-  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="chip">[^<]*<svg[^>]*><use href="#badge-messenger"/);
+  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="ui-chip ui-chip-plain">[^<]*<svg[^>]*><use href="#badge-messenger"/);
   assert.doesNotMatch(html, /data-platform-filter value="instagram"/);
   assert.match(fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8'),
     /Facebook Accounts Center candidate export/);
@@ -428,17 +428,17 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);
   for (const [platform, label] of [['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger']]) {
-    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="chip"><svg[^>]*><use href="#badge-${platform}"`));
+    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="ui-chip ui-chip-plain"><svg[^>]*><use href="#badge-${platform}"`));
   }
   const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
   const sheetCard = sources.match(/<article[^>]* id="source-google-sheets"[^]*?<\/article>/)[0];
   assert.match(sheetCard, new RegExp(`Last refresh <time datetime="${time}">`));
-  assert.match(sheetCard, /<summary>How to refresh<\/summary>[^]*?<ol class="import-steps">/);
-  assert.match(sheetCard, /<summary>Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
+  assert.match(sheetCard, /<summary class="ui-disclosure">How to refresh<\/summary>[^]*?<ol class="import-steps">/);
+  assert.match(sheetCard, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
   assert.match(sources, /Instagram native exports/);
   assert.match(sources, /WhatsApp saved exports/);
-  assert.match(activity, /<summary>WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
+  assert.match(activity, /<summary class="ui-disclosure">WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
   assert.doesNotMatch(html + activity + sources, new RegExp(marker));
   const runChecks = runBrowserChecks(t);
   runChecks?.(path.join(folder, 'export-filter-browser.html'), `
@@ -541,7 +541,7 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
   const people = fs.readFileSync(path.join(path.dirname(published.entry), 'people.html'), 'utf8');
-  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
+  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="ui-chip ui-chip-plain"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
   assert.match(people, /Contacted Mar 28(?:, 2026)? in a GroupMe group/);
   assert.doesNotMatch(people, /not one-to-one|Last one-to-one/);

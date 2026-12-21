@@ -48,7 +48,7 @@ test('source summary and cards show retrieval age without implying freshness', (
   assert.match(old, /Last refresh <time[^>]+>Nov 26, 2026<\/time>/);
   assert.match(old, /Nov 26, 2026, 6:00 PM UTC \(<span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built<\/span>\)/);
   assert.match(old, /<strong>Partial<\/strong> coverage/);
-  assert.match(old, /<details class="source-disclosure"><summary>Technical details<\/summary>/);
+  assert.match(old, /<details class="source-disclosure"><summary class="ui-disclosure">Technical details<\/summary>/);
   assert.doesNotMatch(old, /Dec 6, 2026/, 'the build time never stands in for the retrieval time');
   const missing = cards.match(/<article[^>]*id="source-missing"[^]*?<\/article>/)[0];
   assert.match(missing, /data-source-state="unknown">Save date unknown/);
@@ -56,7 +56,7 @@ test('source summary and cards show retrieval age without implying freshness', (
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
   const summary = freshnessSummary(sources, built);
-  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Sources<\/a><\/p>$/);
+  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a class="ui-link" href="sources.html">Sources<\/a><\/p>$/);
   assert.match(freshnessSummary([sources[1]], built), /Data from 1 source · retrieval dates unknown/);
   assert.doesNotMatch(freshnessSummary([sources[1]], built), /data-age=/);
 });
@@ -75,7 +75,7 @@ test('combined saves show every constituent retrieval, not one newest time for a
   const summary = freshnessSummary([combined], built);
   assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
-  assert.match(card, /<summary>Technical details<\/summary>[^]*?<ul class="lineage">/);
+  assert.match(card, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<ul class="lineage">/);
   assert.ok(combined.retrievals);
   const unavailable: FreshnessSource['retrievals'][number] = { label: 'Unavailable batch', retrievedAt: null };
   assert.deepEqual(sourceProvenance({ ...combined, retrievals: [...combined.retrievals, { ...unavailable, usable: false }] })
@@ -178,12 +178,12 @@ test('saved cards and available imports have actionable steps and honest counts 
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
     const saved = id === 'email' || id === 'text-messages';
-    assert.match(html, saved ? /<summary>How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    assert.match(html, saved ? /<summary class="ui-disclosure">How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
   }
   assert.match(visible, /17 email records/);
   assert.match(visible, /2 usable saves/);
   assert.match(visible, /Last refresh <time[^>]+>Nov 23, 2026<\/time>/);
-  assert.match(section, /<summary>Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
+  assert.match(section, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
   assert.match(section, /href="[^"]+\/docs\/import-data\.md"/);
 });
 
@@ -219,8 +219,8 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   assert.match(dashboard, /class="connections-heading"/);
   assert.doesNotMatch(dashboard, /class="source-summary"/);
-  assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
-  assert.match(pages.sources, /<summary>About this data<\/summary>[^]*Synthetic capture gap/);
+  assert.match(dashboard, /<summary class="ui-disclosure">About this data<\/summary>[^]*Reading the chart/);
+  assert.match(pages.sources, /<summary class="ui-disclosure">About this data<\/summary>[^]*Synthetic capture gap/);
   assert.doesNotMatch(pages.activity, /Synthetic capture gap/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
@@ -228,12 +228,12 @@ test('the graph is the Connections hero; capture counts, sources and people live
   for (const [name, html] of Object.entries(pages)) {
     const nav = html.match(/<nav id="app-nav"[^]*?<\/nav>/)[0];
     assert.equal([...nav.matchAll(/aria-current="page"/g)].length, 1, name);
-    assert.deepEqual([...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
+    assert.deepEqual([...nav.matchAll(/<a class="ui-link" href="([^"]+)"/g)].map(match => match[1]),
       ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
     assert.ok(!nav.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, ['dashboard', 'reachOut'].includes(name) ? 0 : 1, name);
+    assert.equal(html.match(/<summary class="ui-disclosure">About this data<\/summary>/g)?.length ?? 0, ['dashboard', 'reachOut'].includes(name) ? 0 : 1, name);
     assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, ['dashboard', 'connections'].includes(name) ? 0 : 1, name);
-    if (name === 'people' || name === 'activity') assert.match(html, /class="source-summary"><a href="sources\.html">Sources<\/a><\/p>/);
+    if (name === 'people' || name === 'activity') assert.match(html, /class="source-summary"><a class="ui-link" href="sources\.html">Sources<\/a><\/p>/);
     const hasFooter = !['dashboard', 'sources'].includes(name);
     assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, hasFooter ? 1 : 0, name);
     if (hasFooter) assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
@@ -243,7 +243,7 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.match(pages.sources, /id="source-text-messages"[^]*?Last refresh unknown/);
   assert.match(pages.sources, /id="source-muse"[^]*?Last refresh <time datetime="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
-  assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary>About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
+  assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary class="ui-disclosure">About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
   assert.match(pages.activity, /id="boundary-count"/);
 });
 
@@ -274,7 +274,7 @@ test('activity buckets use the saved time zone and the directory retains named, 
   const day = (value: string) => summary.split(`data-activity-day="${value}"`)[1].split('data-activity-day=')[0];
   assert.match(day('2026-12-01'), /1 other conversation with dated activity \(not direct contact\)<\/span><small>Gmail<\/small>/);
   assert.doesNotMatch(day('2026-12-01'), /data-person=/);
-  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><\/span><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
+  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="ui-row activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><\/span><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
   assert.match(day('2026-11-29'), /Cy Fixture<\/strong><small>Messenger · Direct chat<\/small>/);
   assert.match(day('2026-10-20'), /1 other conversation/);
   assert.match(day('2026-10-15'), /<strong title="Zed Fixture">Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"/);
@@ -439,7 +439,7 @@ test('Recently in touch lists up to five saved people and dates the latest saved
         direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
   assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
-  assert.match(pages.dashboard, /id="home-recent-heading">Recently in touch<\/h2><a href="activity\.html">Activity<\/a>/);
+  assert.match(pages.dashboard, /id="home-recent-heading">Recently in touch<\/h2><a class="ui-link" href="activity\.html">Activity<\/a>/);
   assert.match(pages.dashboard, /class="home-recent-description">One-to-one chats, as of Nov 22<\/p>/);
   const empty = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' }).dashboard;
   assert.match(empty, /class="home-recent-description">One-to-one chats<\/p>/);

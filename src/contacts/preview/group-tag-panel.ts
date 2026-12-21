@@ -61,30 +61,30 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
 function groupTagReview(inline: boolean) {
   return `<h3 id="tag-group-title">${inline ? 'Tag group' : ''}</h3>
 <p id="tag-group-context" class="muted">${inline ? '0 members can be tagged now. Saved contacts and a group roster are needed.' : ''}</p>
-${inline ? `<a id="tag-group-link" href="sources.html">Review contacts and group data</a>` : '<p id="tag-group-suggestion" hidden></p>'}
+${inline ? `<a class="ui-link" id="tag-group-link" href="sources.html">Review contacts and group data</a>` : '<p id="tag-group-suggestion" hidden></p>'}
 <div id="tag-group-picker"${inline ? ' hidden' : ''}>
-<label><span class="label">Find or add a tag</span><input type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
-<button type="button" id="tag-group-add" class="tag-button" hidden>Add new tag</button>
+<label><span class="label">Find or add a tag</span><input class="ui-input" type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
+<button type="button" id="tag-group-add" class="ui-button tag-button" hidden>Add new tag</button>
 <div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div></div>
 <p id="tag-group-selection" class="muted" aria-live="polite"></p>
 <ul id="tag-group-members" aria-label="Review group members"></ul><p id="tag-group-issue" role="status"></p>
-<div class="tag-actions"><button type="button" id="tag-group-apply" class="tag-button primary"${inline ? ' hidden' : ''} disabled>Apply</button>
-${inline ? '<button type="button" id="tag-group-undo" class="tag-button" hidden>Undo</button>' :
-    '<button type="button" id="tag-group-cancel" class="tag-button">Cancel</button>'}</div>`;
+<div class="tag-actions"><button type="button" id="tag-group-apply" class="ui-button ui-primary tag-button primary"${inline ? ' hidden' : ''} disabled>Apply</button>
+${inline ? '<button type="button" id="tag-group-undo" class="ui-button tag-button" hidden>Undo</button>' :
+    '<button type="button" id="tag-group-cancel" class="ui-button tag-button">Cancel</button>'}</div>`;
 }
 
 export function groupTagEditor(available: boolean, sheet: boolean) {
   const fallback = `<h3 id="tag-group-title">Tag group</h3><p class="muted">0 members can be tagged now. ${
     sheet ? 'This group does not have a saved member roster.' : 'A saved Sheet is needed to tag members here.'}</p>
-<a id="tag-group-link" href="sources.html">Review contacts and group data</a>`;
+<a class="ui-link" id="tag-group-link" href="sources.html">Review contacts and group data</a>`;
   return `<section id="tag-group-dialog" class="connection-inline-editor" aria-labelledby="tag-group-title" hidden>${
     available ? groupTagReview(true) : fallback}</section>`;
 }
 
 export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {
   if (!data) return '';
-  return `<details id="tag-groups"><summary>Groups</summary>
-<label><span class="label">Find a group</span><input type="search" id="tag-group-search" autocomplete="off"></label>
+  return `<details id="tag-groups"><summary class="ui-disclosure">Groups</summary>
+<label><span class="label">Find a group</span><input class="ui-input" type="search" id="tag-group-search" autocomplete="off"></label>
 <p class="muted">Chart-only tags stay out of the Sheet. Include them in a download with Prepare Sheet changes.</p>
 <ul id="tag-group-list" aria-label="Group chats"></ul><p id="tag-group-status" role="status"></p>
 <dialog id="tag-group-dialog" aria-labelledby="tag-group-title">${groupTagReview(false)}</dialog>

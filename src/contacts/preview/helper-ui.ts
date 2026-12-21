@@ -11,11 +11,11 @@ const SHEET_SAVES = `<section class="app-sheet-saves" hidden>
 const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
 <button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
 <div class="app-household-view"></div>
-<form class="app-household-form" hidden><label>Household name<input name="name" maxlength="120" required autocomplete="off"></label>
+<form class="app-household-form" hidden><label>Household name<input class="ui-input" name="name" maxlength="120" required autocomplete="off"></label>
 <fieldset><legend>Members</legend><div class="ui-chip-list app-household-members"></div>
-<input type="search" class="app-household-search" aria-label="Add a member by name" placeholder="Add a member by name" autocomplete="off">
+<input type="search" class="ui-input app-household-search" aria-label="Add a member by name" placeholder="Add a member by name" autocomplete="off">
 <div class="app-household-results"></div></fieldset>
-<label>Notes<textarea name="notes" maxlength="2000" rows="3" placeholder="For example, children's names"></textarea></label>
+<label>Notes<textarea class="ui-input" name="notes" maxlength="2000" rows="3" placeholder="For example, children's names"></textarea></label>
 <div class="app-household-actions"><button type="submit" class="ui-button ui-primary">${icon('check')}Save</button>
 <button type="button" class="ui-button app-household-cancel">Cancel</button></div></form>
 <p class="app-household-status muted" role="status"></p></section>`;
@@ -34,8 +34,6 @@ export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--a
 .app-household-form label{display:grid;gap:var(--space-1);font-weight:600}
 .app-household-form fieldset{display:grid;gap:var(--space-2);margin:0;padding:0;border:0;min-width:0}
 .app-household-form legend{font-weight:600;padding:0;margin-bottom:var(--space-1)}
-.app-household-form textarea{width:100%;font:inherit;color:inherit;resize:vertical;border:1px solid var(--line);
-border-radius:var(--radius-input);padding:var(--space-3);background:var(--surface)}
 .app-household-members .ui-chip{padding-right:2px}.app-household-members .ui-chip>span{overflow-wrap:anywhere}
 .app-household-members .ui-icon-button{width:24px;min-height:24px}
 .app-household-results .ui-row{min-height:40px}
@@ -291,7 +289,7 @@ function contactAdd(area,person){
  const wrap=el('div','','app-contact-add-wrap'),add=el('button','Add','ui-button app-contact-add');wrap.dataset.key=person.key;add.type='button';
  add.setAttribute('aria-label','Add contact info for '+person.name);
  const form=el('form','','app-contact-form');form.hidden=true;form.noValidate=true;
- const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.name=name;input.type=type;
+ const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.className='ui-input';input.name=name;input.type=type;
   input.autocomplete=auto;input.maxLength=254;wrapper.append(input);return wrapper;};
  const save=el('button','Save','ui-button ui-primary'),cancel=el('button','Cancel','ui-button'),buttons=el('div','','app-contact-actions');
  save.type='submit';cancel.type='button';buttons.append(save,cancel);

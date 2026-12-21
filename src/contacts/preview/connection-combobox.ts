@@ -80,6 +80,7 @@ export function connectionCombobox(input: HTMLInputElement, choose: (id: string)
       results = [...best, ...partial].slice(0, 16);
       list.replaceChildren(...results.map((option, index) => {
         const row = document.createElement('li');
+        row.className = 'ui-row';
         row.role = 'option';
         row.id = `${list.id}-${index}`;
         row.dataset.choice = option.id;
@@ -155,7 +156,7 @@ export function connectionCombobox(input: HTMLInputElement, choose: (id: string)
 
 export function connectionPicker(id: string, label: string) {
   return `<div class="connection-picker"><label for="${id}">${label}</label>
-<input id="${id}" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
+<input class="ui-input" id="${id}" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
  aria-controls="${id}-options" autocomplete="off" spellcheck="false">
 <ul id="${id}-options" role="listbox" aria-label="${label}" hidden></ul><p class="muted" role="status" hidden></p></div>`;
 }

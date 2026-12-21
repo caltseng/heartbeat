@@ -581,7 +581,7 @@ test('observed group metadata is bounded and projects current members with legac
   const html = workspaceHTML({ snapshot, observations, suggestions: [] });
   assert.match(html, /&lt;Fixture&gt; Circle/);
   assert.ok(!html.includes('<Fixture> Circle'));
-  const graphOf = (html: string) => html.match(/<select id="conversation-filter">[\s\S]*?<\/select>/)[0] +
+  const graphOf = (html: string) => html.match(/<select class="ui-select" id="conversation-filter">[\s\S]*?<\/select>/)[0] +
     (html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)?.[1] ?? '');
   const chart: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -872,7 +872,7 @@ test('legacy and incremental Messages snapshots combine as separate sources with
   assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'), /same Messages account is unknown/);
   assert.doesNotMatch(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
   assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'),
-    /id="source-text-messages"[^]*<summary>Technical details<\/summary>[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
+    /id="source-text-messages"[^]*<summary class="ui-disclosure">Technical details<\/summary>[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
     'combined independent snapshots keep each source\'s own retrieval time');
   assert.ok(fs.existsSync(result.file));
 });
@@ -1430,12 +1430,12 @@ test('dashboard and import report retain every source pull separately from as-of
       if (file === 'sources.html') {
         assert.ok(summary, file);
         assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
-        assert.match(summary[0], /<a href="#data-sources">Sources<\/a>/);
+        assert.match(summary[0], /<a class="ui-link" href="#data-sources">Sources<\/a>/);
       } else if (summary) {
-        assert.deepEqual(summary, ['<p class="source-summary"><a href="sources.html">Sources</a></p>']);
+        assert.deepEqual(summary, ['<p class="source-summary"><a class="ui-link" href="sources.html">Sources</a></p>']);
       }
       if (file !== 'sources.html') {
-        assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
+        assert.equal(page.match(/<summary class="ui-disclosure">About this data<\/summary>/g)?.length ?? 0,
           ['people.html', 'activity.html'].includes(file) || file === 'connections.html' && page.includes('id="graph-guide"') ? 1 : 0, file);
       }
     }
@@ -1496,7 +1496,7 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   assert.ok(html.includes('One-to-one chat') && html.includes('Group chat'));
   assert.ok(html.includes('Latest sent as returned: Unknown'));
   assert.ok(!html.includes('<script>fixture</script>'));
-  assert.match(html, /<summary>Reported Messenger and Instagram activity<\/summary>/);
+  assert.match(html, /<summary class="ui-disclosure">Reported Messenger and Instagram activity<\/summary>/);
   for (const family of ['instagram', 'messenger']) {
     const card = html.match(new RegExp(`id="source-${family}"[^]*?</article>`))?.[0] ?? '';
     assert.match(card, /data-source-state="missing">Never imported</, `Muse is not native ${family} evidence`);

@@ -17,7 +17,7 @@ const FRIENDSHIP_TAGS_STYLE = `
 .tag-tabs{display:flex;gap:var(--space-1);margin-bottom:var(--space-3);padding:var(--space-1);
 width:fit-content;max-width:100%;background:var(--sunken);border:1px solid var(--line);border-radius:var(--radius-input)}
 .tag-tabs .ui-button{background:transparent;border-color:transparent;color:var(--text-2)}
-.tag-tabs .ui-button[aria-selected="true"]{background:var(--accent);color:#fff}
+.tag-tabs .ui-button[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
 .tag-tabs .ui-button:not([aria-selected="true"]):hover{background:var(--surface)}
 .tag-tabs .ui-button:not([aria-selected="true"]):active{background:var(--accent-line)}
 .tag-tabs .ui-button[aria-selected="true"]:hover,.tag-tabs .ui-button[aria-selected="true"]:active{background:var(--accent-hover)}
@@ -38,31 +38,22 @@ border-radius:var(--radius-input);padding:0 var(--space-3);color:var(--text-2)}
 .tag-card{border-top:1px solid var(--line);padding-top:var(--space-grid)}
 .tag-list{display:flex;flex-wrap:wrap;gap:var(--space-2);list-style:none;padding:0;margin:var(--space-2) 0 var(--space-grid)}
 .tag{background:var(--surface);overflow-wrap:anywhere}
-.tag button{border:0;background:transparent;border-radius:var(--radius-button);font-size:var(--text-small)}
 .tag-choices{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:var(--space-2) 0 var(--space-grid)}
 fieldset.tag-fieldset{border:0;padding:0;margin:0;min-width:0}
-.tag-choice,.tag-button,.tag-queue{border:1px solid var(--line);border-radius:var(--radius-button);padding:4px 10px;
-min-height:var(--control);background:var(--surface);font-size:var(--text-small);font-weight:600;max-width:100%;overflow-wrap:anywhere;
-transition:background var(--motion) ease-out}
-.tag-choice.ui-chip{min-height:28px;border-radius:var(--radius-pill);text-align:left}
-.tag-choice[aria-pressed="true"],.tag-queue[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent-line);color:var(--accent)}
+.tag-button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.tag-choice.ui-chip{text-align:left;overflow-wrap:anywhere}
 .tag-choice.inherited,.tag.inherited{background:var(--accent-soft);border-style:dashed;color:var(--muted)}
 .tag-choice.suggested[aria-pressed="false"]{background:var(--warm-soft);border-color:#c68e48}
 .tag-choice.suggested[aria-pressed="false"]::before{background:#9a531c}
 .tag-choice[data-key-hint]::after,.quick-tags kbd{min-width:16px;text-align:center;
 padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--text-2);font:inherit;font-size:var(--text-caption)}
 .tag-choice[data-key-hint]::after{content:attr(data-key-hint);margin-inline-start:auto}
-:is(.tag-choice,.tag-button,.tag-queue):not(:disabled):hover{border-color:var(--accent)}
-:is(.tag-choice,.tag-button,.tag-queue):not(:disabled):active{background:var(--accent-soft)}
 .tag-suggestions{margin:6px 0;padding-inline-start:1.5em}
 .tag-suggestions:empty,.tag-choices:empty,#tag-progress-details:empty{display:none}
 .tag-suggestions button{margin-inline-start:6px}
 #tag-keywords-input{display:block;width:100%;min-height:12em;font-family:monospace}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}.tag-row input{flex:1;min-width:160px;width:auto}
 .tag-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
-.tag-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-.tag-button.primary:not(:disabled):is(:hover,:active){background:var(--accent-hover)}
-.tag-icon-button{display:inline-flex;justify-content:center;align-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0}
 #tag-sync code,#tag-sync-banner code{overflow-wrap:anywhere}#tag-sync-banner .tag-row input{min-width:0}
 .tag-queues{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .tag-queue{white-space:nowrap}.tag-count{padding:0 var(--space-1);border-radius:var(--radius-pill);background:var(--count);color:var(--text-2)}
@@ -102,7 +93,6 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-person{display:flex;gap:var(--space-2);align-items:flex-start}
 .tag-person .tag-pick{display:flex;align-items:center;gap:var(--space-3);flex:1;min-width:0;
 text-align:left;border:0;background:none;padding:var(--space-1);border-radius:var(--radius-button);min-height:44px}
-.tag-pick:hover,.tag-pick:active{background:var(--sunken)}
 .tag-person-copy{min-width:0;flex:1}
 .tag-item>small:not(:empty){margin-top:var(--space-2)}
 .tag-household{margin-top:var(--space-2);padding:var(--space-3);background:var(--sunken);border:1px solid var(--accent-line);border-radius:var(--radius-input)}
@@ -189,14 +179,14 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
 }
 
 function sheetSyncBanner(standalone = false): string {
-  const key = `<label for="tag-sync-key" class="label">Connection key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
-<button type="button" id="tag-sync-connect" class="tag-button">Connect</button>`;
-  const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet save</button>';
+  const key = `<label for="tag-sync-key" class="label">Connection key</label><input class="ui-input" id="tag-sync-key" autocomplete="off" spellcheck="false">
+<button type="button" id="tag-sync-connect" class="ui-button tag-button">Connect</button>`;
+  const retry = '<button type="button" id="tag-sync-retry" class="ui-button tag-button" hidden>Retry Sheet save</button>';
   return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking Sheet connection…</p>
-<p id="tag-sync-start"${standalone ? ' hidden' : ''}><a href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet setup guide</a></p>
-<button type="button" id="tag-sync-approve" class="tag-button" hidden>Add Christian column</button>
+<p id="tag-sync-start"${standalone ? ' hidden' : ''}><a class="ui-link" href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet setup guide</a></p>
+<button type="button" id="tag-sync-approve" class="ui-button tag-button" hidden>Add Christian column</button>
 ${standalone ? `${retry}
-<details id="tag-sync-credentials" open hidden><summary id="tag-sync-key-summary" hidden>Use a different connection key</summary>
+<details id="tag-sync-credentials" open hidden><summary class="ui-disclosure" id="tag-sync-key-summary" hidden>Use a different connection key</summary>
 <p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}
 ${retry}</p>`}</div>`;
 }
@@ -207,81 +197,81 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
   if (!data) return '';
   const { catalogue: activeTags, christianDefaultTags, retiredTags, relationships } = data;
   const queueButton = (queue: string, label: string, hidden = false) =>
-    `<button type="button" id="tag-queue-${queue}" class="tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
+    `<button type="button" id="tag-queue-${queue}" class="ui-toggle tag-queue" data-queue="${queue}" aria-pressed="false"${hidden ? ' hidden' : ''}>${label} <span class="tag-count"></span></button>`;
   return `<div class="tag-tabs" role="tablist" aria-label="Tag views">
 <a id="tag-quick-link" class="ui-button" role="tab" href="${QUICK_TAG_HASH}" aria-controls="quick-tag" aria-selected="false" tabindex="-1">${icon('bolt')}Quick tag</a>
 <a id="tag-all-tab" class="ui-button" role="tab" href="#friendship-tags" aria-controls="friendship-tags" aria-selected="true">${icon('tag')}All tags</a>
 </div>
 ${storeBacked ? '' :
     `<details class="tag-sheet" id="tag-sheet-saving">
-<summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span><span id="tag-quick-save-status" hidden></span></summary>
+<summary class="ui-disclosure">${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span><span id="tag-quick-save-status" hidden></span></summary>
 ${sheetSyncBanner(true)}</details>`}
 <section class="panel" id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab">
 <template id="tag-card-icons"><span data-icon="look">${icon('users')}</span><span data-icon="skip">${icon('skip')}</span><span data-icon="undo">${icon('undo')}</span><span data-icon="remove">${icon('x')}</span><span data-icon="check">${icon('check')}</span></template>
 <div class="tag-intro"><h2 id="friendship-tags-title">Friendship tags</h2>
 ${storeBacked ? '' : `<div class="tag-sheet-prepare">
-<button type="button" id="tag-download-private" class="tag-button primary" aria-describedby="tag-download-privacy">Prepare Sheet changes</button>
+<button type="button" id="tag-download-private" class="ui-button ui-primary tag-button primary" aria-describedby="tag-download-privacy">Prepare Sheet changes</button>
 <p id="tag-download-privacy" class="muted">May include private status choices.</p></div>`}</div>
 ${groupReview}
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
 ${queueButton('uncategorized', storeBacked ? 'Uncategorized' : 'Tags: not reviewed')}${storeBacked ? '' : queueButton('faith-unmarked', 'Not marked Christian')}${queueButton('drafts', 'Drafts')}${queueButton('skipped', 'Skipped')}${queueButton('all', 'All')}${queueButton('businesses', 'Businesses')}${queueButton('done', 'Done')}</div>
-<label><span class="label">Find a contact</span><input id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
-<button type="button" id="tag-batch-toggle" class="tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
+<label><span class="label">Find a contact</span><input class="ui-input" id="tag-search" type="search" placeholder="Name, email, phone or tag…" autocomplete="off"></label></div>
+<button type="button" id="tag-batch-toggle" class="ui-button tag-button" aria-pressed="false" aria-controls="tag-batch">Tag several at once</button>
 ${christianDefaultTags || retiredTags ? `<div class="tag-actions">
-${christianDefaultTags ? '<button type="button" id="tag-faith-backfill" class="tag-button">Draft Christian status for existing tags</button>' : ''}
-${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-button">Draft retired tag changes</button>' : ''}
+${christianDefaultTags ? '<button type="button" id="tag-faith-backfill" class="ui-button tag-button">Draft Christian status for existing tags</button>' : ''}
+${retiredTags ? '<button type="button" id="tag-draft-retirements" class="ui-button tag-button">Draft retired tag changes</button>' : ''}
 </div>` : ''}
-<details class="tag-shortcuts"><summary>Keyboard shortcuts</summary>
+<details class="tag-shortcuts"><summary class="ui-disclosure">Keyboard shortcuts</summary>
 <p class="muted">1–9 tags · A accept suggestions &amp; Done · ${storeBacked ? '' : 'C toggle Christian · '}B toggle Business · J next · K previous · S skip · D on a card: Done · H tag household too.</p></details>
 <div class="tag-sticky">
 <div id="tag-batch" class="tag-batch" role="group" aria-label="Tag several at once" hidden>
 <div><span id="tag-batch-count" role="status">0 selected</span> <span class="muted">Shift-click for a range</span></div>
 <div id="tag-batch-tags" class="tag-choices" role="group" aria-label="Tags to add"></div>
 <p id="tag-batch-scroll" class="tag-batch-scroll muted" hidden>Scroll for more tags</p>
-<div class="tag-row">${storeBacked ? '' : '<label>Christian <select id="tag-batch-faith"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>'}
-<label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
-<span class="tag-batch-actions"><button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
-<button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></span></div></div>
-<div class="tag-feedback"><button type="button" id="tag-undo" class="tag-button tag-icon-button" title="Undo" aria-label="Undo" disabled>${icon('undo')}</button>
+<div class="tag-row">${storeBacked ? '' : '<label>Christian <select class="ui-select" id="tag-batch-faith"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>'}
+<label>Business <select class="ui-select" id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
+<span class="tag-batch-actions"><button type="button" id="tag-batch-apply" class="ui-button ui-primary tag-button primary" disabled>Apply to 0</button>
+<button type="button" id="tag-batch-clear" class="ui-button tag-button" disabled>Clear</button></span></div></div>
+<div class="tag-feedback"><button type="button" id="tag-undo" class="ui-icon-button tag-button tag-icon-button" title="Undo" aria-label="Undo" disabled>${icon('undo')}</button>
 <p id="tag-status" class="muted" role="status" aria-live="polite"></p></div>
 <div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
-<div class="tag-pager" id="tag-pager" hidden><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
-<span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
-<details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
+<div class="tag-pager" id="tag-pager" hidden><button type="button" id="tag-page-prev" class="ui-button tag-button">Previous page</button>
+<span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="ui-button tag-button">Next page</button></div>
+<details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary class="ui-disclosure">Suggestion keywords</summary>
 <label for="tag-keywords-input">Tag keywords</label>
-<textarea id="tag-keywords-input" autocomplete="off" spellcheck="false"></textarea>
-<button type="button" id="tag-keywords-save" class="tag-button">Save suggestion keywords</button>
+<textarea class="ui-input" id="tag-keywords-input" autocomplete="off" spellcheck="false"></textarea>
+<button type="button" id="tag-keywords-save" class="ui-button tag-button">Save suggestion keywords</button>
 <p id="tag-keywords-status" role="status"></p></details>
-<details${storeBacked ? ' open' : ''} id="tag-details"><summary>Contact details and draft conflicts</summary>
+<details${storeBacked ? ' open' : ''} id="tag-details"><summary class="ui-disclosure">Contact details and draft conflicts</summary>
 ${relationships?.length ? `<p id="tag-inheritance" class="muted">Related tags: ${escape(relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}</p>` : ''}
 <div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3>
 <div class="label">In the saved Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the saved Sheet"></ul>
 <div id="tag-proposal" class="tag-proposal" hidden><div class="label">Suggested tags</div>
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
-<button type="button" id="tag-accept" class="tag-button">Accept proposed tags</button></div>
+<button type="button" id="tag-accept" class="ui-button tag-button">Accept proposed tags</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
 ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
-<p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="tag-button" hidden>Keep my draft</button>
+<p id="tag-state" class="notice"></p><button type="button" id="tag-keep" class="ui-button tag-button" hidden>Keep my draft</button>
 <fieldset class="tag-fieldset"><legend class="label">Choose tags for this contact</legend><div id="tag-choices" class="tag-choices"></div></fieldset>
-<label for="tag-new" class="label">New tag</label><div class="tag-row"><input id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
-<button type="button" id="tag-add" class="tag-button">Add tag</button></div>
-<div class="tag-actions"><button type="button" id="tag-prev" class="tag-button">Previous</button><button type="button" id="tag-next" class="tag-button">Next</button>
-<button type="button" id="tag-skip" class="tag-button">Skip</button>
-<button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div>
-<details><summary>Saved contact reference</summary><p id="tag-contact-detail" class="source-id"></p></details></div></details>
-<button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
+<label for="tag-new" class="label">New tag</label><div class="tag-row"><input class="ui-input" id="tag-new" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}" autocomplete="off" placeholder="For example: College, Church, Work">
+<button type="button" id="tag-add" class="ui-button tag-button">Add tag</button></div>
+<div class="tag-actions"><button type="button" id="tag-prev" class="ui-button tag-button">Previous</button><button type="button" id="tag-next" class="ui-button tag-button">Next</button>
+<button type="button" id="tag-skip" class="ui-button tag-button">Skip</button>
+<button type="button" id="tag-revert" class="ui-button tag-button">Discard draft</button><button type="button" id="tag-save" class="ui-button ui-primary tag-button primary">Submit &amp; next</button></div>
+<details><summary class="ui-disclosure">Saved contact reference</summary><p id="tag-contact-detail" class="source-id"></p></details></div></details>
+<button type="button" id="tag-unskip" class="ui-button tag-button" hidden>Show skipped contacts again</button>
 <p id="tag-progress-details" class="muted"></p>
-<details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Review Sheet changes'} (<span id="tag-pending-count">0</span> ready)</summary>
+<details id="tag-sync"><summary class="ui-disclosure">${storeBacked ? 'Review unapplied tag drafts' : 'Review Sheet changes'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
-${storeBacked ? '<a href="sources.html#decision-transfer-export">See backup options</a>' :
-    `<p><label for="tag-import" class="label">Restore Sheet choices</label><input id="tag-import" type="file" accept=".json,application/json"></p>
-<a href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet save guide</a>`}</details>
+${storeBacked ? '<a class="ui-link" href="sources.html#decision-transfer-export">See backup options</a>' :
+    `<p><label for="tag-import" class="label">Restore Sheet choices</label><input class="ui-file" id="tag-import" type="file" accept=".json,application/json"></p>
+<a class="ui-link" href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet save guide</a>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>
 ${quickTagPanel(!storeBacked)}
-<div id="tag-toast" class="tag-toast" hidden><span id="tag-toast-message" role="status"></span><button type="button" id="tag-toast-undo" class="tag-button">Undo</button></div>`;
+<div id="tag-toast" class="tag-toast" hidden><span id="tag-toast-message" role="status"></span><button type="button" id="tag-toast-undo" class="ui-button tag-button">Undo</button></div>`;
 }
 
 export { friendshipTagData, friendshipTagPanel, sheetSyncBanner, FRIENDSHIP_TAGS_STYLE };
