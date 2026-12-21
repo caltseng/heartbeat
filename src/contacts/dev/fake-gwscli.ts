@@ -213,7 +213,8 @@ export function gmailQuery(query: string): (item: FakeGmailMessage) => boolean {
     return (item: FakeGmailMessage) => options.some(option => option(item));
   });
   return item => !(item.labelIds ?? []).some(label => label === 'SPAM' || label === 'TRASH') && clauses.every(clause => clause(item));
-}const CONTENT_FIELDS = ['subject', 'snippet', 'plaintextBody'];
+}
+const CONTENT_FIELDS = ['subject', 'snippet', 'plaintextBody'];
 export function fakeGmail(threads: { id: string; messages: FakeGmailMessage[] }[]) {
   const calls: GwscliCall[] = [], printed: Buffer[] = [];
   const print = (call: GwscliCall, response: unknown) => {
@@ -255,5 +256,6 @@ export function fakeGmail(threads: { id: string; messages: FakeGmailMessage[] }[
         { id: thread.id, messages: thread.messages.slice(0, 5).map(item => message(thread.id, item, 'MINIMAL')) }),
     ...(offset + size < matching.length ? { nextPageToken: `page-${offset + size}` } : {}),
     resultCountEstimate: String(matching.length) });
-  };  return { execute, calls, printed };
+  };
+  return { execute, calls, printed };
 }
