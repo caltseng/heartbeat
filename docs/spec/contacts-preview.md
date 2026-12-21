@@ -82,17 +82,12 @@ read-back and reconciliation.
 ## Friendship tags
 
 **Quick tag**: [shared drafts and Undo](contacts-identity-review.md#friendship-tags).
-Hints never assign tags/faith. Cards show portraits, contacts, group chats,
+Hints never assign tags/faith. Cards show portraits, group chats,
 related tags and Sheet status.
 
-**Contact info**: the Quick tag card (under the name) and the shared side panel
-(Home, Connections, People, Tag, Review links; above Tags) list every saved Sheet
-email and phone as text with Email, Text, Call and Copy. Postal addresses sit
-behind **Address**. Values come only from the Sheet contact, never inferred
-links; long values truncate with a tooltip. Empty contacts show
-**No contact info saved**; through the Sheet helper, **Add** appends an email
-or phone to `Email addresses`/`Phone numbers` (`POST /v1/contact-methods`,
-helper pages only), checked against what the panel showed, read back and undoable.
+**Contact info** (Quick tag, side panel): saved Sheet emails and phones with
+Email, Text, Call, Copy; **Address** shows postal. Helper **Add** saves missing
+ones, read back, undoable.
 
 ## Saved People identity source and per-build review
 

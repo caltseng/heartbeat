@@ -3,8 +3,8 @@
 Friendship tags record where you know someone from. They stay here until you
 [save them to the Sheet](save-to-sheet.md).
 
-Sidebar **Tag** opens **Quick tag** for Sheet contacts. Bookmarks still work:
-`triage.html` for **All tags**, `triage.html#quick-tag` for **Quick tag**.
+Sidebar **Tag** opens **Quick tag** for Sheet contacts. Bookmarks:
+`triage.html` (**All tags**), `triage.html#quick-tag` (**Quick tag**).
 
 ## All tags
 
@@ -15,9 +15,9 @@ Sidebar **Tag** opens **Quick tag** for Sheet contacts. Bookmarks still work:
 - **Christian** and **Business** are private markers. [Businesses](businesses-and-hiding.md) are excluded.
 - **Accept proposed tags** copies suggestions into the draft.
 
-Recent direct contacts come first, then shared chats, then people with no known activity.
+Recent direct contacts come first, then shared chats, then unknown activity.
 
-**Keyboard shortcuts**: **1**–**9** toggle tags, **A** accepts suggestions and finishes,
+**Keyboard shortcuts**: **1**–**9** toggle tags, **A** accepts strong suggestions and finishes (one Undo),
 **C** Christian, **B** Business, **J**/**K** next and previous, **S** skip,
 **D** Done, **H** tag household too.
 
@@ -25,13 +25,11 @@ Recent direct contacts come first, then shared chats, then people with no known 
 
 ![Quick tag with fictional tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round**. Add or remove tags without moving on. **Find a tag** searches beyond number shortcuts.
+Pick a **Round**; toggling tags doesn't advance. **Find a tag** searches beyond shortcuts.
 Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
 **Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the previous person's tags.
 
-Under the name, **Contact** lists each saved email and phone number with buttons to email, text, call or copy it.
-**Address** opens saved postal addresses. The side panel on every page shows the same **Contact info** above Tags.
-When nothing is saved, open the Sheet helper and choose **Add** to save an email or phone to your Sheet; **Undo** removes it.
+**Contact** under the name lists saved emails, phones and addresses to email, text, call or copy.
 
 Select the group chat count for chat names. **?** opens shortcuts.
 Review household offers and Christian defaults before **Done**.
@@ -47,7 +45,6 @@ With Sheet saving on, finishing a card queues terminal approval. **Prepare Sheet
 ## Suggestions
 
 Suggestions use shared chats, contacts' tags, households, email domains and area codes. An area code alone is never enough.
-In **All tags**, **A** accepts strong suggestions and finishes in one undoable step.
 **Suggestion keywords** adds chat names, domains and area codes.
 
 ## Group and household tagging
@@ -58,4 +55,4 @@ In **All tags**, **A** accepts strong suggestions and finishes in one undoable s
 
 ## Parent tags
 
-Child tags show a dashed parent tag. Click the parent to keep it even if you remove the child.
+Child tags show a dashed parent tag; click it to keep the parent after removing the child.
