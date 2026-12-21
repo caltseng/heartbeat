@@ -195,10 +195,10 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
       const platform = PLATFORMS[chat.platform];
       const attribution = nameMatchedContacts.get(chatId) === contact.sourceKey ? { nameMatched: true as const } : {};
-      const latest: ReachOutObservation[] = day !== null && (snapshot === null || day <= snapshot) ?
+      const latest: ReachOutObservation[] = day !== null ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform, ...attribution }] : [];
-      return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
+      return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day)
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
@@ -315,7 +315,7 @@ function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, toda
 
 function latestReachOutGroup(member: ReachOutMember, today: string, now = Infinity): ReachOutGroup | undefined {
   return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today &&
-    (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now) && (!row.snapshot || row.day <= row.snapshot))
+    (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now))
     .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size)[0];
 }
 

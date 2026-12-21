@@ -159,6 +159,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
   observations: TextObservations | null;
+  buildAt?: string;
   muse?: MuseSource[];
   photos?: PhotoSet | null;
   timeZone?: string | null;

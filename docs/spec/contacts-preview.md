@@ -156,7 +156,9 @@ Use the same definition for Home, People, Connections rings, Reach out and
 details. **Recently in touch** ranks up to five saved people by this date; details
 state when and where, for example `Contacted Nov 13 in Investing`. Per-member
 dates are used when saved; otherwise a chat's latest date counts for every member.
-Rings count back from the build day. **Activity** stays a separate one-to-one history.
+Rings count back from the build day in the configured time zone. Contact dates
+are not capped by when a source was saved; source freshness stays on **Sources**.
+**Activity** stays a separate one-to-one history.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,

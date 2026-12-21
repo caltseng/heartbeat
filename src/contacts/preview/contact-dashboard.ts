@@ -182,18 +182,19 @@ function previewDecisionData(snapshot: ContactSnapshot) {
 
 function workspaceActivity(options: DashboardOptions) {
   const { snapshot, observations, timeZone, selfLinks, gmail = null } = options;
-  const graph = options.graph ?? contactSnapshotGraph(options);
+  const buildAt = options.buildAt ?? snapshot.importedAt;
+  const graph = options.graph ?? contactSnapshotGraph({ ...options, buildAt });
   const activityGraph = options.activityGraph ?? (!snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
-    contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
+    contactSnapshotGraph({ ...options, buildAt, exactIdentitiesOnly: true }) : graph);
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
-  applyRingDay(graph, localDate(snapshot.importedAt, zone));
+  applyRingDay(graph, localDate(buildAt, graph.timeZone ?? zone));
   const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
   const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
-  const groupDates = savedGroupDates(activityGraph, snapshot.importedAt);
+  const groupDates = savedGroupDates(activityGraph, buildAt);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
