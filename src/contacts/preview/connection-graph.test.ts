@@ -431,6 +431,7 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
     await evaluate("document.getElementById('connection-clear').click()");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
+    await evaluate("[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click()");
     await scrollMap(); await frame();
     const finger = await point();
     const touchTarget = await evaluate(`(() => {
@@ -1688,6 +1689,11 @@ checks.followLink=search.value===''&&!!node(person.id)&&text('connection-name')=
 enter(search,casey.label);pick(casey.id);await fill();
 checks.pickRestoresMap=search.value===''&&!!node(person.id)&&text('connection-name')===casey.label;
 const map=doc.querySelector('#connections-map .gn-map');
+const hasFocusedLine=()=>map.querySelectorAll('line[data-network-focus-target="you"]').length===1&&
+  !doc.querySelector('[data-network-edge]')&&text('connection-name')===casey.label;
+[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Fit map').click();
+await fill();
+checks.focusedLine=hasFocusedLine();
 const markInView=()=>{
 const box=map.getBoundingClientRect(),mark=node(casey.id).querySelector('.gn-node-shape').getBoundingClientRect();
 return mark.left>=box.left&&mark.right<=box.right&&mark.top>=box.top&&mark.bottom<=box.bottom;};
@@ -1696,8 +1702,6 @@ const pannedAway=!markInView();
 const viewLink=doc.createElement('a');viewLink.href=win.location.hash;viewLink.dataset.reachOutConnection='';
 doc.body.append(viewLink);viewLink.click();viewLink.remove();await fill();
 checks.explicitReveal=pannedAway&&markInView()&&text('connection-name')===casey.label;
-checks.focusedLine=map.querySelectorAll('line[data-network-focus-target="you"]').length===1&&!doc.querySelector('[data-network-edge]')&&
-text('connection-name')===casey.label;
 doc.getElementById('connection-clear').click();
 checks.clear=doc.getElementById('connection-detail').hidden&&doc.activeElement===finder;
 pick(casey.id);await fill();
@@ -2538,6 +2542,7 @@ search.dispatchEvent(new Event('change'));`);
     const panned = await measure("map.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));");
     assert.ok(zoomed.camera[0] > fitted.camera[0], 'the browser zoomed in');
     assert.notEqual(panned.camera[4], zoomed.camera[4], 'the browser panned');
+    const hoverCamera = await measure("[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Zoom out').click();");
     const drawnPoints = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
       return [...document.querySelectorAll('#connections-map .gn-node-shape')].flatMap(mark=>{
         const r=mark.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
@@ -2546,18 +2551,18 @@ search.dispatchEvent(new Event('change'));`);
       });
     })()` }, sessionId);
     const points = drawnPoints.result.value as { x: number; y: number; group: boolean }[];
-    assert.ok(points.filter(point => point.group).length >= 2 && points.some(point => !point.group));
+    assert.ok(points.filter(point => point.group).length >= 2 && points.some(point => !point.group), JSON.stringify(points));
     for (const { x, y } of points) {
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
-      assertCamera((await measure('')).camera, panned.camera, 'moving across groups and people');
+      assertCamera((await measure('')).camera, hoverCamera.camera, 'moving across groups and people');
     }
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
     const olderOn = await measure('older.click();');
     assert.ok(olderOn.placed['Undated Person']);
-    assertCamera(olderOn.camera, panned.camera, 'showing older contacts');
+    assertCamera(olderOn.camera, hoverCamera.camera, 'showing older contacts');
     const olderOff = await measure('older.click();');
     assert.equal(olderOff.placed['Undated Person'], undefined);
-    assertCamera(olderOff.camera, panned.camera, 'hiding older contacts');
+    assertCamera(olderOff.camera, hoverCamera.camera, 'hiding older contacts');
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
     const reveal = `
 const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;

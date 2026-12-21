@@ -187,13 +187,10 @@ files (including forced adds), not payloads/access. Add destinations via
 
 ## Summaries and map
 
-Synthetic summaries, [opportunities](spec/contacts-opportunities.md) and
-[graphs](spec/contacts-local-graph.md) share one immutable
-[aggregate](spec/contacts-aggregation.md) without recounting.
-Graphiti owns layout, camera, inputs and typed selection; Heartbeat owns
-evidence, identity, filters and decisions. Connections opts into packed rings:
-crowded activity bands wrap into lanes without changing their recency order.
-Connections hash-pins assets and embeds the MIT notice from the unmodified,
-commit/SHA-512-pinned
-[Graphiti pack](https://github.com/caltseng/graphiti/actions/runs/50844191078/artifacts/17455638012).
+Synthetic summaries, [opportunities](spec/contacts-opportunities.md), and
+[graphs](spec/contacts-local-graph.md) share an immutable [aggregate](spec/contacts-aggregation.md).
+Graphiti handles layout and interaction; Heartbeat handles evidence, identity,
+filters, and decisions. Connections packs crowded recency rings into lanes and
+embeds verified assets and the MIT notice from the
+[commit/SHA-512-pinned Graphiti pack](https://github.com/caltseng/graphiti/actions/runs/50844191078/artifacts/17455638012).
 [Decision log](decisions.md).
