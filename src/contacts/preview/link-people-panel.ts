@@ -23,7 +23,7 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingSc
 <section class="panel link-tools" aria-labelledby="link-tools-title">
 <div class="link-toolbar"><h2 id="link-tools-title" tabindex="-1">${icon('link')}Link choices</h2>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
-<button class="ui-button" type="button" id="link-export" disabled>Download reviewed links</button></div></div>
+<button class="ui-button" type="button" id="link-export" title="May contain private contact details" disabled>Download reviewed links</button></div></div>
 <p id="link-group-scope" class="muted" hidden>Group members · <a href="${LINK_PEOPLE_FILE}">Show all people</a></p>
 <p id="link-status" class="muted" role="status">Loading choices…</p>
 <p id="link-hidden-drafts" class="muted" hidden></p>
