@@ -108,7 +108,7 @@ test('only people with one-to-one chats are eligible for a focused line', () => 
   const model = connectionModel({ observations: { messages: [{ threadUiId: 'text', inferredLocalDate: null, requestedWindowMembership: 'unknown' }] },
     muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const panel = connectionsPanel(model);
-  const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
+  const controls = [...panel.matchAll(/<input class="ui-check" type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
   assert.deepEqual(controls.map(([, type, checked, label]) => [type, !!checked, label]), [['direct', true, 'Show lines for one-to-one chats']]);
   const snapshot = network(model);
   assert.deepEqual(snapshot.edges.map(edge => [edge.source, edge.target, edge.role]),
@@ -301,7 +301,7 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*Rings show how long ago you were last in touch/);
+  assert.match(page, /<summary class="ui-disclosure">About this data<\/summary>[^]*Reading the chart[^]*Rings show how long ago you were last in touch/);
   assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-guide" aria-label="Close chart guide" title="Close chart guide"><svg /);
   assert.match(page, /id="graph-provenance"[^]*Partial history/);
   assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-provenance" aria-label="Close data notes" title="Close data notes"><svg /);
@@ -340,8 +340,8 @@ checks.noOverlayKey=!doc.querySelector('.gn-band-key')&&
 checks.summary=doc.querySelector('#connection-ring-summary li')!==null&&!doc.getElementById('hidden-people').open;
 for(const width of [320,375,797,1280]){frame.style.width=width+'px';
 const fg=css(doc.body).color,family=css(doc.body).fontFamily;
-checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','#connection-same'].every(s=>size(s)==='12.5px')&&
-  ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
+checks['controls'+width]=['.graph-tools .ui-chip','#connection-search','.gn-controls button','#connection-count','#connection-same'].every(s=>size(s)==='12.5px')&&
+  ['.graph-tools .ui-chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
 checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='16px'&&css(h).fontWeight==='700')&&size('h2')==='20px'&&size('h1')==='24px'&&
   [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='12.5px')&&size('body')==='14px';
 checks['buttons'+width]=zoom.every(b=>css(b).color===fg);
@@ -1699,7 +1699,7 @@ test('browser shows compact person details across combine, hide and business cho
       { timestamp: now, direction: 'sent', from: 'owner@example.invalid',
         to: ['shared-a@example.invalid', 'shared-b@example.invalid'], cc: [] }
     ] } });
-  assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
+  assert.match(workspace.activity, /<select class="ui-select" id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.connections);
   const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
     participants: [{ name: 'Unzoned Fixture', id: 'ig-unzoned' }] }] };
@@ -2148,7 +2148,7 @@ test('workspace pages embed the approved responsive brand and favicon without co
     fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`)).toString('base64');
   const icon = embedded('icon'), wordmark = embedded('wordmark');
   for (const [page, html] of Object.entries(pages)) {
-    const brand = html.match(/<a class="app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
+    const brand = html.match(/<a class="ui-link app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
     assert.ok(brand, page);
     assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/webp;base64,([^"]+)"/)?.[1], icon, page);
     assert.equal(brand.match(/<img src="data:image\/webp;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
@@ -2296,7 +2296,7 @@ test('every platform chip has a bounded icon and an accessible source name', () 
   platforms.forEach((platform, index) => {
     const icon = `<svg[^>]*\\bwidth="\\d+"[^>]*\\bheight="\\d+"[^>]*aria-hidden="true"><use href="#badge-${platform}"/></svg>`;
     assert.ok(chips[index][1].includes(`value="${platform}" aria-label="${labels[index]}" checked`));
-    assert.match(chips[index][2], new RegExp(`^<span class="chip">${icon}<span>0</span></span>$`));
+    assert.match(chips[index][2], new RegExp(`^<span class="ui-chip ui-chip-plain">${icon}<span>0</span></span>$`));
     assert.equal(html.split(`id="badge-${platform}"`).length - 1, 1, 'one shared source definition per badge');
   });
   assert.equal(connectionsPanel({ ...model, nodes: [] }), '');

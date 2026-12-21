@@ -11,7 +11,7 @@ export function decisionTransferPanel(workbookId: string, acknowledgements: Deci
   preview?: Parameters<typeof decisionTransferData>[2]) {
   const data = decisionTransferData(workbookId, acknowledgements, preview);
   if (preview && (preview.dataClass !== 'synthetic' || preview.tab === null)) return data;
-  return `<details class="panel decision-transfer"><summary>${preview ? 'Workbook backup' : 'Backup'}</summary>
+  return `<details class="panel decision-transfer"><summary class="ui-disclosure">${preview ? 'Workbook backup' : 'Backup'}</summary>
 <button class="ui-button" id="decision-transfer-export" type="button">Download backup</button>
 <p id="decision-transfer-download-status" role="status"></p>
 <p id="decision-transfer-status" role="status"></p>

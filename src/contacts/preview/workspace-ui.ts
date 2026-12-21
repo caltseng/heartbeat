@@ -125,11 +125,11 @@ export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCo
     const contents = `${icon(entry.icon)}${entry.label}${suffix}`;
     return `${entry.page === 'activity' ? '<li class="app-nav-label">Data</li>' : ''}<li>${disabled ?
       `<span class="app-nav-unavailable" aria-disabled="true" title="Tagging needs a saved Sheet">${contents}</span>` :
-      `<a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
+      `<a class="ui-link" href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
   }).join('');
   const brand = dashboardBrand();
   return `<header class="app-sidebar"><div class="app-brand-row">
-<a class="app-brand" href="dashboard.html"><picture>
+<a class="ui-link app-brand" href="dashboard.html"><picture>
 <source media="(max-width: 899px)" srcset="${brand.icon}" width="274" height="252">
 <img src="${brand.wordmark}" width="486" height="90" alt="Heartbeat home">
 </picture></a><span class="app-mobile-title">${current}</span>
@@ -142,7 +142,7 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
     '<button id="workspace-save-ack" class="ui-button" type="button" aria-describedby="workspace-save-warning" hidden>Acknowledge</button>' : ''}</div></header>`;
 }
 
-export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const workspaceFind = () => `<button type="button" class="ui-button app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const workspaceHeadActions = () => `<div class="app-head-actions">${workspaceFind()}
 <button type="button" class="ui-icon-button ui-ghost" data-business-saves aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button></div>`;
 export const pageHeading = (title: string, subtitle: string) =>
@@ -203,7 +203,7 @@ export const workspaceDetails = (page: WorkspacePage, editor = '') => `<aside cl
 </aside><dialog class="app-dialog" id="app-search" aria-labelledby="app-search-title">
 <div class="app-dialog-heading"><h2 id="app-search-title">Find anyone</h2>
 <button type="button" class="ui-icon-button" data-close aria-label="Close search" title="Close">${icon('x')}</button></div>
-<input type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
+<input class="ui-input" type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
 <div id="app-results"></div><p class="muted" id="app-search-status" role="status"></p></dialog>
 <dialog class="app-dialog" id="app-saves" aria-labelledby="recent-saves-title">
 <div class="app-dialog-heading"><h2 id="recent-saves-title">Recent saves</h2>
@@ -221,7 +221,7 @@ ${editor || '<section class="app-tags" hidden></section>'}
 <section class="app-platforms" hidden></section><section class="app-chats" hidden></section>
 <section class="app-members" hidden></section>
 <div class="app-selection-extra" hidden><p id="selected-household" hidden></p>
-<p id="selected-activity" hidden></p><details><summary>Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
+<p id="selected-activity" hidden></p><details><summary class="ui-disclosure">Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
 <a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>`
   })}</div>`;
 
