@@ -1423,18 +1423,22 @@ test('a complete browser group without a Details total counts an anonymous slot 
   }
 });
 
-test('anonymous Muse group slots leave the count unknown unless the browser roster corroborates it', t => {
+test('anonymous Muse group slots stay uncertain and retained reports reconcile a later identification', t => {
   const asOf = '2026-12-07T18:00:00Z', title = 'Fixture Circle', phone = '+12025550100';
-  const file = path.join(tempFolder(t, 'muse-partial-roster-'), 'texts.json');
-  const unknown = { name: null, id: null };
-  const report = (participants: MuseTextParticipantFixture[]) => {
+  const folder = tempFolder(t, 'muse-partial-roster-');
+  const unknown: MuseTextParticipantFixture = { name: null, id: null };
+  const report = (device: string, participants: MuseTextParticipantFixture[], day = '2026-12-08') => {
+    const file = path.join(folder, `${device}.json`);
     fs.writeFileSync(file, JSON.stringify(museTextFixture([
-      museTextRecord(null, 'group', '2026-12-08', participants, title)
+      museTextRecord(null, 'group', day, participants, title)
     ])));
-    return [readMuseRecency(file, 'synthetic')];
+    return readMuseRecency(file, 'synthetic');
   };
-  const muse = report([{ id: phone }, unknown]);
-  const options = { muse, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  const partial = report('phone-1', [{ id: phone }, unknown]);
+  const identified = report('phone-2', [{ id: phone }, { id: '+12025550101' }], '2026-12-09');
+  const conflicting = report('phone-3', [{ id: phone }, { id: '+12025550102' }], '2026-12-09');
+  const overfull = report('overfull', [{ id: phone }, unknown, unknown]);
+  const options = { muse: [partial], timeZone: 'UTC', buildAt: '2026-12-10T00:00:00Z' };
   const alone = connectionModel({ ...options, observations: null }).chats;
   assert.equal(alone.length, 1);
   assert.deepEqual(groupMemberCount(alone[0]), { text: '1+', wording: 'At least 1 member' });
@@ -1450,11 +1454,15 @@ test('anonymous Muse group slots leave the count unknown unless the browser rost
     assert.equal(chats.length, 1);
     assert.equal(chats[0].latest, '2026-12-08');
     assert.equal(groupMemberCount(chats[0]).text, isSelf === false ? '2' : '1+');
-    const identified = connectionModel({ ...options, observations, muse: report([{ id: phone }, { id: '+12025550101' }]) }).chats;
-    assert.equal(identified.length, 1);
-    assert.equal(identified[0].members.length, 2);
-    if (isSelf === false) assert.equal(groupMemberCount(identified[0]).text, '2');
-    assert.equal(connectionModel({ ...options, observations, muse: report([{ id: phone }, unknown, unknown]) }).chats.length, 2);
+    for (const muse of [[partial, identified], [identified, partial]]) {
+      const combined = connectionModel({ ...options, observations, muse }).chats;
+      assert.equal(combined.length, 1);
+      assert.equal(combined[0].latest, '2026-12-09');
+      assert.equal(combined[0].members.length, 2);
+      if (isSelf === false) assert.equal(groupMemberCount(combined[0]).text, '2');
+    }
+    assert.equal(connectionModel({ ...options, observations, muse: [partial, identified, conflicting] }).chats.length, 4);
+    assert.equal(connectionModel({ ...options, observations, muse: [overfull] }).chats.length, 2);
   }
 });
 

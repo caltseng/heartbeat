@@ -815,15 +815,9 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     bucket.push(row);
     byRoster.set(row.roster, bucket);
   }
-  const consumed = new Set<MuseTextRow>();
-  const browserClaims = new Map<GraphChat, { total: number; byPhone: number }>();
-  const rows = rawRows.flatMap(row => {
-    if (consumed.has(row)) return [];
+  const projectRow = (members: MuseTextRow[]) => {
+    const [row] = members;
     const { group } = row;
-    const bucket = byRoster.get(row.roster ?? '') ?? [row];
-    // Two numbered peers corroborate a rename; repeated rosters on one device are ambiguous.
-    const members = new Set(bucket.map(other => other.sourceIndex)).size === bucket.length ? bucket : [row];
-    members.forEach(other => consumed.add(other));
     const titles = [...new Set(members.flatMap(other => other.title ? [other.title] : []))].sort();
     const title = titles[0] ?? null;
     const date = newestMuseTextDate(members.map(other => other.date));
@@ -867,14 +861,55 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       return overlap ? [{ saved, pairs, byPhone }] : [];
     });
     const matches = !group && candidates.some(candidate => candidate.byPhone) ? candidates.filter(candidate => candidate.byPhone) : candidates;
-    for (const { saved, byPhone } of matches) {
-      const claims = browserClaims.get(saved.chat) ?? { total: 0, byPhone: 0 };
-      claims.total++;
-      if (byPhone) claims.byPhone++;
-      browserClaims.set(saved.chat, claims);
-    }
-    return [{ members, group, title, titles, latest, at, observedThrough, chatName, peers, matches }];
+    return { members, group, title, titles, latest, at, observedThrough, chatName, peers, matches };
+  };
+  const consumed = new Set<MuseTextRow>();
+  const projected = rawRows.flatMap(row => {
+    if (consumed.has(row)) return [];
+    const bucket = byRoster.get(row.roster ?? '') ?? [row];
+    // Two numbered peers corroborate a rename; repeated rosters on one device are ambiguous.
+    const members = new Set(bucket.map(other => other.sourceIndex)).size === bucket.length ? bucket : [row];
+    members.forEach(other => consumed.add(other));
+    return [projectRow(members)];
   });
+  type ProjectedTextRow = ReturnType<typeof projectRow>;
+  const groupClaims = new Map<GraphChat, ProjectedTextRow[]>();
+  for (const row of projected) if (row.group) for (const { saved } of row.matches) {
+    const claims = groupClaims.get(saved.chat) ?? [];
+    claims.push(row);
+    groupClaims.set(saved.chat, claims);
+  }
+  const reconciled = new Map<ProjectedTextRow, ProjectedTextRow | null>();
+  for (const [chat, claims] of groupClaims) {
+    if (claims.length < 2 || claims.some(row => row.matches.length !== 1)) continue;
+    const complete = claims.filter(row => row.members[0].roster);
+    if (complete.length !== 1) continue;
+    const [identified] = complete;
+    const phones = new Set(identified.peers.map(peer => peer.phoneKey));
+    const partials = claims.filter(row => row !== identified);
+    if (!partials.every(({ members: [row], peers }) =>
+      row.anonymousSlots > 0 && peers.length + row.anonymousSlots === phones.size &&
+      new Set(peers.map(peer => peer.phoneKey)).size === peers.length &&
+      peers.every(peer => peer.phoneKey !== null && phones.has(peer.phoneKey)))) continue;
+    const members = [...identified.members, ...partials.flatMap(row => row.members)];
+    if (new Set(members.map(row => row.sourceIndex)).size !== members.length) continue;
+    // Reconcile only reports that independently name the same browser group, without guessing any slot's identity.
+    const combined = projectRow(members);
+    if (combined.matches.length !== 1 || combined.matches[0].saved.chat !== chat) continue;
+    reconciled.set(identified, combined);
+    for (const row of partials) reconciled.set(row, null);
+  }
+  const rows = projected.flatMap(row => {
+    const replacement = reconciled.get(row);
+    return replacement === null ? [] : [replacement ?? row];
+  });
+  const browserClaims = new Map<GraphChat, { total: number; byPhone: number }>();
+  for (const { matches } of rows) for (const { saved, byPhone } of matches) {
+    const claims = browserClaims.get(saved.chat) ?? { total: 0, byPhone: 0 };
+    claims.total++;
+    if (byPhone) claims.byPhone++;
+    browserClaims.set(saved.chat, claims);
+  }
   for (const { members, group, title, titles, latest, at, observedThrough, chatName, peers, matches } of rows) {
     const [candidate] = matches;
     const claims = candidate && browserClaims.get(candidate.saved.chat);
