@@ -231,19 +231,9 @@ Keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, 
   [Businesses](contacts-preview.md#businesses) need **Not a business** to sync tags or status.
 - Chips and number keys follow catalogue order, alphabetized Sheet tags, then new labels.
   Suggestions highlight without reordering; **Find a tag** searches.
-- **Tag several at once**: checkboxes or page-local Shift-click; apply tags, Christian or Business
-  with one Undo. Clear or leave to deselect.
-- **Tag household too** (H) lists already-tagged and Done members in one undoable batch.
-- Group editors skip self, businesses, unidentified members, effective tags and unfinished reviews.
-  Connections tags Sheet-linked members with one Undo; resolve gaps in **Link people**.
-  Triage handles chart-only tags, Christian defaults and newcomer reviews.
-- **Done** (All tags: D; Quick tag: Enter/Space) saves choices; **Skip** defers. Both advance Quick tag.
-  Undo restores cards, not cells.
-- **Previous** (Left arrow or swipe right) revisits finished or skipped cards with current choices.
-  **Next** advances without saving. Choices scroll; failures offer recovery.
-- **Accept suggestions and Done (A)** saves shown suggestions and any implied Christian default, then advances with one Undo.
-  Only visible with suggestions; Done stays put. Choosing chips or **Repeat last (R)** stays.
-  Recap shows changes and Sheet actions.
+- The [tag guide](../guide/tag-triage.md) covers Quick tag/All tags controls,
+  shortcuts, batches, Undo, suggestions and group/household workflows.
+  [Preview](contacts-preview.md#friendship-tags) covers tag hints in the dashboard.
 - Suggestions explain chats, peers' tags, households, exact email domains and North American area codes.
   Highlights never select. All tags' **A** accepts ≥75/100, finishing unless a Christian default needs review.
   Area codes alone cannot qualify; parents stay implicit; dismissals persist by tab/contact.
@@ -254,6 +244,9 @@ Keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, 
   Save per browser and Sheet tab, never Git.
 - Triage sorts exact/reviewed activity by saved direct date, distinct direct days in 12 months,
   name and ID; then shared and unknown, named first.
+- Group editors skip self, businesses, unidentified members, effective tags and unfinished reviews.
+  Connections tags Sheet-linked members with one Undo; resolve gaps in **Link people**.
+  Triage handles chart-only tags, Christian defaults and newcomer reviews.
 - Done queues drafts for approved helper writes or **Prepare Sheet changes**. Done and Business never write cells.
   Handoffs retain `completedContactIds` and reopens, excluding conflicts/orphans.
   `groupTagging` keeps chart drafts and absent group rules. New matching reads clear drafts;
