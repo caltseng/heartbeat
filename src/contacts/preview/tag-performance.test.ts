@@ -57,8 +57,9 @@ for(let i=0;i<24;i++){
 const before=$('quick-name').textContent;
 await time('quick tag toggle',()=>$('quick-chips').querySelector('button').click());
 await time('quick tag toggle',()=>$('quick-chips').querySelector('button').click());
-if(!$('quick-accept').hidden)await time('quick accept',()=>$('quick-accept').click());
+// Accept suggestions and Done finishes the person, like Done.
 if(i%5===4)await time('quick skip',()=>$('quick-skip').click(),()=>$('quick-name').textContent!==before);
+else if(i%2&&!$('quick-accept').hidden)await time('quick accept',()=>$('quick-accept').click(),()=>$('quick-name').textContent!==before);
 else await time('quick done',()=>$('quick-done').click(),()=>$('quick-name').textContent!==before);
 if(i%6===5){const next=$('quick-name').textContent;
 await time('quick previous',()=>$('quick-previous').click(),()=>$('quick-name').textContent===before);
