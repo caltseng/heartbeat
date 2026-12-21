@@ -63,7 +63,11 @@ function participant(value: unknown, asOf: string, method: WhatsAppBatch['method
   valid(name === null || cleanName(name));
   valid(phone === null || typeof phone === 'string' && capturedPhoneKey(phone) === phone);
   valid(typeof self === 'boolean' && (name !== null || phone !== null || self));
-  return { name, phone, self, days: dates(value.days, asOf, method === 'web' ? 0 : MAX_DAYS) };
+  return {
+    name: typeof name === 'string' ? name : null,
+    phone: typeof phone === 'string' ? phone : null,
+    self, days: dates(value.days, asOf, method === 'web' ? 0 : MAX_DAYS)
+  };
 }
 
 function whatsappBatch(value: unknown, now = Date.now()): WhatsAppBatch {
@@ -200,7 +204,9 @@ function main() {
     } finally { bytes.fill(0); }
     process.stdout.write('Saved one private batch of WhatsApp contact dates. Coverage is partial.\n');
     return 2;
-  }, () => process.stderr.write('WhatsApp dates not saved. Check the private input format, review ledger and output folder.\n'));
+  }, () => {
+    process.stderr.write('WhatsApp dates not saved. Check the private input format, review ledger and output folder.\n');
+  });
 }
 if (require.main === module) main();
 
