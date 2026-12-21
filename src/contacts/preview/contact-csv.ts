@@ -19,6 +19,7 @@ import { LEGACY_CHART, TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
+import { auditCoverage, buildCoverageLedger, COVERAGE_LEDGER, type CoverageInputs } from './coverage-ledger.ts';
 import { reachOutActivity, visibleReachOutMembers } from './reach-out.ts';
 import { localDate } from '../core/period.ts';
 import { GMAIL_COVERAGE_FILE, gmailCoverageFile } from '../sources/gmail-snapshots.ts';
@@ -39,17 +40,21 @@ const gmailOriginals = (preview: ContactPreview): [string, Buffer][] => {
 };
 
 function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDigest?: string; reviewEdits?: ReviewEditsResult },
-  reachOutRecordFile?: string, buildAt = new Date().toISOString()) {
+  reachOutRecordFile?: string, buildAt = new Date().toISOString(), coverageInputs?: CoverageInputs) {
   const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
-  const graph = contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
+  const graph = contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet,
+    collectCreationMethods: !!snapshot.sheet });
   graph.photoThumbnails = photoThumbnails(graph.linkedPhotos);
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
+  const reviewReport = imported.reviewEdits?.report;
+  const coverageLedger = coverageInputs ? auditCoverage(imported, graph, buildAt, coverageInputs, reviewReport) :
+    buildCoverageLedger(imported, graph, buildAt, [], reviewReport);
   const autoJoins = autoJoinSummary(linkReview, graph, snapshot.contacts);
   const { suggested, nicknameSuggestions } = pendingLinkSuggestions(linkReview);
   const exactGraph = () => ({ ...contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, exactIdentitiesOnly: true }),
@@ -94,7 +99,7 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     return rows.length ? { ...source, fieldCoverage: rows } : source;
   });
   const { activityByContact: triageActivityByContact } = activity;
-  const pages = renderWorkspace({ ...workspace, sources: coveredSources }, activity);
+  const pages = renderWorkspace({ ...workspace, sources: coveredSources, coverageLedger }, activity);
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
     timeZone: timeZone ?? null, chrome: activity.chrome, reachActions: activity.reachOut,
@@ -121,7 +126,7 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
   const linkedGooglePhotos = [...new Map((googlePhotos?.connections ?? []).flatMap(connection =>
     connection.photo && attachedFiles.has(connection.photo.file) ? [[connection.photo.file, connection.photo] as const] : [])).values()];
   const linkedPhotos = graph.linkedPhotos;
-  return { ...imported, graph, fieldCoverage: fieldCoverageReport, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
+  return { ...imported, graph, fieldCoverage: fieldCoverageReport, coverageLedger, candidateLinks, memberCandidates, coverage, html, triageHtml, pageFiles, linkedFacebookPhotos, linkedGooglePhotos,
     linkedPhotos, suggested, gainedActivity };
 }
 type ContactPreview = ReturnType<typeof prepareContactPreview>;
@@ -175,7 +180,7 @@ function contactImportManifest(preview: ContactPreview) {
         projection: graph.messagesProjection ?? null,
         gaps: observations.gaps,
         ...(graph.messagesProjection && (!graph.messagesProjection.dated || graph.messagesProjection.missingParticipants) ?
-          { captureLimitation: 'Missing dates or participants cannot be recovered from undated or unidentified rows. A fresh approved capture is needed to fill those gaps.' } : {}),
+          { captureLimitation: 'Some dates or rosters were not captured. Participant-list titles can supply member links, but a fresh approved capture is needed to verify missing evidence.' } : {}),
         directTexts: { linked: (graph.messagesProjection?.boundByPhone ?? 0) + (graph.messagesProjection?.boundByName ?? 0) +
             (graph.messagesDirectIdentities?.linkedByReview ?? 0),
           unlinked: graph.messagesProjection?.unmatched ?? 0,
@@ -183,7 +188,7 @@ function contactImportManifest(preview: ContactPreview) {
             'one-to-one conversations use exact phones or reviewed identities; guarded full-name matches group the chart only' },
         groupMembers: graph.messagesGroupMembers ? { ...graph.messagesGroupMembers,
           candidatesFile: preview.memberCandidates ? 'messages-member-candidates.json' : null,
-          rule: 'an observed group participant links only when its numbers resolve exactly to one named saved contact that no other participant of that group resolves to, or through an owner-reviewed snapshot-scoped binding to a Sheet Contact ID; membership is current as of the snapshot and never implies direct interaction, historical membership or dated activity' } : null } : null,
+          rule: 'groups link by unique exact participant phones or reviewed capture-scoped bindings. Without a captured roster, a participant-list title can link by exact phone or an unambiguous Sheet name. The latest chat date counts as shared contact, not as direct or member-specific activity.' } : null } : null,
       ownerConfirmedMessagesMembers: preview.originalMemberLinks ? { file: 'messages-member-links.original.json',
         inputDigest: preview.originalMemberLinks.inputDigest, confirmedAt: preview.originalMemberLinks.confirmedAt,
         migratedFile: preview.migratedMemberLinks ? 'messages-member-links.json' : null,
@@ -321,6 +326,7 @@ function publishContactPreview(preview: ContactPreview) {
     publish(path.join(staging, 'candidate-links.json'), candidateLinks);
     if (preview.memberCandidates) publish(path.join(staging, 'messages-member-candidates.json'), preview.memberCandidates);
     if (preview.gmailComparison) publish(path.join(staging, GMAIL_COVERAGE_FILE), gmailCoverageFile(preview.gmailComparison.merged));
+    publish(path.join(staging, COVERAGE_LEDGER), preview.coverageLedger);
     publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
@@ -347,7 +353,7 @@ function publishContactPreview(preview: ContactPreview) {
               'reviewed-sheet.original.json', 'messages-member-links.original.json', 'messages-member-links.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
               'candidate-links.json', 'contacts.json', 'people.json', ...preview.pageFiles.map(([file]) => file), GMAIL_COVERAGE_FILE,
-              'contact-import.json']) {
+              COVERAGE_LEDGER, 'contact-import.json']) {
         const file = path.join(staging, name);
         if (fs.existsSync(file)) fs.unlinkSync(file);
       }
@@ -356,10 +362,12 @@ function publishContactPreview(preview: ContactPreview) {
   }
 }
 
-function importContactCSV({ reachOutRecordFile, ...options }: ContactImportOptions & { reachOutRecordFile?: string }) {
+function importContactCSV({ reachOutRecordFile, ownerMissesFile, previousCoverageFiles, ...options }:
+  ContactImportOptions & CoverageInputs & { reachOutRecordFile?: string }) {
   const buildAt = new Date().toISOString();
   const { imported, reviewEdits } = loadWithReviewEdits(options, buildAt);
-  const result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt));
+  const result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt,
+    { ownerMissesFile, previousCoverageFiles }));
   return { ...result, reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
     stale: reviewEdits.report.stale.length, ambiguous: reviewEdits.report.ambiguous.length, unreadable: reviewEdits.report.unreadable } };
 }
@@ -367,10 +375,13 @@ function importContactCSV({ reachOutRecordFile, ...options }: ContactImportOptio
 export function main() {
   return runCLI(async () => {
     const { flags, options } = contactImportArgs(process.argv.slice(2),
-      ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'], 'Invalid preview arguments.');
+      ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
+        '--previous-coverage'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
       'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
+      ownerMissesFile: flags.get('--owner-misses'),
+      previousCoverageFiles: flags.has('--previous-coverage') ? [flags.get('--previous-coverage')!] : [],
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     process.stdout.write(`Portrait files with conflicting person assignments: ${result.duplicatePortraitFiles}.\n`);
@@ -389,7 +400,8 @@ export function main() {
     return result.exitCode;
   }, error => {
     // These diagnostics name gates and package versions without printing private inputs.
-    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people', 'gmail_coverage_dropped', RENDERER_MISMATCH].includes(errorCode(error)))
+    if (['critical_field_dropped', 'latest_activity_stale', 'unexplained_duplicate_people', 'gmail_coverage_dropped',
+      'unused_evidence_increased', RENDERER_MISMATCH].includes(errorCode(error)))
       process.stderr.write(`Contact preview not saved: ${(error as Error).message}\n`);
     process.stderr.write(`Contact preview not saved (${errorCode(error) ?? 'contact_preview_failed'}); inspect local inputs/output. No contact details printed.\n`);
     return 1;

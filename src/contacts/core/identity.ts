@@ -86,7 +86,10 @@ function phoneResolver<T extends SavedContact>(contacts: readonly T[]) {
     const matches = phones.map(each);
     const contact = matches[0];
     return contact && matches.every(match => match === contact) && contact.displayName?.trim() ? contact : null;
-  }, { each });
+  }, { each, ambiguous: (phone: string) => {
+    const key = capturedPhoneKey(phone);
+    return key !== null && index.get(key) === null;
+  } });
 }
 
 export type { SavedContact };

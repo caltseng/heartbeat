@@ -84,6 +84,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'private-refresh.json', 'private-refresh-receipt.json', 'private-refresh-recovery.json', 'private-refresh-step.json',
     'private-refresh-generation.json', '.heartbeat-refresh.lock', 'link-people.html',
     'duplicate-coverage.failed.json', 'duplicate-coverage.failed.12345678-abcd.tmp',
+    'owner-misses.json', 'coverage-ledger.json', 'coverage-ledger.12345678-abcd.tmp',
     'heartbeat.sqlite3', 'heartbeat.sqlite3-wal', 'heartbeat.sqlite3-shm', 'heartbeat.sqlite3-journal',
     'prior.db-wal', 'heartbeat-backup-1.sqlite3', 'messenger-export.ZIP', 'heartbeat-original-pinned.json', 'heartbeat-export-pinned.json',
     'heartbeat-export-pinned.12345678-abcd.tmp', 'heartbeat-decision-recovery-1.json', 'heartbeat-dashboard-1.html',

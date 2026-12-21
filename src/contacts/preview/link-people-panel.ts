@@ -238,12 +238,13 @@ function valid(next){
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(dismissal(d)){
-      if(!row||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>suggestionLimit+searchLimit||
+      if(!row||row.rejectionOnly||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>suggestionLimit+searchLimit||
         d.count>pending.length||pending.slice(pending.length-d.count).some(r=>r.person!==d.person||r.kind!=='rejected')||
         pending.some(r=>r.person===d.person&&(dismissal(r)||r.kind==='confirmed')))return false;
       pending.push(d);continue;
     }
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
+      (row.rejectionOnly&&d.kind!=='rejected')||
       (row.inferredTarget!==undefined&&row.inferredTarget!==i)||
       (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
