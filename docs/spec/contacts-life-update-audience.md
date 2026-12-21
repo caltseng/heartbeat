@@ -1,32 +1,17 @@
 # Heartbeat life-update audience review (CONTACTS-030)
 
-Status: implemented, synthetic only. A user-invoked local TypeScript CLI
-resolves explicitly selected canonical households to individual email candidates.
-It preserves inclusion/exclusion reasons and explicit wording preferences and
-produces only a reviewed recipient list. There is no sending, scheduling, campaign
-enrollment, donation record, network transport or account access.
-
-This is delegated engineering under the 2026-11-24 decision delegation, **not
-owner-approved privacy policy or permission to process real contacts/content**.
-The [CONTACTS-010 policy](../privacy.md), exact-source authorization, each-run
-approval and enforceable local controls remain separate gates. Real audience
-content/wording needs its own approved boundary; private requests are disabled
-before resolving collection, mapping, curation or output paths. Never label real
-people or preferences synthetic. No credential, device or private browser is used.
+Synthetic-only local review of selected canonical households and individual
+email candidates; no sending or scheduling. Follow [CONTACTS-010](../privacy.md).
+Real wording/content needs its own approved boundary. Private requests fail
+before resolving inputs or output.
 
 ## Local workflow and request
 
-Use the existing synthetic collection and [canonical household review](contacts-identity-review.md).
-The [curated store](contacts-curated-records.md) is read-only here: only its
-canonical mapping, revision and source limitations participate; original notes,
-groups, rhythms and connection context never become audience reasons or wording.
-Households are not inferred from messaging threads or names.
-
-Keep requests, CLI stdout and the generated `audience.json` outside tracked/public
-paths. A synthetic example may live in ignored `.private\contacts\`; that is not
-approved real-data storage. Use a
-separate output directory for each update, distinct from the metadata cache,
-mapping and curation directories.
+Use the synthetic collection and [reviewed households](contacts-identity-review.md),
+never household guesses from names or threads. The [curated store](contacts-curated-records.md)
+is read-only: use mapping, revision and limits, not notes, groups, rhythms or
+connection context. Keep requests, stdout and `audience.json` private; choose
+a separate output directory per update, outside cache, mapping and curation.
 
 Prepare a synthetic request such as `.private\contacts\audience.synthetic.json`.
 Request and audience shapes: [`audience.ts`](../../src/contacts/reports/audience.ts)
@@ -47,13 +32,10 @@ npm run contacts:audience -- --request .private\contacts\audience.synthetic.json
 npm run contacts:audience -- --inspect .private\contacts\audience.synthetic.json
 ```
 
-`--request` saves the **whole replacement audience**, not a partial patch. Add or
-remove households and edit individual overrides; omitted individual overrides
-inherit the household's include/exclude choice and reason. Every selection,
-including an exclusion, needs a nonempty explicit reason. A person override must
-refer to a current member of one selected household. An explicitly included
-individual may override an excluded household. Empty households remain visible.
-New members appear as candidates but are never assigned an email automatically.
+`--request` replaces the **whole audience**. Every inclusion/exclusion needs a
+reason. Current members inherit the household's choice/reason unless overridden,
+including explicit inclusion in an excluded household. Empty households stay
+visible; new candidates get no automatic mailbox.
 
 `wording` is either `null` (unset/inherit) or exact user-recorded `{text, reason}`.
 A non-null individual preference overrides the household preference. Included
@@ -70,16 +52,12 @@ but are never options. Missing addresses require exclusion or a separately
 reviewed synthetic source/mapping correction, not an invented mailbox. Each
 option retains the namespaced identity keys from which it came.
 
-Inspect the saved candidates, issue codes, reasons, preferences and all source
-limitations. Resolve included missing/ambiguous/stale addresses and missing
-preferences. Duplicate options across people remain visible even for exclusions;
-two included people cannot select the same mailbox. Choose different current
-addresses or explicitly exclude a duplicate recipient; never silently merge
-people or discard reasons/preferences. No provider-specific plus/dot alias
-rewriting or mailbox ownership claim is made.
-Duplicate-recipient blocking compares selected mailboxes only, not every possible
-address or all identities of two people; shared unselected options remain visible
-as non-blocking `duplicate_address_option` issues.
+Review saved candidates, issues, reasons, preferences and source limits. Resolve
+missing/ambiguous/stale addresses and missing preferences for included people.
+Only duplicate **selected** mailboxes block; shared unselected options remain
+visible even for exclusions (`duplicate_address_option`). Choose distinct
+current addresses or exclude explicitly; no merges, plus/dot rewriting or
+mailbox ownership claims.
 
 For final review, **remove `audience` from the request**, refresh
 `expectedRevision` and `inputsDigest` from the saved inspection, and provide a
@@ -89,11 +67,9 @@ reason recording the explicit review:
 npm run contacts:audience -- --finalize .private\contacts\audience.synthetic.json
 ```
 
-Only this separate action exposes `finalRecipients`. It accepts no simultaneous
-edits. The local JSON snapshot preserves the reviewed audience, revision, review
-time/reason, input digest and revision history; subsequent `--inspect` reproduces
-the list while inputs remain unchanged. The result is a local review report/list,
-not an email payload. All sending is manual and outside this tool.
+Only this separate action exposes `finalRecipients`; no simultaneous edits.
+The snapshot preserves the audience, revision history, review time/reason and
+input digest. `--inspect` reproduces the list while inputs stay unchanged.
 
 ## Binding, issues and recovery
 
@@ -106,12 +82,9 @@ households and reconciliation gaps cannot be finalized. Old selections remain
 visible instead of being silently retargeted to a merged person or new mailbox.
 Edit stale overrides explicitly after canonical identity review.
 
-Source states, collision/unresolved/pending links and source coverage/errors
-travel with the report. An unavailable/auth-limited source is never treated as
-an empty success. Independent source incompleteness does not prevent reviewing
-known, explicitly selected recipients, but the result retains exit 2 and its
-limitations. Reconciliation gaps block final review. No completeness or
-deliverability of an email address is claimed.
+Report source statuses, coverage/errors and collision/unresolved/pending links.
+Partial sources allow review of known recipients at exit 2; reconciliation
+gaps block it. No deliverability claim.
 
 Exit **0** means an explicitly reviewed list with no reported source limitation;
 **2** means draft/unreviewed/stale or partial sources (possibly a reviewed list,
