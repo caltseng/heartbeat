@@ -358,6 +358,8 @@ chat.kind==='text'?'Unlinked conversation':chat.kind!=='group'?'Chat':chat.label
 title.className='connection-chat-title';title.title=title.textContent;caption.append(title);
 if(chat.kind==='group'){
 const count=document.createElement('small');count.textContent=groupMemberCount(chat).wording;caption.append(count);}
+for(const name of chat.otherGroupNames??[]){
+const alias=document.createElement('small');alias.className='connection-chat-alias';alias.textContent='Also called '+name;caption.append(alias);}
 if(nameMatched){const note=document.createElement('small');note.textContent='Matched by name';caption.append(note);}
 item.append(platform,caption);
 if(day){
@@ -983,6 +985,7 @@ font-size:var(--text-small);text-decoration:none;text-align:left}
 .connection-chat-list li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;
 padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 .connection-chat-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.connection-chat-alias{display:block;overflow-wrap:anywhere}
 .connection-chat-list :is(small,time){color:var(--muted);font-size:var(--text-caption)}
 [hidden]{display:none!important}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}

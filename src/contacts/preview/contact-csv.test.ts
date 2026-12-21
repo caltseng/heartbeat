@@ -11,6 +11,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { fieldCoverage } from '../model/field-coverage.ts';
 import { initials } from '../model/connection-identity.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { confirmPeopleLinks } from '../links/people-links.ts';
@@ -1176,6 +1177,91 @@ test('an unnamed browser group becomes visible when an exact Muse roster supplie
   assert.equal(graph.chats[0].id, browserId);
   assert.equal(graph.chats[0].label, names.join(', '));
   assert.equal(graph.groups[0]?.lastActivity, '2026-12-08');
+});
+
+test('Muse text groups with unique phone rosters reconcile across renames without losing titles', t => {
+  const asOf = '2026-12-07T18:00:00Z', phones = ['+12025550100', '+12025550101'];
+  const participants = phones.map(id => ({ id }));
+  const conversations: IncrementalConversation[] = [{ id: 'group', kind: 'group', messages: ['m1'], extra: {
+    groupName: 'Browser Circle',
+    participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone,
+      evidence: 'Fixture details row', isSelf: false, selfRoleEvidence: 'Fixture non-owner' }))
+  } }];
+  const readBrowser = (rows: IncrementalConversation[]) => mergeObservationBatches([
+    { ...validateIncrementalBatch(incrementalBatch('fixture-renames', asOf, 1, rows), 'private'), inputDigest: 'fixture' }
+  ]);
+  const observations = readBrowser(conversations);
+  const snapshot = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phones[0]}\nBea Fixture,${phones[1]}\n`),
+    'synthetic', asOf);
+  const folder = tempFolder(t, 'muse-renamed-roster-');
+  const muse = ['Phone Circle', 'Renamed Circle'].map((name, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'group', index ? '2026-12-08' : '2026-12-07', participants, name)
+    ])));
+    return readMuseRecency(file, 'synthetic');
+  });
+  const options = { contacts: snapshot.contacts, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  assert.equal(connectionModel({ ...options, muse }).chats.length, 1, 'a rename does not split a phone-only roster');
+  const graph = connectionModel({ ...options, observations, muse: [...muse].reverse() });
+  const [chat] = graph.chats;
+  assert.equal(graph.chats.length, 1);
+  assert.equal(graph.textThreadChats.get(observations.threads[0].threadUiId), chat.id);
+  assert.equal(chat.label, 'Browser Circle');
+  assert.deepEqual(chat.otherGroupNames, ['Phone Circle', 'Renamed Circle']);
+  assert.equal(chat.latest, '2026-12-08');
+  assert.deepEqual(graph.nodes.filter(node => chat.members.includes(node.id)).map(node => node.lastActivity),
+    ['2026-12-08', '2026-12-08']);
+  const coverage = fieldCoverage({ snapshot, observations, graphMuse: muse, museCount: 2,
+    gmail: null, gmailNames: null, selfLinks: null }, graph);
+  assert.equal(coverage.status, 'passed');
+  assert.equal(coverage.sources.find(source => source.source === 'muse-text-messages')?.fields.groupName.chart.present, 2);
+
+  const sameDevice = [{ ...muse[0], records: muse.flatMap(report => report.records) }];
+  assert.equal(connectionModel({ ...options, observations, muse: sameDevice }).chats.length, 3,
+    'two reports of the roster on one device do not claim the browser chat');
+  const ambiguous = readBrowser([...conversations, { ...conversations[0], id: 'second', messages: ['m2'] }]);
+  assert.equal(connectionModel({ ...options, observations: ambiguous, muse }).chats.length, 3,
+    'an exact roster cannot choose between two browser chats');
+});
+
+test('a later Muse text report cannot hide eligible browser or phone group activity', t => {
+  const buildAt = '2026-12-07T22:40:00Z', phones = ['+12025550100', '+12025550101'];
+  const input = incrementalBatch('fixture-cutoff', '2026-12-07T18:00:00Z', 1, [{
+    id: 'group', kind: 'group', messages: ['m1'], extra: { groupName: 'Fixture Circle',
+      participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone,
+        evidence: 'Fixture details row', isSelf: false, selfRoleEvidence: 'Fixture non-owner' })) }
+  }]);
+  input.conversations[0].observations[0].dateLabel = 'Sunday, Dec 6, 2026 \u00b7 9:41\u202fAM';
+  input.conversations[0].observations[0].clockLabel = null;
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const snapshot = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phones[0]}\nBea Fixture,${phones[1]}\n`), 'synthetic', buildAt);
+  const folder = tempFolder(t, 'muse-text-cutoff-');
+  const [future, eligible, laterDay] = ['2026-12-08T00:45:00+02:00', '2026-12-08T00:15:00+02:00', '2026-12-09'];
+  const [afterBuild, beforeBuild, dayAfterBuild] = [future, eligible, laterDay].map((at, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'group', at, phones.map(id => ({ id })), 'Fixture Circle')
+    ])));
+    return readMuseRecency(file, 'synthetic');
+  });
+  for (const [muse, latest, latestAt] of [
+    [[afterBuild, dayAfterBuild], '2026-12-06', undefined],
+    [[afterBuild, beforeBuild], '2026-12-08', eligible]
+  ] as const) {
+    const activity = workspaceActivity({ snapshot, observations, muse, timeZone: 'UTC', buildAt, suggestions: [] });
+    const { graph } = activity, [chat] = graph.chats;
+    assert.equal(graph.chats.length, 1);
+    assert.deepEqual([chat.latest, chat.latestMuseAt, chat.museTextDate], [latest, latestAt, latestAt]);
+    assert.deepEqual(graph.nodes.filter(node => chat.members.includes(node.id)).map(node => node.lastActivity), [latest, latest]);
+    assert.equal(activity.groupDates.get(snapshot.contacts[0].sourceKey)?.[0].day, latest);
+    const coverage = fieldCoverage({ snapshot, observations, graphMuse: muse, museCount: muse.length,
+      gmail: null, gmailNames: null, selfLinks: null }, graph);
+    assert.equal(coverage.status, 'passed');
+    const dates = coverage.sources.find(source => source.source === 'muse-text-messages')?.fields.chatDate;
+    assert.deepEqual([dates?.raw.present, dates?.chart.present, dates?.excludedAfterBuild, dates?.lost],
+      latestAt ? [2, 1, 1, 0] : [2, 0, 2, 0]);
+  }
 });
 
 test('Muse text instants keep the source day across build zones and link phone-only CSV contacts', t => {

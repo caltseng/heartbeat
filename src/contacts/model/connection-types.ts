@@ -102,6 +102,7 @@ interface GroupActivity { size: number | null; snapshot: string | null; members:
 // with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
+  otherGroupNames?: string[];
   groupActivity?: GroupActivity;
   memberDatesOnly?: true;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.

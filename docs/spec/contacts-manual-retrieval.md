@@ -154,11 +154,11 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
    `reportedLatestSentAt` and `nativeEvidenceVerified` (the report's own flag).
    Use `null` for missing values. Keep timestamp offsets; participant `id` can be
    an international phone number.
-3. Keep each phone's JSON outside Git; repeat `--muse "<texts.json>"` in
-   `npm run contacts:csv --`. Keep all browser `--observations` inputs. Matching
-   threads use the newest day without replacing saved participants or decisions.
-   Sources lists each phone's notes and shared gaps. Gaps mean unknown activity,
-   not zero texts; missing short-code numbers leave those chats unlinked.
+3. Keep JSON outside Git; repeat `--muse "<texts.json>"` in `npm run contacts:csv --`.
+   Keep browser `--observations`. Unique complete phone rosters match across
+   renames. Use the newest day as of build; keep names, members and decisions.
+   Sources lists phone notes and shared gaps. Gaps mean unknown activity;
+   numberless short codes stay unlinked.
 
 ### Google clients
 

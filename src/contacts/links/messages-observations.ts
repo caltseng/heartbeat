@@ -1136,6 +1136,13 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     ...(retrievedDay && { retrievedDay }), ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
 }
 
+// Compare instants at the cutoff without converting their source-local calendar day.
+export function museTextActivityDay(at: string | null, cutoff: { day?: string; instant: number }): string | null {
+  if (!at) return null;
+  const day = at.slice(0, 10);
+  return (at.length === 10 ? !cutoff.day || day <= cutoff.day : Date.parse(at) <= cutoff.instant) ? day : null;
+}
+
 // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
 // matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
 // Counts across lineages may overlap, so callers use the largest single-lineage count as a lower bound, never a sum.
