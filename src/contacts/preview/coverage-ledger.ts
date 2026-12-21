@@ -23,7 +23,14 @@ const platforms = Object.keys(sources) as Platform[];
 const emptyCounts = () => ({ exactParticipantPhone: 0, groupMemberDate: 0, emailMemberDate: 0, unappliedReviewDecision: 0 });
 type Counts = ReturnType<typeof emptyCounts>;
 type Miss = { source: Platform; person: string; chat?: string; date: string };
-export type CoverageLedger = ReturnType<typeof buildCoverageLedger>;
+export interface CoverageLedger {
+  schemaVersion: 1;
+  builtAt: string;
+  sources: { source: Platform; label: string; asOf: string | null; daysStale: number | null;
+    known: number | null; captured: number | null; completeness: 'missing' | 'partial' | 'complete' | 'unknown';
+    nextAction: string | null; ownerMisses: { resolved: number; unresolved: number } }[];
+  unusedEvidence: Counts;
+}
 export interface CoverageInputs {
   ownerMissesFile?: string;
   reviewEditsFile?: string;
@@ -32,17 +39,17 @@ export interface CoverageInputs {
 
 function readMisses(file: string | undefined, dataClass: string): Miss[] {
   if (!file) return [];
-  const value = readPrivateJSON(file, dataClass, 'Owner misses', 256 * 1024,
+  const value: unknown = readPrivateJSON(file, dataClass, 'Owner misses', 256 * 1024,
     'Choose a bounded local owner assertions file outside Git.').value;
   object(value, ['schemaVersion', 'misses'], 'Owner misses');
   requireValue(value.schemaVersion === 1 && Array.isArray(value.misses), 'Invalid owner misses file.');
-  return value.misses.map(entry => {
+  return value.misses.map((entry: unknown) => {
     object(entry, ['source', 'person', 'chat', 'date'], 'Owner miss');
     const { source, person, chat, date } = entry;
     requireValue(platforms.some(platform => platform === source) && typeof person === 'string' && !!person.trim() &&
       (chat === undefined || typeof chat === 'string' && !!chat.trim()) && typeof date === 'string' &&
       /^\d{4}-\d{2}-\d{2}$/.test(date) && day(date) === date, 'Invalid owner miss.');
-    return { source: source as Platform, person, chat, date };
+    return { source: source as Platform, person, ...(typeof chat === 'string' && { chat }), date };
   });
 }
 
@@ -83,7 +90,7 @@ function reviewCount(entries: Record<string, string>, review: LinkPeopleData | n
 
 export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observations' | 'snapshot' | 'gmail' | 'graphMuse' | 'sources' | 'selfLinks'>,
   graph: ConnectionModel, review: LinkPeopleData | null,
-  builtAt: string, misses: Miss[] = [], editEntries: Record<string, string> = {}) {
+  builtAt: string, misses: Miss[] = [], editEntries: Record<string, string> = {}): CoverageLedger {
   const counts = emptyCounts();
   const nodes = new Map(graph.nodes.filter(node => !node.hidden && !node.business && !node.isOwner).map(node => [node.id, node]));
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
@@ -153,7 +160,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
   ]).size : 0;
   const gmailThreads = gmail?.observations.every(row => row.providerThreadId)
     ? new Set(gmail.observations.map(row => row.providerThreadId)).size : null;
-  const rows = platforms.map(source => {
+  const rows = platforms.map((source): CoverageLedger['sources'][number] => {
     const [label, action] = sources[source];
     const family = source === 'messages' ? 'text-messages' : source === 'gmail' ? 'email' : source;
     const relevant = input.sources.filter(row => row.family === family);
@@ -186,7 +193,7 @@ export function requireUnusedEvidence(current: Counts, baselines: readonly Count
 }
 
 export function readUnusedEvidence(file: string, dataClass: string): Counts {
-  const { value } = readPrivateJSON(file, dataClass, 'Coverage ledger', 64 * 1024, 'Choose a local coverage ledger.');
+  const value: unknown = readPrivateJSON(file, dataClass, 'Coverage ledger', 64 * 1024, 'Choose a local coverage ledger.').value;
   object(value, ['schemaVersion', 'builtAt', 'sources', 'unusedEvidence'], 'Coverage ledger');
   requireValue(value.schemaVersion === 1, 'Invalid coverage ledger version.');
   const counts = emptyCounts();
