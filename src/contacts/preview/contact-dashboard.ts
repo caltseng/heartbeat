@@ -191,14 +191,16 @@ function workspaceActivity(options: DashboardOptions) {
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
   applyRingDay(graph, localDate(buildAt, graph.timeZone ?? zone));
-  const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
+  const whatsappGraph = graph.whatsappContactKeysByNode?.size ? graph : activityGraph;
+  const directIndex = indexDirectContacts(snapshot, activityGraph, observations, whatsappGraph);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
-  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations, buildAt);
-  const groupDates = savedGroupDates(activityGraph, buildAt);
+  const activityData = activityRows({ graph: activityGraph, contacts: directIndex.activityContactsByChat, zone,
+    observations, buildAt, whatsappGraph });
+  const groupDates = savedGroupDates(activityGraph, buildAt, whatsappGraph);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
-  const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
+  const ownerKeys = new Set([...graph.ownerContactKeys ?? [], ...graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey)]);
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData,   { reviewCount: options.linkPeopleCount ?? 0, reviewItems: options.linkPeopleItems,
     photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
@@ -208,7 +210,7 @@ function workspaceActivity(options: DashboardOptions) {
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business, groupDates, buildAt });
-  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
+  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, whatsappGraph);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);
@@ -234,9 +236,9 @@ function groupTagRoutes(data: ReturnType<typeof groupTagData>) {
 }
 
 function renderWorkspace(options: DashboardOptions, preparedActivity = workspaceActivity(options)) {
-  const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
+  const { snapshot, observations, suggestions, whatsapp, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
-    sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
+    sources = dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
   const { graph, buildAt, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);

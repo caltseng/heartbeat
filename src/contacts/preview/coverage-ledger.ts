@@ -6,6 +6,7 @@ import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
 import { sheetModelContacts } from '../model/preview-sheet.ts';
+import { usableRetrievalTimes } from '../model/source-coverage.ts';
 import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
@@ -121,7 +122,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       if (group && !id && !excludedKeys.has(key) && activityDay(at)) counts[reason]++;
       return id ? [[id, at] as const] : [];
     }) : chat.groupActivity?.members);
-    const roomDay = activityDay(chat.latest) ?? activityDay(graph.contactFallbackDays?.get(chat.id));
+    const roomDay = chat.memberDatesOnly ? null : activityDay(chat.latest) ?? activityDay(graph.contactFallbackDays?.get(chat.id));
     for (const id of new Set([...chat.members, ...memberDates.keys()])) {
       const node = nodes.get(id);
       const own = memberDates.get(id);
@@ -160,11 +161,12 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const relevant = input.sources.filter(row => row.family === family);
     const usable = relevant.filter(row => row.usable !== false);
     const asOfDates = usable.flatMap(row => row.retrievals?.length
-      ? row.retrievals.filter(save => save.usable !== false).map(save => day(save.retrievedAt))
+      ? usableRetrievalTimes(row).map(day)
       : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
     const asOf = asOfDates.length && asOfDates.every(date => date !== null) ? asOfDates.sort()[0] : null;
     const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(day(builtAt)!) - Date.parse(asOf)) / DAY));
-    const captured = source === 'messages' ? textThreads : source === 'gmail' ? (gmail ? gmailThreads : 0) :
+    const whatsappChats = source === 'whatsapp' ? usable.find(row => row.source === 'whatsapp')?.savedCount?.value : undefined;
+    const captured = source === 'messages' ? textThreads : source === 'gmail' ? (gmail ? gmailThreads : 0) : whatsappChats ??
       new Set(graphMuse.filter(row => row.source === source).flatMap((row, index) => row.records.map((chat, position) =>
         chat.reportedChatId ? `id:${chat.reportedChatId}` : `slot:${index}:${position}`))).size;
     const completeness = !usable.length ? 'missing' : usable.length !== relevant.length || relevant.some(row => row.hasFailedSave)

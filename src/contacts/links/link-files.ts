@@ -184,7 +184,7 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     const carriedLegacy = !workspace || row.carriedLegacy === true;
     const members = array(row.members, 'person members').map(member => {
       object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey', 'userId',
-        ...(carriedLegacy ? [] : ['snapshotChatIndex'])], 'person member');
+        ...(carriedLegacy ? [] : ['snapshotChatIndex', 'participantKey', 'phone'])], 'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
         requireValue(Object.keys(member).length === 2, 'Gmail members hold only an address.');
@@ -199,9 +199,16 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
         requireValue(Object.keys(member).length === 2 && isGroupMeUserId(member.userId),
           'GroupMe members hold only an exact user ID.');
         parsed = { source: 'groupme', userId: member.userId };
+      } else if (member.source === 'whatsapp') {
+        requireValue(stable && Object.keys(member).length === 3 && typeof member.participantKey === 'string' &&
+          /^[a-f0-9]{64}$/.test(member.participantKey) &&
+          (member.phone === null || typeof member.phone === 'string' && /^\+[1-9]\d{6,14}$/.test(member.phone)),
+        'Invalid WhatsApp review participant.');
+        parsed = { source: 'whatsapp', participantKey: member.participantKey, phone: member.phone };
       } else {
         requireValue(['messenger', 'instagram'].includes(member.source as string) && member.address === undefined &&
-          !Object.hasOwn(member, 'userId') && Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0,
+          !Object.hasOwn(member, 'userId') && !Object.hasOwn(member, 'participantKey') && !Object.hasOwn(member, 'phone') &&
+          Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0,
         'Invalid chat participant member.');
         const indexed = !carriedLegacy && member.reportedChatId === null;
         requireValue(indexed ? typeof member.snapshotChatIndex === 'number' && Number.isSafeInteger(member.snapshotChatIndex) &&

@@ -61,7 +61,7 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     const sources = new Set(bySource.get(node.id));
     for (const platform of node.platforms) {
       if ((platform === 'instagram' || platform === 'messenger') && sources.has(`muse-${platform}`)) continue;
-      if (platform !== 'whatsapp') sources.add(platform === 'messages' ? 'google-messages' : platform);
+      sources.add(platform === 'messages' ? 'google-messages' : platform);
     }
     if (row) { sources.add('sheet'); linkedKeys.add(row.sourceKey); }
     const rosterKeys = rosterByNode.get(node.id);

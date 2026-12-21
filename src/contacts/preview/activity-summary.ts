@@ -29,9 +29,16 @@ export const latestActivityOrder = (a: ActivityRow, b: ActivityRow): number =>
   b.day.localeCompare(a.day) || Number(!!b.at) - Number(!!a.at) ||
   (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0) || Number(!!a.nameMatched) - Number(!!b.nameMatched);
 
-export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<string, PreviewContact>, zone: string,
-  observations: Observations | null, buildAt: string): ActivityRow[] {
+export function activityRows({ graph, contacts, zone, observations, buildAt, whatsappGraph = graph }: {
+  graph: ConnectionModel;
+  contacts: ReadonlyMap<string, PreviewContact>;
+  zone: string;
+  observations: Observations | null;
+  buildAt: string;
+  whatsappGraph?: ConnectionModel;
+}): ActivityRow[] {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+  const whatsappNodes = whatsappGraph === graph ? nodes : new Map(whatsappGraph.nodes.map(node => [node.id, node]));
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const buckets = new Map<string, ActivityRow>();
   const buildDay = localDate(buildAt, zone), buildInstant = Date.parse(buildAt);
@@ -40,24 +47,28 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
     const at = isReachOutInstant(value) ? value : null;
     const day = at ? localDate(at, zone) : isReachOutDay(value) ? value : null;
     if (!day || day > buildDay || at && Date.parse(at) > buildInstant) return;
+    const whatsapp = chat.platform === 'whatsapp';
     const person = chat.kind === 'one-to-one' && !chat.unresolved && !chat.memberDatesUnknown && chat.membersKnown !== false &&
-      chat.members.length === 1 ? nodes.get(chat.members[0]) : undefined;
+      chat.members.length === 1 ? (whatsapp ? whatsappNodes : nodes).get(chat.members[0]) : undefined;
     const contact = person ? contacts.get(chat.id) : undefined;
     const id = contact ? `contact:${contact.sourceKey}` : person ? `peer:${person.id}` : `thread:${chat.id}`;
     const row = { id, contactKey: contact?.sourceKey, businessTag: contact ? chartTag('', contact.sourceKey) :
       person ? nodeBusinessTag(person) : undefined, name: contact?.displayName ?? person?.label ?? chat.label,
-      ...(contact && person.sheetContactKey === contact.sourceKey &&
+      ...(contact && (person.sheetContactKey ?? (whatsapp ? whatsappGraph.whatsappContactKeysByNode?.get(person.id) : undefined)) === contact.sourceKey &&
         person.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
       day, at, platform: chat.platform, direct: !!person, ...(chat.kind === 'group' && { group: true }) };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);
     if (!prior || latestActivityOrder(row, prior) < 0) buckets.set(key, row);
   }
-  for (const chat of graph.chats) {
-    record(chat, chat.latest);
-    record(chat, graph.contactFallbackDays?.get(chat.id) ?? null);
-    const futureLatestDay = isReachOutInstant(chat.latest) && Date.parse(chat.latest) > buildInstant ? localDate(chat.latest, zone) : null;
-    for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) if (date !== futureLatestDay) record(chat, date);
+  for (const source of whatsappGraph === graph ? [graph] : [graph, whatsappGraph]) {
+    for (const chat of source.chats) {
+      if (whatsappGraph !== graph && (chat.platform === 'whatsapp') !== (source === whatsappGraph)) continue;
+      record(chat, chat.latest);
+      record(chat, source.contactFallbackDays?.get(chat.id) ?? null);
+      const futureLatestDay = isReachOutInstant(chat.latest) && Date.parse(chat.latest) > buildInstant ? localDate(chat.latest, zone) : null;
+      for (const date of source.activityDatesByChat?.get(chat.id) ?? []) if (date !== futureLatestDay) record(chat, date);
+    }
   }
   // Some saved sources contain multiple dated observations per conversation, not just a latest date.
   for (const message of observations?.messages ?? []) {

@@ -20,46 +20,56 @@ export function contactDateLines(direct: ContactDate | undefined | null, group: 
   return [`${plain ? 'Last contacted' : 'Contacted'} ${date} ${where}${!plain && row.nameMatched ? ' · matched by name' : ''}`];
 }
 
-type SavedGroupDate = GroupContactDate & { size: number; at: string | null; snapshot: string | null };
+type SavedGroupDate = GroupContactDate & { size: number | null; at: string | null; snapshot: string | null };
 
 // Every group chat and group email counts as contact with each member: their own date when the chat records one,
 // otherwise the chat's latest date. `finishConnectionModel` rings people by the same rule.
-export function savedGroupDates(graph: ConnectionModel, asOf: string) {
+export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGraph = graph) {
   const zone = graph.timeZone ?? 'UTC';
   const asOfDay = localDate(asOf, zone);
   const asOfInstant = Date.parse(asOf);
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
+  const whatsappNodes = whatsappGraph === graph ? nodes : new Map(whatsappGraph.nodes.map(node => [node.id, node]));
+  const chats = whatsappGraph === graph ? graph.chats :
+    [...graph.chats.filter(chat => chat.platform !== 'whatsapp'), ...whatsappGraph.chats.filter(chat => chat.platform === 'whatsapp')];
   const byContact = new Map<string, SavedGroupDate[]>();
   const add = (key: string, row: SavedGroupDate) => {
     const rows = byContact.get(key) ?? [];
     rows.push(row);
     byContact.set(key, rows);
   };
-  const contactKey = (identity: string) => {
-    const node = nodes.get(identity);
-    return { node, key: !node || node.isOwner ? null : node.sheetContactKey ?? graph.groupContactKeys?.get(identity) ?? null };
+  const contactKey = (identity: string, whatsapp: boolean) => {
+    const node = (whatsapp ? whatsappNodes : nodes).get(identity);
+    const source = whatsapp ? whatsappGraph : graph;
+    return { node, key: !node || node.isOwner ? null : node.sheetContactKey ??
+      (whatsapp ? source.whatsappContactKeysByNode?.get(identity) : undefined) ?? source.groupContactKeys?.get(identity) ?? null };
   };
-  for (const chat of graph.chats) {
+  for (const chat of chats) {
     if (chat.kind !== 'group' && chat.kind !== 'shared-email' || chat.unresolved) continue;
-    const exact = graph.exactGroupActivityByChat?.get(chat.id);
+    const whatsapp = chat.platform === 'whatsapp';
+    const source = whatsapp ? whatsappGraph : graph;
+    const exact = source.exactGroupActivityByChat?.get(chat.id);
     const activity = exact ?? chat.groupActivity;
+    const whatsappSizes = source.whatsappGroupSizes?.get(chat.id);
     const where = { source: PLATFORMS[chat.platform],
-      ...(chat.kind === 'shared-email' ? { email: true as const } : graph.namedGroupChats?.has(chat.id) && { groupName: chat.label }) };
+      ...(chat.kind === 'shared-email' ? { email: true as const } : source.namedGroupChats?.has(chat.id) && { groupName: chat.label }) };
     const dated = new Set<string>();
     for (const [identity, at] of activity?.members ?? []) {
-      const { node, key } = exact ? { node: undefined, key: identity } : contactKey(identity);
+      const { node, key } = exact ? { node: undefined, key: identity } : contactKey(identity, whatsapp);
       if (!key) continue;
       const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
       if (!Number.isFinite(Date.parse(at))) continue;
       const day = dayOnly ? at : localDate(at, zone);
       dated.add(key);
       if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
-      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size: activity.size, ...where,
+      const size = whatsapp ? whatsappSizes?.get(identity) ?? null : activity.size;
+      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
+    if (chat.memberDatesOnly) continue;
     let at = chat.latest;
     if (at !== null && !/^\d{4}-\d\d-\d\d$/.test(at) && Date.parse(at) > asOfInstant) {
-      at = graph.contactFallbackDays?.get(chat.id) ?? at;
+      at = source.contactFallbackDays?.get(chat.id) ?? at;
     }
     if (at === null || !Number.isFinite(Date.parse(at))) continue;
     const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
@@ -67,7 +77,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
     if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
     const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
     for (const identity of new Set(chat.members)) {
-      const { node, key } = contactKey(identity);
+      const { node, key } = contactKey(identity, whatsapp);
       if (!key || dated.has(key)) continue;
       dated.add(key);
       add(key, { day, at: dayOnly ? null : at, snapshot: chat.asOf, size, ...where,
@@ -75,6 +85,6 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
     }
   }
   for (const rows of byContact.values()) rows.sort((a, b) => b.day.localeCompare(a.day) ||
-    (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size);
+    (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || (a.size ?? Infinity) - (b.size ?? Infinity));
   return byContact;
 }
