@@ -81,12 +81,18 @@ max-inline-size:min(28rem,calc(100% - 24px));box-shadow:var(--shadow-card)}
 @media(min-width:1360px){.quick-notice{max-inline-size:20rem}}
 @media(max-width:899px){
 body[data-workspace-page="triage"]:has(#quick-tag:not([hidden])) .app-main-head{display:none}
+body:has(#quick-tag:not([hidden])) main .notice:has(.review-links-action){padding:0 var(--space-3)}
+body:has(#quick-tag:not([hidden])) main .review-links-action{display:inline-flex;align-items:center;min-height:var(--control)}
 body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status:not([data-save-status],[hidden]){display:flex;padding:0 var(--space-2);min-height:32px}
 body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status[data-save-status] > :is(button,p){display:none}
-.quick-card-body{block-size:clamp(208px,calc(40dvh - 32px),378px)}
+.quick-card-body{block-size:clamp(160px,calc(40dvh - 144px),378px)}
+.quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
+}
+@media(min-width:360px) and (max-width:899px){
+.quick-notice #quick-message{flex:1 1 0;min-inline-size:0}
 }
 `;
 

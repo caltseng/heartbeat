@@ -740,7 +740,8 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         for(let node; (node=walker.nextNode());){
           const element=node.parentElement,text=node.textContent.trim();
           if(!text||!element.getClientRects().length||getComputedStyle(element).visibility!=='visible')continue;
-          if(element.closest('[role="status"],[aria-live]')||!element.closest('#quick-card,#quick-progress'))statusText.push(text);
+          if(element.closest('[role="status"],[aria-live]')||
+            !element.closest('.quick-card-body,#quick-progress'))statusText.push(text);
         }
         return {boxes:quickGeometry(),scroll:scrollY,name:$('quick-name').textContent,focus:document.activeElement.id,
           notice:$('quick-message').textContent,visible:!$('quick-notice').hidden,motion:!!document.querySelector('.quick-exit'),statusText,

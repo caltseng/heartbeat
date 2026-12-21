@@ -547,13 +547,25 @@ function tagPolishShots(page: string): Shot[] {
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
     ['tag-quick-save-failure', `${quick}
+      const done = $('quick-done');
+      const doneRect = () => done.getBoundingClientRect();
+      const isAvailable = ({left, top, right, bottom}) =>
+        left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+        document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === done;
+      const before = doneRect();
+      const originalScroll = scrollY;
       const store = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
         if (key.startsWith('heartbeat.friendshipTagReview.v1:')) throw new DOMException('Fictional quota', 'QuotaExceededError');
         return store.call(this, key, value);
       };
-      $('quick-done').click();
+      done.click();
       Storage.prototype.setItem = store;
+      const after = doneRect();
+      if (!isAvailable(before) || !isAvailable(after) || scrollY !== originalScroll ||
+          ['left', 'top', 'right', 'bottom'].some(edge => Math.abs(before[edge] - after[edge]) > 1)) {
+        throw new Error('Done did not remain visible and reachable during the fictional save failure.');
+      }
       if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
           $('workspace-save-label').textContent !== '1 change not saved') {
         throw new Error('Missing fictional save failure actions.');
