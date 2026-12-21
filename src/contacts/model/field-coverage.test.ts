@@ -1,4 +1,6 @@
 import test from 'node:test';
+import fs from 'node:fs';
+test.beforeEach((t: { name: string }) => { fs.writeSync(2, `DIAG start `${t.name}`\n`); });
 import assert from 'node:assert/strict';
 import { connectionModel } from './connection-graph.ts';
 import { messagesRosterKey } from './connection-identity.ts';
