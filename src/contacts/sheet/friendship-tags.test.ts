@@ -574,33 +574,37 @@ frame.onload=async()=>{
    key(pick,'a');checks.triageStillReviewsDefault=!done(a)&&!exported(a)&&exact(draft(a),[...strong,'Peer Tag']);
    $('tag-undo').click();checks.triageUndo=!done(a)&&!draft(a);
    await go(()=>$('tag-quick-link').click());
-   const store=win.Storage.prototype.setItem,remove=win.Storage.prototype.removeItem;
+   chip('manual').click();
+   const store=win.Storage.prototype.setItem,chosen=['Manual'],combined=[...all,...chosen];
+   let interruptRollback=false;
    win.Storage.prototype.setItem=function(key,value){
      if(key===storageKey('Review',a)&&value.startsWith('done:'))
        throw new win.DOMException('Fixture Done failed','QuotaExceededError');
+     if(interruptRollback&&key===storageKey('Draft',a)&&exact(JSON.parse(value).tags,chosen))
+       throw new win.DOMException('Fixture rollback failed','QuotaExceededError');
      return store.call(this,key,value);
-   };
-   win.Storage.prototype.removeItem=function(key){
-     if(key===storageKey('Draft',a))throw new win.DOMException('Fixture rollback failed','QuotaExceededError');
-     return remove.call(this,key);
    };
    try{
      $('quick-accept').click();
-     checks.doneFailureKeepsRollbackPending=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),all)&&
+     checks.firstDoneFailureRestoresPriorChoice=!done(a)&&exact(draft(a),chosen)&&!$('quick-retry').hidden;
+     interruptRollback=true;
+     $('quick-retry').click();
+     await Promise.resolve();
+     checks.doneFailureKeepsRollbackPending=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),combined)&&
        !$('quick-retry').hidden&&$('quick-message').textContent.includes('could not be undone');
      $('quick-retry').click();
      await Promise.resolve();
-     checks.failedRollbackRemainsRetryable=!$('quick-retry').hidden&&exact(draft(a),all);
+     checks.failedRollbackRemainsRetryable=!$('quick-retry').hidden&&exact(draft(a),combined);
    }finally{
-     win.Storage.prototype.setItem=store;win.Storage.prototype.removeItem=remove;
+     win.Storage.prototype.setItem=store;
    }
    $('quick-retry').click();
    await Promise.resolve();
-   checks.retryRestoresDraftAndReview=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&$('quick-notice').hidden&&
-     win.localStorage.getItem(storageKey('Review',a))===null&&win.localStorage.getItem(storageKey('Faith',a))===null;
+   checks.retryRestoresDraftAndReview=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),chosen)&&$('quick-notice').hidden&&
+     win.localStorage.getItem(storageKey('Review',a))==='pending'&&win.localStorage.getItem(storageKey('Faith',a))===null;
    $('quick-accept').click();
-   checks.acceptWorksAfterRollback=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all);
-   quick('z');
+   checks.acceptWorksAfterRollback=name()==='Ben Fixture'&&done(a)&&exact(exported(a),combined);
+   quick('z');quick('z');
    const failAccept=()=>{
      win.Storage.prototype.setItem=function(key,value){
        if(key.startsWith('heartbeat.friendshipTagDraft.v1:'))throw new win.DOMException('Fixture quota','QuotaExceededError');

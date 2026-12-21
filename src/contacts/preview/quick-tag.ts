@@ -599,6 +599,7 @@ drawQuick();message(keywordError||evidenceError||(add.length?
 'Suggestions changed. Review them before accepting.':'No suggestions to accept.'));return;}
 const onWriteFailure=rollback=>{
 const draftOnly=accepting&&(!!rollback||unsaved.has(id));
+if(draftOnly)quickFailures.delete(id);
 quickFailure(id,retry(accepting?new Set(add.map(tagKey)):undefined,draftOnly,rollback),statusMessage,draftOnly,rollback);
 };
 action=saveDone(id,add,{confirmDefault:accepting,unskip:skipped&&skippedHere,onWriteFailure});
