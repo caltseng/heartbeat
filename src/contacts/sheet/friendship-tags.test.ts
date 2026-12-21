@@ -733,11 +733,17 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         }
       };
       const sample = () => evaluate<{ boxes: number[]; scroll: number; name: string; focus: string; notice: string; visible: boolean;
-        motion: boolean; cls: number }>(`(async()=>{
+        motion: boolean; cls: number; statusText: string[] }>(`(async()=>{
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const $=id=>document.getElementById(id);
+        const walker=document.createTreeWalker($('quick-tag'),NodeFilter.SHOW_TEXT),statusText=[];
+        for(let node; (node=walker.nextNode());){
+          const element=node.parentElement,text=node.textContent.trim();
+          if(!text||!element.getClientRects().length||getComputedStyle(element).visibility!=='visible')continue;
+          if(element.closest('[role="status"],[aria-live]')||!element.closest('#quick-card,#quick-progress'))statusText.push(text);
+        }
         return {boxes:quickGeometry(),scroll:scrollY,name:$('quick-name').textContent,focus:document.activeElement.id,
-          notice:$('quick-message').textContent,visible:!$('quick-notice').hidden,motion:!!document.querySelector('.quick-exit'),
+          notice:$('quick-message').textContent,visible:!$('quick-notice').hidden,motion:!!document.querySelector('.quick-exit'),statusText,
           cls:[...shifts,...measureShifts.takeRecords()].filter(entry=>!entry.hadRecentInput).reduce((sum,entry)=>sum+entry.value,0)};
       })()`);
       const stable = (after: Awaited<ReturnType<typeof sample>>) => {
@@ -753,6 +759,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         stable(after);
         assert.notEqual(after.name, previous.name);
         assert.equal(after.focus, 'quick-name');
+        assert.deepEqual(after.statusText, previous.statusText);
         assert.equal(after.notice, '');
         assert.equal(after.visible, false);
         assert.equal(after.motion, false);
@@ -768,7 +775,10 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(failed);
       assert.equal(failed.name, previous.name);
       assert.ok(failed.visible && failed.notice.includes(failed.name));
-      assert.equal(await evaluate(`document.getElementById('workspace-save-label').textContent`), '1 change not saved');
+      assert.equal(await evaluate(`(()=>{
+        const label=document.getElementById('workspace-save-label');
+        return !label.closest('.app-nav-open')&&label.getClientRects().length>0&&label.textContent==='1 change not saved';
+      })()`), true);
       assert.equal(await evaluate(`['quick-retry','quick-open'].every(id=>!document.getElementById(id).hidden) &&
         getComputedStyle(document.getElementById('quick-notice')).position==='fixed'`), true);
       await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
@@ -822,6 +832,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         stable(after);
         assert.equal(after.focus, 'quick-name');
         assert.equal(after.visible, false);
+        assert.deepEqual(after.statusText, previous.statusText);
       }
       await evaluate(`window.removeStorage=Storage.prototype.removeItem;
       Storage.prototype.removeItem=function(key){
