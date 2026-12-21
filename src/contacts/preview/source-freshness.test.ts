@@ -547,6 +547,59 @@ function taggedSheet(tags = ['Choir']) {
   return projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
 }
 
+test('the person menu saves a business choice across pages and Recent saves can undo it', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-person-business-');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  const pages = renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' });
+  const urls = Object.fromEntries(['people', 'connections'].map(name => {
+    const file = path.join(folder, name + '.html');
+    fs.writeFileSync(file, name === 'people' ? pages.people : pages.connections);
+    return [name, pathToFileURL(file).href];
+  }));
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+document.body.append(frame);
+const urls=${JSON.stringify(urls)},checks={};
+async function open(page){
+ await new Promise(resolve=>{frame.onload=resolve;frame.src=urls[page];});
+ return frame.contentDocument;
+}
+const bo=doc=>[...doc.querySelectorAll('.contact-select')].find(button=>button.textContent.includes('Bo Fixture'));
+const menu=doc=>doc.querySelector('[aria-label="More actions for Bo Fixture"]');
+const choice=doc=>menu(doc).parentElement.querySelector('[data-workspace-edit]');
+let doc=await open('people');
+bo(doc).click();menu(doc).click();
+checks.mark=choice(doc).textContent==='Mark as business'&&choice(doc).checkVisibility()&&
+ menu(doc).parentElement.querySelector('[aria-label="Exclude Bo Fixture from reach-out suggestions"]').checkVisibility();
+choice(doc).click();
+await Promise.resolve();
+checks.removed=!bo(doc)?.checkVisibility()&&!doc.querySelector('.app-side .app-selection');
+doc=await open('connections');
+await frame.contentWindow.heartbeatConnectionsReady;
+const chart=JSON.parse(doc.getElementById('connections-data').textContent);
+const id=chart.nodes.find(node=>node.label==='Bo Fixture').id;
+const show=doc.getElementById('business-filter');
+const openGraph=()=>frame.contentWindow.heartbeatOpenGraphPerson(id);
+checks.chartFiltered=!openGraph();
+show.click();openGraph();menu(doc).click();
+checks.opposite=choice(doc).textContent==='Not a business'&&choice(doc).checkVisibility();
+doc=await open('people');
+doc.querySelector('[data-business-saves]').click();
+const recent=doc.querySelector('#app-saves[open]');
+recent.querySelector('[aria-label="Undo: Bo Fixture marked as business"]').click();
+await Promise.resolve();
+checks.undone=bo(doc)?.checkVisibility()&&recent.querySelector('[role="status"]').textContent==='Business choice undone.';
+recent.querySelector('[data-close]').click();
+bo(doc).click();menu(doc).click();
+checks.restoredLabel=choice(doc).textContent==='Mark as business';
+finishBrowserCheck(checks);
+`);
+});
+
 test('the People sheet fits and Edit tags remains clickable at 1113px and 320px', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

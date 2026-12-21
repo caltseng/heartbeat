@@ -110,6 +110,7 @@ if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)
 localStorage.setItem(journal+op.id,JSON.stringify(op));update();return op.id;
 }catch(e){update();return null;}}
 const bridge={
+ businessUndoScope:journal,
 ownsStorageKey:key=>key.startsWith(journal),
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=visibleHead(target,state?.next??storedHeads);

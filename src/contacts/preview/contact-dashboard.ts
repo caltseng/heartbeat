@@ -42,7 +42,7 @@ import { businessList, businessTransfer, CHART_PREFERENCES_SCRIPT, sheetBusiness
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELINE_SCRIPT } from './activity-summary.ts';
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
-import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
+import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, workspaceHeadActions, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
   PORTRAIT_SCRIPT, PORTRAIT_STYLE,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
@@ -163,7 +163,7 @@ ${CONTACT_INFO_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
 <link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus, tagging && !chrome.storeBacked)}
-<main><div class="app-main-head">${heading}${workspaceFind()}</div>${body}
+<main><div class="app-main-head">${heading}${workspaceHeadActions()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
 ${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails(page, selectionEditor)}

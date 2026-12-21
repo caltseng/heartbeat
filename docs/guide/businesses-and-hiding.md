@@ -9,10 +9,13 @@ Reach out, People, Activity and tagging rounds.
   automated email senders and your choices.
 - **Probably businesses** lists suggestions with the reason. Confirm them one
   at a time or together; an unconfirmed suggestion never hides anyone.
-- **Mark as business** appears in a person's details on
-  [Connections](connections.md) and on Reach out cards. **Business** (**B**)
-  does the same in [Tag triage and Quick tag](tag-triage.md).
-- **Not a business** undoes it and makes the person eligible again.
+- In a person's details, open **More actions** and choose **Mark as business**.
+  The person is removed from the regular views immediately. Choose **Undo** in
+  **Recent saves** in the same tab to restore the previous choice.
+- To change an existing classification later, enable **Show businesses** on
+  [Connections](connections.md) and choose **Not a business** in the person's
+  **More actions** menu. Reach out cards and [Tag triage and Quick tag](tag-triage.md)
+  also have business controls.
 - **Show businesses** under **Filters** on Connections shows them temporarily.
 
 Business choices are saved by the helper and are never written to your

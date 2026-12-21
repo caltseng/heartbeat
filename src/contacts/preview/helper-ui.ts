@@ -3,14 +3,11 @@ import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '.
 import { icon } from './workspace-ui.ts';
 import { SHEET_MERGE_SCRIPT, SHEET_MERGE_STYLE } from './sheet-merge-ui.ts';
 
-// Recent saves, Undo and household editing work only through the Sheet helper, so the helper adds them to the pages it
-// serves. Published files stay within their size budget and never carry controls that can't work from disk.
+// Add Sheet saves and household editing only on pages served by the helper.
 const SAVES_BUTTON = `<button type="button" class="ui-icon-button ui-ghost app-saves-open" aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button>`;
-const SAVES_DIALOG = `<dialog class="app-dialog" id="app-saves" aria-labelledby="app-saves-title">
-<div class="app-dialog-heading"><h2 id="app-saves-title">Recent saves</h2>
-<button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
+const SHEET_SAVES = `<section class="app-sheet-saves" hidden>
 <p class="muted">Recent Sheet changes saved by the helper.</p>
-<ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></dialog>`;
+<ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></section>`;
 const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
 <button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
 <div class="app-household-view"></div>
@@ -60,7 +57,7 @@ function el(tag,value,cls){const node=document.createElement(tag);if(value)node.
 function reveal(node,show){node.hidden=!show;}
 const syncLabel=sync.querySelector(':scope>span'),savedSheetLabel=syncLabel.textContent;
 sync.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_BUTTON)});
-document.body.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_DIALOG)});
+$('#app-saves').insertAdjacentHTML('beforeend',${JSON.stringify(SHEET_SAVES)});
 detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.stringify(HOUSEHOLD)});
 // Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
@@ -128,8 +125,8 @@ function legacyHouseholdStatus(){
  if(!window.heartbeatSaving&&!$('[data-tag-sheet-mode]'))syncLabel.textContent=savingHousehold?'Saving to Sheet…':
   householdFailed?'Household save not confirmed':savedSheetLabel;
 }
-const savesDialog=$('#app-saves'),savesList=savesDialog.querySelector('.app-saves-list'),savesStatus=savesDialog.querySelector('.app-saves-status');
-let savesReturn=null;
+const savesDialog=$('#app-saves'),sheetSaves=savesDialog.querySelector('.app-sheet-saves'),
+savesList=sheetSaves.querySelector('.app-saves-list'),savesStatus=sheetSaves.querySelector('.app-saves-status');
 async function drawSaves(){
  let saves;
  try{saves=(await helperCall('/v1/saves')).saves;}
@@ -159,12 +156,13 @@ async function drawSaves(){
  }));
  if(!saves.length&&!savesStatus.textContent)savesStatus.textContent='Nothing saved yet.';
 }
-if(savesOpen)savesOpen.onclick=()=>{
- savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();
+if(savesOpen)savesOpen.onclick=()=>window.heartbeatOpenRecentSaves(savesOpen);
+savesDialog.addEventListener('heartbeat-recent-saves-open',()=>{
+ sheetSaves.hidden=!helperReady;
+ if(!helperReady)return;
+ savesStatus.textContent='';savesList.replaceChildren();
  void drawSaves().then(()=>sheetStatus(false));
-};
-savesDialog.querySelector('[data-close]').onclick=()=>savesDialog.close();
-savesDialog.addEventListener('close',()=>{savesReturn?.focus();savesReturn=null;});
+});
 const household=detail.querySelector('.app-household'),householdView=household.querySelector('.app-household-view');
 const householdForm=household.querySelector('.app-household-form'),householdStatus=household.querySelector('.app-household-status');
 const householdEdit=household.querySelector('.app-household-edit'),memberList=household.querySelector('.app-household-members');

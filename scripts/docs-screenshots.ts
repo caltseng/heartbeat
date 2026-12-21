@@ -2338,6 +2338,31 @@ export async function main() {
       if (workspacePolish) {
         shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
       }
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        for (const state of ['menu', 'recent-saves']) {
+          shots.push({ page: preview('people.html'), width, height, offline: true,
+            clips: [{ file: `person-business-${state}-${width}x${height}.png` }],
+            script: `(async () => {
+              const person=[...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Amara Okafor'));
+              person.click();
+              const trigger=document.querySelector('[aria-label="More actions for Amara Okafor"]');
+              trigger.click();
+              const action=[...trigger.parentElement.querySelectorAll('button')].find(button=>button.textContent==='Mark as business');
+              if (!action?.checkVisibility()) throw new Error('The business action is not visible');
+              ${state === 'recent-saves' ? `action.click();
+              document.querySelector('[data-business-saves]').click();
+              if (!document.querySelector('#app-saves[open] [aria-label="Undo: Amara Okafor marked as business"]')?.checkVisibility())
+                throw new Error('The business Undo is not visible');` : ''}
+              if (document.documentElement.scrollWidth > innerWidth) throw new Error('Person actions overflow the viewport');
+            })()`,
+            ...(state === 'recent-saves' ? { afterCapture: async (browser, sessionId) => {
+              const result = await browser.send('Runtime.evaluate', {
+                expression: `document.querySelector('#app-saves [aria-label="Undo: Amara Okafor marked as business"]').click()`
+              }, sessionId);
+              if (result.exceptionDetails) throw new Error('Could not reset the fictional business choice after capture');
+            } } : {}) });
+        }
+      }
       await capture(shots, output);
       if (workspacePolish) await capture(peopleActivityShots(preview), output);
       return;

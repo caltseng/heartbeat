@@ -163,17 +163,38 @@ for(const [i,key] of ['business','person'].entries()){
 after[key]=edits[key].filter(value=>!tags.includes(value));
 tags.forEach((t,j)=>{if(next[j][i])after[key].push(t);});}
 return after;}
-function directoryChoice(tag,basis){
-let current=null;try{current=read();}catch(error){}
-const initial=current&&flags(current,tag),state=businessState(current,tag,basis);
-function change(expected,next){
+function changeBusinessFlags(tag,expected,next){
 try{const before=read();if(JSON.stringify(flags(before,tag))!==JSON.stringify(expected))return false;
 write(before,withFlags(before,tag,next));}
 catch(error){return false;}
-notify();return true;}
-return {...state,change(on){
+return true;}
+const recentKey='heartbeat.businessUndo.v1:'+(transfer?.businessUndoScope??'chart');
+let recent=[];
+const validFlags=value=>Array.isArray(value)&&value.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(flag=>typeof flag==='boolean'));
+try{const saved=JSON.parse(sessionStorage.getItem(recentKey)||'[]');
+if(Array.isArray(saved))recent=saved.filter(row=>typeof row?.tag==='string'&&typeof row.name==='string'&&typeof row.on==='boolean'&&
+validFlags(row.before)&&validFlags(row.after)).slice(0,10);}
+catch(error){/* The current page can still offer Undo if tab storage is unavailable. */}
+function saveRecent(next){
+recent=next;
+try{sessionStorage.setItem(recentKey,JSON.stringify(recent));}
+catch(error){/* Keep Undo available on this page. */}
+document.dispatchEvent(new Event('heartbeat-business-saves'));}
+function directoryChoice(tag,basis){
+let current=null;try{current=read();}catch(error){}
+const initial=current&&flags(current,tag),state=businessState(current,tag,basis);
+return {...state,change(on,name){
 const next=initial?.map((_,i)=>i===0?[on,!on]:[false,false]);
-return initial&&change(initial,next)?()=>change(next,initial):null;}};}
+if(!initial||!changeBusinessFlags(tag,initial,next))return null;
+if(name)saveRecent([{tag,name,on,before:initial,after:next},...recent.filter(save=>save.tag!==tag)].slice(0,10));
+notify();
+return ()=>{
+if(!changeBusinessFlags(tag,next,initial))return false;
+notify();return true;
+};}};}
+function undoBusinessSave(save){
+if(!recent.includes(save)||!changeBusinessFlags(save.tag,save.after,save.before))return false;
+saveRecent(recent.filter(entry=>entry!==save));notify();return true;}
 function notify(){
 window.heartbeatRefreshChart?.(false);
 if(emptyChart)refreshDirectory();
@@ -262,6 +283,7 @@ note.textContent=imported+' decisions imported; existing choices kept.'+(unknown
 }catch(error){note.textContent='Could not import that business decision file. No choices changed.';}
 finally{input.value='';}};}
 window.heartbeatChartPreferences={read,write,directoryChoice,businessState,renderBusinessList,
+recentBusinessSaves:()=>recent,undoBusinessSave,
 renderProbable,
 businessLabels:()=>uniqueRows().map(({tag,label})=>[tag,label]),
 canonicalBusinessTag:tag=>directory.get(tag)?.tag??tag,
