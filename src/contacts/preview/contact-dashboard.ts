@@ -291,13 +291,12 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
     `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
 <p>Your chats will appear here after you add a source with conversation data.</p>
 <a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>${businessList()}</section>`}
-${reachOutHTML}
 ${tagLink}`;
   const connectionAbout = hasGraph ? connectionsAbout(graph) : '';
   const connections = shell({ page: 'connections', title: 'Connections',
     style: `${assets.style}
 ${CONNECTIONS_STYLE}
-${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
+${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     body: connectionBody, about: connectionAbout,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT,
       ...inlineScripts, ...(tagEditor && hasGraph ? [TRIAGE_SYNC_SCRIPT] : []), ...(hasGraph ? [assets.script, chartScript] : [])],
@@ -305,16 +304,21 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     connect: tagEditor && hasGraph ? `'self' ${TRIAGE_SYNC_ORIGIN}` : undefined,
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
-    data: `${inspectorDecisions}${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos, buildAt))}</script>` : ''}${
+    data: `${inspectorDecisions}${assets.notice}${businessData}${workspaceReachOutData(reachOut, true)}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos, buildAt))}</script>` : ''}${
       groupTagChartData(groupTagging, options.friendshipTagRelationships)}${groupTagReviewData(groupTagging)}${inlineTagData(tagData)}` });
+  const reachPageData = inspectorDecisions + businessData + selectionTagData + (photoURLs.size ?
+    `<script id="connections-data" type="application/json">${jsonForHtml({ photos: [...photoURLs] })}</script>` : '');
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
     body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, { compact: true }),
       { grouping: groupTagging ?? undefined }),
     about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
-    data: inspectorDecisions + businessData + selectionTagData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
-      photos: [...photoURLs] })}</script>` : '') });
+    data: reachPageData });
+  const reachOutPage = shell({ page: 'reach-out', title: 'Reach out', selectionEditor,
+    style: REACH_OUT_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
+    body: reachOutHTML, about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
+    data: reachPageData });
 
   const people = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''), reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT, ...inlineScripts],
@@ -383,7 +387,7 @@ ${row.unmatchedEmail} unmatched emails, ${row.unmatchedPhone} unmatched phones, 
 <p>Unmatched: ${coverage.unmatchedEmail} email identities, ${coverage.unmatchedPhone} phone identities.
 ${coverage.pendingCandidates} pending contact candidates.</p>
 <p id="candidate-links"><a href="candidate-links.json">Download possible links</a></p></details>` });
-  return { dashboard, connections, people, activity, sources: sourcesPage };
+  return { dashboard, reachOut: reachOutPage, connections, people, activity, sources: sourcesPage };
 }
 
 // Standalone Connections renderer used by chart consumers.

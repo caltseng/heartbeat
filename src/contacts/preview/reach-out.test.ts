@@ -14,7 +14,7 @@ import { connectionModel } from '../model/connection-graph.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
-import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
+import { renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
@@ -144,26 +144,52 @@ test('Reach out mixes a lapsed regular with strong long-lost ties before large-g
   const folder = tempFolder(t, 'reach-out-mix-synthetic-');
   const pages = renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: f.observations, suggestions: [] });
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  for (const [name, html] of [['index.html', pages.dashboard], ['connections.html', pages.connections]]) {
+  for (const [name, html] of [['dashboard.html', pages.dashboard], ['connections.html', pages.connections], ['reach-out.html', pages.reachOut]]) {
     fs.writeFileSync(path.join(folder, name), html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
       .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   }
   runChecks(path.join(folder, 'browser.html'), `
-const frame=document.createElement('iframe');
-let home;
+const frame=document.createElement('iframe'),checks={};
+let phase=0,width=1440;
+const url=(file)=>new URL(file,location.href).href;
+const load=(file)=>{frame.src=url(file);};
+frame.style.cssText='height:844px;border:0;width:1440px';
 frame.onload=()=>{
- const doc=frame.contentDocument;
- if(!home){
+ const doc=frame.contentDocument,win=frame.contentWindow;
+ if(phase===0){
   const cards=[...doc.querySelectorAll('.reach-out-item')];
-  home={three:cards.length===3,regular:cards[0]?.textContent.includes('Usually every week; Last contacted Oct 29 in Fixture family chat'),
-   longLost:cards.slice(1).some(card=>card.textContent.includes('Last contacted Oct 2019'))};
-  doc.getElementById('home-reach-all').click();
- }else{
+  const link=doc.getElementById('home-reach-all');
+  checks['preview'+width]=cards.length===3&&cards[0].textContent.includes('Usually every week; Last contacted Oct 29 in Fixture family chat')&&
+   cards.slice(1).some(card=>card.textContent.includes('Last contacted Oct 2019'))&&link.getAttribute('href')==='reach-out.html';
+  phase++;link.click();
+ }else if(phase===1){
   const headings=[...doc.querySelectorAll('.reach-out-section h3')].map(heading=>heading.textContent);
-  finishBrowserCheck({...home,grouped:headings[0]==='People you usually contact'&&headings[1]==='Long-lost contacts'});
+  const nav=doc.querySelector('#app-nav [aria-current="page"]');
+  if(width===390)doc.querySelector('.app-menu').click();
+  checks['tab'+width]=win.location.pathname.endsWith('/reach-out.html')&&nav?.textContent.trim()==='Reach out'&&
+   !!nav.querySelector('svg')&&nav.checkVisibility()&&headings[0]==='People you usually contact'&&headings[1]==='Long-lost contacts';
+  phase++;doc.querySelector('#app-nav [href="connections.html"]').click();
+ }else if(phase===2){
+  checks['connections'+width]=!doc.querySelector('.reach-out-panel')&&
+   doc.querySelector('#app-nav [aria-current="page"]').textContent.trim()==='Connections';
+  phase++;win.location.hash='reach-out-heading';
+ }else{
+  if(win.location.pathname.endsWith('/connections.html'))return;
+  checks['redirect'+width]=win.location.href===url('reach-out.html#reach-out-heading');
+  const card=()=>doc.querySelector('.reach-out-item');
+  for(const selector of ['[data-reach-out-done]','[data-reach-out-snooze="week"]','[data-reach-out-exclude]']){
+   const id=card().dataset.reachOutId;
+   card().querySelector(selector).click();
+   const undo=doc.getElementById('reach-out-undo');
+   checks[width+selector]=!undo.hidden&&!doc.querySelector('.reach-out-item[data-reach-out-id="'+id+'"]');
+   undo.click();
+   checks[width+selector+'undo']=!!doc.querySelector('.reach-out-item[data-reach-out-id="'+id+'"]');
+  }
+  if(width===390){finishBrowserCheck(checks);return;}
+  width=390;phase=0;frame.style.width='390px';load('dashboard.html');
  }
 };
-frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'index.html')).href)};document.body.append(frame);`);
+load('dashboard.html');document.body.append(frame);`);
 });
 
 test('Reach out groups one inherited Sheet household without repeating multi-household survivors', () => {
@@ -557,7 +583,7 @@ test('browser reach-out cards count group chats and group emails without per-mem
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, pages.connections.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+  fs.writeFileSync(file, pages.reachOut.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
     .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');
@@ -591,7 +617,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   f.addChat(people[2], 'group', null);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}static now(){return NativeDate.parse(${JSON.stringify(now)});}};`;
   const writePage = (file: string, input = f) => {
-    const html = renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] });
+    const html = renderWorkspace({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] }).reachOut;
     fs.writeFileSync(path.join(folder, file), html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
       .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   };
@@ -609,13 +635,13 @@ const frame=document.createElement('iframe'),checks={};let phase=0,first=null,se
 frame.style.cssText='width:1280px;height:1000px;border:0';
 frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc.getElementById('reach-out-list');
-const rows=()=>[...list.children],ids=()=>rows().map(row=>row.dataset.reachOutId);
+const rows=()=>[...list.querySelectorAll('.reach-out-item')],ids=()=>rows().map(row=>row.dataset.reachOutId);
 const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.namespace));
-const panel=doc.querySelector('.reach-out-panel'),chart=doc.querySelector('.graph-panel');
-const below=()=>chart.nextElementSibling===panel;
+const panel=doc.querySelector('.reach-out-panel');
+const hasPanel=()=>panel.parentElement===doc.querySelector('main');
 if(phase===0){
-checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
-checks.graphRemainsFirst=below();
+checks.noInitialWrite=stored().length===0;checks.six=rows().length===6;
+checks.reachOutPage=hasPanel();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<356);
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
 const business=id=>rowFor(id).querySelector('[data-reach-out-business]');
@@ -633,7 +659,7 @@ win.Storage.prototype.setItem=()=>{throw new Error('Synthetic quota failure');};
 mark.click();
 checks.businessFailure=rowFor('a').querySelector('.reach-out-details').open&&
 doc.getElementById('reach-out-status').textContent.includes('Could not save the business choice')&&
-!doc.getElementById('business-list').children.length;
+!JSON.parse(win.localStorage.getItem('heartbeat.chartEdits.v1')||'{"business":[]}').business.length;
 win.Storage.prototype.setItem=save;
 const chartKey='heartbeat.chartEdits.v1',chartEdits=()=>JSON.parse(win.localStorage.getItem(chartKey));
 const writeFromAnotherTab=value=>{
@@ -643,33 +669,34 @@ win.dispatchEvent(new win.StorageEvent('storage',{key:chartKey,newValue:raw}));
 };
 writeFromAnotherTab({hide:[],show:[],combine:[],business:[],person:[],lines:{direct:false}});
 business('a').click();
-checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textContent.includes('<Fixture & Friend>')&&
+checks.businessRemoved=!rowFor('a')&&chartEdits().business.length===1&&
 stored().length===0&&chartEdits().lines.direct===false;
 const otherTag='other-tab-business-tag',beforeLine=chartEdits();
 win.localStorage.setItem(chartKey,JSON.stringify({...beforeLine,business:[...beforeLine.business,otherTag]}));
-doc.querySelector('[data-line-filter][value="direct"]').click();
+const beforeToggle=win.heartbeatChartPreferences.read();
+win.heartbeatChartPreferences.write(beforeToggle,{...beforeToggle,lines:{...beforeToggle.lines,direct:true}});
 checks.chartLinePreservesBusiness=chartEdits().business.includes(otherTag)&&chartEdits().lines.direct===true;
 writeFromAnotherTab({...chartEdits(),lines:{direct:false,text:false}});
 doc.getElementById('reach-out-undo').click();
-checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false&&
+checks.businessUndo=!!rowFor('a')&&chartEdits().lines.text===false&&
 chartEdits().business.length===1&&chartEdits().business[0]===otherTag;
 business('a').click();
 phase=6;win.location.reload();return;}
 if(phase===6){
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
-const businessList=doc.getElementById('business-list');
-businessList.closest('details').open=true;
-const unmark=businessList.querySelector('button');
-checks.businessReload=!rowFor('a')&&unmark?.checkVisibility()&&businessList.textContent.includes('<Fixture & Friend>');
-unmark.click();
+const chartKey='heartbeat.chartEdits.v1',savedChart=JSON.parse(win.localStorage.getItem(chartKey));
+checks.businessReload=!rowFor('a')&&savedChart.business.length===2;
+const tag=data.candidates.find(c=>c.members.some(m=>m.exclusionId==='a')).members[0].businessTag;
+win.localStorage.setItem(chartKey,JSON.stringify({...savedChart,business:savedChart.business.filter(value=>value!==tag)}));
+win.dispatchEvent(new win.StorageEvent('storage',{key:chartKey}));
 await Promise.resolve();
-checks.businessUnmarked=!!rowFor('a')&&!businessList.children.length;
+checks.businessUnmarked=!!rowFor('a');
 const inferred=rowFor('a').querySelector('.reach-out-date'),exact=rowFor('b').querySelector('.reach-out-date');
 checks.dayPrecision=inferred.textContent.includes('Oct 1, 2026 (day only)')&&inferred.querySelector('time').dateTime==='2026-10-01';
 checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&exact.querySelector('time').dateTime==='2026-10-03T00:05:06Z';
 checks.plainDate=rowFor('b').querySelector('.reach-out-age').textContent==='Last contacted Oct 2 on Messenger'&&
 rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().height>0&&row.querySelector('.reach-out-date').closest('details')?.open===false);
-checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
+checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===4&&
 rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>
  /No saved contact date|No recent contact found/.test(row.querySelector('.reach-out-age').textContent));
 first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
@@ -726,23 +753,23 @@ checks.hidden=!ids().includes(hiddenId);
 win.localStorage.setItem('heartbeat.chartEdits.v1',JSON.stringify({hide:data.candidates.flatMap(c=>c.members.flatMap(m=>m.filters.map(f=>f.tag))),
 combine:[],business:[],person:[],show:[]}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
-checks.allHiddenAfterGraph=rows().length===0&&below();
+checks.allHidden=rows().length===0&&hasPanel();
 win.localStorage.removeItem('heartbeat.chartEdits.v1');
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
-checks.unhiddenAfterGraph=rows().length>0&&below();
+checks.unhidden=rows().length>0&&hasPanel();
 for(const candidate of data.candidates)win.localStorage.setItem(data.namespace+candidate.id,
 JSON.stringify({kind:'snoozed',on:'2026-12-18',until:'2026-12-25'}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:data.namespace+data.candidates[0].id}));
-checks.allSnoozedAfterGraph=rows().length===0&&below();
+checks.allSnoozed=rows().length===0&&hasPanel();
 phase=3;win.location.reload();return;}
 if(phase===3){
-checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
+checks.allSnoozedReload=rows().length===0&&hasPanel()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
 [...doc.getElementById('reach-out-decisions').querySelectorAll('button')]
 .find(button=>/<Fixture & Friend>|Renamed Fixture/.test(button.getAttribute('aria-label'))).click();
-checks.returnAfterGraph=rows().length===1&&below();
+checks.returned=rows().length===1&&hasPanel();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
 if(phase===4){
-checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
+checks.recentOnly=rows().length===0&&hasPanel()&&doc.getElementById('reach-out-empty').hidden===false;
 phase=5;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'unzoned.html')).href)};return;}
 const utc=rows()[0]?.querySelector('.reach-out-date time');
 checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC')&&
@@ -787,7 +814,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   assert.ok(household, 'Fixture must have a household');
   const householdSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${household.id}"]`);
   const file = path.join(tempFolder(t, 'reach-out-layout-synthetic-'), 'dashboard.html');
-  fs.writeFileSync(file, renderDashboard({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] }));
+  fs.writeFileSync(file, renderWorkspace({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] }).reachOut);
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'data:text/html,', 1280, 900);
     const evaluate = async <T>(expression: string): Promise<T> => {
@@ -855,12 +882,12 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       // The headless browser hides scrollbars; reserve the app panel's Windows scrollbar space.
       await evaluate(`document.documentElement.style.paddingInlineEnd=${JSON.stringify(width <= 797 ? '17px' : '')}`);
       const layout = () => evaluate(`(() => {
-        const list=document.getElementById('reach-out-list'),cards=[...list.children];
+        const list=document.getElementById('reach-out-list'),cards=[...list.querySelectorAll('.reach-out-item')];
         const r=el=>el.getBoundingClientRect();
         const within=(outer,inner)=>inner.left>=outer.left-1&&inner.right<=outer.right+1&&inner.width>0;
         const viewport=document.documentElement.clientWidth;
-        const outOfBounds=cards.flatMap(card=>[...card.querySelectorAll('h3, button, select, summary, a')]
-          .filter(el=>r(el).height&&(!within(r(card),r(el))||(!el.matches('h3')&&
+        const outOfBounds=cards.flatMap(card=>[...card.querySelectorAll('h4, button, select, summary, a')]
+          .filter(el=>r(el).height&&(!within(r(card),r(el))||(!el.matches('h4')&&
             (el.scrollWidth>el.clientWidth+1||r(el).height<${target}||r(el).width<${target}))))
           .map(el=>el.getAttribute('aria-label')||el.textContent));
         return {width:window.innerWidth, columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,

@@ -54,6 +54,7 @@ export function avatarTone(name: string) {
 
 export const WORKSPACE_PAGES = [
   { page: 'home', file: 'dashboard.html', label: 'Home', icon: 'home' },
+  { page: 'reach-out', file: 'reach-out.html', label: 'Reach out', icon: 'msg' },
   { page: 'connections', file: 'connections.html', label: 'Connections', icon: 'map' },
   { page: 'people', file: 'people.html', label: 'People', icon: 'users' },
   { page: 'triage', file: `triage.html${QUICK_TAG_HASH}`, label: 'Tag', icon: 'tag' },
@@ -241,6 +242,12 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
 export const WORKSPACE_SCRIPT = `(()=>{
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const data=JSON.parse($('#workspace-data').textContent);
+if(document.body.dataset.workspacePage==='connections'){
+ const redirectReachOut=()=>{
+  if(location.hash==='#reach-out-heading')location.replace('reach-out.html'+location.hash);
+ };
+ redirectReachOut();window.addEventListener('hashchange',redirectReachOut);
+}
 if(document.body.dataset.workspacePage==='home'){
  const anchors=new Set(data.legacyConnectionAnchors);
  const redirect=()=>{const hash=location.hash;if(hash.startsWith('#connection=')||anchors.has(hash.slice(1)))location.replace('connections.html'+hash);};

@@ -363,7 +363,7 @@ test('GroupMe preparation and a committed protected run can resume without repla
 
 test('recovery resumes interrupted publication but refuses to overwrite a later generation', t => {
   const f = fixture(t), build = f.directory('build-fixture');
-  for (const name of ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']) {
+  for (const name of ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']) {
     fs.writeFileSync(path.join(build, name), 'fixture page');
   }
   fs.writeFileSync(path.join(f.targets[0], 'triage.html'), 'prior optional view');
@@ -394,7 +394,7 @@ test('recovery resumes interrupted publication but refuses to overwrite a later 
   assert.ok(!fs.existsSync(path.join(f.targets[0], 'dashboard.html')));
 });
 
-test('new builds require Review links but can roll back an older publication without it', t => {
+test('new builds require Reach out and Review links but can roll back an older publication without them', t => {
   const f = fixture(t), build = f.directory('legacy-views');
   for (const name of ['connections.html', 'people.html', 'activity.html', 'sources.html', 'dashboard.html']) {
     fs.writeFileSync(path.join(build, name), 'fixture page');
@@ -404,7 +404,7 @@ test('new builds require Review links but can roll back an older publication wit
   const { 'connections.html': connections, 'dashboard.html': dashboard, ...supportingPages } = digests;
   assert.ok(connections);
   const assets: Record<string, string | null> = {
-    ...supportingPages, 'triage.html': null, 'link-people.html': null, 'dashboard.html': dashboard
+    ...supportingPages, 'triage.html': null, 'reach-out.html': null, 'link-people.html': null, 'dashboard.html': dashboard
   };
   const target = f.targets[0], review = path.join(target, 'link-people.html');
   fs.writeFileSync(review, 'prior review page');

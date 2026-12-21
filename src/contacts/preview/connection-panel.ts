@@ -1034,6 +1034,7 @@ ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId:
     before: '<button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>',
     body: `<div id="connection-reach-actions" class="app-methods"></div>
 <p id="connection-action-status" role="status"></p>
+<button type="button" id="reach-out-undo" class="ui-button" hidden>Undo reach-out choice</button>
 ${model.groups.length ? `<button type="button" id="connection-tag-group" class="ui-button"
 aria-label="Tag group" aria-expanded="false" aria-controls="tag-group-dialog" hidden>${icon('tag')}Tag group</button>
 ${groupTagEditor(groupTagging, sheet)}` : ''}

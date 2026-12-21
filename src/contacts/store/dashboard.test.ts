@@ -565,10 +565,14 @@ test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bo
   const expected = [...direct].sort((a, b) => b.latestDay.localeCompare(a.latestDay) || a.personId.localeCompare(b.personId))
     .slice(0, 120).map(row => dashboardChartKey(row.personId));
   assert.deepEqual(graph.nodes.map(row => row.editKey), expected);
-  assert.equal(pageData(html, 'reach-out-data').candidates.length, people.length);
+  const reach = pages['reach-out.html'];
+  assert.equal(pageData(reach, 'reach-out-data').candidates.length, people.length);
+  assert.match(reach, /<ul id="reach-out-list" class="reach-out-list"><\/ul>/);
+  assert.doesNotMatch(html, /<ul id="reach-out-list"/);
   assert.equal((pages['activity.html'].match(/<th scope="row">/g) ?? []).length, people.length);
   const bytes = Buffer.byteLength(html);
   assert.ok(bytes < 512 * 1024, `Initial Connections HTML is ${bytes} bytes`);
+  assert.ok(Buffer.byteLength(reach) < 512 * 1024, `Initial Reach out HTML is ${Buffer.byteLength(reach)} bytes`);
   t.diagnostic(`Connections HTML: ${bytes} bytes, 120 chart peers from ${people.length} reviewed direct records`);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -777,7 +781,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
     assert.deepEqual(pageData(fs.readFileSync(path.join(folder, page), 'utf8'), 'decision-transfer-data').acknowledgements.chart, expected);
   const regenerated = browser(acknowledgements, storage);
   assert.equal(regenerated.status.textContent, '');
-  const queue: ReachOutData = pageData(html, 'reach-out-data');
+  const reachPage = fs.readFileSync(path.join(folder, 'reach-out.html'), 'utf8');
+  const queue: ReachOutData = pageData(reachPage, 'reach-out-data');
   assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
   assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
   const runChecks = runBrowserChecks(t);
@@ -786,18 +791,27 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
   fs.writeFileSync(file, html.replace(FRESHNESS_SCRIPT, clock + FRESHNESS_SCRIPT)
     .replace(scriptHash(FRESHNESS_SCRIPT), scriptHash(clock + FRESHNESS_SCRIPT)));
+  const reachFile = path.join(f.location.root, 'acknowledgement-reach-out.html');
+  fs.writeFileSync(reachFile, reachPage.replace(FRESHNESS_SCRIPT, clock + FRESHNESS_SCRIPT)
+    .replace(scriptHash(FRESHNESS_SCRIPT), scriptHash(clock + FRESHNESS_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+const reachFrame=document.createElement('iframe');
+const reachReady=new Promise(resolve=>{reachFrame.onload=resolve;});
+reachFrame.src=${JSON.stringify(pathToFileURL(reachFile).href)};document.body.append(reachFrame);
 frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
-await win.heartbeatConnectionsReady;
-const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.getElementById('reach-out-list').children.length;
+await Promise.all([win.heartbeatConnectionsReady,reachReady]);
+const reachDoc=reachFrame.contentDocument, reachWin=reachFrame.contentWindow;
+const sync=()=>reachWin.dispatchEvent(new reachWin.Event('focus'));
+const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>reachDoc.querySelectorAll('.reach-out-item').length;
 const line=doc.querySelector('[data-line-filter][value="direct"]');
 const status=doc.getElementById('decision-transfer-status');
 const initial=!mark()&&!line.checked&&rows()===0&&!status;
 const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
+sync();
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
-const methods=[...doc.querySelectorAll('.reach-out-methods a')];
+const methods=[...reachDoc.querySelectorAll('.reach-out-methods a')];
 const labels=methods.length===1&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
 methods[0].getAttribute('href')==='mailto:a@example.invalid';
 const pending=!status&&!!win.heartbeatDecisions.get(['chart']).id;
@@ -805,7 +819,7 @@ const saved=win.heartbeatDecisions.get(['chart']).id;
 mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const selectionOnly=win.heartbeatDecisions.get(['chart']).id===saved;
 doc.getElementById('connection-hide').click();
-queueMicrotask(()=>finishBrowserCheck({initial,shown,labels,pending,selectionOnly,hiddenAgain:!mark()&&rows()===0}));
+queueMicrotask(()=>{sync();finishBrowserCheck({initial,shown,labels,pending,selectionOnly,hiddenAgain:!mark()&&rows()===0});});
 });
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
@@ -858,7 +872,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
           if (!nodes.has(id)) nodes.set(id, new Element());
           return nodes.get(id);
         } } });
-    return nodes.get('reach-out-list').children.length;
+    return nodes.get('reach-out-list').children.filter(child => 'reachOutId' in child.dataset).length;
   }
   assert.equal(suggestions('2026-04-01T04:00:00.000Z'), 0);
   assert.equal(suggestions('2026-04-01T11:00:00.000Z'), 1);
