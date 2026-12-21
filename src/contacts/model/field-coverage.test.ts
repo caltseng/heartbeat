@@ -321,7 +321,8 @@ test('Messages keeps a non-owner Details namesake without claiming either ambigu
       const activity = workspaceActivity({ snapshot, observations, graph, timeZone: 'UTC', suggestions: [] });
       const candidate = activity.reachOut.candidates.flatMap(row => row.members).find(person => person.id === contact.sourceKey);
       assert.deepEqual(reachOutActivity(candidate, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
-        { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' } });
+        { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' }, group: { day: '2026-12-02', at: null as string | null,
+          snapshot: '2026-12-02', size: 1, source: 'Google Messages', groupName: 'Owner namesake roster' } });
       assert.deepEqual(candidate.direct, []);
     }
   }
@@ -824,7 +825,8 @@ test('Messages roster and Details identities join Sheet and GroupMe and show onl
   const chat = graph.chats.find(row => row.label === 'Second Circle');
   const [joined] = graph.nodes.filter(node => node.label === 'Cy Fixture');
   assert.deepEqual([joined.sheetContactKey, joined.platforms, chat.members], [cy.sourceKey, ['groupme', 'messages'], [joined.id]]);
-  assert.ok(graph.nodes.some(node => node.label === 'Flo Details' && node.sheetContactKey === flo.sourceKey && node.lastActivity === null));
+  assert.ok(graph.nodes.some(node => node.label === 'Flo Details' && node.sheetContactKey === flo.sourceKey && node.lastActivity === '2026-12-02'),
+    'a Messages group member is dated by the group, since group chat contact counts as contact');
   const ed = graph.nodes.find(node => node.label === 'Ed Details');
   assert.equal([...graph.messagesRoster.values()].filter(member => member.nodeId === ed.id).length, 2,
     'the roster and Details keys reference one person');
@@ -832,8 +834,9 @@ test('Messages roster and Details identities join Sheet and GroupMe and show onl
   const activityGraph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'UTC', muse, exactIdentitiesOnly: true });
   const activity = workspaceActivity({ snapshot, observations, graph, activityGraph, timeZone: 'UTC', suggestions: [] });
   const member = activity.reachOut.candidates.flatMap(candidate => candidate.members).find(person => person.id === cy.sourceKey);
-  assert.deepEqual(reachOutActivity(member, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
-    { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages', nameMatched: true } });
+  const recent = reachOutActivity(member, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now));
+  assert.deepEqual([recent.latest, recent.shared], [undefined, { day: '2026-12-02', source: 'Google Messages', nameMatched: true }]);
+  assert.equal(recent.group?.day ?? '2026-12-02', '2026-12-02', 'any group date is the shared group chat day');
   assert.deepEqual(member.direct, []);
   assert.equal(activity.activityByContact.has(cy.id), false, 'the Reach out fallback does not enter Triage');
   const source = input({ bytes, snapshot, observations, graphMuse: muse });

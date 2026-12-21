@@ -9,7 +9,7 @@ import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true }
 interface TriageActivity extends ActivityBasis { days: number }
-const SHARED_ACTIVITY_LABEL = 'Shared activity (not one-to-one)';
+const SHARED_ACTIVITY_LABEL = 'Contacted in a group chat';
 
 type ActivityEvidence = ActivityBasis & { recencyOnly?: true };
 

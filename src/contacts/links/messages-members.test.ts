@@ -87,8 +87,8 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.equal(model.chats.find(chat => chat.id === model.textThreadChats.get('g2')).unresolved, true);
   assert.deepEqual(model.messagesGroupMembers, { groups: 2, linkedByPhone: 2, linkedByReview: 0, unlinked: 3, uncounted: 0,
     ambiguous: 2, reviewedBindings: 0 });
-  assert.match(bo.identityNote, /Group membership is not a direct interaction/);
-  assert.match(bo.lastNote, /current Messages group member only/);
+  assert.doesNotMatch(bo.identityNote, /not a direct interaction/);
+  assert.equal(bo.lastNote, 'No activity date returned for any shared chat.');
   assert.match(model.groups[0].identityNote, /1 unnamed.*Past membership unknown/);
   const mapped = connectionNetwork([ada, ...model.groups], RINGS, true,
     new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo], named: false }]]), icons: sourceIcons });
@@ -103,7 +103,7 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.deepEqual(filtered.group.countPill, group.countPill, 'filtering the roster does not change the saved count');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
-  assert.match(pages.people, /One-to-one and group chat dates are separate/);
+  assert.match(pages.people, /Last contact counts one-to-one chats, every shared group chat and group emails/);
   assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
 });
 
@@ -546,12 +546,14 @@ test('removing only a competing number preserves a reviewed group slot', (t: Par
   assert.deepEqual(imported.sheetReviewReceipt?.needsAttention, []);
 });
 
-test('browser group inspector shows linked members and an honest unlinked count without member dates', async t => {
+test('browser group inspector shows linked members, unlinked counts, and the Messages room date', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'messages-members-browser-'), dashboard = path.join(folder, 'dashboard.html');
   const harness = path.join(folder, 'browser.html');
-  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550199'] }]));
+  const captured = batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550199'] }]);
+  captured.conversations[0].displayedActivityLabel = 'Nov 25';
+  const observations = merge(captured);
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: project(), observations, suggestions: [], timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
@@ -565,8 +567,10 @@ checks.count=text('connection-member-count')==='3 members · 2 members listed';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 other member not named'&&
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
-checks.member=text('connection-summary')==='Contact date unknown'&&!doc.getElementById('connection-group-back').hidden&&
-text('connection-data-note').includes('Past group membership unknown.');
+checks.member=/^Last contacted Nov 25(?:, 2026)? · Google Messages group chat$/.test(text('connection-summary'))&&
+model.chats.some(chat=>chat.id===group.groupChat&&chat.memberDatesUnknown&&chat.latest==='2026-11-25')&&
+!doc.getElementById('connection-group-back').hidden&&
+doc.getElementById('connection-data-note').hidden;
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);

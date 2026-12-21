@@ -392,7 +392,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(new Set(people.map(row => row.label)).size, 1);
   assert.equal(new Set(people.map(row => row.editKey)).size, 2);
   assert.deepEqual(people.find(row => row.editKey === dashboardChartKey('a'))?.platforms.sort(), ['instagram', 'messenger']);
-  assert.equal(people.find(row => row.editKey === dashboardChartKey('a'))?.ring, 'today');
+  assert.equal(people.find(row => row.editKey === dashboardChartKey('a'))?.ring, 'week', 'Mar 29 is one day before the Mar 30 build day');
   assert.deepEqual(model.groups.map(group => group.platforms), [['whatsapp']]);
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);
@@ -426,7 +426,7 @@ node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
   /^Last contacted Mar 29(?:, 2026)? on Instagram$/.test(doc.getElementById('connection-summary').textContent);
 checks.plainDetails=doc.querySelector('#connection-about summary').textContent==='Contact details'&&
-  doc.getElementById('connection-data-note').textContent==='Group activity is not one-to-one contact.'&&
+  doc.getElementById('connection-data-note').hidden&&
   !/\\b(?:snapshot|export|import|rebuild)\\b/i.test(doc.getElementById('connection-summary').textContent);
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
@@ -440,14 +440,14 @@ frame.src=${JSON.stringify(pathToFileURL(connections).href)};document.body.appen
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
 
-test('browser keeps a known WhatsApp contact day when the source age is unknown', t => {
+test('browser dates a known WhatsApp contact from build day without a source snapshot', t => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
-  const f = fixture(t), file = path.join(f.location.root, 'unknown-age.html');
+  const f = fixture(t), file = path.join(f.location.root, 'build-age.html');
   const pages = renderStoreDashboard('synthetic', { ...f.projection(), whatsapp: [{
     id: 'synthetic-wa', kind: 'text', latest: '2026-03-25T19:00:00.000Z', retrievedAt: null
   }] });
   fs.writeFileSync(file, pages['connections.html']);
-  runChecks(path.join(f.location.root, 'unknown-age-browser.html'), `
+  runChecks(path.join(f.location.root, 'build-age-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
@@ -455,14 +455,11 @@ await win.heartbeatConnectionsReady;
 for(const filter of doc.querySelectorAll('[data-platform-filter]:checked'))if(filter.value!=='whatsapp')filter.click();
 const findMark=()=>doc.querySelector('[data-network-node="thread-synthetic-wa"]');
 const older=doc.getElementById('older-filter');if(older.checked)older.click();
-const hiddenByDefault=!findMark();
-older.click();
 const mark=findMark();
 mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-const unknownLabels=[...doc.querySelectorAll('[data-network-band-label="unknown"]')];
 finishBrowserCheck({tooltip:mark.querySelector('title').textContent.includes('Contacted Mar 25'),
   summary:/^Last contacted Mar 25(?:, 2026)? on WhatsApp$/.test(doc.getElementById('connection-summary').textContent),
-  unknownAge:hiddenByDefault&&unknownLabels.some(el=>el.textContent.trim()==='Age unknown')});
+  buildAge:!!doc.querySelector('[data-network-band-label="week"]')&&!doc.querySelector('[data-network-band-label="unknown"]')});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -515,7 +512,8 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const people = fs.readFileSync(path.join(path.dirname(published.entry), 'people.html'), 'utf8');
   assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
-  assert.match(people, /Last in a group chat Mar 28(?:, 2026)? · GroupMe[^]*?Last one-to-one Mar 26(?:, 2026)? · GroupMe/);
+  assert.match(people, /Contacted Mar 28(?:, 2026)? in a GroupMe group/);
+  assert.doesNotMatch(people, /not one-to-one|Last one-to-one/);
   assert.doesNotMatch(html + sources + people, new RegExp(marker));
 });
 

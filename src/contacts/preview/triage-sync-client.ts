@@ -3,7 +3,8 @@ import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
 
 type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
-  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string };
+  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
+  christianDefaultWritten?: true };
 type SyncPause = 'not-sent' | 'unverified' | 'reconnect' | null;
 interface SyncEnvironment {
   fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) =>

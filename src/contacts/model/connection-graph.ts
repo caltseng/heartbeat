@@ -46,10 +46,9 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
         hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(new Date(chat.latest));
     const relative = age === null ? 'Age unknown' : age === 0 ? `Same day as ${chat.asOf}` :
       `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'} ${chat.asOf}`;
-    const note = chat.kind === 'group' ? 'Group activity, not necessarily correspondence with this person.' +
-      (chat.memberDatesUnknown ? ' Past membership unknown.' : '') :
-      chat.kind === 'shared-email' ? 'Email with several recipients, not one-to-one correspondence with this person.' :
-      chat.kind === 'unknown' ? 'Chat type unknown; not necessarily correspondence with this person.' :
+    const note = chat.kind === 'group' ? 'Group chat.' :
+      chat.kind === 'shared-email' ? 'Group email.' :
+      chat.kind === 'unknown' ? 'Chat.' :
         chat.kind === 'text' ? 'Observed conversation; participants unlinked, not attributed to a person.' : 'One-to-one correspondence.';
     return { chat, day, dayOnly, date, relative,
       note: note + (dayOnly ? ' Within-day ordering unknown.' : '') };
@@ -58,7 +57,8 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
 
 const PLATFORMS: Record<Platform, string> = { messenger: 'Messenger', instagram: 'Instagram', messages: 'Google Messages', gmail: 'Gmail', whatsapp: 'WhatsApp',
   groupme: 'GroupMe' };
-// Rings are calendar-day age of the latest shared-chat activity, relative to that chat's own source snapshot day.
+// Rings are calendar-day age of the latest contact in any shared chat. Pages measure it from their build day
+// (`applyRingDay`); a bare model falls back to each chat's own source snapshot day.
 const RINGS: { id: Ring; label: string; base: number; maxAge: number }[] = [
   { id: 'today', label: 'Today', base: 140, maxAge: 0 },
   { id: 'week', label: 'This week', base: 230, maxAge: 6 },
@@ -2228,6 +2228,15 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   };
   const appliedNames = new Set<string>();
   const chatsById = new Map(chats.map(chat => [chat.id, chat]));
+  // A member's own group date when the chat records one, otherwise the chat's latest date, as in `savedGroupDates`.
+  const ownGroupAt = new Map<string, Map<string, string>>();
+  for (const chat of chats) if (chat.groupActivity) ownGroupAt.set(chat.id, new Map(chat.groupActivity.members));
+  for (const [chatId, { authors }] of context.nativeGroupAuthors) ownGroupAt.set(chatId, new Map([...authors].flatMap(
+    ([contact, at]): [string, string][] => contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : [])));
+  const contactAt = (chat: GraphChat, node: { id: string; sheetContactKey?: string | null }) => {
+    const own = ownGroupAt.get(chat.id);
+    return own?.get(context.nativeGroupAuthors.has(chat.id) ? node.sheetContactKey ?? '' : node.id) ?? chat.latest;
+  };
   const result = [...nodes].map(([root, { kinds, profile, reported, mail, named, ...node }]) => {
     const business = businessOf(root, node, mail, named);
     const address = mail.size === 1 ? [...mail][0] : null;
@@ -2238,10 +2247,10 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const kind: Kind = kinds.has('one-to-one') ? 'direct' : kinds.has('text') ? 'text' :
       kinds.has('group') || kinds.has('shared-email') ? 'group' : 'unknown';
     let last: { day: string; age: number; chat: GraphChat } | null = null;
-    // Observed group membership is current only, so a Messages group's activity is never dated to any of its members.
-    const dated = node.chats.map(id => chatsById.get(id)).filter(chat => !chat.memberDatesUnknown);
+    // Every shared chat counts, including groups known only by their latest date.
+    const dated = node.chats.map(id => chatsById.get(id));
     for (const chat of dated) {
-      const day = dayOf(chat.latest);
+      const day = dayOf(contactAt(chat, node));
       if (day === null || chat.asOf === null) continue;
       const age = Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, age, chat };
@@ -2254,13 +2263,11 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
       lastNote: last === null ? (!timeZone && dated.some(chat => chat.latest !== null) ?
-        'No time zone supplied, so the activity day is unknown.' : dated.length < node.chats.length ?
-          'Observed as a current Messages group member only; group activity is not dated to them, so their activity day is unknown.' :
-          'No activity date returned for any shared chat.') :
+        'No time zone supplied, so the activity day is unknown.' : 'No activity date returned for any shared chat.') :
         `${last.day} · ${
-          last.chat.kind === 'group' ? 'latest group-chat activity, not necessarily with them' :
-            last.chat.kind === 'shared-email' ? 'latest email with several recipients, not one-to-one with them' :
-            last.chat.kind === 'unknown' ? 'latest activity in a chat of unknown type, not necessarily with them' :
+          last.chat.kind === 'group' ? `contacted in ${last.chat.label}` :
+            last.chat.kind === 'shared-email' ? 'contacted in a group email' :
+            last.chat.kind === 'unknown' ? `contacted on ${PLATFORMS[last.chat.platform]}` :
               last.chat.kind === 'text' ? 'latest observed message (inferred day)' :
                 last.chat.platform === 'gmail' ? 'latest email with only them' :
                 last.chat.platform === 'messages' && last.chat.latestFromList ?
@@ -2273,9 +2280,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         kind === 'text' ? 'Participants were not captured; not linked to any contact.' :
         profile === 'address' ? 'An email address you wrote to; joined with other sources only where you confirmed it.' :
         profile === 'phone' ? 'One-to-one texts whose captured participant number matches exactly one saved contact.' :
-        profile === 'memberPhone' ? 'Observed Messages group member whose captured number matches exactly one saved contact; never linked by name. Group membership is not a direct interaction.' :
-        profile === 'roster' ? 'Name seen in a Messages group roster. Group membership is not a direct interaction.' :
-        profile === 'reviewed' ? 'You reviewed this observed Messages group member as this saved contact. Group membership is not a direct interaction.' :
+        profile === 'memberPhone' ? 'Observed Messages group member whose captured number matches exactly one saved contact; never linked by name.' :
+        profile === 'roster' ? 'Name seen in a Messages group roster.' :
+        profile === 'reviewed' ? 'You reviewed this observed Messages group member as this saved contact.' :
         profile === 'reviewedDirect' ? 'You reviewed the one participant of this direct Messages conversation, shown by name without a number, as this saved contact; Details names never link automatically.' :
         profile === 'contact' ? 'An email address you wrote to, named by the one contact it is saved under; addresses on that one contact show together.' :
         profile === 'confirmed' ? 'You confirmed this person matches a saved friend photo; joined only where you confirmed it.' :
@@ -2294,14 +2301,13 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
     const ring = age === null ? RINGS.at(-1) : RINGS.find(r => age <= r.maxAge);
     return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
-      ring: ring.id, ringLabel: ring.label, lastActivity: age === null ? null : day,
-      lastNote: age === null ? 'Group activity date unknown; no dated interaction with any member is inferred.' :
-        `${day} · Latest group activity, not one-to-one contact.`,
+      ring: ring.id, ringLabel: ring.label, lastActivity: day,
+      lastNote: day === null ? 'Group activity date unknown.' : `${day} · Latest message in this group.`,
       platforms: [chat.platform], platformLabels: [PLATFORMS[chat.platform]], chats: [chat.id], photo: chat.groupPhoto ?? null,
-      identityNote: chat.membersKnown === false ? 'Observed group; its members are unknown. No direct interaction is inferred.' :
+      identityNote: chat.membersKnown === false ? 'Observed group; its members are unknown.' :
         chat.unlinkedMembers !== undefined ? `Observed current members; ${
-          chat.unlinkedMembers === null ? 'total unknown' : `${chat.unlinkedMembers} unnamed`}. Past membership unknown; group activity is not one-to-one contact.` :
-        'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
+          chat.unlinkedMembers === null ? 'total unknown' : `${chat.unlinkedMembers} unnamed`}. Past membership unknown.` :
+        'Members retain their own identity and hide/combine choices.' };
   });
   const photoCoverage: NonNullable<ConnectionModel['photoCoverage']> = { contacts: 0, groupme: 0, facebook: 0, missing: [], duplicatePortraitFiles,
     groups: { instagram: 0, messenger: 0 },
@@ -2336,7 +2342,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : []) }]));
   const groupContactKeys = new Map<string, string>();
   if (context.contacts?.some(contact => !contact.sheet)) {
-    const groupMembers = new Set(chats.flatMap(chat => chat.groupActivity?.members.map(([id]) => id) ?? []));
+    const groupMembers = new Set(chats.flatMap(chat => [
+      ...(chat.kind === 'group' || chat.kind === 'shared-email') && !chat.unresolved ? chat.members : [],
+      ...chat.groupActivity?.members.map(([id]) => id) ?? []]));
     const exactAuthors = new Set([...exactGroupActivityByChat.values()].flatMap(group => group.members.map(([key]) => key)));
     if (groupMembers.size || exactAuthors.size) for (const [root, contacts] of contactsByConnectionRoot(context)) {
       const node = nodes.get(root);
@@ -2492,4 +2500,17 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
     exactIdentitiesOnly, separateRosterSlots, sheetAliases, originalMemberKeys, originalPeople }, conflicts);
 }
 
-export { connectionModel, contactSnapshotGraph, chatChronology, correspondenceHistory, PLATFORMS, RINGS };
+// Measures every person's and group's ring from one day, the page's build day, so rings show time since last contact.
+function applyRingDay(model: ConnectionModel, day: string): ConnectionModel {
+  model.ringDay = day;
+  for (const node of [...model.nodes, ...model.groups]) {
+    if (node.lastActivity === null) continue;
+    const age = Math.max(0, (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${node.lastActivity.slice(0, 10)}T00:00:00Z`)) / 86400000);
+    const ring = RINGS.find(r => age <= r.maxAge) ?? RINGS.at(-1);
+    node.ring = ring.id;
+    node.ringLabel = ring.label;
+  }
+  return model;
+}
+
+export { connectionModel, contactSnapshotGraph, chatChronology, correspondenceHistory, applyRingDay, PLATFORMS, RINGS };

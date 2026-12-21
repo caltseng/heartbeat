@@ -2,7 +2,7 @@ import { sourceFamily } from './preview-helpers.ts';
 import { withoutChristianStatus, type ContactSnapshot } from '../model/contact-data.ts';
 import { requireValue, escape, jsonForHtml, scriptHash } from '../core/lib.ts';
 import type { ConnectionOptions, ConnectionModel } from '../model/connection-types.ts';
-import { connectionModel, contactSnapshotGraph, PLATFORMS } from '../model/connection-graph.ts';
+import { applyRingDay, connectionModel, contactSnapshotGraph, PLATFORMS } from '../model/connection-graph.ts';
 import { groupChatLabel } from '../model/connection-identity.ts';
 import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYLE } from './connection-panel.ts';
 import { connectionAssets, connectionData } from './connection-network.ts';
@@ -187,6 +187,7 @@ function workspaceActivity(options: DashboardOptions) {
     contactSnapshotGraph({ ...options, exactIdentitiesOnly: true }) : graph);
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
+  applyRingDay(graph, localDate(snapshot.importedAt, zone));
   const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
@@ -317,7 +318,7 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
   const people = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''), reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT, ...inlineScripts],
     data: inspectorDecisions + businessData + selectionTagData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
-    about: '<p>One-to-one and group chat dates are separate.</p>',
+    about: '<p>Last contact counts one-to-one chats, every shared group chat and group emails.</p>',
     body: `${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
     groupDates, triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
     addressNames: graph.addressNames })}

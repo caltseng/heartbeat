@@ -387,7 +387,7 @@ function showSelection(item,from,extra=null,returning=false){
  const summary=detail.querySelector('.app-last-talk');
  if(!group&&item.groupDate)summary.replaceChildren(...contactDateLines(last,item.groupDate,today).map(line=>el('span',line,'contact-date-line')));
  else summary.textContent=last?.day?
-  (group?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:
+  (group?'Last active ':'Contacted ')+date.format(new Date(last.day))+' on '+last.source:
   group?'No saved activity date':'No saved contact date';
  const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
  methods.replaceChildren();actionStatus.textContent='';

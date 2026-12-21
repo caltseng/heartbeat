@@ -45,7 +45,7 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 <p class="ui-empty" id="home-tag-empty" hidden></p>` :
     `<p class="ui-empty">${icon('tag')}Tagging is available with a saved Sheet.</p>`}</section>
 <section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently in touch</h2><a href="activity.html">Activity</a></div>
-<p class="home-recent-description">${hasGroupDates ? 'One-to-one and shared group activity' : 'One-to-one chats'}${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
+<p class="home-recent-description">${hasGroupDates ? 'One-to-one and group chats' : 'One-to-one chats'}${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
 <div id="home-recent"></div><p class="ui-empty" id="home-recent-empty" hidden>${icon('clock')}No recent contact with saved people yet.</p></section>
 </div>
 <section class="home-section" aria-labelledby="home-attention-heading"><h2 id="home-attention-heading">Needs a look</h2>

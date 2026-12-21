@@ -30,9 +30,15 @@ const legacyStatus=${isLegacyChristianStatus.toString()},booleanStatus=v=>typeof
 function readFaith(f,valid){
 if(!data.faithReview||!f||!valid(f.before)||!valid(f.after)||f.before===f.after)return null;
 const marked=v=>v===true||v==='christian';
-if(f.onlyIfBlank===undefined?f.expectedTags!==undefined:
-f.onlyIfBlank!==true||f.before!==false||f.after!==true||!validTags(f.expectedTags))return null;
-return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true,expectedTags:f.expectedTags}:{})};}
+if(f.onlyIfBlank!==undefined){
+if(f.restoreBlank!==undefined||f.onlyIfBlank!==true||f.before!==false||f.after!==true||!validTags(f.expectedTags))return null;
+}else if(f.restoreBlank!==undefined){
+if(f.restoreBlank!==true||f.before!==true||f.after!==false||!validTags(f.expectedTags))return null;
+}else if(f.expectedTags!==undefined)return null;
+if(f.householdTags!==undefined&&(!f.onlyIfBlank||!validTags(f.householdTags)))return null;
+return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true,expectedTags:f.expectedTags,
+...(f.householdTags?{householdTags:f.householdTags}:{})}:
+f.restoreBlank?{restoreBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
 const initialTags=inline&&!data.storeBacked?new Map(people.map(p=>[p.id,p.tags])):null;
@@ -47,6 +53,8 @@ let result=resolved.get(tags);if(!result)resolved.set(tags,result=resolveTags(ta
 const retired=new Map((data.retiredTags??[]).map(({tag,mergeInto})=>[tagKey(tag),mergeInto??null]));
 const defaultTags=new Set((data.christianDefaultTags??[]).map(tagKey));
 const matchesDefault=tags=>defaultTags.size>0&&resolve(tags).effective.some(tag=>defaultTags.has(tagKey(tag)));
+const keepsDefault=(faith,tags)=>matchesDefault(tags)||resolve(tags).effective.some(kept=>
+faith.householdTags?.some(tag=>tagKey(kept)===tagKey(tag)));
 function replaceRetired(tags){
 const seen=new Set();
 return tags.flatMap(tag=>{const key=tagKey(tag),next=retired.has(key)?retired.get(key):tag;
@@ -232,7 +240,7 @@ const syncing=!data.storeBacked&&(inline||data.faithReview===true)&&!transfer&&o
 const VERIFY='heartbeat.friendshipTagSheetPending.v1:',verifyKey=id=>keyOf(VERIFY,id),requests=new Map();
 const tagChange=d=>!same(d.base,d.tags),retrieved=data.retrievedAt?Date.parse(data.retrievedAt):NaN;
 const draftVersion=d=>JSON.stringify([tagChange(d)?[d.base,d.tags]:null,d.faith?
-[d.faith.before,d.faith.after,...(d.faith.onlyIfBlank?[true,d.faith.expectedTags]:[])]:null,d.editedAt]);
+[d.faith.before,d.faith.after,...(d.faith.expectedTags?[!!d.faith.onlyIfBlank,d.faith.expectedTags]:[])]:null,d.editedAt]);
 function replaceVerification(id,expected,value){
 try{const key=verifyKey(id);if(localStorage.getItem(key)!==expected)return;
 if(value===null)localStorage.removeItem(key);else localStorage.setItem(key,value);}
@@ -283,7 +291,7 @@ else if(result.state==='saved'||result.state==='conflict')replaceVerification(id
 function remember(id,value,observedAfter=Date.now()){try{const key=sheetCacheKey(data.spreadsheetId,data.selectedTab,id),raw=JSON.parse(localStorage.getItem(key)||'null');
 const old=raw&&typeof raw==='object'?raw:{},observed=new Date(observedAfter).toISOString();
 // A partial read-back must not advance another field's observation, including legacy cache entries.
-for(const [stamp,fields] of [['tagsSavedAt',['tags']],['faithSavedAt',['christianStatus','unconfirmedChristianStatus']]]){
+for(const [stamp,fields] of [['tagsSavedAt',['tags']],['faithSavedAt',['christianStatus','unconfirmedChristianStatus','christianStatusBlank']]]){
 if(Object.hasOwn(old,fields[0]))old[stamp]??=old.savedAt;
 if(!Object.hasOwn(value,fields[0])||Date.parse(old[stamp])>observedAfter)continue;
 for(const field of fields)old[field]=value[field];old[stamp]=observed;}
@@ -295,10 +303,13 @@ function adopt(id,value,verified,observedAfter){const p=byId.get(id),next=verifi
 if(validTags(value.tags)){p.tags=value.tags;tagRevision++;data.column=true;next.tags=value.tags;}
 if(booleanStatus(value.christianStatus)){p.christianStatus=value.christianStatus;
 p.christianStatusNative=value.christianStatusNative!==false;
-if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}
+p.christianStatusBlank=value.christianStatusBlank===true;
+p.christianStatusUnconfirmed=!p.christianStatusNative&&!p.christianStatusBlank;
+if(p.christianStatusNative||p.christianStatusBlank)data.faithColumn=true;
 // Older triage pages treat every cached boolean in christianStatus as confirmed.
 next.christianStatus=p.christianStatusNative?value.christianStatus:null;
-next.unconfirmedChristianStatus=p.christianStatusNative?null:value.christianStatus;}
+next.unconfirmedChristianStatus=p.christianStatusUnconfirmed?value.christianStatus:null;
+next.christianStatusBlank=p.christianStatusBlank;}
 remember(id,next,observedAfter);}
 function loadSheetCache(){try{const keys=[];for(let i=0;i<localStorage.length;i++)keys.push(localStorage.key(i));
 for(const key of keys){const id=idOf(key,SAVED);if(id===null)continue;let v=null;try{v=JSON.parse(localStorage.getItem(key));}catch(e){}
@@ -307,15 +318,18 @@ if(typeof v.verified==='string')replaceVerification(id,v.verified,null);
 if(retrieved>Date.parse(v.savedAt)){localStorage.removeItem(key);continue;}
 const p=byId.get(id),tags=confirmedSheetTags(v,retrieved);if(tags){p.tags=tags;tagRevision++;data.column=true;}
 const faith=v.christianStatus??v.unconfirmedChristianStatus;
-if(data.faithReview&&booleanStatus(faith)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){p.christianStatus=faith;p.christianStatusNative=booleanStatus(v.christianStatus);
-if(p.christianStatusNative){data.faithColumn=true;p.christianStatusBlank=false;}}}}
+if(data.faithReview&&(booleanStatus(faith)||v.christianStatusBlank===true)&&sheetFieldFresh(v,'faithSavedAt',retrieved)){
+p.christianStatus=faith===true;p.christianStatusNative=booleanStatus(v.christianStatus);
+p.christianStatusBlank=v.christianStatusBlank===true;p.christianStatusUnconfirmed=!p.christianStatusNative&&!p.christianStatusBlank;
+if(p.christianStatusNative||p.christianStatusBlank)data.faithColumn=true;}}}
 catch{status('Could not check the pending Sheet status.');}}
 if(syncing)loadSheetCache();
 load();
 if(unreadable)status(unreadable+' saved tag choice(s) could not be read.');
 // Only a snapshot retrieved after the draft's last edit can show that the edit reached the Sheet.
 const isNewer=d=>d.editedAt!==null&&retrieved>Date.parse(d.editedAt);
-const matchesFaith=(p,d)=>data.faithColumn&&p.christianStatusNative&&p.christianStatus===d.faith.after;
+const matchesFaith=(p,d)=>data.faithColumn&&(d.faith.restoreBlank?p.christianStatusBlank===true:
+p.christianStatusNative&&p.christianStatus===d.faith.after);
 const matchesAfter=(p,d)=>(!tagChange(d)||data.column&&same(p.tags,d.tags))&&
 (!d.faith||matchesFaith(p,d));
 const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&!awaitingDone(id)&&matchesAfter(byId.get(id),d)&&
@@ -349,7 +363,8 @@ const draftState=id=>{const d=state.drafts[id];if(!d)return null;const p=byId.ge
 if(!p)return 'orphan';
 // Without the tag column a tagged baseline also differs; that conflict waits for a read that includes the column.
 return (!tagChange(d)||same(p.tags,d.base))&&(!d.faith||p.christianStatus===d.faith.before&&
-(!d.faith.onlyIfBlank||p.christianStatusBlank===true&&same(p.tags,d.faith.expectedTags)))?'draft':'conflict';};
+(!d.faith.expectedTags||same(p.tags,d.faith.expectedTags))&&
+(!d.faith.onlyIfBlank||p.christianStatusBlank===true)&&(!d.faith.restoreBlank||p.christianStatusNative))?'draft':'conflict';};
 // A conflicting draft the snapshot already shows may predate it, so it is neither counted nor kept as a conflict.
 const mayMatch=id=>matchesAfter(byId.get(id),state.drafts[id]);
 const missingTagColumn=id=>tagChange(state.drafts[id])&&!data.column&&!same(byId.get(id).tags,state.drafts[id].base);
@@ -358,7 +373,7 @@ const unconfirmedMatch=id=>{const d=state.drafts[id],p=byId.get(id);return d.fai
 (p.christianStatus===d.faith.after&&(!matchesFaith(p,d)||!isNewer(d))||
 tagChange(d)&&same(p.tags,d.tags)&&(!data.column||!isNewer(d)));};
 const canKeep=id=>draftState(id)==='conflict'&&!verifying(id)&&syncState(id)?.state!=='conflict'&&
-!state.drafts[id].faith?.onlyIfBlank&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
+!state.drafts[id].faith?.expectedTags&&!missingTagColumn(id)&&!missingFaithColumn(id)&&!mayMatch(id)&&!unconfirmedMatch(id);
 const snapshot=id=>state.drafts[id]?JSON.stringify(state.drafts[id]):null;
 const explicit=id=>state.drafts[id]&&tagChange(state.drafts[id])?state.drafts[id].tags:byId.get(id).tags;
 const savedFaith=id=>state.drafts[id]?.faith?state.drafts[id].faith.after:byId.get(id).christianStatus;
@@ -414,7 +429,7 @@ if(tags.some(tag=>retired.has(tagKey(tag))&&!mine.some(old=>tagKey(old)===tagKey
 status('Retired tags cannot be added.');return false;}
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
 const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
-if(defaultForAdditions(id,mine,tags)||d?.faith?.onlyIfBlank&&!matchesDefault(tags)){
+if(defaultForAdditions(id,mine,tags)||d?.faith?.onlyIfBlank&&!keepsDefault(d.faith,tags)){
 const result=editCard(id,{replacement:tags});render();return result==='saved';}
 if(reviewOf(id)==='reopened'&&!same(tags,mine)&&!persistReview(id,'pending'))return false;
 const faith=d?.faith;
@@ -440,7 +455,7 @@ s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may alr
 needsDone(id)?'Not finished':'Not yet in the Sheet';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
 const {day,source,group,nameMatched}=p.activity;
-return (group?'Group activity (not one-to-one)':'Last known one-to-one contact')+' on '+source+': '+day+
+return (group?'Contacted in a group chat':'Last contacted')+' on '+source+': '+day+
 (nameMatched?' · matched by name':'');};
 // Named group chats newest first, then a count of the rest.
 const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');
@@ -498,7 +513,7 @@ const pageFocus=()=>$('tag-pager').hidden?$('tag-search'):$('tag-page-label');
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||pageFocus()).focus({preventScroll:true});}
-function editCard(target,{add=[],remove=[],christian,business,replacement,maintenance},batch=false){
+function editCard(target,{add=[],remove=[],christian,business,replacement,maintenance,suggestedFaith},batch=false){
 if(waitForReadback(target)||waitForUndo(target))return 'waiting';
 if(batch&&unsaved.has(target)){status('Retry saving this contact’s unsaved draft before applying batch choices.');return 'waiting';}
 if(!currentDraft(target))return 'failed';
@@ -517,9 +532,11 @@ const declining=christian===false&&p.christianStatusBlank===true&&!declinedDefau
 if(christian!==undefined){
 const base=faith?faith.before:p.christianStatus;
 faith=christian===base?undefined:{before:base,after:christian};}
-else if(!business&&(maintenance==='backfill'||!maintenance&&defaultForAdditions(target,mine,tags)))
-faith={before:false,after:true,onlyIfBlank:true,expectedTags:p.tags};
-else if(faith?.onlyIfBlank&&!same(tags,mine)&&!matchesDefault(tags))faith=undefined;
+else if(!business&&(maintenance==='backfill'||!maintenance&&
+(suggestedFaith?mayDefaultFaith(target):defaultForAdditions(target,mine,tags))))
+faith={before:false,after:true,onlyIfBlank:true,expectedTags:p.tags,
+...(suggestedFaith?.householdTags?.length?{householdTags:suggestedFaith.householdTags}:{})};
+else if(faith?.onlyIfBlank&&!same(tags,mine)&&!keepsDefault(faith,tags))faith=undefined;
 const changed=!same(mine,tags)||d?.faith?.after!==faith?.after;
 if(changed&&draftState(target)==='conflict')return 'blocked';
 const reviewBefore=reviewOf(target);
@@ -642,6 +659,15 @@ if(changes.length||failed||waiting)status((changes.length?changes.length+' busin
 finishBusiness(id,before,changes.map(c=>c.id));
 }
 const undoKey=u=>'rebased' in u?u.rebased:u.after;
+const sameDraftEdit=(key,expected)=>key===expected||!!key&&!!expected&&
+JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
+function recordDefaultWrite(id,key){
+const matches=a=>a?.id===id&&sameDraftEdit(key,undoKey(a));
+for(let i=undo.length-1;i>=0;i--){
+const u=undo[i],edit=u.kind==='done'?u.draftEdit:
+u.kind==='batch'?u.actions.findLast(matches):u.kind==='draft'?u:null;
+if(matches(edit)){edit.christianDefaultWritten=true;return;}
+}}
 const restoringAction=id=>undo.findLast(u=>u.kind==='draft'&&u.id===id&&'restoring' in u||
 u.kind==='batch'&&u.actions.some(a=>a.id===id&&'restoring' in a)||
 u.kind==='done'&&u.id===id&&'restoredReviewRevision' in u);
@@ -797,7 +823,7 @@ const unread=d&&(tagChange(d)&&!tagsRead||d.faith&&!faithRead);
 if(d){const p=byId.get(id);
 if(tagsRead&&tagChange(d)){d.base=p.tags;if(!keep)d.tags=p.tags;}
 if(faithRead&&d.faith){
-if(!keep||d.faith.onlyIfBlank||p.christianStatus===d.faith.after&&p.christianStatusNative)delete d.faith;
+if(!keep||d.faith.expectedTags||p.christianStatus===d.faith.after&&p.christianStatusNative)delete d.faith;
 else if(p.christianStatus!==d.faith.after)d.faith={before:p.christianStatus,after:d.faith.after};}
 d.editedAt=new Date().toISOString();if(!tagChange(d)&&!d.faith)delete state.drafts[id];}
 if(persistDraft(id)){forgetDraftUndo(id);status(unread?(keep?'Draft kept.':'Using the available Sheet value.')+' The unread field remains a draft.':
@@ -837,12 +863,13 @@ return {schemaVersion:includeFaith&&ids.some(id=>state.drafts[id].faith)?3:1,dat
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
 changes:ids.map(id=>{const d=state.drafts[id],tagged=tagChange(d),inh=tagged?resolve(d.tags).inherited.map(e=>e.tag):[];
 const dismissed=businessChoice(id).dismissed;
+const {householdTags,...faith}=d.faith??{};
 // Restoring eligibility is not permission to retry an unconfirmed write.
 const readOnly=verify&&(verify.has(id)||dismissed&&verifying(id));
 return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d.tags,
 ...(inh.length?{inheritedAfter:inh}:{}),...(readOnly?{verifyOnly:true}:{}),
 ...(byId.get(id).businessBasis==='contacts'&&dismissed?{notBusiness:true}:{}),
-...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
+...(includeFaith&&d.faith?{christianStatus:faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
 if(ownerStore)window.heartbeatTagSaving={
 unsaved:()=>[...new Set([...unsaved,...quickUnsaved()])],
@@ -897,11 +924,14 @@ reconcileWrite(id,key,r);status('A choice changed while checking the Sheet. Relo
 catch{status('Could not check the Sheet save. Reload to see its status.');continue;}
 const sent=JSON.parse(key);
 if(r.state==='saved'){const value={};if(tagChange(sent))value.tags=sent.tags;
-if(sent.faith){value.christianStatus=sent.faith.after;value.christianStatusNative=true;}
+if(sent.faith){value.christianStatus=sent.faith.after;value.christianStatusNative=!sent.faith.restoreBlank;
+value.christianStatusBlank=sent.faith.restoreBlank===true;}
 const at=r.observedAt,observed=Number.isFinite(at)&&at>=0&&at<=Date.now()?at:request.observedAfter;
 adopt(id,value,request.marker,observed);
 delete state.drafts[id];
-if(persistDraft(id))sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key});
+if(persistDraft(id)){
+sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key});
+if(sent.faith?.onlyIfBlank===true&&r.christianDefaultWritten===true)recordDefaultWrite(id,key);}
 reconcileWrite(id,key,r);}
 else {reconcileWrite(id,key,r);sync.set(id,r.requiresReview===true?{state:'unverified',message:'Conflict: '+String(r.message||''),key}:
 r.state==='conflict'?{...sheetConflict(r,request.observedAfter),key}:
@@ -1134,7 +1164,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[],{confirmDefault=false,unskip=false,onWriteFailure=()=>{}}={}){
+function saveDone(id,add=[],{suggestedFaith=false,unskip=false,onWriteFailure=()=>{}}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1142,7 +1172,7 @@ if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
 if(add.length&&(business||unsaved.has(id))){
 status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
-if(add.length&&!confirmDefault&&defaultForAdditions(id,explicit(id),add)){
+if(add.length&&!suggestedFaith&&defaultForAdditions(id,explicit(id),add)){
 if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
 return undo.at(-1);}
@@ -1150,7 +1180,7 @@ return null;}
 if(unsaved.has(id)&&!saveCard(id)){onWriteFailure();return null;}
 let suggestionEdit;
 if(add.length){
-const result=editCard(id,{add},true);
+const result=editCard(id,{add,suggestedFaith},true);
 if(result!=='saved'){
 if(result==='blocked')status('Too many tags for this contact. Choose individual tags instead.');
 if(result==='failed')onWriteFailure();
@@ -1268,13 +1298,11 @@ kept.add(u.id);
 status(u.draftEdit?'Tags undone.':'Review reopened.');return true;}
 function draftRestorePath(u,entry){
 const rebased='rebased' in u,expected=undoKey(u),current=snapshot(u.id);
-const sameEdit=key=>key===expected||!!key&&!!expected&&
-JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
 if('restoring' in u){
 if(current===u.restoring)return 'retry';
 status('This contact’s draft changed after Undo. Reload triage before retrying.');return null;}
-if(!rebased&&sameEdit(current))return 'local';
-if(rebased&&sameEdit(current)||entry?.written&&sameEdit(entry.written))return 'written';
+if(!rebased&&sameDraftEdit(current,expected))return 'local';
+if(rebased&&sameDraftEdit(current,expected)||entry?.written&&sameDraftEdit(entry.written,expected))return 'written';
 status('This contact’s draft changed after that action, so it was not undone.');return null;}
 function restoreDraft(u){
 if(unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');return false;}
@@ -1292,14 +1320,25 @@ const p=byId.get(u.id),after=u.after?JSON.parse(u.after):null,prev=u.before;
 const beforeTags=prev?.tags??after?.base,afterTags=after?.tags??prev?.base;
 const tags=beforeTags&&afterTags&&!same(beforeTags,afterTags)?beforeTags:explicit(u.id);
 const beforeFaith=prev?.faith?.after??after?.faith?.before,afterFaith=after?.faith?.after??prev?.faith?.before;
-const faith=beforeFaith!==undefined&&beforeFaith!==afterFaith?beforeFaith:savedFaith(u.id);
-if(same(p.tags,tags)&&faith===p.christianStatus)delete state.drafts[u.id];
+const guarded=after?.faith?.onlyIfBlank===true,restoreBlank=guarded&&prev?.faith===undefined;
+let faith=state.drafts[u.id]?.faith;
+if(beforeFaith!==undefined&&beforeFaith!==afterFaith){
+// A matching Sheet value alone does not prove that this action wrote the default.
+if(beforeFaith===p.christianStatus||guarded&&!u.christianDefaultWritten)faith=undefined;
+else if(prev?.faith?.onlyIfBlank)
+faith=p.christianStatusBlank===true?{...prev.faith,expectedTags:p.tags}:undefined;
+else if(prev?.faith?.restoreBlank)
+faith=p.christianStatusNative===true?{...prev.faith,expectedTags:p.tags}:undefined;
+else faith={before:p.christianStatus,after:beforeFaith,...(restoreBlank?{restoreBlank:true,expectedTags:p.tags}:{})};}
+if(same(p.tags,tags)&&!faith)delete state.drafts[u.id];
 else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),
-...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
+...(faith?{faith}:{})};}
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
 if(u.reviewBefore!==review&&!restoreDraftReview(u.id,u.reviewBefore,u.previousDone))return false;
-if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
+if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null)){
+u.previous.rebased=snapshot(u.id);
+if(u.christianDefaultWritten&&u.before?.faith?.onlyIfBlank)u.previous.christianDefaultWritten=true;}
 status('Undone.');return true;}
 // Undo restores the previous choices unless changed in another page.
 // Returns the batch entries that could not be restored.

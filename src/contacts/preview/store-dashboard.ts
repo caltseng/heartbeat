@@ -147,20 +147,23 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const graph: ConnectionModel = { nodes: [], groups: [], chats: [], linkedPhotos: [],
     selfIdentified: people.some(person => person.isSelf === 1), selfHidden: 0, asOf: null, timeZone: window.timeZone };
   const groupChats = new Map<string, GraphChat>();
+  // Rings count back from the dashboard's as-of day (the day it is built for), not each source's saved day.
+  const ringDay = localDate(window.asOf, window.timeZone);
+  graph.ringDay = ringDay;
+  const ringFor = (day: string | null) => {
+    const age = day === null ? NaN : Math.max(0, (Date.parse(ringDay) - Date.parse(day)) / 86400000);
+    return RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
+  };
   for (const { person, editKey, id } of chartedPeople) {
     const rows = lineages.get(person.id) ?? [], newest = rows[0], label = name(person);
     const groups = participation.get(person.id) ?? [], day = latestDay(person.id);
     const groupLatest = groups.length > 0 && (!newest || groups[0].day > newest.latestDay);
-    const snapshotDay = groupLatest ? groups[0].snapshot :
-      newest?.latestObservedAt ? localDate(newest.latestObservedAt, window.timeZone) : null;
-    const ring = RINGS.find(band =>
-      snapshotDay !== null && day <= snapshotDay &&
-      (Date.parse(snapshotDay) - Date.parse(day)) / 86400000 <= band.maxAge) ?? RINGS.at(-1);
+    const ring = ringFor(day);
     const platforms = [...new Set([...rows, ...groups].map(row => row.platform))];
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
       ring: ring.id, ringLabel: ring.label, kind: rows.length ? 'direct' : 'group', lastActivity: day,
-      lastNote: groupLatest ? 'Last known shared group activity.' : 'Last known one-to-one contact.',
+      lastNote: groupLatest ? 'Last contacted in a group chat.' : 'Last contacted one-to-one.',
       platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
       photo: null, identityNote: 'Reviewed match · Partial history' };
     for (const row of rows) {
@@ -187,8 +190,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   }
   for (const chat of groupChats.values()) {
     const day = localDate(chat.latest, window.timeZone);
-    const age = (Date.parse(chat.asOf) - Date.parse(day)) / 86400000;
-    const ring = RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
+    const ring = ringFor(day);
     chat.unlinkedMembers = Math.max(0, chat.unlinkedMembers - chat.members.length);
     graph.groups.push({ id: `thread-${chat.id}`, label: chat.label, initials: 'GC', kind: 'group', groupChat: chat.id,
       ring: ring.id, ringLabel: ring.label, lastActivity: day, lastNote: 'Latest saved shared activity in this chat.',
@@ -200,8 +202,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const label = group ? 'WhatsApp group chat' : 'WhatsApp conversation';
     const day = localDate(row.latest, window.timeZone);
     const asOf = row.retrievedAt ? localDate(row.retrievedAt, window.timeZone) : null;
-    const age = asOf === null ? NaN : (Date.parse(asOf) - Date.parse(day)) / 86400000;
-    const ring = RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
+    const ring = ringFor(day);
     graph.chats.push({ id: row.id, platform: 'whatsapp', kind: row.kind, label,
       latest: row.latest, asOf, members: [], membersKnown: false });
     const node: GraphNode = { id: `thread-${row.id}`, label, initials: 'WA', kind: row.kind,
@@ -320,7 +321,7 @@ ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} 
   const peoplePage = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + FRIENDSHIP_TAGS_STYLE, reachActions: reach,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT],
     data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
-    about: '<p>One-to-one and group chat dates are separate.</p>',
+    about: '<p>Last contact counts one-to-one chats and every shared group chat.</p>',
     body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact, groupDates })}
 <details class="panel"><summary>Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel" data-person-business-group><h2>${escape(household.label)}</h2>

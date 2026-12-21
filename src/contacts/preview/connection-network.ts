@@ -168,7 +168,7 @@ function detachedGroupDates(model: ConnectionModel) {
   const byContact = new Map<string, [chatId: string, at: string, snapshot: string | null][]>();
   for (const chat of model.chats) {
     const evidence = model.exactGroupActivityByChat.get(chat.id);
-    if (chat.kind !== 'group' || chat.unresolved || !evidence) continue;
+    if ((chat.kind !== 'group' && chat.kind !== 'shared-email') || chat.unresolved || !evidence) continue;
     for (const [key, at] of evidence.members) {
       const dates = byContact.get(key) ?? [];
       dates.push([chat.id, at, evidence.snapshot]);
@@ -187,6 +187,7 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.ringDay && { ringDay: model.ringDay }),
     ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }

@@ -46,7 +46,7 @@ const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
 const groupDates=new Map(model.groupDates);
 for(const chat of model.chats){
-if(chat.unresolved||chat.kind!=='group'||!chat.groupActivity)continue;
+if(chat.unresolved||(chat.kind!=='group'&&chat.kind!=='shared-email')||!chat.groupActivity)continue;
 const {members,snapshot}=chat.groupActivity;
 for(const [id,at] of members){
 const dates=groupDates.get(id)??[];
@@ -55,7 +55,7 @@ let personHistory=new WeakMap(),personContacts=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }) => ({
-  id, label: { today: 'Most recent day', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
+  id, label: { today: 'Today', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
     older: '30+ days', unknown: 'Age unknown' }[id]
 })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
@@ -261,25 +261,26 @@ function indexHistory(n){
 const nameMatches=new Set(n.nameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,day:chat.memberDatesUnknown&&!n.groupChat?null:date.day,nameMatched:nameMatches.has(id)};});
-const dates=[],verifiedChats=new Set();
-if(model.timeZone&&!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,asOf] of groupDates.get(id)??[]){
-if(!(Date.parse(at)<=Date.now()))continue;
-const p=Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(part=>[part.type,part.value]));
-const day=p.year+'-'+p.month+'-'+p.day;
-if(!asOf||day<=asOf){dates.push({day,chat:chats.get(chatId),asOf,at});verifiedChats.add(chatId);}}
+return {...date,chat,nameMatched:nameMatches.has(id)};});
+const dates=[],verified=new Map();
+if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,asOf] of groupDates.get(id)??[]){
+const instant=Date.parse(at);
+if(!Number.isFinite(instant)||instant>Date.now())continue;
+const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
+const p=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(instant).map(part=>[part.type,part.value]));
+const day=dayOnly?at:p.year+'-'+p.month+'-'+p.day;
+if((!asOf||day<=asOf)&&(!verified.has(chatId)||instant>verified.get(chatId).instant)){
+verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),asOf,instant});}}
+// Use a member's own date in place of the room date, even if the room date is newer.
+for(const {day,dayOnly,chat} of rows){
+if(chat.unresolved)continue;
+const own=verified.get(chat.id);
+if(own){dates.push(own);verified.delete(chat.id);}
+else if(day)dates.push({day,dayOnly,chat,asOf:chat.asOf});}
+dates.push(...verified.values());
 const direct=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
-let projected;
-for(const row of rows){
-const {day,dayOnly,chat}=row,asOf=chat.asOf;
-if(!day||(!dayOnly&&!model.timeZone))continue;
-// The legacy projection keeps the first chat on its winning day, except for a direct tie.
-if(verifiedChats.size&&asOf&&day===n.lastActivity&&(!projected||direct(row)&&!direct(projected)))projected=row;
-if(verifiedChats.has(chat.id)||model.storeBacked&&(!n.groupChat&&chat.kind==='group'||asOf&&day>asOf))continue;
-dates.push({day,chat,asOf,at:null});}
-dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(direct(b))-Number(direct(a))||
-  Number(!!a.at)-Number(!!b.at)||(b.at??'').localeCompare(a.at??''));
-personContacts.set(n,{dates,replacedProjection:projected&&verifiedChats.has(projected.chat.id)});
+dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(direct(b))-Number(direct(a)));
+personContacts.set(n,dates);
 personHistory.set(n,rows.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank));}
 function historyFor(n){
 const rows=personHistory.get(n);
@@ -287,23 +288,16 @@ return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):
 }
 const allNodeSources=n=>!selectedSources||n.platforms.every(p=>selectedSources.has(p));
 function lastContact(n){
-const {dates,replacedProjection}=personContacts.get(n);
-const shown=row=>!selectedSources||selectedSources.has(row.chat.platform);
-if(model.storeBacked||!allNodeSources(n)||replacedProjection)return dates.find(shown);
-// Preserve a projected band unless corrected evidence or a newer unprojected date supersedes it.
-const match=dates.find(row=>shown(row)&&(row.day===n.lastActivity||
-  ((row.at||!row.asOf)&&(!n.lastActivity||row.day>n.lastActivity))));
-if(match&&match.day!==n.lastActivity)return match;
-return n.lastActivity?{day:n.lastActivity,chat:match?.chat,projected:true}:null;
+return personContacts.get(n).find(row=>!selectedSources||selectedSources.has(row.chat.platform));
 }
 function sourceView(n){
 const dated=lastContact(n);
 const allSources=allNodeSources(n);
-if(!model.storeBacked&&allSources&&(!dated||dated.projected))return n;
-const age=dated?.asOf?Math.max(0,(Date.parse(dated.asOf)-Date.parse(dated.day))/86400000):NaN;
+const anchor=model.ringDay||(dated?.dayOnly||model.timeZone?dated?.asOf:null);
+const age=dated&&anchor?Math.max(0,(Date.parse(anchor)-Date.parse(dated.day))/86400000):NaN;
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const recency={ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
-if(allSources)return {...n,...recency};
+if(allSources)return n.ring===recency.ring&&n.lastActivity===recency.lastActivity?n:{...n,...recency};
 const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
@@ -314,7 +308,6 @@ const row=lastContact(n);
 if(!row)return 'Contact date unknown';
 const {chat,day}=row;
 const label='Last contacted '+calendarDay(day);
-if(!chat)return n.platforms.length===1?label+' on '+n.platformLabels[0]:label;
 const channel=platformLabel.get(chat.platform);
 if(chat.kind==='shared-email')return label+' · group email';
 if(chat.kind==='group')return namedGroupChats.has(chat.id)?label+' in '+chat.label:label+' · '+channel+' group chat';
@@ -403,9 +396,7 @@ summary.textContent=contactSummary(n);
 if(changed){lastPerson=active;about.open=false;
 about.firstElementChild.textContent=n.groupChat?'Group details':'Contact details';}
 const dataNote=document.getElementById('connection-data-note');
-dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
-'Dates in UTC. ':'')+(history.some(row=>row.chat.memberDatesUnknown)?
-'Past group membership unknown.':'Group activity is not one-to-one contact.');
+dataNote.textContent=!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?'Dates in UTC.':'';dataNote.hidden=!dataNote.textContent;
 detail.hidden=false;empty.hidden=true;
 window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.activeElement)||document.activeElement===search);
 const actions=document.getElementById('connection-reach-actions');
@@ -989,7 +980,7 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="ui-icon-button ui-ghost" data-dismiss="${id}" aria-label="${label}" title="${label}">${icon('x')}</button>`;
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="ui-button" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
-<p>Rings count back from each source's saved date, not today. Group activity is not one-to-one contact.</p></div>
+<p>Rings show how long ago you were last in touch, one-to-one or in any group chat or group email.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
     'Partial history.' :

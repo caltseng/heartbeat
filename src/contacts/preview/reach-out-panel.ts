@@ -54,7 +54,7 @@ const reachOutAge=${reachOutAge.toString()};
 const initials=${initials.toString()},contactIcon=${contactIcon.toString()};
 const icons=${JSON.stringify(Object.fromEntries(
     (['mail', 'msg', 'phone', 'check', 'clock', 'more'] as const).map(name => [name, icon(name)])))},avatarTone=${avatarTone.toString()};
-const sharedActivityLabel='Last in a group chat',noActivity='No saved messages found';
+const sharedActivityLabel='Last contacted',noActivity='No saved messages found';
 const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.toString()},formatDay=${formatDay.toString()};
 const latestReachOutGroup=${latestReachOutGroup.toString()},reachOutRecency=${reachOutRecency.toString()},contactDateLines=${contactDateLines.toString()};
 const reachOutActivity=${reachOutActivity.toString()};
@@ -428,8 +428,7 @@ const latest=direct.sort((a,b)=>b.day.localeCompare(a.day)||Number(!!b.at)-Numbe
 (a.at&&b.at?Date.parse(b.at)-Date.parse(a.at):0))[0];
 const shared=groups.sort((a,b)=>b.day.localeCompare(a.day))[0];
 const datedGroup=qualified.sort((a,b)=>b.day.localeCompare(a.day))[0];
-const reason=latest?(latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today)
-.replace('Last contacted',household?'Last one-to-one contact':'Last contacted'))+' via '+latest.platform:
+const reason=latest?(latest.utcFallback?'Last contact age unknown':reachOutAge(latest.day,today))+' via '+latest.platform:
 shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabel)+' via '+shared.source:noActivity;
 if(datedGroup&&(!latest||datedGroup.day>=latest.day)){
  const {latest:direct,group}=datedGroup;
