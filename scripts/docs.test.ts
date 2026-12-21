@@ -11,7 +11,8 @@ const wordCount = (file: string): number => read(file).match(/\S+/g)?.length ?? 
 test('the import guide mirrors the source cards in order', () => {
   const sections = IMPORT_GUIDE.map(({ name, contribution, steps }) =>
     `## ${name}\n\n${contribution}\n\n${steps.map((step, index) => `${index + 1}. ${step}`).join('\n')}`);
-  assert.equal(read('docs/import-data.md').replace(/\r\n/g, '\n').trimEnd(),
+  const [cards] = read('docs/import-data.md').replace(/\r\n/g, '\n').split('\n\n<!-- End of dashboard source cards -->');
+  assert.equal(cards.trimEnd(),
     ['# Import data', IMPORT_INTRO,
       'Building again? Follow the [private refresh runbook](runbooks/private-refresh.md).',
       ...sections].join('\n\n'));

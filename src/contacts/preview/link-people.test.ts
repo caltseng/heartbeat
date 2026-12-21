@@ -1227,6 +1227,93 @@ frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 
+test('confirmed links appear in a collapsed Linked section with reversible unlink drafts', async (t: TestContext) => {
+  const read = browserResult(t);
+  if (!read) return;
+  const f = fixture(t), data = f.review(), target = f.target('same-a');
+  const candidate = data.rows.find(row => row.choices.some(choice =>
+    !choice.blocked && data.contacts[choice.contact].key === target));
+  assert.ok(candidate);
+  const peopleLinksFile = f.save('confirmed-link.json', linkPeopleFile(data,
+    [{ person: candidate.key, contact: target, kind: 'confirmed' }], now));
+  const output = f.output('confirmed-link');
+  importContactCSV({ ...f.options, peopleLinksFile, output });
+  const linkedData = f.review(output), linkedRow = linkedData.rows.find(row => row.confirmedMatch === 'review');
+  assert.ok(linkedRow);
+  const linkedContact = linkedData.contacts.find(contact => contact.key === target);
+  assert.ok(linkedContact);
+  const contactId = `Contact ID: ${linkedContact.id}`;
+  const portraitKey = 'synthetic-conversation-portrait';
+  const photo = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
+  const review = { ...linkedData,
+    rows: linkedData.rows.map(row => row === linkedRow ? { ...row, portraitKey, photo } : row),
+    contacts: linkedData.contacts.map(contact => contact === linkedContact ? { ...contact, photo } : contact)
+  };
+  fs.writeFileSync(path.join(output, 'preview', 'link-people.html'), f.page(output, 'link-people.html').replace(
+    /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
+    (_match, start: string, end: string) => start + JSON.stringify(review) + end));
+  const reviewURL = await serveHelper(t, path.join(output, 'preview'), f.options.sheetFile);
+  const result = JSON.parse(read(path.join(output, 'preview', 'activity.html'), `${helperKeyScript}
+const frame=document.createElement('iframe');
+function check(ok,message){if(!ok)throw new Error(message);}
+frame.onload=()=>{
+  const d=frame.contentDocument,w=frame.contentWindow,id=${JSON.stringify(linkedRow.id)};
+  const item=()=>d.getElementById(id);
+  const panel=d.getElementById('link-linked'),storage=${JSON.stringify(`heartbeat.linkPeople.v1:${linkedData.draftScope}`)};
+  check(item()?.classList.contains('link-linked-row'),'confirmed record is rendered as a linked row');
+  check(!Array.from(d.querySelectorAll('#link-rows .link-row')).some(row=>row.id===id),
+    'confirmed record is absent from the question queue');
+  check(!panel.hidden&&!panel.open&&d.getElementById('link-linked-summary').textContent==='Linked (1)',
+    'linked records start in a collapsed, counted section');
+  panel.querySelector('summary').click();
+  check(item().textContent.includes('Linked')&&item().querySelector('.link-status-chip')?.getAttribute('aria-label')==='Status: Linked',
+    'linked record has an explicit Linked status');
+  check(item().querySelector('.link-question')===null&&item().querySelector('button').textContent==='Unlink',
+    'linked record does not ask an unlinked question and offers Unlink');
+  check(item().textContent.includes(${JSON.stringify(contactId)})&&
+    item().querySelector('.link-unlink').getAttribute('aria-label').includes(${JSON.stringify(contactId)}),
+    'the linked Sheet namesake is identified visually and in the Unlink label');
+  check(!item().querySelector('.link-warning')&&!item().textContent.includes('could not be linked automatically'),
+    'confirmed status is not accompanied by contradictory warnings');
+  const avatar=index=>item().querySelectorAll('.link-linked-person .ui-avatar')[index];
+  const keys=[${JSON.stringify(portraitKey)},${JSON.stringify(target)}];
+  const aliases=new Map(JSON.parse(d.getElementById('workspace-data').textContent).portraitKeys);
+  for(const [index,key] of keys.entries()){
+    const storedKey='heartbeat.wrongPhoto.v1:'+(aliases.get(key)??key);
+    check(avatar(index).querySelector('img')&&!avatar(index).hasAttribute('data-portrait-hidden'),'linked portrait starts visible');
+    w.localStorage.setItem(storedKey,'1');
+    w.dispatchEvent(new w.StorageEvent('storage',{key:storedKey,newValue:'1'}));
+    check(avatar(index).hasAttribute('data-portrait-hidden'),'linked portrait respects Wrong photo');
+    w.localStorage.removeItem(storedKey);
+    w.dispatchEvent(new w.StorageEvent('storage',{key:storedKey,oldValue:'1'}));
+    check(!avatar(index).hasAttribute('data-portrait-hidden'),'linked portrait comes back on Undo');
+  }
+  item().querySelector('.link-unlink').click();
+  check(item().querySelector('.link-unlink').textContent==='Undo unlink'&&!item().querySelector('.link-result').hidden,
+    'unlink is a reversible draft');
+  item().querySelector('.link-unlink').click();
+  check(JSON.parse(w.localStorage.getItem(storage)).length===0&&item().querySelector('.link-unlink').textContent==='Unlink',
+    'inline Undo restores the original linked state');
+  item().querySelector('.link-unlink').click();
+  d.getElementById('link-undo').click();
+  check(JSON.parse(w.localStorage.getItem(storage)).length===0&&item().querySelector('.link-unlink').textContent==='Unlink',
+    'toolbar Undo restores the original linked state');
+  item().querySelector('.link-unlink').click();
+  const NativeBlob=w.Blob;let exported;
+  w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);exported=JSON.parse(parts[0]);}};
+  w.URL.createObjectURL=()=> 'blob:synthetic-review';
+  w.HTMLAnchorElement.prototype.click=function(){};
+  d.getElementById('link-export').click();
+  w.Blob=NativeBlob;
+  check(exported?.rejections.some(d=>d.person===${JSON.stringify(linkedRow.key)}&&d.contact===${JSON.stringify(target)}),
+    'export preserves the unlink choice as a rejection');
+  finishBrowserCheck({status:item().querySelector('.link-status-chip').textContent});
+};
+frame.src=${JSON.stringify(reviewURL('link-people.html'))};
+document.body.append(frame);`, reviewURL('activity.html')));
+  assert.deepEqual(result, { status: 'Linked' });
+});
+
 test('v3 review migration requires the original evidence and preserves both decisions', (t: TestContext) => {
   const f = fixture(t), review = f.review();
   const byLabel = (label: string): LinkRow => review.rows.find(row => row.label === label);
@@ -1260,7 +1347,7 @@ test('v3 review migration requires the original evidence and preserves both deci
   assert.ok(f.graph(reopened.output).nodes.some(node => node.sheetContactKey === directTarget && node.confirmed));
 });
 
-test('a nearly full v3 export upgrades and re-exports without dropping decisions', t => {
+test('a nearly full v3 export upgrades and re-exports without dropping decisions', (t: TestContext) => {
   const f = fixture(t), review = f.review(), legacyLimit = 1024 * 1024;
   const row = review.rows.find(row => row.label === 'Group Fixture');
   const contact = f.target('group');
@@ -1279,13 +1366,17 @@ test('a nearly full v3 export upgrades and re-exports without dropping decisions
   const expected = file.rejections.map(({ contact }) => ({ ...row.identity, contact, label: row.label }));
   assert.deepEqual(readPeopleLinks(upgraded, 'private').rejections, expected);
   const reexported = linkPeopleFile(f.review(output), [], now);
-  assert.deepEqual(reexported.rejections, expected);
-  assert.ok(Buffer.byteLength(JSON.stringify(reexported)) > legacyLimit);
+  assert.equal(reexported.rejections.length, expected.length);
+  assert.deepEqual(reexported.rejections[1], { ...file.rejections[1], person: row.identity.person, identityFrom: 0 });
+  const reexportedFile = f.save('large-v4.json', reexported);
   const reopened = loadContactImport({ ...f.options, output: f.output('large-reopened'),
-    peopleLinksFile: f.save('large-v4.json', reexported) });
+    peopleLinksFile: reexportedFile });
   assert.deepEqual(reopened.savedRejections, expected);
   assert.deepEqual(reopened.peopleLinks.rejections, [expected[0]]);
 
+  const malformed = f.save('large-v4-ambiguous.json', { ...reexported,
+    rejections: [reexported.rejections[0], { ...reexported.rejections[1], person: '0'.repeat(64) }] });
+  assert.throws(() => readPeopleLinks(malformed, 'private'), /shared rejection identity does not match/);
   const oversizedLegacy = path.join(f.folder, 'oversized-v3.json');
   fs.writeFileSync(oversizedLegacy, Buffer.concat([original, Buffer.alloc(513, ' ')]));
   assert.throws(() => readPeopleLinks(oversizedLegacy, 'private'), /bounded, non-redirected people links file/);

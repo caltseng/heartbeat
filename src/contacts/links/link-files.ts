@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from '../core/lib.ts';
 import { isGroupMeUserId, memberGroupKey, memberRef, profileKey } from '../model/connection-identity.ts';
-import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from '../model/connection-types.ts';
+import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks, SavedLinkRejection } from '../model/connection-types.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
 
 const MAX_LEGACY_PEOPLE_LINK_BYTES = 1024 * 1024;
@@ -156,6 +156,18 @@ function reviewAccountGroups(value: unknown, accounts: string[]) {
   return groups;
 }
 
+function packReviewRejections(rows: SavedLinkRejection[]) {
+  const first = new Map<string, number>();
+  return rows.map((row, index) => {
+    if (!row.accounts) return row;
+    const key = JSON.stringify([row.person, row.accounts, row.together, row.label]);
+    const identityFrom = first.get(key);
+    if (identityFrom !== undefined) return { person: row.person, contact: row.contact, identityFrom };
+    first.set(key, index);
+    return row;
+  });
+}
+
 function validatePeopleLinks(value: Record<string, unknown>, dataClass: string): PeopleLinks {
   const stable = value?.schemaVersion === 4;
   const workspace = stable || value?.schemaVersion === 3;
@@ -227,16 +239,28 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
   if (workspace) {
     const rows = array(value.rejections, 'rejected people links');
     requireValue(rows.length <= 10000, 'Rejected links exceed their bounded review.');
-    const rejections = rows.map(row => {
-      object(row, ['person', 'contact', ...(stable ? ['accounts', 'together', 'label'] : [])], 'rejected people link');
+    const rejections: SavedLinkRejection[] = [];
+    for (const row of rows) {
+      object(row, ['person', 'contact', ...(stable ? ['accounts', 'together', 'label', 'identityFrom'] : [])], 'rejected people link');
       requireValue(isDigest(row.person), 'Rejected links need a reviewed chart-person key.');
+      const contact = text(row.contact, 'contact source key');
+      if (row.identityFrom !== undefined) {
+        requireValue(typeof row.identityFrom === 'number' && Number.isSafeInteger(row.identityFrom) && row.identityFrom >= 0 &&
+          row.identityFrom < rejections.length && Object.keys(row).length === 3,
+        'A shared rejection identity must reference an earlier rejection.');
+        const earlier = rejections[row.identityFrom];
+        requireValue(earlier.person === row.person && earlier.accounts,
+          'The shared rejection identity does not match its source accounts.');
+        rejections.push({ ...earlier, contact });
+        continue;
+      }
       const accounts = row.accounts === undefined ? undefined : reviewAccounts(row.accounts);
       requireValue(!accounts || row.person === memberGroupKey(accounts), 'The rejected person key does not match its source accounts.');
       const together = reviewAccountGroups(row.together, accounts);
-      return { person: row.person, contact: text(row.contact, 'contact source key'),
+      rejections.push({ person: row.person, contact,
         ...(accounts ? { accounts } : {}), ...(together ? { together } : {}),
-        ...(row.label === undefined ? {} : { label: text(row.label, 'reviewed person name') }) };
-    });
+        ...(row.label === undefined ? {} : { label: text(row.label, 'reviewed person name') }) });
+    }
     requireValue(new Set(rejections.map(row => JSON.stringify([row.person, row.contact]))).size === rejections.length,
       'Rejected links must be distinct.');
     const mailboxReviewRefs = value.mailboxReviewRefs === undefined ? [] :
@@ -280,4 +304,5 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     ...(anchored ? { contactsInputDigest, gmailInputDigest, ...(sheetIdentityFingerprint ? { sheetIdentityFingerprint } : {}) } : {}) };
 }
 
-export { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks, MAX_STABLE_PEOPLE_LINK_BYTES };
+export { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks, packReviewRejections,
+  MAX_STABLE_PEOPLE_LINK_BYTES };

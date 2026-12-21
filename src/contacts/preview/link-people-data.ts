@@ -3,7 +3,7 @@ import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
-import { MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
+import { MAX_STABLE_PEOPLE_LINK_BYTES, packReviewRejections } from '../links/link-files.ts';
 import { reviewPersonKey, withReviewIdentity } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
@@ -207,12 +207,9 @@ graph: ConnectionModel, localPhotos = false) {
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
-    if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
+    if (!node.reviewableSheetLink && !warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
       warnings.push('This full name could not be linked automatically. Review each person separately.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
-    if (inferredTarget !== undefined) warnings.push(node.reviewableSheetLink ?
-      'This link was previously confirmed.' :
-      'Connections linked these records by name alone.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));
@@ -293,11 +290,14 @@ function rejectionMatches(rejection: SavedLinkRejection, row: Pick<LinkRow, 'key
     rejection.accounts.every(account => row.identity?.accounts.includes(account)) : rejection.person === row.key;
 }
 
+function linkPeopleQueueRows(rows: LinkRow[]): LinkRow[] {
+  return rows.filter(row => !row.confirmedMatch);
+}
+
 function pendingLinkSuggestions(data: LinkPeopleData | null) {
   let suggested = 0, nicknameSuggestions = 0;
   if (!data) return { suggested, nicknameSuggestions };
-  for (const row of data.rows) {
-    if (row.confirmedMatch) continue;
+  for (const row of linkPeopleQueueRows(data.rows)) {
     const viable = row.choices.filter(choice => !choice.blocked);
     const eligible = viable.filter(choice => !data.activeRejections.some(rejected =>
       rejectionMatches(rejected, row) && rejected.contact === data.contacts[choice.contact].key));
@@ -343,8 +343,8 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 }
 
 // Same export path in the offline page and the round-trip tests; no implicit approvals.
-function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef,
-  maxBytes = MAX_STABLE_PEOPLE_LINK_BYTES) {
+function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string,
+  { ref, pack, maxBytes } = { ref: memberRef, pack: packReviewRejections, maxBytes: MAX_STABLE_PEOPLE_LINK_BYTES }) {
   const people = [...data.savedPeople];
   const anchors = people.map(p => p.members.find(m => m.source === 'google-contacts')?.sourceKey);
   const rejections = [...data.rejections];
@@ -424,7 +424,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     });
   }
   const result = { schemaVersion: 4, dataClass: data.dataClass, kind: 'owner-confirmed-people-links',
-    confirmedAt, people: people.filter((_, i) => !absorbed.has(i)), rejections,
+    confirmedAt, people: people.filter((_, i) => !absorbed.has(i)), rejections: pack(rejections),
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
   if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
       new TextEncoder().encode(JSON.stringify(result)).length > maxBytes)
@@ -432,5 +432,6 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople, rejectionMatches };
+export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople,
+  rejectionMatches };
 export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };

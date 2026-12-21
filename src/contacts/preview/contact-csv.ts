@@ -4,7 +4,7 @@ import { contactSuggestions, withoutChristianStatus } from '../model/contact-dat
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
-import { pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+import { linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
@@ -46,7 +46,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const exactGraph = () => contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true });
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
-    suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
+    suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview ? linkPeopleQueueRows(linkReview.rows).map(row => row.id) : undefined,
     linkPeopleCount: suggested + imported.reviewAttention.length,
     friendshipTagCatalogue: tagCatalogue?.tags,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,

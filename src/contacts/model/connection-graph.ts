@@ -91,10 +91,10 @@ function createConnectionContext(options: ConnectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string }[] = [];
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string) =>
-    entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}),
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string) =>
+    entries.push({ key, label, platform, chat, profile, photo, member, name, groupAt, ...(contactName ? { contactName } : {}),
       ...(gmailName ? { gmailName } : {}) });
   const parent = new Map<string, string>();
   const businessKeys = new Map<string, string>();
@@ -139,6 +139,7 @@ function createConnectionContext(options: ConnectionOptions) {
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
     namedGroupChats: new Set<string>(), groupReviewMembers: new Map<string, GroupReviewMember[]>(),
+    nativeGroupAuthors: new Map<string, { size: number; snapshot: string | null; authors: Map<SavedContact, string> }>(),
     // Source slot to entry key and source record to chat, so the field-coverage gate can follow each raw field to the chart.
     fieldTrace: { entries: new Map<string, string>(), self: new Set<string>(), chats: new Map<string, string>(),
       savedNamed: new Set<string>() },
@@ -148,7 +149,7 @@ function createConnectionContext(options: ConnectionOptions) {
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
 
 function collectMuseEntries(context: ConnectionContext) {
-  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, contactFor, add, usedLinks, usedSelf } = context;
+  const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, add, usedLinks, usedSelf } = context;
   let { selfIdentified, selfHidden } = context;
   const trace = context.fieldTrace;
   let sourceIndex = -1;
@@ -183,6 +184,9 @@ function collectMuseEntries(context: ConnectionContext) {
       }
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
+      const groupDates = new Map(row.groupParticipation?.members);
+      if (row.groupParticipation) chat.groupActivity = { size: row.groupParticipation.size,
+        snapshot: row.groupParticipationSnapshot ? dayOf(row.groupParticipationSnapshot) : sourceDay, members: [] };
       const memberNames: (string | null)[] = [];
       const anonymousChat = context.reviewAccounts && row.reportedChatId == null ?
         hashJSON([row.chatType, row.groupName, row.participants.map(({ id, name }: MuseSource['records'][number]['participants'][number]) =>
@@ -211,8 +215,6 @@ function collectMuseEntries(context: ConnectionContext) {
         }
         const key = reported ?? link?.key ?? null;
         const photo = platform === 'messenger' && key ? photoByKey.get(key) ?? null : null;
-        const phone = participant.name === null ? null : normalized('phone', participant.name);
-        const email = participant.name === null ? null : emailKey(participant.name);
         const member: ChartMember | null = platform === 'groupme' ?
           (isGroupMeUserId(participant.id) ? { source: platform, userId: participant.id } : null) :
           { source: platform, reportedChatId: row.reportedChatId ?? null,
@@ -223,7 +225,7 @@ function collectMuseEntries(context: ConnectionContext) {
         if (member && context.reviewAccounts)
           context.reviewAccounts.set(member, reviewAccountKey(member, reported ?? nativePeer, anonymousChat));
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
-          phone ? contactFor('phone', phone) : email ? contactFor('email', email) : null;
+          savedRosterContact(context, participant.name);
         const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
         if (nativePeer) context.nativePeerKeys.set(entryKey, `${platform}|${nativePeer}`);
@@ -240,12 +242,26 @@ function collectMuseEntries(context: ConnectionContext) {
         add(entryKey,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
-          member, participant.name, contact?.displayName ?? undefined);
+          member, participant.name, contact?.displayName ?? undefined, undefined, groupDates.get(position));
       });
       if (kind === 'group') {
         chat.label = groupChatLabel(row.groupName, memberNames);
         chat.initials = groupInitials(row.groupName, memberNames);
         if (row.groupName?.trim()) context.namedGroupChats.add(chat.id);
+        const unmatched = row.unmatchedGroupParticipation;
+        if (unmatched && platform !== 'groupme') {
+          const authors = new Map<SavedContact, string>();
+          for (const [position, at] of unmatched.evidence.members) {
+            const participant = unmatched.participants[position];
+            if (!participant) continue;
+            const reported = participantKey(platform, participant.id);
+            if (reported && self.has(reported)) continue;
+            const contact = savedRosterContact(context, participant.name);
+            if (contact?.sourceKey && at > (authors.get(contact) ?? '')) authors.set(contact, at);
+          }
+          if (authors.size) context.nativeGroupAuthors.set(chat.id, {
+            size: unmatched.evidence.size, snapshot: dayOf(unmatched.snapshot), authors });
+        }
       }
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
@@ -1043,10 +1059,15 @@ function joinExplicitNames(context: ConnectionContext) {
   for (const [contact, names] of confirmedSheetNames) join(names, contact.displayName, contact);
 }
 
-function exactContactForEntry(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
-  if (!entry.name || entry.platform === 'groupme' || entry.member && context.mailboxReviewRefs.has(memberRef(entry.member))) return null;
-  const phone = normalized('phone', entry.name), email = emailKey(entry.name);
+function savedRosterContact(context: ConnectionContext, name: string | null) {
+  if (!name) return null;
+  const phone = normalized('phone', name), email = emailKey(name);
   return phone ? context.contactFor('phone', phone) : email ? context.contactFor('email', email) : null;
+}
+
+function exactContactForEntry(context: ConnectionContext, entry: ConnectionContext['entries'][number]) {
+  if (entry.platform === 'groupme' || entry.member && context.mailboxReviewRefs.has(memberRef(entry.member))) return null;
+  return savedRosterContact(context, entry.name);
 }
 
 function sheetKeysByRoot(context: ConnectionContext) {
@@ -1457,6 +1478,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       keys.push(exactContactForEntry(context, entry)?.sourceKey);
       musePeers.set(entry.chat.id, keys);
     }
+    if (entry.groupAt) entry.chat.groupActivity?.members.push([node.id, entry.groupAt]);
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
@@ -1802,6 +1824,21 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const source = group.platforms[0];
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
+  const exactGroupActivityByChat: NonNullable<ConnectionModel['exactGroupActivityByChat']> = new Map(
+    [...context.nativeGroupAuthors].map(([chat, { size, snapshot, authors }]) => [chat, { size, snapshot,
+      members: [...authors].flatMap(([contact, at]): [string, string][] =>
+        contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : []) }]));
+  const groupContactKeys = new Map<string, string>();
+  if (context.contacts?.some(contact => !contact.sheet)) {
+    const groupMembers = new Set(chats.flatMap(chat => chat.groupActivity?.members.map(([id]) => id) ?? []));
+    const exactAuthors = new Set([...exactGroupActivityByChat.values()].flatMap(group => group.members.map(([key]) => key)));
+    if (groupMembers.size || exactAuthors.size) for (const [root, contacts] of contactsByConnectionRoot(context)) {
+      const node = nodes.get(root);
+      if (!node || contacts.size !== 1) continue;
+      const key = [...contacts][0].sourceKey;
+      if (groupMembers.has(node.id) || exactAuthors.has(key)) groupContactKeys.set(node.id, key);
+    }
+  }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, contactPortraitKeys: context.contactPortraitKeys, photoCoverage, addressNames: context.addressNames,
     groupReviewMembers: context.groupReviewMembers,
@@ -1817,6 +1854,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
+    ...(groupContactKeys.size && { groupContactKeys }),
+    ...(exactGroupActivityByChat.size && { exactGroupActivityByChat }),
     fieldTrace: { nodes: context.fieldTrace.entries, self: context.fieldTrace.self, chats: context.fieldTrace.chats,
       savedNamed: context.fieldTrace.savedNamed },
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),

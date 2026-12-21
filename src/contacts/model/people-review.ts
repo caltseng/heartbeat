@@ -65,9 +65,15 @@ function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, appli
     const ref = memberRef(member);
     return (before.byRef.has(ref) ? before.byRef.get(ref) : after.byRef.get(ref))?.account;
   }, sourceGroups));
+  const identities = new Map<string, ReviewPersonKey & { label: string }>();
   const rejections = (links.rejections ?? []).map(rejection => {
+    const saved = identities.get(rejection.person);
+    if (saved) return { ...rejection, ...saved };
     const known = after.byLegacyKey.has(rejection.person) ? after.byLegacyKey.get(rejection.person) : before.byLegacyKey.get(rejection.person);
-    return known ? { ...rejection, ...reviewPersonKey(known.accounts, sourceGroups), label: known.label } : rejection;
+    if (!known) return rejection;
+    const stable = { ...reviewPersonKey(known.accounts, sourceGroups), label: known.label };
+    identities.set(rejection.person, stable);
+    return { ...rejection, ...stable };
   });
   return { schemaVersion: 4 as const, dataClass: 'private', kind: 'owner-confirmed-people-links',
     confirmedAt: links.confirmedAt, people, rejections,
@@ -143,8 +149,9 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
       return [{ ...person, displayName, members: [...anchors, ...members] }];
     }
     // Replay each independently confirmed group so graph conflict checks cannot discard another group.
-    return active.map(({ accounts, members }) => ({ ...person, displayName,
-      members: [...anchors, ...members], identity: { accounts }, together: undefined }));
+    const { together: _reviewedGroups, ...confirmation } = person;
+    return active.map(({ accounts, members }) => ({ ...confirmation, displayName,
+      members: [...anchors, ...members], identity: { accounts } }));
   });
   const rejections = (links.rejections ?? []).filter(rejection => {
     const contact = byContact.get(rejection.contact);

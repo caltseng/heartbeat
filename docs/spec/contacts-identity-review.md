@@ -14,13 +14,16 @@ Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
 plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
 shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
 
-Full-name matching folds case, accents, punctuation and parentheticals, including
-ID-less entries and Muse/native copies. Distinct profiles, shared chats,
-competing Sheet IDs, address/household conflicts, owner exceptions and pair
-rejections prevent attribution. Exact overlaps retain IDs; Instagram folder
-usernames are hashed. **Not the same** reverses inferred links on rebuild, not
-exact bindings. Inferred links say “matched by name.” Group rosters stay shared;
-Gmail Triage prefers owner-sent dates. Wrapped and tags are unchanged.
+Full names fold case, accents, punctuation and parentheticals, even for ID-less
+entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
+IDs, address or household conflicts, and owner exceptions block joins. Exact
+chat overlaps retain IDs; Instagram folder usernames are hashed.
+
+Confirmed other names join one Sheet contact across sources unless email,
+phone or rejection conflicts.
+**Unlink**, export and rebuild to reverse name links; exact links survive.
+Inferred links say “matched by name.” Gmail
+Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
 
 The private gate checks pairs, separations, Reach out gaps (including Messages
 rosters), joins and nicknames. Missing eligible name activity fails;
@@ -43,8 +46,8 @@ Heartbeat verifies the old binding, preserves the original and writes
 remain saved for review, not applied to the whole contact. Keep both files
 private and out of Git. Separate CLI candidate approvals still pin exact inputs.
 Older v4 chat links without account keys stay saved but need review.
-Version 4 allows up to 16 MiB for account keys and review labels; older files
-remain limited to 1 MiB.
+Version 4 shares repeated rejection evidence across contact IDs and allows
+16 MiB for the saved choices. Older files remain limited to 1 MiB.
 
 ## Request and workflow
 
@@ -241,8 +244,10 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   Connections tags Sheet-linked members with one Undo; resolve missing links in **Link people**.
   Triage also handles chart-only tags, Christian defaults and newcomer reviews.
 - **Done** (All tags: D; Quick tag: Enter/Space) finalizes; **Skip** defers. Undo restores the card, not Sheet cells.
-- Quick tag advances only on Done or Skip. The footer stays put, choices scroll inside the card,
-  and name focus doesn't scroll the page. Success stays in the sidebar; failures have an overlay with recovery actions.
+- Quick tag advances the round on Done or Skip. **Previous** (Left arrow or swipe right)
+  opens earlier cards, including Done and Skipped, with current choices. **Next** returns
+  forward without saving; **Done** finalizes edits. Choices scroll inside a steady card
+  without moving the page. Save failures show recovery actions.
 - **Repeat last (R)** copies tags without advancing. Review Christian defaults before Done.
   Rounds group by household, chat or tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.

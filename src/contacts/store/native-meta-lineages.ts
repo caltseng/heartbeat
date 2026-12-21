@@ -35,8 +35,7 @@ type Target = Pick<ImportLineage, 'platform' | 'accountId'> & { personId: string
 type Lineage = Target & { importId: string; count: number; certainty: 'at_least'; ranks: Rank[] };
 type Exclusions = Target & { imports: { importId: string; reason: 'unresolved_overlap' | 'no_reviewed_direct_days' }[] };
 
-// Use the opposite endpoint, not roster membership, and never pick a person from competing active bindings.
-export const NATIVE_DIRECT_EVIDENCE_SQL = `WITH active_bindings AS (
+const ACTIVE_BINDINGS_SQL = `active_bindings AS (
   SELECT b.* FROM identity_bindings b WHERE NOT EXISTS
     (SELECT 1 FROM identity_bindings newer WHERE newer.supersedes_id=b.id)
   AND NOT EXISTS (SELECT 1 FROM privacy_scope_support s JOIN imports owner ON owner.scope_id=s.support_id
@@ -44,7 +43,10 @@ export const NATIVE_DIRECT_EVIDENCE_SQL = `WITH active_bindings AS (
 ), unambiguous AS (
   SELECT identity_id, MIN(person_id) AS person_id FROM active_bindings
   GROUP BY identity_id HAVING COUNT(DISTINCT person_id)=1
-)
+)`;
+
+// Use the opposite endpoint, not roster membership, and never pick a person from competing active bindings.
+export const NATIVE_DIRECT_EVIDENCE_SQL = `WITH ${ACTIVE_BINDINGS_SQL}
 SELECT DISTINCT o.import_id AS importId,p.id AS personId,p.scope_id AS personScope,
   b.scope_id AS bindingScope,e.occurred_at AS at
 FROM events e JOIN event_evidence ee ON ee.event_id=e.id JOIN observations o ON o.id=ee.observation_id
@@ -57,6 +59,70 @@ WHERE a.platform IN ('messenger','instagram','groupme') AND i.expires_at>? AND i
   AND e.event_type='message' AND e.classification='direct' AND e.direction IN ('incoming','outgoing')
   AND (i.profile<>'${FACEBOOK_ACCOUNTS_CENTER_PROFILE}' OR o.classification='direct' AND o.direction=e.direction)
   AND e.time_precision='instant' AND e.occurred_at>=? AND e.occurred_at<?`;
+
+const GROUP_SNAPSHOT_AT = 'COALESCE(i.observed_at, i.exported_at, i.retrieved_at)';
+const GROUP_PARTICIPATION_SQL = `WITH ${ACTIVE_BINDINGS_SQL},
+authored AS (
+  SELECT o.import_id, o.thread_id, o.sender_id, u.person_id, p.is_self, MAX(e.occurred_at) AS at
+  FROM events e JOIN event_evidence ee ON ee.event_id=e.id
+  JOIN observations o ON o.id=ee.observation_id AND o.thread_id=e.thread_id AND o.sender_id=e.sender_id
+  JOIN imports i ON i.id=o.import_id JOIN source_accounts a ON a.id=i.account_id
+  JOIN threads t ON t.id=o.thread_id AND t.classification='group'
+  JOIN unambiguous u ON u.identity_id=o.sender_id JOIN people p ON p.id=u.person_id
+  WHERE a.platform IN ('messenger','instagram','groupme') AND i.expires_at>? AND i.status IN ('complete','partial')
+    AND e.event_type='message' AND o.record_type='message' AND e.classification='group' AND o.classification='group'
+    AND e.time_precision='instant' AND e.occurred_at=o.occurred_at
+    AND e.occurred_at>=? AND e.occurred_at<? AND e.occurred_at<=? AND e.occurred_at<=${GROUP_SNAPSHOT_AT}
+    AND EXISTS (SELECT 1 FROM thread_memberships m WHERE m.import_id=o.import_id AND m.thread_id=o.thread_id
+      AND m.identity_id=o.sender_id AND (m.valid_from IS NULL OR m.valid_from<=e.occurred_at)
+      AND (m.valid_until IS NULL OR e.occurred_at<m.valid_until))
+  GROUP BY o.import_id, o.thread_id, o.sender_id, u.person_id
+), rosters AS (
+  SELECT m.import_id, m.thread_id, COUNT(DISTINCT m.identity_id) AS size
+  FROM thread_memberships m JOIN (SELECT DISTINCT import_id,thread_id FROM authored) d
+    ON d.import_id=m.import_id AND d.thread_id=m.thread_id
+  WHERE NOT EXISTS (SELECT 1 FROM observations o WHERE o.import_id=m.import_id AND o.thread_id=m.thread_id
+    AND o.record_type='unresolved-roster-member')
+  GROUP BY m.import_id,m.thread_id HAVING size BETWEEN 3 AND 1000
+)
+SELECT DISTINCT peer.person_id AS personId,peer.import_id AS importId,peer.thread_id AS threadId,r.size,
+  MIN(peer.at,owner.at) AS at, ${GROUP_SNAPSHOT_AT} AS snapshotAt, pb.scope_id AS peerScope, ob.scope_id AS ownerScope
+FROM rosters r JOIN authored peer ON peer.import_id=r.import_id AND peer.thread_id=r.thread_id AND peer.is_self IS NOT 1
+JOIN authored owner ON owner.import_id=r.import_id AND owner.thread_id=r.thread_id AND owner.is_self=1
+JOIN active_bindings pb ON pb.identity_id=peer.sender_id AND pb.person_id=peer.person_id
+JOIN active_bindings ob ON ob.identity_id=owner.sender_id AND ob.person_id=owner.person_id
+JOIN imports i ON i.id=r.import_id
+JOIN privacy_scope_support owner_review ON owner_review.scope_id=ob.scope_id AND owner_review.support_id=i.scope_id
+WHERE NOT EXISTS (SELECT 1 FROM authored other WHERE other.import_id=r.import_id AND other.thread_id=r.thread_id
+  AND other.is_self=1 AND other.sender_id<>owner.sender_id)
+ORDER BY peer.thread_id,peer.person_id,at DESC`;
+
+export interface NativeGroupDate {
+  personId: string; threadId: string; platform: ImportLineage['platform'];
+  day: string; at: string; size: number; snapshot: string;
+}
+
+export function nativeGroupDates(tx: StoreTransaction, window: ResolvedPeriod, {
+  builtAt, imports, people, limit
+}: { builtAt: string; imports: readonly ImportLineage[]; people: ReadonlySet<string>; limit: number }) {
+  const byId = new Map(imports.map(source => [source.id, source]));
+  const dates = new Map<string, NativeGroupDate>(), scopes = new Set<string>();
+  const evidence = tx.prepare<[string, string, string, string, string],
+    Omit<NativeGroupDate, 'platform' | 'day' | 'snapshot'> & { importId: string; snapshotAt: string; peerScope: string; ownerScope: string }>(
+      GROUP_PARTICIPATION_SQL).iterate(builtAt, builtAt, window.start, window.end, builtAt);
+  for (const { personId, importId, threadId, at, size, snapshotAt, peerScope, ownerScope } of evidence) {
+    if (!people.has(personId)) continue;
+    const source = byId.get(importId), key = JSON.stringify([threadId, personId]);
+    requireValue(source && snapshotAt, 'Group activity is missing its source snapshot.', 'store_integrity_failure');
+    scopes.add(source.scopeId);
+    scopes.add(peerScope);
+    scopes.add(ownerScope);
+    if (!dates.has(key)) dates.set(key, { personId, threadId, at, size, platform: source.platform,
+      day: localDate(at, window.timeZone), snapshot: localDate(snapshotAt, window.timeZone) });
+    requireValue(dates.size <= limit, 'Dashboard group activity exceeds its row budget.', 'dashboard_budget_exhausted');
+  }
+  return { dates: [...dates.values()], scopes };
+}
 
 export function persistNativeMetaLineages(location: StoreLocation, period: PeriodRequest) {
   requireSyntheticV2(location?.dataClass);
