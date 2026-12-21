@@ -5,6 +5,7 @@ import { localDate } from '../core/period.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
+import { sheetModelContacts } from '../model/preview-sheet.ts';
 import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
@@ -63,8 +64,9 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const { observations, snapshot, gmail, graphMuse } = input;
   if (snapshot.sheet && observations) {
-    const resolve = phoneResolver(snapshot.contacts);
-    const owner = messagesOwner(snapshot.contacts, input.selfLinks, observations.threads, resolve);
+    const contacts = sheetModelContacts(snapshot);
+    const resolve = phoneResolver(contacts);
+    const owner = messagesOwner(contacts, input.selfLinks, observations.threads, resolve);
     for (const thread of observations.threads ?? []) {
       if (thread.participantsConflicted) continue;
       const chat = chats.get(graph.textThreadChats?.get(thread.threadUiId) ?? '');

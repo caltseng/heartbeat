@@ -110,10 +110,14 @@ test('an exact Sheet phone in a captured group counts until that contact reaches
     inputDigest: 'a'.repeat(64), batches: [],
     period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false },
     messages: [], gaps: [], threads: [{ threadUiId: 'fixture', idKind: 'local', kind: 'group',
-      participants: [{ key: 'one', phones: ['2025550100', '2025550101'], isSelf: null }] }]
+      participants: [{ key: 'one', phones: ['2025550100', '2025550102'], isSelf: null },
+        { key: 'two', phones: ['2025550101'], isSelf: null }] }]
   };
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
   const [contact] = snapshot.contacts;
+  assert.ok(snapshot.sheet);
+  snapshot.sheet.aliases = [{ id: 'merged', sourceKey: 'merged', personId: 'merged', targetId: contact.id,
+    displayName: 'Fictional Alias', addresses: [{ type: 'phone', value: '+12025550101' }] }];
   const node = { ...model.nodes[0], id: 'synthetic', sheetContactKey: contact.sourceKey };
   const group: GraphChat = { id: 'chat', label: 'Fictional Group', platform: 'messages', kind: 'group',
     members: [], latest: null, asOf: null };
@@ -123,7 +127,7 @@ test('an exact Sheet phone in a captured group counts until that contact reaches
   const run = (members: string[]) => buildCoverageLedger(input,
     { ...model, nodes: [node], chats: [{ ...group, members }], textThreadChats: new Map([['fixture', group.id]]) },
     builtAt).unusedEvidence.exactParticipantPhone;
-  assert.equal(run([]), 1);
+  assert.equal(run([]), 2);
   assert.equal(run([node.id]), 0);
 });
 
