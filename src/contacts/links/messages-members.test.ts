@@ -19,6 +19,7 @@ import { directTextActivity } from '../preview/direct-text-activity.ts';
 import { homePage } from '../preview/workspace-home.ts';
 import { autoJoinSummary, linkPeopleFile, prepareLinkPeople } from '../preview/link-people-data.ts';
 import { autoJoinSection } from '../preview/auto-join-panel.ts';
+import { classify } from '../preview/review-edits.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { validatePeopleLinks } from './link-files.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
@@ -240,9 +241,11 @@ test('a Messages title name rejection survives rebuilding and only separates tha
   const build = (peopleLinks?: ReturnType<typeof validatePeopleLinks>) =>
     contactSnapshotGraph({ snapshot, observations, peopleLinks, collectLinkEvidence: true });
   const before = build(), robert = snapshot.contacts[0];
-  const data = prepareLinkPeople({ snapshot, observations, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+  const review = { snapshot, observations, selfLinks: null, gmail: null, gmailNames: null,
     googlePhotos: null, mailboxReviewRefs: new Set(), linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest,
-      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, gmailInputDigest: null, reviewEvidenceDigest: 'd'.repeat(64) } }, before);
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, gmailInputDigest: null, reviewEvidenceDigest: 'd'.repeat(64) } } satisfies
+    Omit<Parameters<typeof prepareLinkPeople>[0], 'peopleLinks'>;
+  const data = prepareLinkPeople({ ...review, peopleLinks: null }, before);
   const summary = autoJoinSummary(data, before, snapshot.contacts);
   const { account } = before.messagesTitleNameJoins.find(join => join.chatId === before.textThreadChats.get('title') &&
     join.contactKey === robert.sourceKey);
@@ -250,11 +253,17 @@ test('a Messages title name rejection survives rebuilding and only separates tha
   assert.equal(summary.items.filter(row => row.label === 'Bob Fixture').length, 2);
   assert.match(autoJoinSection(summary).body, /Not the same: Bob Fixture and Robert Fixture/);
   const decision = { person: title.key, contact: robert.sourceKey };
+  const edit = { ...decision, kind: 'rejected' as const, scope: data.draftScope };
+  assert.equal(classify(data, edit, []), 'apply');
+  assert.equal(classify(data, { ...edit, kind: 'confirmed' }, []), 'conflict');
   assert.throws(() => linkPeopleFile(data, [{ ...decision, kind: 'confirmed' }], now), /does not belong/);
   const saved = validatePeopleLinks(linkPeopleFile(data, [{ ...decision, kind: 'rejected' }], now), 'private');
   const active = stablePeopleReview(saved, before, new Map(snapshot.contacts.map(row => [row.sourceKey, row])));
   assert.deepEqual(active.attention, []);
-  const after = build({ ...saved, rejections: active.rejections });
+  const peopleLinks = { ...saved, rejections: active.rejections };
+  const after = build(peopleLinks);
+  const rebuilt = prepareLinkPeople({ ...review, peopleLinks }, after);
+  assert.equal(classify(rebuilt, edit, []), 'applied');
   const contact = after.nodes.find(node => node.sheetContactKey === robert.sourceKey);
   assert.deepEqual(contact.chats.slice().sort(), ['other-title', 'phone'].map(id => after.textThreadChats.get(id)).sort());
   assert.deepEqual(after.messagesGroupMembers.unlinkedReasons, [
