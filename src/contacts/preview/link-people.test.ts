@@ -392,6 +392,7 @@ frame.onload=()=>{
   d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
   bulk.click();
   if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
+  if(d.getElementById('link-status').textContent!=='1 exact match accepted.')throw new Error('Expected plain bulk confirmation status');
   phase++;w.location.reload();
 };
 frame.src=${JSON.stringify(served('link-people.html'))};

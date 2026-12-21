@@ -1120,7 +1120,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `if(document.getElementById('link-confirm-exact').disabled)throw Error("Missing exact match");` },
     { page: reviewExact, name: 'review-exact-saved', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
       `if(document.getElementById('link-undo-all').disabled ||
-        document.getElementById('link-status').textContent!=='1 exact match saved as a draft.')throw Error("Missing saved batch and undo");` },
+        document.getElementById('link-status').textContent!=='1 exact match accepted.')throw Error("Missing accepted batch and undo");` },
     { page: reviewExact, name: 'review-exact-undo-blocked', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
       `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
       if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not save the fictional business exclusion");
@@ -1132,7 +1132,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: review, name: 'review-group', script: choose + group('row.id') +
       `if(document.querySelectorAll('#link-rows .link-row').length!==1)throw Error("Group scope should show one person");` },
     { page: review, name: 'review-group-empty', script: group(json('example-absent-member')) +
-      `if(!document.querySelector('#link-rows .ui-empty')?.textContent.includes('No members'))throw Error("Missing empty group state");` },
+      `if(!document.querySelector('#link-rows .ui-empty')?.textContent.includes('No links to review for this group.'))throw Error("Missing empty group state");` },
     { page: reviewEmpty, name: 'review-empty', script: `if(!document.querySelector('#link-rows .ui-empty') ||
       !document.querySelector('[data-nav-count="link-people"]').hidden)throw Error("Missing empty state");` },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },

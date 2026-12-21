@@ -564,7 +564,7 @@ bulk.onclick=()=>{
   const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
   try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),memberRef);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
-  append(added,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
+  append(added,batch.length+(batch.length===1?' exact match accepted.':' exact matches accepted.'),undoBulk.id);
 };
 function undoBatch(batch){
   if(!canUndoBatch(batch,readChoices())){render();return;}
