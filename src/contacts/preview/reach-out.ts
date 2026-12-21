@@ -502,14 +502,14 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const dated = available.filter(row => Number.isFinite(row.last)), unknown = available.filter(row => !Number.isFinite(row.last));
   const offset = unknown.length ? Math.floor(Date.parse(today) / 604800000) % unknown.length : 0;
   const occasional = [...dated, ...unknown.slice(offset), ...unknown.slice(0, offset)];
-  const result: ReachOutRow[] = [];
+  const result: (ReachOutRow & Partial<Ranked>)[] = [];
   for (let index = 0; result.length < limit && (index < regular.length || index < occasional.length); index++) {
     if (regular[index]) result.push(regular[index]);
     if (occasional[index] && result.length < limit) result.push(occasional[index]);
   }
   directory.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
   for (const { rank: _rank, ...row } of directory.slice(0, Math.max(0, limit - result.length))) result.push(row);
-  return result;
+  return result.map(({ last: _last, tie: _tie, overdue: _overdue, weak: _weak, ...row }) => row);
 }
 
 export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
