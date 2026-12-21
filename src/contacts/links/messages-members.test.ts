@@ -129,17 +129,18 @@ test('phone recovery links a custom group without directory verification or expl
   const captured = batch('run-a', runA, [
     { id: 'group', title: 'Weekend / Plans', phones: ['+12025550100', '+12025550102', '+12025550104'] },
     { id: 'gaps', title: 'Ada Saved, Bo Saved', phones: ['+12025550103', '+12025550199'] },
-    { id: 'name-only', title: 'Book Club', phones: [null] },
+    { id: 'name-only', title: 'Book Club', phones: [null, null] },
     { id: 'direct', kind: 'direct', phones: ['+12025550102'] }
   ]);
   for (const conversation of captured.conversations) {
     conversation.participantMetadata.forEach((row, i) => {
-      row.isSelf = conversation.threadUiId === 'name-only' || i === 0 && conversation.threadUiId === 'group' ? undefined : null;
+      row.isSelf = i === 0 && ['name-only', 'group'].includes(conversation.threadUiId) ? undefined : null;
       row.selfRoleEvidence = undefined;
     });
   }
   captured.conversations[0].participantMetadata[1].displayName = 'Bo Details';
   captured.conversations[2].participantMetadata[0].displayName = 'Cy Saved';
+  captured.conversations[2].participantMetadata[1].displayName = 'Ada Saved';
   captured.conversations[0].displayedActivityLabel = 'Nov 25';
   const observations = mergeObservationBatches([{ ...validateIncrementalBatch(captured, 'private'),
     originalBytes: Buffer.from(JSON.stringify(captured)), inputDigest: 'a'.repeat(64) }]);
@@ -168,7 +169,7 @@ test('phone recovery links a custom group without directory verification or expl
   const gaps = graph.chats.find(row => row.id === graph.textThreadChats.get('gaps'));
   const nameOnly = graph.chats.find(row => row.id === graph.textThreadChats.get('name-only'));
   assert.equal(gaps.membersKnown, false, 'a title cannot override a captured phone');
-  assert.deepEqual(nameOnly.members, [], 'an omitted role cannot link a Details name without a phone');
+  assert.deepEqual(nameOnly.members, [], 'neither omitted nor null role can link a Details name without a phone');
   assert.deepEqual(graph.messagesGroupMembers.unlinkedReasons, [
     { chatId: gaps.id, slot: 'participant:0', reason: 'ambiguous-phone' },
     { chatId: gaps.id, slot: 'participant:1', reason: 'phone-not-in-directory' }

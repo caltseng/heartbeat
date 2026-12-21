@@ -140,8 +140,10 @@ function messagesCapture(unsaved = false, refused = false, conflicted = false,
             { participantIndex: 1, phone: '(202) 555-0120', displayName: '+12025550120', evidence: 'Fixture details row' }
           ] }),
         conversation('group-8', 'group', [], { groupName: 'Retried roster', participantMetadata: [
-          { participantIndex: 0, displayName: 'Eve Fixture', evidence: 'Fixture details row' },
-          { participantIndex: 1, displayName: 'Eli Fixture', evidence: 'Fixture details row' }
+          { participantIndex: 0, displayName: 'Eve Fixture', isSelf: false,
+            selfRoleEvidence: 'Fixture non-owner role', evidence: 'Fixture details row' },
+          { participantIndex: 1, displayName: 'Eli Fixture', isSelf: false,
+            selfRoleEvidence: 'Fixture non-owner role', evidence: 'Fixture details row' }
         ] })
       ] : [],
       ...boundAliases ? [
@@ -262,7 +264,12 @@ test('Messages reconciles bound roster names, excludes a cross-chat owner phone 
     assert.ok(!graph.nodes.some(row => row.label === 'Owner Fixture'));
     const retried = graph.chats.find(row => row.label === 'Retried roster');
     assert.deepEqual(graph.nodes.filter(row => retried.members.includes(row.id)).map(row => row.label).sort(), ['Eli Fixture', 'Eve Fixture']);
-    requireFieldCoverage(fieldCoverage(input({ observations, bytes, snapshot }), graph));
+    const source = input({ observations, bytes, snapshot });
+    requireFieldCoverage(fieldCoverage(source, graph));
+    const roster = new Map(graph.messagesRoster);
+    const retriedThread = observations.threads.find(row => row.sourceThreadUiId === 'group-8');
+    roster.delete(messagesRosterKey(retriedThread.scope, retriedThread.sourceThreadUiId, 'participant:1'));
+    assert.equal(field(fieldCoverage(source, { ...graph, messagesRoster: roster }), 'google-messages', 'personName').lost, 1);
   }
 });
 

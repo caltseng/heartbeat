@@ -193,8 +193,8 @@ explains refusals. Reverse with **Undo** or **Separate again**.
 
 All captured numbers per slot must match one unclaimed Sheet contact, even
 without directory verification or a known self-role. Exclude owner numbers
-and aliases; retain verified non-owner Details namesakes. The private report
-records unresolved links. Guarded name joins prefer observed evidence.
+and aliases. Name-only Details slots need a known non-owner role.
+Guarded joins prefer captured names. Unresolved slots have private reasons.
 Reviewed pins require matching slot evidence and Sheet IDs; conflicts fail.
 
 Use comma-separated titles only when all labels have phone, Sheet or owner
