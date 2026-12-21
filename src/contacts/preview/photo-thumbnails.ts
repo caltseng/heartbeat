@@ -51,7 +51,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
 
 // Windows imaging works in memory over stdin/stdout so photo bytes never touch temporary files.
 export const windowsThumbnails: Thumbnailer = sources => {
-  if (process.platform !== 'win32' || !sources.length) return sources.map(() => null);
+  if (process.platform !== 'win32' || !sources.length) return sources.map((): null => null);
   const executable = path.win32.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0',
     'powershell.exe');
   const run = spawnSync(executable, ['-NoProfile', '-NonInteractive', '-EncodedCommand',
@@ -59,7 +59,7 @@ export const windowsThumbnails: Thumbnailer = sources => {
     input: sources.map(bytes => bytes.toString('base64') + '\n').join(''), encoding: 'ascii', stdio: ['pipe', 'pipe', 'ignore'] });
   const lines = run.status === 0 ? run.stdout.split(/\r?\n/) : [];
   return sources.map((_, i) => {
-    const [small, large] = (lines[i] ?? '').trim().split(' ').map(text => Buffer.from(text, 'base64'));
+    const [small, large] = (lines[i] ?? '').trim().split(' ').map((text: string) => Buffer.from(text, 'base64'));
     return small?.length && large?.length ? [small, large] as const : null;
   });
 };
