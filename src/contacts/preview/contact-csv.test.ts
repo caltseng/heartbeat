@@ -12,6 +12,7 @@ import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
+import { museTextCoverage } from '../model/source-coverage.ts';
 import { initials } from '../model/connection-identity.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { confirmPeopleLinks } from '../links/people-links.ts';
@@ -1202,7 +1203,7 @@ test('Muse text groups with unique phone rosters reconcile across renames withou
     return readMuseRecency(file, 'synthetic');
   });
   const options = { contacts: snapshot.contacts, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
-  assert.equal(connectionModel({ ...options, muse }).chats.length, 1, 'a rename does not split a phone-only roster');
+  assert.equal(connectionModel({ ...options, observations: null, muse }).chats.length, 1, 'a rename does not split a phone-only roster');
   const graph = connectionModel({ ...options, observations, muse: [...muse].reverse() });
   const [chat] = graph.chats;
   assert.equal(graph.chats.length, 1);
@@ -1223,6 +1224,16 @@ test('Muse text groups with unique phone rosters reconcile across renames withou
   const ambiguous = readBrowser([...conversations, { ...conversations[0], id: 'second', messages: ['m2'] }]);
   assert.equal(connectionModel({ ...options, observations: ambiguous, muse }).chats.length, 3,
     'an exact roster cannot choose between two browser chats');
+  const raw = incrementalBatch('fixture-roster-count', asOf, 1, conversations);
+  raw.conversations[0].participantMetadata.push({ participantIndex: 2, phone: '+12025550102',
+    isSelf: true, selfRoleEvidence: 'Fixture owner role', evidence: 'Fixture details row' });
+  for (const detailsCount of [3, 4]) {
+    const batch = { ...raw, conversations: [{ ...raw.conversations[0], detailsParticipantCount: detailsCount }] };
+    const counted = mergeObservationBatches([{ ...validateIncrementalBatch(batch, 'private'), inputDigest: 'fixture' }]);
+    const { chats } = connectionModel({ ...options, observations: counted, muse });
+    assert.equal(chats.length, detailsCount === 3 ? 1 : 2,
+      'the Details count includes captured owner slots; a missing peer prevents an exact match');
+  }
 });
 
 test('a later Muse text report cannot hide eligible browser or phone group activity', t => {
@@ -1249,7 +1260,7 @@ test('a later Muse text report cannot hide eligible browser or phone group activ
     [[afterBuild, dayAfterBuild], '2026-12-06', undefined],
     [[afterBuild, beforeBuild], '2026-12-08', eligible]
   ] as const) {
-    const activity = workspaceActivity({ snapshot, observations, muse, timeZone: 'UTC', buildAt, suggestions: [] });
+    const activity = workspaceActivity({ snapshot, observations, muse: [...muse], timeZone: 'UTC', buildAt, suggestions: [] });
     const { graph } = activity, [chat] = graph.chats;
     assert.equal(graph.chats.length, 1);
     assert.deepEqual([chat.latest, chat.latestMuseAt, chat.museTextDate], [latest, latestAt, latestAt]);
@@ -1301,6 +1312,26 @@ test('Tag recency considers newer non-Muse groups without counting them as direc
     { asOf, day: '2026-12-08', source: 'Messenger', group: true }
   ]]]));
   assert.deepEqual(activity.get('person'), { asOf, day: '2026-12-08', source: 'Messenger', group: true, days: 1 });
+});
+
+test('Muse text read gaps do not extend outside a device request', t => {
+  const folder = tempFolder(t, 'muse-scan-bounds-');
+  const bounds = [
+    { start: '2026-11-01', oldest: '2026-11-14', newest: '2026-12-08', gap: '2026-12-05 through 2026-12-06' },
+    { start: '2026-11-03', oldest: '2026-11-10', newest: '2026-12-10', gap: '2026-12-06 through 2026-12-09' }
+  ];
+  const reports = bounds.map(({ start, oldest, newest, gap }, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify({
+      ...museTextFixture(index ? [] : [museTextRecord(null, 'direct', '2026-12-09', [{ id: '+12025550100' }])]),
+      gaps: [`Scanned contiguously backward from ${newest} to ${oldest} (America/New_York) and stopped at 100 conversations on ${oldest} before reaching ${start}`,
+        `No messages were returned for ${gap}`]
+    }));
+    return readMuseRecency(file, 'synthetic');
+  });
+  assert.deepEqual(museTextCoverage(reports).sharedReadGaps, [
+    { start: '2026-11-03', end: '2026-11-09' }, { start: '2026-12-06', end: '2026-12-06' }
+  ]);
 });
 
 test('Repeatable Muse text imports keep distinct originals, project the newest days and intersect phone read gaps', async t => {

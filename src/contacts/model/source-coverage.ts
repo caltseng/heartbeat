@@ -41,18 +41,13 @@ function museTextCoverage(muse: readonly MuseRecency[]) {
   });
   const files = parsed.map(({ index, notes, scanned, gaps }) => ({ index, notes, scanned: scanned && dayRange(scanned),
     readGaps: gaps.map(dayRange) }));
-  const evidence = parsed.flatMap(({ scanned, gaps, requestedStart }) =>
-    [...gaps, ...(scanned ? [[requestedStart ?? scanned[0], scanned[1]] as DaySpan] : [])]);
-  if (!evidence.length) return { files, sharedReadGaps: [] as DayRange[] };
-  const first = Math.min(...evidence.map(([start]) => start));
-  const last = Math.max(...evidence.map(([, end]) => end));
-  let shared: DaySpan[] = [[first, last]];
-  for (const { scanned, gaps } of parsed) {
-    const unavailable = [...gaps];
-    if (scanned && first < scanned[0]) unavailable.push([first, scanned[0] - 1]);
-    if (scanned && last > scanned[1]) unavailable.push([scanned[1] + 1, last]);
-    const overlaps = shared.flatMap(([start, end]) => unavailable.flatMap(([left, right]): DaySpan[] =>
-      Math.max(start, left) <= Math.min(end, right) ? [[Math.max(start, left), Math.min(end, right)]] : []));
+  // A scan stopping early establishes only the skipped portion of that request, not a gap outside it.
+  let shared: DaySpan[] | undefined;
+  for (const { scanned, gaps, requestedStart } of parsed) {
+    const unavailable: DaySpan[] = [...gaps];
+    if (scanned && requestedStart !== undefined) unavailable.push([requestedStart, scanned[0] - 1]);
+    const overlaps = shared ? shared.flatMap(([start, end]) => unavailable.flatMap(([left, right]): DaySpan[] =>
+      Math.max(start, left) <= Math.min(end, right) ? [[Math.max(start, left), Math.min(end, right)]] : [])) : unavailable;
     shared = [];
     for (const [start, end] of overlaps.sort(([a], [b]) => a - b)) {
       const prior = shared.at(-1);
@@ -60,7 +55,7 @@ function museTextCoverage(muse: readonly MuseRecency[]) {
       else shared.push([start, end]);
     }
   }
-  return { files, sharedReadGaps: shared.map(dayRange) };
+  return { files, sharedReadGaps: (shared ?? []).map(dayRange) };
 }
 
 const museSourceNames = (sources: readonly MuseRecency[]) => {

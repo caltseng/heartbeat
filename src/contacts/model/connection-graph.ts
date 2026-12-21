@@ -711,7 +711,10 @@ function collectTextEntries(context: ConnectionContext, buildAt: string) {
       }
       for (const [contact, key] of personKeys) if (!peers.some(peer => peer.key === key))
         peers.push({ name: contact.displayName, phones: [], contact, key });
-      browser.push({ chat, title: group.groupName?.trim() || null, peers, completeRoster: members.slots === peers.length });
+      const count = evidence?.detailsParticipantCount;
+      const completeRoster = members.slots === peers.length &&
+        (count === undefined || count === evidence?.participants?.length);
+      browser.push({ chat, title: group.groupName?.trim() || null, peers, completeRoster });
     } else if (evidence?.kind === 'direct' && (linked || unlinked)) {
       const phones = participant?.phones ?? (linked?.phone ? [linked.phone] : []);
       browser.push({ chat, title: null, peers: [{ name: name ?? linked?.contact.displayName ?? null,

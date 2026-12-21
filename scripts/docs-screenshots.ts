@@ -1053,15 +1053,29 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
-  const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
-  const textPeople = save('polish-people-muse-text', renderWorkspace({
-    snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,\n`), DATA_CLASS, textBuildAt),
-    observations: null, suggestions: [], timeZone: 'UTC', muse: [{
-      source: 'text-messages', gaps: [], retrievedAt: textBuildAt, records: [{ chatType: 'direct', reportedChatId: null,
-        participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
-        reportedLatestSentAt: '2026-12-08T00:15:00+02:00' }]
+  const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100', groupPhone = '+12025550101';
+  const textReport = (groupName: string, gap: string): MuseRecency => ({
+    source: 'text-messages', coverage: 'partial', gaps: [`No messages were returned for ${gap} on this device`],
+    retrievedAt: textBuildAt, records: [{
+      chatType: 'group', reportedChatId: null, groupName, participants: [textPhone, groupPhone].map(phone =>
+        ({ id: phone, phone, name: null })), nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-07'
     }]
-  }).people);
+  });
+  const phoneOne = textReport('Fixture Book Club', '2026-12-03 through 2026-12-05');
+  phoneOne.records.push({ chatType: 'direct', reportedChatId: null, chatName: 'Ada Fixture',
+    participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
+    reportedLatestSentAt: '2026-12-08T00:15:00+02:00' });
+  const textPages = renderWorkspace({
+    snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,${groupPhone}\n`),
+      DATA_CLASS, textBuildAt),
+    observations: null, suggestions: [], timeZone: 'UTC', buildAt: textBuildAt,
+    muse: [phoneOne, textReport('Fixture Reading and Discussion Group', '2026-12-05 through 2026-12-06')]
+  });
+  const textPeople = save('polish-people-muse-text', textPages.people);
+  const textSources = save('polish-sources-muse-text', textPages.sources);
+  const textActivity = save('polish-activity-muse-text', textPages.activity);
+  const textConnections = save('polish-connections-muse-text', textPages.connections);
+  const textReachOut = save('polish-reach-out-muse-text', textPages.reachOut);
   const sourcesWhatsApp = save('polish-sources-whatsapp', pages([...saved, {
     source: 'whatsapp', family: 'whatsapp', label: 'WhatsApp', retrievedAt: stamp(1), asOf: null, coverage,
     savedCount: { value: 2, unit: 'chat record' }
@@ -1157,7 +1171,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     document.dispatchEvent(new Event('heartbeat-chart-identities'));
     const hidden=document.getElementById('link-hidden-drafts');
     if(hidden.hidden||!hidden.textContent.startsWith('1 choice hidden'))throw Error("Missing hidden choice notice");`;
-  const js = (body: string) => `(()=>{${body}})()`;
+  const js = (body: string) => `(async()=>{${body}})()`;
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
   const show = (selector: string) => `${select(selector)}.scrollIntoView({block:'start'});`;
@@ -1220,11 +1234,57 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!guide?.parentElement.textContent.includes('--muse'))throw Error('Missing Muse text import steps');
       guide.click();
       guide.scrollIntoView({block:'center'});` },
+    { page: textSources, name: 'sources-muse-text-coverage', script: `
+      const about=document.querySelector('.about-data');
+      about.open=true;
+      if(!about.textContent.includes('Read gaps shared by all Muse files: 2026-12-05.') ||
+        [...about.querySelectorAll('h4')].map(row=>row.textContent).join(',')!=='File 1,File 2')
+        throw Error('Expected the shared gap and one note per file');
+      about.scrollIntoView({block:'center'});` },
     { page: textPeople, name: 'people-muse-text-date',
       init: `Date = class extends Date { constructor(value = ${json(textBuildAt)}) { super(value); } };`,
       script: `const date = document.querySelector('[data-name="Ada Fixture"] [data-contact-day]');
       if (date?.dateTime !== '2026-12-08' || date?.textContent !== 'Dec 8, 2026')
         throw Error('People must show the reported text date even before that day starts locally');` },
+    { page: textPeople, name: 'people-muse-text-duplicates', script: show('.people-duplicates') },
+    { page: textActivity, name: 'activity-muse-text-disclosure', script: `
+      const about=document.querySelector('.about-data');
+      const label=[...about.querySelectorAll('details > summary')]
+        .find(row=>row.textContent==='Google Messages activity reported by Muse');
+      about.open=true;
+      label.click();
+      if(!label.parentElement.open||!label.parentElement.textContent.includes('Latest contact reported:'))
+        throw Error('Expected metadata in the Muse activity disclosure');
+      label.scrollIntoView({block:'center'});` },
+    { page: textConnections, name: 'connections-muse-text-other-title', script: `
+      const model=JSON.parse(document.getElementById('connections-data').textContent);
+      const id=model.nodes.find(row=>row.label==='Ada Fixture').id;
+      location.hash='connection='+encodeURIComponent(id);
+      const alias=await new Promise((resolve,reject)=>{
+        let frames=0;
+        const find=()=>{
+          const row=document.querySelector('#connection-detail .connection-chat-alias');
+          if(row?.checkVisibility())resolve(row);
+          else if(++frames===60)reject(Error('Expected visible alternate text group title'));
+          else requestAnimationFrame(find);
+        };
+        requestAnimationFrame(find);
+      });
+      if(!alias.textContent.startsWith('Also called Fixture')||alias.scrollWidth>alias.clientWidth)
+        throw Error('Expected an unclipped alternate title');
+      alias.scrollIntoView({block:'center'});` },
+    { page: textReachOut, name: 'reach-out-muse-text-day', init: fictionalReachOutClock, script: `
+      const rows=()=>[...document.querySelectorAll('#reach-out-list .reach-out-item')];
+      let row=rows().find(item=>item.querySelector('.reach-out-card-title').textContent.includes('Ada Fixture'));
+      if(!row){
+        document.getElementById('reach-out-show-more').click();
+        row=rows().find(item=>item.querySelector('.reach-out-card-title').textContent.includes('Ada Fixture'));
+      }
+      const label=row?.querySelector('summary[aria-label^="Contact dates and why"]');
+      label.click();
+      if(!label.parentElement.textContent.includes('Dec 8')||
+        /12:15|AM|PM/.test(label.parentElement.textContent))throw Error('Expected a day without a time');
+      label.scrollIntoView({block:'center'});` },
     { page: sourcesWhatsApp, name: 'sources-whatsapp', script: click('#source-whatsapp details:first-child summary') +
       `${select('#source-whatsapp')}.scrollIntoView({block:'center'});` },
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
