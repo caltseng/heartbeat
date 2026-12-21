@@ -1289,25 +1289,34 @@ return {before,preserved,filtered,restored:!!alias()&&details.textContent.includ
 })()`), { before: true, preserved: true, filtered: true, restored: true },
     'a shared method is filtered without replacing or moving its eligible peer');
 
-    const split = fixture([...['p', 'q', 'r'].map(id => contact(id, [], 'home')), contact('s')]);
-    for (const person of split.saved.contacts.slice(0, 3)) split.addTexts(person, ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
-    split.addChat(split.saved.contacts[3], 'one-to-one', '2024-10-01');
-    const splitAll = page('connections-household.html', undefined, split) + '#reach-out-heading';
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
-    await browser.navigate(splitAll, sessionId);
-    assert.deepEqual(await evaluate(`(async()=>{${setup}
+    for (const crossSection of [false, true]) {
+      const household = (crossSection ? ['t', 'y'] : ['p', 'q', 'r']).map(id => contact(id, [], 'home'));
+      const peer = contact('s'), split = fixture([...household, peer]);
+      for (const [index, person] of household.entries()) {
+        if (crossSection && index > 0) split.addChat(person, 'one-to-one', '2024-10-01');
+        else split.addTexts(person, ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+      }
+      split.addChat(peer, 'one-to-one', crossSection ? '2026-09-01' : '2024-10-01');
+      await browser.navigate(page(`connections-household-${crossSection}.html`, undefined, split) + '#reach-out-heading', sessionId);
+      assert.deepEqual(await evaluate(`(async()=>{${setup}
 const card=rows().find(el=>el.querySelector('select')),id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
 const scope=card.querySelector('select'),member=scope.options[1];
 scope.value=member.value;scope.dispatchEvent(new Event('change'));
 snooze(card);
 await settle();
 const replacement=rows()[0],preserved=rows().length===peers.length+1&&!card.isConnected&&
-  rect(replacement)===bounds&&replacement.dataset.reachOutId!==id&&unchanged(peers);
+  rect(replacement)===bounds&&replacement.dataset.reachOutId!==id&&
+  firstAction(replacement)===document.activeElement&&unchanged(peers);
+const survivor=!${crossSection}||replacement.getAttribute('aria-label')==='y Fixture';
 undo.click();
 await settle();
-return {preserved,restored:rows().length===peers.length+1&&rows()[0].dataset.reachOutId===id&&
+return {preserved,survivor,restored:rows().length===peers.length+1&&rows()[0].dataset.reachOutId===id&&
   rect(rows()[0])===bounds&&unchanged(peers)&&!list.querySelector('.reach-out-vacancy:not([hidden])')};
-})()`), { preserved: true, restored: true }, 'a split household does not move later sections or leave a gap on Undo');
+})()`), { preserved: true, survivor: true, restored: true }, crossSection
+        ? 'a survivor from a different section takes the original slot'
+        : 'a split household does not move later sections or leave a gap on Undo');
+    }
     await browser.navigate(url, sessionId);
     const first = await evaluate(`(async()=>{${setup}
 const id=rows()[0].dataset.reachOutId;

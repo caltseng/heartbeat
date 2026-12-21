@@ -562,7 +562,7 @@ else empty.push({slot,group,rows:sections[i][1]});
 }
 // Give a changed household and then the newly vacated slots first pick of eligible rows.
 for(const entry of empty)if(entry.slot.row){
-const match=entry.rows.find(row=>!used.has(row.id)&&candidateRoot(row.id)===candidateRoot(entry.slot.row.id));
+const match=queue.find(row=>!used.has(row.id)&&candidateRoot(row.id)===candidateRoot(entry.slot.row.id));
 if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 }
 for(const {slot,group,rows,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
