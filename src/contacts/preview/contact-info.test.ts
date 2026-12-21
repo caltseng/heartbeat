@@ -15,8 +15,7 @@ const person = (addresses: PreviewContact['addresses'], postal?: unknown[]) => (
 test('contact info packs every saved email and phone with its actions, and Sheet postal addresses as plain text', () => {
   const packed = packContactInfo(person([{ type: 'email', value: 'ada@example.invalid' }, { type: 'phone', value: '+15550100001' },
     { type: 'email', value: 'ada@example.invalid' }], ['1 Fixture Way\nTestville', { formattedValue: '2 Sample Road' }, { other: 'x' }, 42, '']));
-  assert.deepEqual(packed, [[['email', 'ada@example.invalid', [['Email', 'mailto:ada@example.invalid']]],
-    ['phone', '+15550100001', [['Text', 'sms:+15550100001'], ['Call', 'tel:+15550100001']]]], ['1 Fixture Way, Testville', '2 Sample Road']]);
+  assert.deepEqual(packed, [[[0, 'ada@example.invalid'], [1, '+15550100001']], ['1 Fixture Way, Testville', '2 Sample Road']]);
   assert.deepEqual(savedPostal(person([])), [], 'contacts without Sheet fields have no postal addresses');
   assert.doesNotMatch(CONTACT_INFO_SCRIPT, /eval\(|fetch\(|XMLHttpRequest|https?:|__name|localStorage/);
 });
@@ -46,13 +45,13 @@ frame.onload=async()=>{
  const labels=[...box.querySelectorAll('.contact-info-actions>*')].map(a=>a.getAttribute('aria-label'));
  checks.accessibleActions=labels.join('|')===${JSON.stringify(['Email Ada Fixture (' + long + ')', 'Copy ' + long,
   'Text Ada Fixture (+15550100001)', 'Call Ada Fixture (+15550100001)', 'Copy +15550100001', 'Copy 1 Fixture Way'].join('|'))};
- let copied=null;
+ let copied=null;const timers=[];win.setTimeout=fn=>{timers.push(fn);return timers.length;};
  Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text;}}});
  const copy=box.querySelector('[data-contact-copy="+15550100001"]');copy.click();
  await new Promise(resolve=>setTimeout(resolve,50));
  checks.copied=copied==='+15550100001'&&box.querySelector('[role=status]').textContent==='Copied'&&
-  copy.previousElementSibling?.textContent==='Copied'&&copy.title==='Copied';
- await new Promise(resolve=>setTimeout(resolve,1700));
+  copy.previousElementSibling?.textContent==='Copied'&&copy.title==='Copied'&&timers.length===1;
+ timers.pop()();
  checks.copiedClears=!box.querySelector('.contact-info-toast')&&box.querySelector('[role=status]').textContent===''&&copy.title==='Copy';
  Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('denied');}}});
  doc.execCommand=()=>false;

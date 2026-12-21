@@ -17,6 +17,7 @@ import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { WORKSPACE_SCRIPT } from '../preview/workspace-ui.ts';
+import { CONTACT_INFO_SCRIPT } from '../preview/contact-info.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { ACCEPT_TAG_CONFIDENCE, rankTagSuggestions } from '../preview/tag-suggestions.ts';
 import type { TagSuggestionGroup } from '../preview/tag-suggestions.ts';
@@ -599,9 +600,9 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   assert.match(page, /id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab"/);
   assert.ok(page.indexOf('<nav id="app-nav"') < page.indexOf('id="tag-page"'), 'shared navigation precedes the main content');
   assert.ok(!page.includes('</script><b>x</b>'));
-  const pinned = [CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
+  const pinned = [CONTACT_INFO_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, DECISION_TRANSFER_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
-  assert.deepEqual(scriptHashes(page), pinned, 'only shared preferences, triage, Sheet helper, decision export and freshness scripts run');
+  assert.deepEqual(scriptHashes(page), pinned, 'only contact info, shared preferences, triage, Sheet helper, decision export and freshness scripts run');
   assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${[...pinned].sort().join(' ')}; `) &&
     csp(page).includes(`connect-src 'self' ${TRIAGE_SYNC_ORIGIN};`), 'triage may connect only to the Sheet helper or its own origin');
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);

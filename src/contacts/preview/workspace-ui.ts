@@ -177,7 +177,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
   const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats, contact }) =>
     [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
       chats.map(({ day, source }) => [day, source]), connection ?? null, photo ?? null,
-      contact?.[0]?.length || contact?.[1]?.length ? contact : null]);
+      ...(contact && (contact[0].length || contact[1].length) ? [contact] : [])]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
@@ -272,12 +272,10 @@ function drawTags(area,person){
 }
 // Contact info comes only from the saved contact; the helper adds an Add action to the empty state when it can save.
 function drawContact(area,person){
- if(!area)return false;
- const render=window.heartbeatContactInfo?.render;
- reveal(area,!!person&&!!render);
- if(!person||!render)return false;
- const heading=area.querySelector('h3')??el('h3','Contact info');
- area.replaceChildren(heading,render(person.contact,person.name,{label:'Contact info for '+person.name}));
+ const render=window.heartbeatContactInfo?.render,show=!!area&&!!person&&!!render;
+ if(area)reveal(area,show);
+ if(!show)return false;
+ area.replaceChildren(area.querySelector('h3'),render(person.contact,person.name,{label:'Contact info for '+person.name}));
  document.dispatchEvent(new CustomEvent('heartbeat-contact-drawn',{detail:{area,person}}));
  return true;
 }

@@ -355,10 +355,9 @@ const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
 sources.parentElement.hidden=!sources.children.length;
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
-{const contactArea=document.getElementById('connection-contact'),contactKey=n.groupChat||threadOnly(n)||bizNow(n)?null:verifiedSheetKey(n);
-if(!window.heartbeatDrawContactInfo){contactArea.hidden=true;
- if(contactKey&&document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>window.heartbeatDrawContactInfo?.(contactArea,contactKey),{once:true});}
-else if(!window.heartbeatDrawContactInfo(contactArea,contactKey))contactArea.hidden=true;}
+{const a=document.getElementById('connection-contact'),k=n.groupChat||threadOnly(n)||bizNow(n)?null:verifiedSheetKey(n),
+f=()=>window.heartbeatDrawContactInfo?.(a,k)||(a.hidden=true);
+if(window.heartbeatDrawContactInfo||!k)f();else{a.hidden=true;document.addEventListener('DOMContentLoaded',f,{once:true});}}
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
 link.hidden=!!n.groupChat||bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
