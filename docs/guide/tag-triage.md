@@ -27,7 +27,8 @@ Recent direct contacts come first, then shared chats, then people with no known 
 Pick a **Round**. **Find a tag** searches beyond number shortcuts.
 Checkmarks show chosen tags; sparkles show suggestions. Hover for reasons.
 **Accept suggestions and Done (A)** saves all suggestions and any implied Christian default,
-then advances. Selecting individual tags keeps you on the card.
+then advances. If new suggestions appear before saving, review them and accept again.
+Selecting individual tags keeps you on the card.
 
 Select the chat count for names or **?** for shortcuts.
 **Repeat last (R)** adds the previous person's tags. **Done** (Space or Enter) saves only your choices;

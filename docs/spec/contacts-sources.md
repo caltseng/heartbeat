@@ -81,14 +81,15 @@ Owner-run retrieval needs separate account, address/photo fields, budget and
 external-output approval and doesn't enable 012.
 
 - Validate sibling `google-photo-<sha256>` rasters for containment, digest,
-  size and signature, not authenticity. Ignore defaults. Ambiguous preferred
-  photos don't fall back within Google.
+  size and signature, not authenticity. Ignore defaults and address-book
+  `CONTACT` photos; only a single account `PROFILE` photo is eligible.
 - A saver may use only observed HTTPS `*.googleusercontent.com` URLs without
   cookies/credentials, with bounded time/size and allowlisted redirects. Each
   new retrieval saves `retrievedAt`; omitted values stay unknown, never inferred.
-- Unique exact email/phone from the same connection only; CONTACT beats PROFILE.
-  No name, image, face, country-code or Gmail alias inference. Shared/conflicting
-  targets and anonymous text threads stay unattached; photos never merge people.
+- Match unique exact email/phone only when both fields preserve Google's
+  `metadata.source` as matching `sourceType: PROFILE` and `sourceId`.
+  Legacy bundles lack proof. No name, image, country-code or alias inference;
+  conflicting targets stay unattached and photos never merge people.
 - Manifests, metadata and images stay private, outside Git, PRs, CI and
   [agent-app artifact stores](../privacy.md#agent-app-artifact-stores).
 
