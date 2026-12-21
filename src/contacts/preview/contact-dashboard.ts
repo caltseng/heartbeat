@@ -188,7 +188,7 @@ function workspaceActivity(options: DashboardOptions) {
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
-    photoFor, connectionsByContact, addressNames: graph.addressNames,
+    photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
     groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
@@ -443,7 +443,8 @@ function renderTriagePage(options: TriageOptions): string {
   return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
-      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
+      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames,
+        portraitKeys: graph.contactPortraitKeys })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '<p>These contacts come from the saved Sheet. Check the sidebar to see whether a change has reached the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,

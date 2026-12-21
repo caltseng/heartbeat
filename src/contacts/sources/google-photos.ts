@@ -13,6 +13,7 @@ interface GooglePhotoConnection {
   resourceName: string;
   addresses: { type: string; value: string; profileSourceId?: string }[];
   photo: GooglePhoto | null;
+  profilePhotos?: GooglePhoto[];
 }
 interface GooglePhotoSet {
   inputDigest: string;
@@ -97,8 +98,8 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
           ? text(photo.sourceId, 'photo profile source ID') : undefined } });
     }
     // A CONTACT photo is assigned to an address book entry, not by the account owner.
-    const selected = candidates.filter(candidate => candidate.source === 'PROFILE');
-    return { resourceName, addresses, photo: selected.length === 1 ? selected[0].photo : null };
+    const profilePhotos = candidates.filter(candidate => candidate.source === 'PROFILE').map(candidate => candidate.photo);
+    return { resourceName, addresses, profilePhotos, photo: profilePhotos.length === 1 ? profilePhotos[0] : null };
   });
   const retrievedAt = value.retrievedAt == null ? null : instant(value.retrievedAt, 'Google photo retrieval time');
   return { inputDigest, observedAt, retrievedAt, connections, saved, skippedDefault };
@@ -120,8 +121,11 @@ function matchGooglePhotos<T extends { addresses: { type: string; value: string 
 function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T>>, bundle: GooglePhotoSet,
   canAttach?: (key: string, person: T) => boolean): Map<T, GooglePhoto> {
   const connections = new Map<string, Set<GooglePhotoConnection>>();
+  const profiles = new Map<string, Set<GooglePhotoConnection>>();
   for (const connection of bundle.connections) {
     for (const address of connection.addresses) indexGooglePhotoAddress(connections, googlePhotoAddressKey(address), connection);
+    for (const photo of connection.profilePhotos ?? (connection.photo ? [connection.photo] : []))
+      if (photo.profileSourceId) indexGooglePhotoAddress(profiles, photo.profileSourceId, connection);
   }
   const byPerson = new Map<T, Set<GooglePhotoConnection>>();
   for (const connection of bundle.connections) for (const address of connection.addresses) {
@@ -137,7 +141,7 @@ function matchGooglePhotosByAddress<T>(owners: ReadonlyMap<string, ReadonlySet<T
     if (matches.size !== 1 || keys.some(key => (owners.get(key)?.size ?? 0) > 1 || connections.get(key).size > 1)) continue;
     const person = [...matches][0];
     const sourceId = connection.photo.profileSourceId;
-    if (!sourceId || byPerson.get(person).size !== 1 || !connection.addresses.some(address => {
+    if (!sourceId || profiles.get(sourceId)?.size !== 1 || byPerson.get(person).size !== 1 || !connection.addresses.some(address => {
       if (address.profileSourceId !== sourceId) return false;
       const key = googlePhotoAddressKey(address);
       return key !== null && owners.get(key)?.has(person) && (!canAttach || canAttach(key, person));

@@ -1060,6 +1060,7 @@ async function captureHelper(output: string) {
   const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
   graph.linkedPhotos.push(photo);
   graph.contactPhotos = new Map([[maya.sourceKey, photo.file]]);
+  graph.contactPortraitKeys = new Map([[maya.sourceKey, 'synthetic-portrait-account']]);
   const pages = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], timeZone: 'UTC' });
   const privatePages = new Map([
     ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
@@ -1070,7 +1071,7 @@ async function captureHelper(output: string) {
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
   const household = { id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
     notes: 'Ask about the neighborhood garden.' };
-  const portraitKey = 'heartbeat.wrongPhoto.v1:' + maya.sourceKey;
+  const portraitKey = 'heartbeat.wrongPhoto.v1:synthetic-portrait-account';
   let portraitEdit: string | null = null;
   let revision = 1;
   const server = http.createServer((req, res) => {

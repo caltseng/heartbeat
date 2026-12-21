@@ -79,13 +79,14 @@ export function workspaceGroups(graph: ConnectionModel,
 
 export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow[] = [], {
   reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
-  groups = []
+  groups = [], portraitKeys
 }: {
   reviewCount?: number; photoFor?: (key: string) => string | undefined;
   connectionsByContact?: ReadonlyMap<string, string>; addressNames?: ReadonlyMap<string, string>;
   untaggableIds?: ReadonlySet<string>;
   storeBacked?: boolean;
   groups?: ReturnType<typeof workspaceGroups>;
+  portraitKeys?: ReadonlyMap<string, string>;
 } = {}) {
   const direct = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.direct && row.contactKey) {
@@ -93,7 +94,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     if (!rows.some(prior => prior.platform === row.platform)) rows.push(row);
     direct.set(row.contactKey, rows);
   }
-  return { reviewCount, storeBacked, groups, people: snapshot.contacts.map(contact => {
+  return { reviewCount, storeBacked, groups, portraitKeys, people: snapshot.contacts.map(contact => {
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
@@ -140,7 +141,9 @@ export const PORTRAIT_STYLE = `[data-portrait-hidden] > img{display:none!importa
 .portrait-action:not([hidden]){display:flex;align-items:center;gap:var(--space-2)}`;
 export const PORTRAIT_SCRIPT = `(()=>{
 const prefix='heartbeat.wrongPhoto.v1:';
-const hidden=key=>!!key&&localStorage.getItem(prefix+key)==='1';
+const portraitKeys=new Map(JSON.parse(document.getElementById('workspace-data').textContent).portraitKeys);
+const storedKey=key=>prefix+(portraitKeys.get(key)??key);
+const hidden=key=>!!key&&localStorage.getItem(storedKey(key))==='1';
 function mark(badge,key){
  if(key)badge.dataset.personPortrait=key;
  badge.toggleAttribute('data-portrait-hidden',hidden(key));
@@ -160,8 +163,8 @@ function action(panel,key,photo){
  button.onclick=()=>{
    const status=row.querySelector('[role=status]');
    try{
-     if(removed)localStorage.removeItem(prefix+key);
-     else localStorage.setItem(prefix+key,'1');
+     if(removed)localStorage.removeItem(storedKey(key));
+     else localStorage.setItem(storedKey(key),'1');
    }catch(error){status.textContent=error.message;return;}
    refresh();
    status.textContent=removed?'Photo restored.':'Photo removed.';
@@ -214,6 +217,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
       chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
+    ...(chrome.portraitKeys?.size ? { portraitKeys: [...chrome.portraitKeys] } : {}),
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
       ...(chrome.storeBacked ? { storeBacked: true } : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
     sources

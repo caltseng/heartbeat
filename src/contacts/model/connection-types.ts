@@ -114,6 +114,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   rejectedSheetLinks?: string[];
   groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
+  contactPortraitKeys?: ReadonlyMap<string, string>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number; duplicatePortraitFiles: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;

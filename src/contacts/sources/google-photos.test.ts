@@ -78,6 +78,9 @@ test('a couple sharing one Google portrait file never shows the same face on bot
   assert.equal(ambiguous.contactPhotos.size, 0);
   assert.equal(ambiguous.nodes.find(node => node.platforms.includes('gmail'))?.photo, null);
   assert.deepEqual(ambiguous.linkedPhotos, []);
+  const unlinked = connectionModel({ observations: null, gmail: gmail(), contacts: [contacts[0]], googlePhotos: read() });
+  assert.equal(unlinked.photoCoverage.duplicatePortraitFiles, 1);
+  assert.equal(unlinked.contactPhotos.size, 0, 'another profile still claims the file even if not linked locally');
 
   partner.photos = [{ ...asset(), sourceType: 'CONTACT' }];
   fs.writeFileSync(file, JSON.stringify(value));
@@ -207,9 +210,15 @@ test('exact email or phone attaches one portrait; Google Contacts beats GroupMe,
   }
 });
 
-test('a chat-only portrait correction key follows the account across node reordering', () => {
+test('a chat-only correction key follows the account across reordered nodes and a saved-contact join', () => {
   const avatar = { key: '12', file: filename, bytes: png, digest };
-  const build = (ids: string[]) => connectionModel({ observations: null, muse: [{
+  const contact = { sourceKey: 'saved-fixture', displayName: 'Fixture 12', addresses: [{ type: 'email', value: 'fixture@example.invalid' }] };
+  const build = (ids: string[], linked = false) => connectionModel({ observations: null,
+    ...(linked ? {
+      contacts: [contact], peopleLinks: { people: [{ displayName: contact.displayName, members: [
+        { source: 'google-contacts', sourceKey: contact.sourceKey }, { source: 'groupme', userId: '12' }
+      ] }] }
+    } : {}), muse: [{
     source: 'groupme', avatarPhotos: new Map([['12', avatar]]),
     records: ids.map(id => ({ chatType: 'one_to_one', reportedChatId: id,
       participants: [{ id, name: `Fixture ${id}` }], reportedLatestSentAt: now }))
@@ -220,6 +229,10 @@ test('a chat-only portrait correction key follows the account across node reorde
   assert.notEqual(after?.id, before.id);
   assert.ok(before.portraitKey && before.portraitKey !== before.id);
   assert.equal(after?.portraitKey, before.portraitKey);
+  const joined = build(['11', '12'], true);
+  assert.equal(joined.contactPhotos.get(contact.sourceKey), filename);
+  assert.equal(joined.contactPortraitKeys.get(contact.sourceKey), before.portraitKey);
+  assert.equal(joined.nodes.find(node => node.photo === filename)?.portraitKey, before.portraitKey);
 });
 
 test('distinct profiles sharing a contact address keep only their own platform photos', t => {

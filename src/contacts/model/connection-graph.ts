@@ -104,6 +104,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const sheetAnchors = new Map<string, string>();
   const contactAnchors = new Map<string, SavedContact>();
   const contactPhotos = new Map<string, string>();
+  const contactPortraitKeys = new Map<string, string>();
   const photoSources = new Map<string, NonNullable<GraphNode['photoSource']>>();
   const contactForNode = new Map<string, SavedContact>();
   const ownerContacts = new Set<SavedContact>();
@@ -117,7 +118,7 @@ function createConnectionContext(options: ConnectionOptions) {
   const linkEvidence: ConnectionModel['linkEvidence'] = collectLinkEvidence ? new Map() : undefined;
   return { observations, muse, photos, photoLinks, selfLinks, gmail, peopleLinks, contacts, googlePhotos, gmailNames,
     timeZone, dayOf, nodes, usedLinks, usedSelf, chats, photoByKey, linked, selfIdentified, selfHidden, entries, add,
-    parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, photoSources, contactForNode, ownerContacts,
+    parent, find, personOf, linkedPeople, sheetAnchors, contactAnchors, contactPhotos, contactPortraitKeys, photoSources, contactForNode, ownerContacts,
     businessKeys, businessAnchors, contactCards, headerNames, sameNameJoined, sameAsJoined, aliases, hiddenNames,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? []),
     textContactKeys: new Map<SavedContact, string>(), textNamePhones: new Map<string, readonly string[]>(),
@@ -1472,11 +1473,17 @@ function attachConnectionPhotos(context: ConnectionContext) {
   const priority: Record<Source, number> = { contacts: 0, groupme: 1, facebook: 2 };
   type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string; inferred: boolean };
   const claims: Claim[] = [];
+  const accountKey = (source: Source, account: string) => hashJSON(['portrait-account', source, account]);
   const offer = (person: Person, source: Source, photo: Photo, account: string, inferred = false, confirmed = false) => {
-    claims.push({ person, source, photo, account: hashJSON(['portrait-account', source, account]), inferred, confirmed });
+    claims.push({ person, source, photo, account: accountKey(source, account), inferred, confirmed });
   };
+  const matchedGoogle = new Map<string, Person>();
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
-    (key, person) => !blockedAliases.get(key)?.has(person))) offer(person, 'contacts', photo, photo.profileSourceId ?? photo.key);
+    (key, person) => !blockedAliases.get(key)?.has(person))) {
+    const sourceId = photo.profileSourceId ?? photo.key;
+    matchedGoogle.set(sourceId, person);
+    offer(person, 'contacts', photo, sourceId);
+  }
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
@@ -1492,11 +1499,17 @@ function attachConnectionPhotos(context: ConnectionContext) {
   type Claimant = Person | string;
   const claimant = (claim: Claim): Claimant => claim.inferred ? claim.account : claim.person;
   const byAsset = new Map<string, Map<Claimant, boolean>>();
-  for (const claim of claims) for (const key of [claim.photo.file, claim.photo.digest]) {
-    const matches = byAsset.get(key) ?? new Map<Claimant, boolean>();
-    const identity = claimant(claim);
-    matches.set(identity, matches.get(identity) === true || claim.confirmed && !claim.inferred);
-    byAsset.set(key, matches);
+  const indexClaim = (photo: Photo, identity: Claimant, confirmed = false) => {
+    for (const key of [photo.file, photo.digest]) {
+      const matches = byAsset.get(key) ?? new Map<Claimant, boolean>();
+      matches.set(identity, matches.get(identity) === true || confirmed);
+      byAsset.set(key, matches);
+    }
+  };
+  for (const claim of claims) indexClaim(claim.photo, claimant(claim), claim.confirmed && !claim.inferred);
+  for (const row of googlePhotos?.connections ?? []) {
+    for (const photo of row.profilePhotos ?? (row.photo ? [row.photo] : []))
+      if (photo.profileSourceId) indexClaim(photo, matchedGoogle.get(photo.profileSourceId) ?? accountKey('contacts', photo.profileSourceId));
   }
   // Without a unique confirmed pairing, the same asset on competing accounts has no provable owner.
   const ambiguous = new Map<string, Claimant | null>();
@@ -1542,7 +1555,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     const { source, file } = use(selected);
     node.photo = file;
     node.photoSource = source;
-    node.portraitKey = ('addresses' in person && person.sourceKey) || selected.account;
+    node.portraitKey = selected.account;
     if (source === 'contacts') googleAttached.add(node.id);
   }
   for (const contact of contacts ?? []) {
@@ -1550,6 +1563,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     if (!selected || !contact.sourceKey || contact.business || context.ownerContacts.has(contact)) continue;
     const { source, file } = use(selected);
     contactPhotos.set(contact.sourceKey, file);
+    context.contactPortraitKeys.set(contact.sourceKey, selected.account);
     photoSources.set(contact.sourceKey, source);
   }
   return duplicateFiles.size;
@@ -1679,7 +1693,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
-    contactPhotos: context.contactPhotos, photoCoverage, addressNames: context.addressNames,
+    contactPhotos: context.contactPhotos, contactPortraitKeys: context.contactPortraitKeys, photoCoverage, addressNames: context.addressNames,
     groupReviewMembers: context.groupReviewMembers,
     nameMatches: { ...context.nameMatches, guards: new Map([...context.nameGuards].map(([name, guards]) => {
       const ids = (roots: Iterable<string>) => [...new Set([...roots].map(key => nodes.get(context.find(key))?.id).filter(Boolean))];
