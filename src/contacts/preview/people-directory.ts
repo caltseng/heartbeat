@@ -217,6 +217,7 @@ color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;te
 row-gap:var(--space-1);padding:var(--space-3);min-height:64px}
 .contact-select .ui-avatar{grid-area:avatar;align-self:start}.contact-copy{grid-area:copy}.contact-chips{grid-area:chips}.contact-chips:empty{display:none}
 .contact-meta{grid-area:last;display:block;min-width:0}.contact-last{text-align:left;font-size:var(--text-small)}.contact-sources{display:none}
+.people-duplicates summary{min-height:44px;align-content:center}
 .contact-methods{display:block}
 }
 @media(prefers-reduced-motion:reduce){.contact-select{transition:none}}`;
