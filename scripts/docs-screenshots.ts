@@ -1994,15 +1994,21 @@ export async function main() {
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         chart('nodes', 'Elena Petrova');
         await nextFrame();
-        if (!$('#connection-summary').textContent.startsWith('Last talked') ||
-          $('#connection-summary').textContent.includes('Riverside Book Club')) {
+        if ($('#connection-summary').textContent !== 'Last contacted Dec 4, 2021 on Instagram') {
           throw new Error('Connections showed group activity from a filtered source');
         }
         messenger.checked = true;
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         if ($('#connection-detail').hidden) chart('nodes', 'Elena Petrova');
         await nextFrame();
-        ${hasSharedDates('#connection-summary .contact-date-line')}
+        const data = JSON.parse($('#connections-data').textContent);
+        const elena = data.nodes.find(node => node.label === 'Elena Petrova');
+        const day = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
+          .format(new Date(elena.lastActivity));
+        const summary = $('#connection-summary').textContent;
+        if (!summary.startsWith('Last contacted ' + day) || !/(?:on Instagram|in Riverside Book Club)$/.test(summary)) {
+          throw new Error('Connections detail does not match the ring date and chat: ' + summary);
+        }
       `);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
       const chartPerson = `
@@ -2052,7 +2058,27 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') { ${checkCounts} return; }
+        if (${json(zoom)} === 'fit') {
+          const rail = map.nextElementSibling?.matches('.gn-priority-group-rail') ? map.nextElementSibling : null;
+          const captions = [...map.querySelectorAll('[data-network-label-node]'), ...rail?.children ?? []];
+          const names = new Set(data.namedGroupChats);
+          const namedGroups = drawnGroups.filter(group => names.has(group.groupChat));
+          if (namedGroups.length !== 8) throw new Error('Expected eight named fictional groups');
+          for (const group of namedGroups) {
+            const caption = captions.find(el => el.dataset.networkLabelNode === group.id &&
+              el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+            const box = caption?.getBoundingClientRect();
+            const bounds = (caption?.parentElement === rail ? rail : map).getBoundingClientRect();
+            const text = caption?.firstElementChild?.textContent?.replace(/(?:\\u2026|\\.{3})$/, '').trimEnd();
+            if (!text || !group.label.startsWith(text) ||
+              box.left < bounds.left - 1 || box.right > bounds.right + 1 || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1) {
+              throw new Error('Expected a chart caption for ' + group.label);
+            }
+          }
+          ${checkCounts}
+          if (rail && !rail.hidden) rail.scrollIntoView({ block: 'end' });
+          return;
+        }
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
@@ -2075,6 +2101,22 @@ export async function main() {
         }
         ${checkCounts}
         block.scrollIntoView({ block: 'nearest' });
+      `);
+      const focusedPerson = interact(`
+        const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
+        const person = data.nodes.find(node => node.kind === 'direct');
+        const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
+        const mark = map.querySelector('[data-network-node="' + person?.id + '"]');
+        if (!mark || !group) throw new Error('Expected a fictional person and their named group');
+        map.scrollIntoView({ block: 'end' });
+        mark.focus({ preventScroll: true });
+        await nextFrame();
+        const links = [...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
+          .filter(line => line.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        if (document.activeElement !== mark || links.some(line => line.dataset.networkFocusSource !== person.id) ||
+          links.map(line => line.dataset.networkFocusTarget).sort().join('|') !== [group.id, 'you'].sort().join('|')) {
+          throw new Error('Expected straight focus links to You and the named group');
+        }
       `);
       const countPill = interact(`
         const map = $('.gn-map'), shape = $('.gn-thread .gn-node-shape');
@@ -2106,6 +2148,7 @@ export async function main() {
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
           shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
+          shot('connections-long-name', 'connections-person-focus', `${checkConnections};${focusedPerson}`),
           shot('connections-count-pill', 'connections-count-pill', `${checkConnections};${countPill}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
