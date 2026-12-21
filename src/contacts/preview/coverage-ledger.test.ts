@@ -14,6 +14,9 @@ import { buildCoverageLedger, COVERAGE_LEDGER, requireUnusedEvidence } from './c
 
 const asOf = '2026-01-01T12:00:00Z', builtAt = '2026-01-21T12:00:00Z';
 const csv = 'Name,Phone 1 - Value\nFictional Person,+12025550100\n';
+const person: GraphNode = { id: 'synthetic', label: 'Fictional Person', initials: 'FP', kind: 'direct',
+  ring: 'unknown', ringLabel: 'Unknown', lastActivity: null, lastNote: '', platforms: [], platformLabels: [],
+  chats: [], photo: null, identityNote: '' };
 
 test('coverage distinguishes saved chats, unknown totals, and missing sources; asserts a date for the right medium', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', builtAt);
@@ -25,7 +28,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
   };
   const sources = dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, buildAt: builtAt, timeZone: 'UTC' });
-  const node = { ...model.nodes[0], id: 'synthetic', label: 'Fictional Person', chats: ['fixture'], lastActivity: '2026-01-01' };
+  const node = { ...person, chats: ['fixture'], lastActivity: '2026-01-01' };
   const group: GraphChat = { id: 'fixture', label: 'Fictional Chat', platform: 'messages', kind: 'group',
     members: [node.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const ledger = buildCoverageLedger({ snapshot, observations, sources, gmail: null, graphMuse: [], selfLinks: null },
@@ -47,7 +50,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
 test('a falling total does not hide an increase in a group or email date reason', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', asOf);
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
-  const stale: GraphNode = { ...model.nodes[0], id: 'synthetic', chats: [], lastActivity: '2025-12-01' };
+  const stale = { ...person, lastActivity: '2025-12-01' };
   const group: GraphChat = { id: 'group', label: 'Group', platform: 'messages', kind: 'group',
     members: [stale.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const email: GraphChat = { ...group, id: 'email', platform: 'gmail', kind: 'shared-email' };
@@ -73,7 +76,7 @@ test('a falling total does not hide an increase in a group or email date reason'
 test('native member dates reach the chart even without a roster link; a room date does not replace a member date', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', asOf);
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, buildAt: builtAt, timeZone: 'UTC' });
-  const node = { ...model.nodes[0], id: 'synthetic', chats: ['legacy'] };
+  const node = { ...person, chats: ['legacy'] };
   const native: GraphChat = { id: 'native', label: 'Native group', platform: 'gmail', kind: 'shared-email',
     members: [], latest: '2026-01-20', asOf: '2026-01-20' };
   const legacy: GraphChat = { ...native, id: 'legacy', label: 'Legacy group', platform: 'messenger', kind: 'group',
@@ -118,7 +121,7 @@ test('an exact Sheet phone in a captured group counts until that contact reaches
   assert.ok(snapshot.sheet);
   snapshot.sheet.aliases = [{ id: 'merged', sourceKey: 'merged', personId: 'merged', targetId: contact.id,
     displayName: 'Fictional Alias', addresses: [{ type: 'phone', value: '+12025550101' }] }];
-  const node = { ...model.nodes[0], id: 'synthetic', sheetContactKey: contact.sourceKey };
+  const node = { ...person, sheetContactKey: contact.sourceKey };
   const group: GraphChat = { id: 'chat', label: 'Fictional Group', platform: 'messages', kind: 'group',
     members: [], latest: null, asOf: null };
   const input: Parameters<typeof buildCoverageLedger>[0] = {
