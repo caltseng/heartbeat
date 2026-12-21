@@ -19,7 +19,7 @@ interface LinkRow {
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
-  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
+  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[]; trackingLookupKeys?: string[];
 }
 
 const shortForms = new Map([
@@ -237,6 +237,7 @@ graph: ConnectionModel, localPhotos = false) {
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     rows.push({ id: node.id, key: memberGroupKey(refs),
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts),
+      trackingLookupKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, true),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :

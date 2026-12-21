@@ -9,17 +9,21 @@ export function trackingScope(snapshot: ContactSnapshot): string {
 }
 
 export function trackingMemberKeys(members: readonly ChartMember[], captures?: ReadonlyMap<'messenger' | 'instagram', string>,
-  accounts?: ReadonlyMap<string, string | null>): string[] {
+  accounts?: ReadonlyMap<string, string | null>, includePriorChatSlots = false): string[] {
   return [...new Set(members.flatMap(member => {
     if ('reportedChatId' in member) {
       const ref = memberRef(member), account = accounts?.get(ref);
-      if (account) return [hashJSON(['account', account])];
+      if (account === null) return [];
+      const verified = account ? [hashJSON(['account', account])] : [];
+      if (account && (!includePriorChatSlots || !member.reportedChatId)) return verified;
       if (!member.reportedChatId) {
         // Snapshot positions are meaningful only within the exact source capture.
         const capture = captures?.get(member.source);
         return capture ? [hashJSON([capture, ref])] : [];
       }
-      return [hashJSON([ref, member.participantName?.trim().toLowerCase() ?? null])];
+      // Match choices made before the account ID was reported, but don't save
+      // new choices against a weaker slot when the account is already known.
+      return [...verified, hashJSON([ref, member.participantName?.trim().toLowerCase() ?? null])];
     }
     return [hashJSON(memberRef(member))];
   }))].sort();

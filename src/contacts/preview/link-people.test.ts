@@ -28,7 +28,15 @@ test('tracking carries durable evidence through added chats but not positions re
   assert.ok(trackingMemberKeys([instagram, gmail]).includes(saved));
   assert.notDeepEqual(trackingMemberKeys([instagram]), trackingMemberKeys([{ ...instagram, participantName: 'Different Person' }]));
   const moved = { ...instagram, participantIndex: 1, participantName: 'Renamed Fixture' };
-  assert.deepEqual(trackingMemberKeys([instagram], undefined, new Map([['instagram|fixture-chat|0', 'instagram|42']])),
+  const account = new Map([['instagram|fixture-chat|0', 'instagram|42']]);
+  const [unverified] = trackingMemberKeys([instagram]);
+  assert.ok(trackingMemberKeys([instagram], undefined, account, true).includes(unverified),
+    'a choice saved before an ID was reported still matches the same participant');
+  assert.ok(!trackingMemberKeys([instagram], undefined, account).includes(unverified),
+    'new choices use the reported account rather than the chat slot');
+  assert.ok(!trackingMemberKeys([instagram], undefined, new Map<string, string | null>([['instagram|fixture-chat|0', null]]), true)
+    .includes(unverified), 'conflicting accounts never use the slot as proof');
+  assert.deepEqual(trackingMemberKeys([instagram], undefined, account),
     trackingMemberKeys([moved], undefined, new Map([['instagram|fixture-chat|1', 'instagram|42']])));
   assert.notDeepEqual(trackingMemberKeys([positional], new Map([['instagram', 'capture-a']])),
     trackingMemberKeys([positional], new Map([['instagram', 'capture-b']])));

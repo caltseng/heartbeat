@@ -131,7 +131,7 @@ const exportable=edits=>decisions.filter(d=>!dismissal(d)&&eligible(edits,d));
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
 const choicesForTracking=()=>readTrackingChoices(data.trackingScope);
 const membersIn=choices=>new Set(choices.flatMap(choice=>choice.members));
-const isHidden=(row,members)=>row.trackingKeys?.some(key=>members.has(key));
+const isHidden=(row,members)=>row.trackingLookupKeys?.some(key=>members.has(key));
 function changeTracking(choice,exclude,row){
   try{
     const value=exclude?JSON.stringify({label:choice.label,members:choice.members}):null;
