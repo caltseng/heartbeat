@@ -45,6 +45,7 @@ Cards show shared or direct activity and contact methods.
 - **Undo** reverses the last choice.
 
 Choices stay private; no messages are sent and history is unchanged.
-**Save reach-outs** keeps choices for the next [refresh](refresh.md).
+In Heartbeat, these choices save automatically and stay available after a
+[refresh](refresh.md). Use the shared save status to see if saving is paused.
 
 See [Businesses and hiding](businesses-and-hiding.md) to mark a business.

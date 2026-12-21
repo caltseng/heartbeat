@@ -755,6 +755,63 @@ frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
 });
 
+test('helper-managed Reach out uses the shared save status and restores choices from the helper', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), editsFile = path.join(folder, 'synthetic-edits.jsonl');
+  const edits = openEditStore(editsFile);
+  const { helper, values, writes } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
+    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+  const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  fs.writeFileSync(path.join(folder, 'dashboard.html'), dashboard);
+  fs.writeFileSync(path.join(folder, 'connections.html'), connections);
+  const port = await helper.listen();
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    await withBrowser(async browser => {
+      const { sessionId } = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      const run = async (expression: string) => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result.value;
+      };
+      const readState = `(() => {
+        const panel = document.querySelector('.reach-out-panel');
+        return {
+          save: document.getElementById('workspace-save-label').textContent,
+          exportControl: !!panel.querySelector('#reach-out-save, #reach-out-save-status'),
+          browserSaveCopy: /Saved in this browser|Save reach-outs/.test(
+            panel.textContent + document.querySelector('.about-data')?.textContent),
+          adaSuggested: !!panel.querySelector('[data-reach-out-done][aria-label="Mark reached out to Ada Fixture"]')
+        };
+      })()`;
+      const saved = { save: 'Saved to Sheet', exportControl: false, browserSaveCopy: false };
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
+      await run(`document.querySelector('[data-reach-out-done][aria-label="Mark reached out to Ada Fixture"]').click()`);
+      assert.match(String(await run("document.getElementById('reach-out-status').textContent")), /Marked reached out/);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
+      const reach = Object.entries(edits.snapshot().entries).find(([key]) => key.startsWith('heartbeat.reachOut.v1:'));
+      assert.ok(reach, 'the helper stored the choice without a download');
+      assert.equal(JSON.parse(reach[1]).kind, 'reached-out');
+      // Clear the cache without using the page's shared-write wrapper.
+      await browser.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' }, sessionId);
+      assert.equal(await run(`localStorage.getItem(${JSON.stringify(reach[0])})`), null);
+      await browser.navigate(`${origin}/connections.html`, sessionId);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
+      assert.match(String(await run("document.getElementById('reach-out-decisions').textContent")), /Ada Fixture: You marked reached out/);
+      await run(`document.querySelector('[aria-label="Undo decision for Ada Fixture"]').click()`);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
+      assert.equal(edits.snapshot().entries[reach[0]], undefined);
+      await run(`document.querySelector('[aria-label="Exclude from reach-out: Ada Fixture"]').click()`);
+      assert.equal(await run("document.getElementById('reach-out-status').textContent"), 'Excluded from reach-out suggestions.');
+      assert.ok(Object.keys(edits.snapshot().entries).some(key => key.startsWith('heartbeat.decisionOps.v2:')));
+      assert.deepEqual(writes, [], 'reach-out choices do not write to the Sheet');
+    });
+  } finally { await helper.close(); }
+});
+
 test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');

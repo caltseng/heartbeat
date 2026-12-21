@@ -296,9 +296,14 @@ scope), reversible exclusions, business marking, **Contact dates** (per-member
 dates, sources, missing imports) and **Details**. Announce and focus replacements;
 Undo restores focus. Respect reduced motion.
 
-Pending decisions reveal **Save reach-outs** in the header. Save outside the
-checkout; pass `--reach-out-decisions <file>` to `contacts:csv`. Resave after Undo/Return.
-SQLite requires synthetic transfer import and rebuild.
+The helper saves owner choices automatically, including Undo and Return to
+queue. Home and Connections use the shared save status; private copies opened
+outside the helper are read-only.
+
+In standalone synthetic previews, pending decisions reveal **Save reach-outs**.
+Save outside the checkout and pass `--reach-out-decisions <file>` to
+`contacts:csv`. Resave after Undo/Return. SQLite requires synthetic transfer
+import and rebuild.
 
 ### Reach-out Details and business triage
 

@@ -1130,6 +1130,16 @@ async function captureHelper(output: string) {
       })()`
     });
     await capture([[1440, 900], [390, 844]].flatMap(([width, height]) => [
+      shot('dashboard.html', 'reach-out', width, height, `
+        const done=await wait('#reach-out-list [data-reach-out-done]');
+        const label=await wait('#workspace-save-label');
+        done.click();
+        const panel=$('.reach-out-panel');
+        if(label.textContent!=='Saved to Sheet'||!$('#reach-out-status').textContent.startsWith('Marked reached out')||
+          panel.querySelector('#reach-out-save, #reach-out-save-status')||
+          /Saved in this browser|Save reach-outs/.test(panel.textContent))throw Error('Reach out did not use shared saving');
+        await wait('#reach-out-undo');
+        if(innerWidth<900)$('#reach-out-heading').scrollIntoView({block:'start'});`),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');
