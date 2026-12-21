@@ -648,7 +648,7 @@ frame.onload=async()=>{
  if(!checks.entry){finishBrowserCheck(checks);return;}
  edit.click();$('connection-tag-choices').querySelector('[aria-label="Choir"]').click();
  checks.optimistic=$('connection-tags').textContent==='Choir'&&!!confirm;
- confirm();await Promise.resolve();
+ confirm();await new Promise(resolve=>setTimeout(resolve));
  checks.saved=$('connection-tags').textContent==='Choir'&&edit.getAttribute('aria-label')==='Edit tags';
  rows=[];refresh();
  checks.undone=$('connection-tags').textContent==='No tags yet'&&edit.getAttribute('aria-label')==='Add tags';

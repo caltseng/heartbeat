@@ -129,7 +129,7 @@ let browserResultFailed = false;
 function failBrowserCheck(error) {
   if (browserResultFailed) return;
   browserResultFailed = true;
-  browserResultNode.textContent = 'error:' + encodeURIComponent(String(error));
+  browserResultNode.textContent = 'error:' + encodeURIComponent(String(error?.stack ?? error));
 }
 window.addEventListener('error', event => failBrowserCheck(event.error ?? event.message));
 window.addEventListener('unhandledrejection', event => failBrowserCheck(event.reason));
