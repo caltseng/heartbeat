@@ -546,12 +546,14 @@ test('removing only a competing number preserves a reviewed group slot', (t: Par
   assert.deepEqual(imported.sheetReviewReceipt?.needsAttention, []);
 });
 
-test('browser group inspector shows linked members and an honest unlinked count without member dates', async t => {
+test('browser group inspector shows linked members, unlinked counts, and the Messages room date', async t => {
   const dumpDOM = browserFixture(t);
   if (!dumpDOM) return;
   const folder = tempFolder(t, 'messages-members-browser-'), dashboard = path.join(folder, 'dashboard.html');
   const harness = path.join(folder, 'browser.html');
-  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550199'] }]));
+  const captured = batch('run-a', runA, [{ id: 'g1', phones: ['+12025550100', '+12025550102', '+12025550199'] }]);
+  captured.conversations[0].displayedActivityLabel = 'Nov 25';
+  const observations = merge(captured);
   fs.writeFileSync(dashboard, renderDashboard({ snapshot: project(), observations, suggestions: [], timeZone: 'UTC' }));
   fs.writeFileSync(harness, `<!doctype html><meta charset="utf-8"><body><pre id="result">pending</pre><script>
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
@@ -565,7 +567,9 @@ checks.count=text('connection-member-count')==='3 members · 2 members listed';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 other member not named'&&
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
-checks.member=text('connection-summary')==='No dated messages'&&!doc.getElementById('connection-group-back').hidden&&
+checks.member=/^Last contacted Nov 25(?:, 2026)? · Google Messages group chat$/.test(text('connection-summary'))&&
+model.chats.some(chat=>chat.id===group.groupChat&&chat.memberDatesUnknown&&chat.latest==='2026-11-25')&&
+!doc.getElementById('connection-group-back').hidden&&
 doc.getElementById('connection-data-note').hidden;
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};

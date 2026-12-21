@@ -9,7 +9,6 @@ import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from '.
 import { GROUP_TAG_CHART_SOURCE, groupTagEditor } from './group-tag-panel.ts';
 import { avatarTone, icon, selectionPanel } from './workspace-ui.ts';
 import { connectionTagEditor } from './connection-tag-editor.ts';
-import { contactDateLines } from './contact-dates.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -29,7 +28,6 @@ const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 if(model.storeBacked)for(const node of model.nodes)if(node.sheetContactKey===null)node.sheetContactKey=node.editKey;
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
-const exactGroupDates=new Map(model.exactGroupDates),exactChats=new Set(model.exactChats);
 const portraitURLs=new Map(photos);
 const portraitKey=n=>n.portraitKey??n.id;
 function syncPortraits(){
@@ -42,18 +40,25 @@ ${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
-const contactDateLines=${contactDateLines.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
-const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
+const chatDates=new Map(chronology.map(({chat,day,dayOnly,instant},rank)=>[chat.id,{day,dayOnly,instant,rank}]));
+const groupContact=chat=>chat.kind==='group'||chat.kind==='shared-email';
+const directContact=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
 const contactFallbackDays=new Map(model.contactFallbackDays);
-let personHistory=new WeakMap();
+const groupDates=new Map(model.groupDates);
+for(const chat of model.chats){
+if(chat.unresolved||!groupContact(chat)||!chat.groupActivity)continue;
+for(const [id,at] of chat.groupActivity.members){
+const dates=groupDates.get(id)??[];
+dates.push([chat.id,at]);groupDates.set(id,dates);}}
+let personHistory=new WeakMap(),personContacts=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }) => ({
   id, label: { today: 'Today', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
-    older: '30+ days', unknown: 'No date' }[id]
+    older: '30+ days', unknown: 'Age unknown' }[id]
 })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
@@ -90,7 +95,9 @@ const relativeFormat=new Intl.RelativeTimeFormat('en',{numeric:'auto'});
 const todayParts=Object.fromEntries(todayFormat.formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=todayParts.year+'-'+todayParts.month+'-'+todayParts.day;
 const contactDay=model.ringDay||today,buildInstant=model.buildAt?Date.parse(model.buildAt):Date.now();
+const withinBuild=(day,dayOnly,instant)=>day&&day<=contactDay&&(dayOnly||instant<=buildInstant);
 const calendarDay=day=>(day.slice(0,4)===todayParts.year?shortDay:dayFormat).format(new Date(day));
+const contacted=day=>day?'Contacted '+calendarDay(day):'Contact date unknown';
 function relativeAge(day){
 const days=(Date.parse(day)-Date.parse(today))/86400000,abs=Math.abs(days);
 const [earlier,later]=days>0?[today,day]:[day,today];
@@ -180,6 +187,7 @@ let blocked=0;
 function replayCombines(){
 peopleByTag=null;
 personHistory=new WeakMap();
+personContacts=new WeakMap();
 byId.clear();for(const n of [...model.nodes,...model.groups])byId.set(n.id,n);
 chats.clear();for(const c of model.chats)chats.set(c.id,{...c,members:c.members.slice()});
 absorbed.clear();blocked=0;
@@ -247,7 +255,7 @@ function pickerChoice(n,rosterLabel){
 const methods=personData(n)?.methods;
 const mailbox=n.editLabel?.includes('@')&&n.editLabel!==n.label?n.editLabel:null;
 return {id:n.id,label:n.label,detail:[n.groupChat?'Group chat':null,n.nameMissing?'No name yet':null,n.platformLabels.join(' / '),
-n.lastActivity?calendarDay(n.lastActivity):'Date unknown',rosterLabel,mailbox].filter(Boolean).join(' · '),
+contacted(sourceView(n).lastActivity),rosterLabel,mailbox].filter(Boolean).join(' · '),
 methods:[...new Set([...(methods??[]).map(method=>decodeURIComponent(method.href.slice(method.href.indexOf(':')+1))),
 ...(n.unmatchedAddresses??[]).map(address=>address.value)])].filter(method=>method!==mailbox)};}
 const samePicker=connectionCombobox(same,id=>{samePicker.reset();applySamePerson(id);},
@@ -257,52 +265,73 @@ function indexHistory(n){
 const nameMatches=new Set(n.nameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,nameMatched:nameMatches.has(id)};})
-.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank);
-personHistory.set(n,rows);}
+return {...date,chat,nameMatched:nameMatches.has(id)};});
+const dates=[],verified=new Map();
+if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at] of groupDates.get(id)??[]){
+const instant=Date.parse(at);
+if(!Number.isFinite(instant))continue;
+const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
+const p=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(instant).map(part=>[part.type,part.value]));
+const day=dayOnly?at:p.year+'-'+p.month+'-'+p.day;
+const previous=verified.get(chatId);
+if(withinBuild(day,dayOnly,instant)&&(!previous||instant>previous.instant)){
+verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),instant});}
+else if(!verified.has(chatId))verified.set(chatId,null);}
+// Like savedGroupDates, do not substitute the room date for a member's future date.
+for(const {day,dayOnly,chat,instant} of rows){
+if(chat.unresolved)continue;
+if(verified.has(chat.id)){
+const own=verified.get(chat.id);
+if(own)dates.push(own);
+verified.delete(chat.id);continue;}
+if(withinBuild(day,dayOnly,instant)){
+dates.push({day,dayOnly,chat,instant});
+}else{
+const fallback=contactFallbackDays.get(chat.id);
+if(withinBuild(fallback,true))dates.push({day:fallback,dayOnly:true,chat});}}
+for(const own of verified.values())if(own)dates.push(own);
+dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant));
+personContacts.set(n,dates);
+personHistory.set(n,rows.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank));}
 function historyFor(n){
 const rows=personHistory.get(n);
 return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):rows;
 }
-function contactHistory(n,history){
-const eligible=row=>row.day&&row.day<=contactDay&&(row.dayOnly||Date.parse(row.at??row.chat.latest)<=buildInstant);
-if(n.groupChat)return history.filter(eligible);
-const ids=new Set(n.connectionIds??[n.id]),own=new Map();
-for(const id of ids)for(const [chatId,at] of exactGroupDates.get(id)??[]){
- const previous=own.get(chatId);
- if(!previous||Date.parse(at)>Date.parse(previous))own.set(chatId,at);
-}
-const included=new Set(history.map(row=>row.chat.id));
-const extra=[...own.keys()].flatMap(id=>{
- const chat=chats.get(id);
- return included.has(id)||selectedSources&&!selectedSources.has(chat.platform)?[]:[{chat,...chatDates.get(id)}];
-});
-return [...history,...extra].flatMap(row=>{
- const {chat}=row;
- const fallback=contactFallbackDays.get(chat.id);
- const latest=!eligible(row)&&fallback?{...row,day:fallback,dayOnly:true}:row;
- if(chat.kind!=='group'&&chat.kind!=='shared-email')return [latest];
- if(chat.unresolved)return [];
- const at=exactChats.has(chat.id)?own.get(chat.id):chat.groupActivity?.members
-  .filter(([id])=>ids.has(id)).map(([,at])=>at).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
- if(!at||!Number.isFinite(Date.parse(at)))return [latest];
- const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
- const parts=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
- return [{...row,dayOnly,day:dayOnly?at:parts.year+'-'+parts.month+'-'+parts.day,at}];
-}).filter(eligible).sort((a,b)=>(b.day??'').localeCompare(a.day??'')||
- Number(a.dayOnly)-Number(b.dayOnly)||
- (Date.parse(b.at??b.chat.latest)||0)-(Date.parse(a.at??a.chat.latest)||0));
+const allNodeSources=n=>!selectedSources||n.platforms.every(p=>selectedSources.has(p));
+function lastContact(n){
+let latest;
+for(const row of personContacts.get(n)){
+if(latest&&row.day!==latest.day)break;
+if(selectedSources&&!selectedSources.has(row.chat.platform))continue;
+if(!latest){latest=row;if(directContact(row))break;}
+else if(directContact(row)){
+// A direct chat wins a tie only if the within-day order is unknown or equal.
+if(row.dayOnly||latest.dayOnly||row.instant===latest.instant)return row;
+break;
+}}
+return latest;
 }
 function sourceView(n){
-if(!selectedSources||n.platforms.every(p=>selectedSources.has(p))&&
- !(n.connectionIds??[n.id]).some(id=>exactGroupDates.has(id)))return n;
-const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
-const dated=contactHistory(n,historyFor(n)).find(row=>row.day!==null&&(row.dayOnly||model.timeZone));
-const age=dated?Math.max(0,(Date.parse(model.ringDay||today)-Date.parse(dated.day))/86400000):NaN;
+const dated=lastContact(n);
+const allSources=allNodeSources(n);
+const age=dated?(Date.parse(contactDay)-Date.parse(dated.day))/86400000:NaN;
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
+const recency={ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
+if(allSources)return n.ring===recency.ring&&n.lastActivity===recency.lastActivity?n:{...n,...recency};
+const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
-return {...n,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
+return {...n,...recency,kind,platforms,platformLabels:platforms.map(p=>platformLabel.get(p))};
+}
+function contactSummary(n){
+const row=lastContact(n);
+if(!row)return 'Contact date unknown';
+const {chat,day}=row;
+const label='Last contacted '+calendarDay(day);
+const channel=platformLabel.get(chat.platform);
+if(chat.kind==='shared-email')return label+' · group email';
+if(chat.kind==='group')return namedGroupChats.has(chat.id)?label+' in '+chat.label:label+' · '+channel+' group chat';
+return label+' on '+channel;
 }
 function pill(container,value,icon){
 const item=document.createElement('span');item.className='ui-chip';item.title=value;
@@ -383,15 +412,7 @@ if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platfo
 const route=groupTagChart?.routes.get(n.groupChat);
 selectTagGroup(n.groupChat??null);
 if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
-const latest=contactHistory(n,history).find(row=>row.day);
-const groupDate=!n.groupChat&&latest&&(latest.chat.kind==='group'||latest.chat.kind==='shared-email')?{
- day:latest.day,source:platformLabel.get(latest.chat.platform),nameMatched:latest.nameMatched,
- groupName:namedGroupChats.has(latest.chat.id)?latest.chat.label:null,email:latest.chat.kind==='shared-email'}:null;
-const lines=groupDate?contactDateLines(null,groupDate,today).map(line=>line.replace(/( · matched by name)?$/,' ('+relativeAge(groupDate.day)+')$1')):[];
-if(lines.length)summary.replaceChildren(...lines.map(line=>{
-  const span=document.createElement('span');span.className='contact-date-line';span.textContent=line;return span;}));
-else summary.textContent=!latest?'No dated messages':(n.groupChat?'Last active ':'Contacted ')+calendarDay(latest.day)+
-' on '+platformLabel.get(latest.chat.platform)+' ('+relativeAge(latest.day)+')'+(latest.nameMatched?' · matched by name':'');
+summary.textContent=contactSummary(n);
 if(changed){lastPerson=active;about.open=false;
 about.firstElementChild.textContent=n.groupChat?'Group details':'Contact details';}
 const dataNote=document.getElementById('connection-data-note');
@@ -627,7 +648,8 @@ if(!updated||id!==selection||!group)member=null;
 selection=id;paint();},onMember(groupId,id){
 graph.select({kind:'node',id:groupId});member=id;paint();
 },onViewChange:updateGroupPortraitScale});
-new ResizeObserver(updateGroupPortraitScale).observe(host.querySelector('.gn-map'));
+const map=host.querySelector('.gn-map');
+new ResizeObserver(updateGroupPortraitScale).observe(map);
 const controls=host.querySelector('.gn-controls');
 host.querySelector('.gn-info>.gn-chooser')?.remove();
 host.querySelector('.gn-band-key')?.remove();
@@ -637,13 +659,25 @@ button.title=label;button.setAttribute('aria-label',label);
 const icon=document.createElementNS(NS,'svg'),path=document.createElementNS(NS,'path');
 icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
 path.setAttribute('d',cameraIcons[i]);icon.append(path);button.prepend(icon);
-const text=button.lastChild,span=document.createElement('span');span.hidden=true;span.append(text);button.append(span);});}
+const text=button.lastChild,span=document.createElement('span');span.hidden=true;span.append(text);button.append(span);});
+// Keep the person preview outside the plot so it cannot cover marks or links.
+const focusName=document.createElement('strong'),preview=map.querySelector('.gn-preview');
+focusName.className='connection-focus-name';
+controls.prepend(focusName);
+const updateFocusName=()=>{
+const label=!preview.hidden&&!preview.parentElement.hidden&&!map.classList.contains('gn-focus-view')&&preview.querySelector('.gn-group-count').hidden?
+preview.firstElementChild.textContent:'';
+if(focusName.textContent!==label)focusName.textContent=focusName.title=label;};
+const focusObserver=new MutationObserver(updateFocusName);
+focusObserver.observe(preview,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
+focusObserver.observe(map,{attributes:true,attributeFilter:['class']});
+updateFocusName();}
 const labels=new Map();
 for(const n of searchable.values())labels.set(n.label,(labels.get(n.label)||0)+1);
 const details=new Map(next.nodes.map(n=>[n.id,n.pickerLabel]));
 const used=new Set();
 const options=[...searchable.values()].sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id)).map(n=>{
-const context=[...n.platformLabels,n.lastActivity?dayFormat.format(new Date(n.lastActivity)):'Activity date unknown'].join(', ');
+const context=[...n.platformLabels,contacted(n.lastActivity)].join(', ');
 const base=labels.get(n.label)===1?n.label:n.label+' - '+context;
 let value=base;
 for(let i=2;used.has(value);i++)value=base+' ('+i+')';
@@ -857,17 +891,25 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
 #connections-map{--map-accent:var(--accent)}
 #connections-map .gn{--page:var(--surface);--ink:var(--text);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
-#connections-map :is(.gn-legend,.gn-observation){display:none}
+#connections-map :is(.gn-legend,.gn-observation,.gn-center-hint,.gn-overflow-leaders){display:none}
+#connections-map .gn-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
+#connections-map .gn-map:has(+ .gn-priority-group-rail:not([hidden])){border-end-start-radius:0;border-end-end-radius:0}
+#connections-map .gn-priority-group-rail{border-end-start-radius:var(--radius-input);border-end-end-radius:var(--radius-input)}
 #connections-map.compact-group-portraits [data-group-mosaic]{display:none}
 #connections-map.compact-group-portraits [data-group-initials]{display:inline}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-controls{justify-content:flex-end;gap:4px}
+#connections-map .connection-focus-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  flex:1;min-width:0;padding-inline-end:4px;overflow:hidden;overflow-wrap:anywhere;
+  font-size:var(--text-small);line-height:var(--leading-small)}
+#connections-map .gn-map:not(.gn-focus-view) .gn-preview:has(>.gn-group-count[hidden]){visibility:hidden;pointer-events:none}
 #connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
 #connections-map :is(.gn-map,.gn-band-overflow){overflow-wrap:normal;word-break:normal}
 #connections-map :is(.gn-caption>span,.gn-record-overflow>span,.gn-band-overflow>.gn-band-pill){display:block;overflow:hidden;overflow-wrap:normal;white-space:nowrap;text-overflow:ellipsis}
+#connections-map .gn-priority-group-rail .gn-record-overflow>span:first-child{white-space:normal}
 #connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 #connections-map .gn-controls button:hover{background:var(--sunken)}
 #connections-map .gn-controls button:active{background:var(--accent-line)}
@@ -986,7 +1028,7 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <div class="graph-layout"><div><div class="graph-map-area">
 <button type="button" id="connection-group-details" class="ui-button" hidden><span>Group details</span></button><div id="connections-map"></div></div>
 <p id="connections-error" class="notice">Chart unavailable. <a href="people.html">Browse people</a> or <a href="activity.html">see activity</a>.</p></div>
-<div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul></details>
+<div><details id="connection-empty" data-inline-empty><summary>People by last contact</summary><ul id="connection-ring-summary"></ul></details>
 ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId: 'connection-avatar', summaryId: 'connection-summary',
     closeId: 'connection-clear', closeLabel: 'Clear selection',
     before: '<button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>',
@@ -1003,7 +1045,7 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <div id="connection-content">
 <section class="app-chats" id="connection-chat-section" aria-labelledby="connection-chats-heading" hidden><h3 id="connection-chats-heading">Chats</h3>
 <ul id="connection-chats" class="connection-chat-list" aria-label="Dated chats"></ul>
-<div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Date unknown</h4>
+<div id="connection-unknown" hidden><h4 id="connection-unknown-heading">Contact date unknown</h4>
 <ul id="connection-undated" class="connection-chat-list" aria-labelledby="connection-unknown-heading"></ul></div></section>
 <section class="app-members" id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
 <h3 id="connection-members-heading">Members</h3>

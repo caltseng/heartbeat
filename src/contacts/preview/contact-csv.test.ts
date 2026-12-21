@@ -1329,12 +1329,13 @@ test('CSV import builds one graph and reuses it for the dashboard', t => {
 
 test('dashboard reuses a supplied graph without interpreting graph inputs again', () => {
   const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
+  const buildAt = '2026-11-27T12:00:00Z';
   const graph = connectionModel({ observations: null, timeZone: 'UTC', buildAt: now, muse: [{ source: 'messenger', retrievedAt: now,
     records: [{ chatType: 'one_to_one', participants: [{ name: 'Fixture', id: null }], reportedLatestSentAt: now }] }] });
-  const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
+  const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, buildAt, timeZone: 'Not/AZone' });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone,
-    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: now.slice(0, 10), buildAt: now });
+    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: '2026-11-27', buildAt });
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {

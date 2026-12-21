@@ -35,7 +35,10 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
   const { badgesFor, avatarFor, shortLabel } = {
     badgesFor(record: GraphNode) { return icons.filter(({ platform }) => record.platforms.includes(platform)); },
     shortLabel(label: string, thread = false) {
-      const short = Array.from(thread ? label : label.split(/\s+/)[0]);
+      const [surname, given] = label.split(',', 2);
+      const afterComma = given?.trim();
+      const suffix = /^(?:jr\.?|sr\.?|i{2,3}|iv|v)(?:\s|$)/i;
+      const short = Array.from(thread ? label : (afterComma && !suffix.test(afterComma) ? afterComma : surname.trim()).split(/\s+/)[0]);
       const limit = thread ? 28 : 12;
       return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
     },
@@ -82,7 +85,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       label,
       pickerLabel: `${label}${record.nameMissing ? ' (No name yet)' : ''} — ${[
         line === 'group' ? 'group chat' : line === 'text' ? 'unlinked chat' : record.platformLabels.join(' / '),
-        record.lastActivity ? `active ${dateFormat.format(new Date(record.lastActivity))}` : 'activity date unknown',
+        record.lastActivity ? `Contacted ${dateFormat.format(new Date(record.lastActivity))}` : 'Contact date unknown',
         rosterLabel
       ].filter(Boolean).join(', ')}`,
       // An address with no name anywhere shows whole, never cut to a local part that reads like a name.
@@ -112,17 +115,18 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
     describeObservation() {
-      return 'People and chats with the most recent activity are closest to the center.';
+      return 'People and chats with the most recent contact dates are closest to the center.';
     },
     showDetails: false,
     showPicker: false,
     motion: { level: 'off' },
     bandLabels: 'on-ring',
-    nodeLabels: 'anchored',
+    nodeLabels: 'anchored-priority-groups',
     memberFan: 'focus',
     focusPreview: 'stationary',
     stableCamera: true,
     centerEdges: 'focused',
+    personFocusConnectors: 'straight',
     onViewChange: handlers.onViewChange,
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label : undefined;
@@ -159,15 +163,15 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
-function exactGroupDatesForChart(model: ConnectionModel) {
+function detachedGroupDates(model: ConnectionModel) {
   if (!model.exactGroupActivityByChat?.size) return [];
-  const byContact = new Map<string, [chatId: string, at: string, size: number, snapshot: string | null][]>();
+  const byContact = new Map<string, [chatId: string, at: string, snapshot: string | null][]>();
   for (const chat of model.chats) {
     const evidence = model.exactGroupActivityByChat.get(chat.id);
-    if (chat.kind !== 'group' || chat.unresolved || !evidence) continue;
+    if ((chat.kind !== 'group' && chat.kind !== 'shared-email') || chat.unresolved || !evidence) continue;
     for (const [key, at] of evidence.members) {
       const dates = byContact.get(key) ?? [];
-      dates.push([chat.id, at, evidence.size, evidence.snapshot]);
+      dates.push([chat.id, at, evidence.snapshot]);
       byContact.set(key, dates);
     }
   }
@@ -178,16 +182,15 @@ function exactGroupDatesForChart(model: ConnectionModel) {
   });
 }
 
-export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
+export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false, buildAt = model.buildAt) {
   const photos = connectionPhotoURLs(model, localPhotos);
-  const exactGroupDates = exactGroupDatesForChart(model);
+  const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
     ...(model.ringDay && { ringDay: model.ringDay }),
-    ...(model.buildAt && { buildAt: model.buildAt }),
+    ...(buildAt && { buildAt }),
     ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
-    ...(exactGroupDates.length ? { exactGroupDates } : {}),
-    ...(model.exactGroupActivityByChat?.size ? { exactChats: [...model.exactGroupActivityByChat.keys()] } : {}),
+    ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

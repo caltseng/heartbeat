@@ -372,7 +372,7 @@ latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).joi
     css: assets.style,
     scripts: chartScripts.map(script => [script === assets.script ? GRAPHITI_SCRIPT_ID : null, script])
   }), { level: 9 }).toString('base64') : '';
-  const chartData = assets ? connectionData(graph, true) : null;
+  const chartData = assets ? connectionData(graph, true, false, window.asOf) : null;
   // An explicit null reuses the edit key without repeating it for every linked node.
   const compactChart = chartData && { ...chartData, nodes: chartData.nodes.map(node =>
     node.sheetContactKey && node.sheetContactKey === node.editKey ? { ...node, sheetContactKey: null } : node) };

@@ -221,7 +221,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.nameMatched && { nameMatched: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
-  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
+  return { graph, buildAt, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
     photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
@@ -235,7 +235,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
+  const { graph, buildAt, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -305,7 +305,7 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     connect: tagEditor && hasGraph ? `'self' ${TRIAGE_SYNC_ORIGIN}` : undefined,
     rendererScript: hasGraph ? assets.script : undefined,
     pins: [assets.script, chartScript],
-    data: `${inspectorDecisions}${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos))}</script>` : ''}${
+    data: `${inspectorDecisions}${assets.notice}${businessData}${hasGraph || photoURLs.size ? `\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, false, options.localPhotos, buildAt))}</script>` : ''}${
       groupTagChartData(groupTagging, options.friendshipTagRelationships)}${groupTagReviewData(groupTagging)}${inlineTagData(tagData)}` });
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),

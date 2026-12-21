@@ -424,7 +424,7 @@ const checks={all:!!(node(mixed)&&node(other)&&node(wa)&&node(group))};
 toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
-  doc.getElementById('connection-summary').textContent.includes(' on Instagram (');
+  /^Last contacted Mar 29(?:, 2026)? on Instagram$/.test(doc.getElementById('connection-summary').textContent);
 checks.plainDetails=doc.querySelector('#connection-about summary').textContent==='Contact details'&&
   doc.getElementById('connection-data-note').hidden&&
   !/\\b(?:snapshot|export|import|rebuild)\\b/i.test(doc.getElementById('connection-summary').textContent);
@@ -438,6 +438,30 @@ finishBrowserCheck(checks);
 frame.src=${JSON.stringify(pathToFileURL(connections).href)};document.body.append(frame);`);
   migrate('independent-overlap', [waSource('direct', 0, 'Different synthetic export bytes', '-overlap')]);
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
+});
+
+test('browser dates a known WhatsApp contact from build day without a source snapshot', t => {
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const f = fixture(t), file = path.join(f.location.root, 'build-age.html');
+  const pages = renderStoreDashboard('synthetic', { ...f.projection(), whatsapp: [{
+    id: 'synthetic-wa', kind: 'text', latest: '2026-03-25T19:00:00.000Z', retrievedAt: null
+  }] });
+  fs.writeFileSync(file, pages['connections.html']);
+  runChecks(path.join(f.location.root, 'build-age-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
+for(const filter of doc.querySelectorAll('[data-platform-filter]:checked'))if(filter.value!=='whatsapp')filter.click();
+const findMark=()=>doc.querySelector('[data-network-node="thread-synthetic-wa"]');
+const older=doc.getElementById('older-filter');if(older.checked)older.click();
+const mark=findMark();
+mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+finishBrowserCheck({tooltip:mark.querySelector('title').textContent.includes('Contacted Mar 25'),
+  summary:/^Last contacted Mar 25(?:, 2026)? on WhatsApp$/.test(doc.getElementById('connection-summary').textContent),
+  buildAge:!!doc.querySelector('[data-network-band-label="week"]')&&!doc.querySelector('[data-network-band-label="unknown"]')});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
 test('reviewed GroupMe participation reaches the dashboard but not direct cadence', async t => {
@@ -527,7 +551,7 @@ await win.heartbeatConnectionsReady;
 const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
 const chart=JSON.parse(doc.getElementById('connections-data').textContent).nodes;
 const expected=chart.map(n=>n.id).sort();
-const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
+const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('line[data-network-focus-target="you"]').length;
 const initial=before===JSON.stringify(expected)&&edges()===0;
 const chartStyled=win.getComputedStyle(doc.querySelector('.gn-controls')).display==='flex';
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
@@ -535,7 +559,7 @@ const icons=new Map([...doc.querySelectorAll('[data-network-badges]')].map(el=>[
 const badges=peers.length===120&&peers.every(peer=>{
 const images=icons.get(peer.dataset.networkNode)?.querySelectorAll('[data-network-badge] img');
 return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&
-peer.querySelector('title').textContent.includes(' — Messenger, active ');});
+peer.querySelector('title').textContent.includes(' — Messenger, Contacted ');});
 let selectedSheetKey;
 const showTags=win.heartbeatShowConnectionTags;
 win.heartbeatShowConnectionTags=(...args)=>{selectedSheetKey=args[1];return showTags(...args);};

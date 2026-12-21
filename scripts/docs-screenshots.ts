@@ -4,6 +4,7 @@
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
 //   npm run docs:screenshots -- --connections-polish --output <directory>
+//   npm run docs:screenshots -- --workspace-polish --output <directory>
 //   npm run docs:screenshots -- --sources-review-polish --output <directory>
 //   npm run docs:screenshots -- --quick-tag-polish --output <directory>
 import fs from 'node:fs';
@@ -258,6 +259,7 @@ export class Browser {
 type OpenPageOptions = { offline?: boolean; init?: string; deviceScale?: number };
 type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean;
+  beforeCapture?: (browser: Browser, sessionId: string) => Promise<void>;
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 export const workspacePages = {
@@ -302,6 +304,7 @@ async function capture(shots: Shot[], output: string) {
         if (result.exceptionDetails) throw new Error(`${shot.clips[0]?.file ?? shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
       }
       if (shot.checkControls) await checkReviewControls(browser, sessionId);
+      await shot.beforeCapture?.(browser, sessionId);
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
         const clip = region.to ? await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
@@ -1805,6 +1808,7 @@ const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
 function syntheticGroupConnections(dense = true, named = true) {
   const owner = { name: 'Example Owner', id: '100001' };
+  const asOf = '2026-11-30T23:00:00Z';
   const records: MuseRecency['records'] = [];
   (dense ? ['30', '26', '20', '09'] : ['30']).forEach((day, ring) => {
     const reportedLatestSentAt = `2026-11-${day}T12:00:00Z`;
@@ -1817,15 +1821,16 @@ function syntheticGroupConnections(dense = true, named = true) {
       nativeEvidenceVerified: false, participants: [owner, person]
     }));
     for (let i = 0; i < (dense ? 4 : 1); i++) records.push({
-      chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
+      chatType: 'group', reportedChatId: `group-${ring}-${i}`,
+      reportedLatestSentAt: !dense && named ? '2026-11-22T12:00:00Z' : reportedLatestSentAt, nativeEvidenceVerified: false,
       groupName: !named ? undefined : ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
         : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
       participants: [owner, ...people.slice(i, 12 - i)]
     });
   });
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
-  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC', buildAt: '2026-11-30T23:00:00Z',
-    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
+  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC', buildAt: asOf,
+    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: asOf, records, gaps: [] }] }).connections;
 }
 
 function syntheticSharedContact(month = '11') {
@@ -1853,13 +1858,14 @@ function syntheticSharedContact(month = '11') {
 
 export async function main() {
   const args = process.argv.slice(2);
-  const polish = args[0] === '--connections-polish';
+  const workspacePolish = args[0] === '--workspace-polish';
+  const polish = workspacePolish || args[0] === '--connections-polish';
   const sourcesReview = args[0] === '--sources-review-polish';
   const quickTag = args[0] === '--quick-tag-polish';
   const contactInfo = args[0] === '--contact-info-polish';
   const outputArgs = polish || sourcesReview || quickTag || contactInfo ? args.slice(1) : args;
   if ((polish || sourcesReview || quickTag || contactInfo || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish] --output <directory>');
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --workspace-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish] --output <directory>');
   }
   const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
   const output = path.resolve(outputArgs[1] ?? defaultOutput);
@@ -1943,11 +1949,10 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
-      const hasSharedDate = (selector: string, month = 'Nov', withAge = false) => `{
+      const hasSharedDate = (selector: string, month = 'Nov') => `{
         const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
-        const expected = ${json(`Contacted ${month} 13 in Riverside Book Club`)};
-        if (lines.length !== 1 || !(${withAge} ? lines[0].startsWith(expected + ' (') : lines[0] === expected)) {
-          throw new Error('Shared contact date did not render: ' + lines.join(' / '));
+        if (lines.length !== 1 || lines[0] !== ${json(`Contacted ${month} 13 in Riverside Book Club`)}) {
+          throw new Error('Latest shared contact did not render: ' + lines.join(' / '));
         }
       }`;
       const sharedInspector = interact(`
@@ -2000,15 +2005,20 @@ export async function main() {
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         chart('nodes', 'Elena Petrova');
         await nextFrame();
-        if (!$('#connection-summary').textContent.startsWith('Contacted Dec 4, 2021 on Instagram') ||
-          $('#connection-summary').textContent.includes('Riverside Book Club')) {
+        if ($('#connection-summary').textContent !== 'Last contacted Dec 4, 2021 on Instagram') {
           throw new Error('Connections showed group activity from a filtered source');
         }
         messenger.checked = true;
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         if ($('#connection-detail').hidden) chart('nodes', 'Elena Petrova');
         await nextFrame();
-        ${hasSharedDate('#connection-summary .contact-date-line', 'Nov', true)}
+        const data = JSON.parse($('#connections-data').textContent);
+        const elena = data.nodes.find(node => node.label === 'Elena Petrova');
+        const title = $('[data-network-node="' + elena.id + '"] title')?.textContent;
+        const summary = $('#connection-summary').textContent;
+        if (summary !== 'Last contacted Nov 13 in Riverside Book Club' || !title?.includes('Contacted Nov 13')) {
+          throw new Error('Connections detail does not match the map date and chat: ' + summary + ' / ' + title);
+        }
       `);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
       const chartPerson = `
@@ -2058,7 +2068,27 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') { ${checkCounts} return; }
+        if (${json(zoom)} === 'fit') {
+          const rail = map.nextElementSibling?.matches('.gn-priority-group-rail') ? map.nextElementSibling : null;
+          const captions = [...map.querySelectorAll('[data-network-label-node]'), ...rail?.children ?? []];
+          const names = new Set(data.namedGroupChats);
+          const namedGroups = drawnGroups.filter(group => names.has(group.groupChat));
+          if (namedGroups.length !== 8) throw new Error('Expected eight named fictional groups');
+          for (const group of namedGroups) {
+            const caption = captions.find(el => el.dataset.networkLabelNode === group.id &&
+              el.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+            const box = caption?.getBoundingClientRect();
+            const bounds = (caption?.parentElement === rail ? rail : map).getBoundingClientRect();
+            const text = caption?.firstElementChild?.textContent?.replace(/(?:\\u2026|\\.{3})$/, '').trimEnd();
+            if (!text || !group.label.startsWith(text) ||
+              box.left < bounds.left - 1 || box.right > bounds.right + 1 || box.top < bounds.top - 1 || box.bottom > bounds.bottom + 1) {
+              throw new Error('Expected a chart caption for ' + group.label);
+            }
+          }
+          ${checkCounts}
+          if (rail && !rail.hidden) rail.scrollIntoView({ block: 'end' });
+          return;
+        }
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
@@ -2082,6 +2112,48 @@ export async function main() {
         ${checkCounts}
         block.scrollIntoView({ block: 'nearest' });
       `);
+      const focusedPerson: NonNullable<Shot['beforeCapture']> = async (browser, sessionId) => {
+        const evaluate = async (expression: string) => {
+          const result = await browser.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+          if (result.exceptionDetails) throw new Error(`Connections person focus: ${JSON.stringify(result.exceptionDetails)}`);
+          return result.result.value;
+        };
+        const point = await evaluate(interact(`
+          const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
+          const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
+          const members = data.chats.find(chat => chat.id === group?.groupChat)?.members;
+          const person = data.nodes.find(node => node.kind === 'direct' && members?.includes(node.id));
+          const mark = map.querySelector('[data-network-node="' + person?.id + '"] .gn-node-shape');
+          if (!mark || !group) throw new Error('Expected a fictional person and their named group');
+          click($('.gn-controls button[aria-label="Fit map"]'));
+          map.scrollIntoView({ block: 'end' });
+          await nextFrame();
+          const box = mark.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+          if (document.elementFromPoint(x, y)?.closest('[data-network-node]') !== mark.closest('[data-network-node]')) {
+            throw new Error('Fictional person mark is not reachable by pointer');
+          }
+          return { x, y, source: person.id, group: group.id };
+        `));
+        if (!point || typeof point !== 'object' ||
+          !('x' in point) || typeof point.x !== 'number' ||
+          !('y' in point) || typeof point.y !== 'number' ||
+          !('source' in point) || typeof point.source !== 'string' ||
+          !('group' in point) || typeof point.group !== 'string') {
+          throw new Error('Connections person focus did not return a pointer target');
+        }
+        const { x, y, source, group } = point;
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+        await evaluate(interact(`
+          await nextFrame();
+          const links = [...$('.gn-map').querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
+            .filter(line => getComputedStyle(line).visibility === 'visible' && line.getTotalLength() > 0);
+          const targets = links.map(line => line.dataset.networkFocusTarget).sort();
+          if (links.some(line => line.dataset.networkFocusSource !== ${json(source)}) ||
+            targets.join('|') !== ${json([group, 'you'].sort().join('|'))}) {
+            throw new Error('Expected straight hover links to You and ' + ${json(group)} + '; found ' + targets.join(', '));
+          }
+        `));
+      };
       const countPill = interact(`
         const map = $('.gn-map'), shape = $('.gn-thread .gn-node-shape');
         map.scrollIntoView({ block: 'end' });
@@ -2100,18 +2172,23 @@ export async function main() {
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
-          shot('dashboard', 'home'),
-          shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
-          shot('shared-contact-people', 'shared-contact-directory', sharedDirectory),
+          ...(workspacePolish ? [
+            shot('dashboard', 'home'),
+            shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
+            shot('shared-contact-people', 'shared-contact-directory', sharedDirectory)
+          ] : []),
           shot('shared-contact-connections', 'shared-contact-connections', `${checkConnections};${sharedConnection}`),
           shot('shared-contact-reach-out', 'shared-contact-reach-out', sharedReachOut),
-          ...(width === 390 ? [shot('dashboard', 'home-recent',
-            `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
-          shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
+          ...(workspacePolish ? [
+            ...(width === 390 ? [shot('dashboard', 'home-recent',
+              `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
+            shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup)
+          ] : []),
           shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
           shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
+          { ...shot('connections-long-name', 'connections-person-focus', checkConnections), beforeCapture: focusedPerson },
           shot('connections-count-pill', 'connections-count-pill', `${checkConnections};${countPill}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
@@ -2120,11 +2197,13 @@ export async function main() {
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
           ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
-          shot('people', 'people', `${CHECK_REVIEW_NOTICE_TARGET};${CHECK_SOURCE_FOOTER_TARGET}`),
-          shot('people', 'people-person', peoplePerson),
-          shot('triage', 'tag-all-details', inspect(tagPerson)),
-          shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
-          shot('triage', 'tag-group-details', tagGroup)
+          ...(workspacePolish ? [
+            shot('people', 'people', `${CHECK_REVIEW_NOTICE_TARGET};${CHECK_SOURCE_FOOTER_TARGET}`),
+            shot('people', 'people-person', peoplePerson),
+            shot('triage', 'tag-all-details', inspect(tagPerson)),
+            shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
+            shot('triage', 'tag-group-details', tagGroup)
+          ] : [])
         ];
       });
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
@@ -2162,9 +2241,11 @@ export async function main() {
           document.activeElement?.blur();
         })()`
       })));
-      shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
+      if (workspacePolish) {
+        shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
+      }
       await capture(shots, output);
-      await capture(peopleActivityShots(preview), output);
+      if (workspacePolish) await capture(peopleActivityShots(preview), output);
       return;
     }
     // The README set: viewport captures at 2x so text stays sharp when GitHub scales them down.
