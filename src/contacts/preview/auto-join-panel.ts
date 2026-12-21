@@ -21,7 +21,7 @@ aria-label="Not the same: ${escape(item.label)} and ${escape(item.contactName)}$
 <small class="muted">${escape(item.text)}</small></div></li>`).join('');
   const body = `<section class="panel auto-joins" id="joined-automatically"><h2>Joined automatically</h2>
 <p>When a name obviously matches exactly one Sheet contact and nothing conflicts, Connections joins them. The Sheet is never changed.
-Use Not the same to separate a pair; it applies after you export and rebuild. Unclear matches stay in <a href="${LINK_PEOPLE_FILE}">Review links</a>.</p>
+Use Not the same to separate a pair; it applies after you export and rebuild. Unclear matches stay in <a class="ui-link" href="${LINK_PEOPLE_FILE}">Review links</a>.</p>
 ${counts ? `<ul class="auto-join-counts">${counts}</ul>` : ''}
 ${items ? `<ul class="auto-join-list">${items}</ul>` : ''}
 <p id="auto-join-status" class="muted" role="status"></p>

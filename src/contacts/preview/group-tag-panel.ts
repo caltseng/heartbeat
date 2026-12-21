@@ -61,30 +61,30 @@ export function groupTagData(snapshot: ContactSnapshot, graph: ConnectionModel) 
 function groupTagReview(inline: boolean) {
   return `<h3 id="tag-group-title">${inline ? 'Tag group' : ''}</h3>
 <p id="tag-group-context" class="muted">${inline ? '0 members can be tagged now. Saved contacts and a group roster are needed.' : ''}</p>
-${inline ? `<a id="tag-group-link" href="sources.html">Review contacts and group data</a>` : '<p id="tag-group-suggestion" hidden></p>'}
+${inline ? `<a class="ui-link" id="tag-group-link" href="sources.html">Review contacts and group data</a>` : '<p id="tag-group-suggestion" hidden></p>'}
 <div id="tag-group-picker"${inline ? ' hidden' : ''}>
-<label><span class="label">Find or add a tag</span><input type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
-<button type="button" id="tag-group-add" class="tag-button" hidden>Add new tag</button>
+<label><span class="label">Find or add a tag</span><input class="ui-input" type="search" id="tag-group-find" autocomplete="off" maxlength="${MAX_FRIENDSHIP_TAG_LENGTH}"></label>
+<button type="button" id="tag-group-add" class="ui-button tag-button" hidden>Add new tag</button>
 <div id="tag-group-choices" class="tag-choices" role="group" aria-label="Tags to add"></div></div>
 <p id="tag-group-selection" class="muted" aria-live="polite"></p>
 <ul id="tag-group-members" aria-label="Review group members"></ul><p id="tag-group-issue" role="status"></p>
-<div class="tag-actions"><button type="button" id="tag-group-apply" class="tag-button primary"${inline ? ' hidden' : ''} disabled>Apply</button>
-${inline ? '<button type="button" id="tag-group-undo" class="tag-button" hidden>Undo</button>' :
-    '<button type="button" id="tag-group-cancel" class="tag-button">Cancel</button>'}</div>`;
+<div class="tag-actions"><button type="button" id="tag-group-apply" class="ui-button ui-primary tag-button primary"${inline ? ' hidden' : ''} disabled>Apply</button>
+${inline ? '<button type="button" id="tag-group-undo" class="ui-button tag-button" hidden>Undo</button>' :
+    '<button type="button" id="tag-group-cancel" class="ui-button tag-button">Cancel</button>'}</div>`;
 }
 
 export function groupTagEditor(available: boolean, sheet: boolean) {
   const fallback = `<h3 id="tag-group-title">Tag group</h3><p class="muted">0 members can be tagged now. ${
     sheet ? 'This group does not have a saved member roster.' : 'A saved Sheet is needed to tag members here.'}</p>
-<a id="tag-group-link" href="sources.html">Review contacts and group data</a>`;
+<a class="ui-link" id="tag-group-link" href="sources.html">Review contacts and group data</a>`;
   return `<section id="tag-group-dialog" class="connection-inline-editor" aria-labelledby="tag-group-title" hidden>${
     available ? groupTagReview(true) : fallback}</section>`;
 }
 
 export function groupTagPanel(data: ReturnType<typeof groupTagData>): string {
   if (!data) return '';
-  return `<details id="tag-groups"><summary>Groups</summary>
-<label><span class="label">Find a group</span><input type="search" id="tag-group-search" autocomplete="off"></label>
+  return `<details id="tag-groups"><summary class="ui-disclosure">Groups</summary>
+<label><span class="label">Find a group</span><input class="ui-input" type="search" id="tag-group-search" autocomplete="off"></label>
 <p class="muted">Chart-only tags stay out of the Sheet. Include them in a download with Prepare Sheet changes.</p>
 <ul id="tag-group-list" aria-label="Group chats"></ul><p id="tag-group-status" role="status"></p>
 <dialog id="tag-group-dialog" aria-labelledby="tag-group-title">${groupTagReview(false)}</dialog>
@@ -126,12 +126,12 @@ export const GROUP_TAG_STYLE = `
 #tag-group-list{max-height:50vh;overflow:auto}
 #tag-group-list li{border-bottom:1px solid #ede7dd;padding:8px}
 #tag-group-list button{margin:6px 6px 0 0}
-dialog#tag-group-dialog{width:min(640px,96%);max-height:90vh;border:1px solid #ded8ce;border-radius:16px;background:#fffdf9;color:var(--fg);padding:18px}
+dialog#tag-group-dialog{width:min(640px,96%);max-height:90vh;border:1px solid var(--line);border-radius:var(--radius-panel);background:var(--surface);color:var(--text);padding:18px}
 dialog#tag-group-dialog::backdrop{background:#26333288}
 #tag-group-dialog h3,#tag-group-dialog p,#tag-group-list li{overflow-wrap:anywhere}
 dialog #tag-group-members{max-height:35vh;overflow:auto}
 #tag-group-members label{display:flex;gap:8px;align-items:center;padding:6px 0;overflow-wrap:anywhere}
-#tag-group-members input{width:auto;min-height:0;accent-color:#416c4e}
+#tag-group-members input{width:auto;min-height:0;accent-color:var(--accent)}
 #tag-group-choices{max-height:22vh;overflow:auto}
 @media(max-width:899px){
 dialog #tag-group-choices{max-height:calc(4 * var(--control) + 3 * var(--space-2))}

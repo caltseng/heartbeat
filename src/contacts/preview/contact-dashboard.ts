@@ -51,7 +51,7 @@ import { CONTACT_INFO_SCRIPT, CONTACT_INFO_STYLE } from './contact-info.ts';
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `.cards.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-grid);margin-bottom:var(--space-section)}
 .metric{font-size:34px;font-weight:750;letter-spacing:-1px}.label{font-size:var(--text-caption);text-transform:uppercase;letter-spacing:1px;color:var(--muted)}
-.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:var(--text-caption);color:var(--muted)}.directions{display:flex;flex-wrap:wrap;gap:var(--space-edge);padding-top:var(--space-card);border-top:1px solid var(--line-soft);margin-top:var(--space-3)}.directions strong{font-size:var(--text-title);display:block}
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:16px}.toolbar select{width:auto;max-width:250px}.timeline{display:flex;align-items:end;gap:8px;min-height:190px;padding:20px 0 6px;overflow:auto}.timeline-day{min-width:32px;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:end;gap:5px;align-self:stretch}.bar{height:var(--bar-height,auto);width:100%;max-width:40px;min-height:2px;background:#df806a;border-radius:5px 5px 0 0}.bar-value,.day-label{font-size:var(--text-caption);color:var(--muted)}.directions{display:flex;flex-wrap:wrap;gap:var(--space-edge);padding-top:var(--space-card);border-top:1px solid var(--line-soft);margin-top:var(--space-3)}.directions strong{font-size:var(--text-title);display:block}
 .notice{padding:var(--space-grid) var(--space-card);background:var(--sunken);border-radius:var(--radius-input);color:var(--text-2)}
 .source-row{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding:var(--space-3) 0;border-bottom:1px solid var(--line-soft);overflow-wrap:anywhere}
 .source-id{font-size:var(--text-caption);overflow-wrap:anywhere}
@@ -145,11 +145,11 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
     ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
   const sourceStatus = page === 'sources' ? freshnessSummary(sources, snapshot.importedAt, '#data-sources') :
-    connections || home ? '' : '<p class="source-summary"><a href="sources.html">Sources</a></p>';
+    connections || home ? '' : '<p class="source-summary"><a class="ui-link" href="sources.html">Sources</a></p>';
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
   const intro = page === 'sources' ? 'See what needs a refresh.' : '';
   const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` :
-    connections ? `<div class="connections-heading"><h1 id="graph-heading">Connections</h1><div>${updated}<a href="sources.html">Sources</a></div></div>` :
+    connections ? `<div class="connections-heading"><h1 id="graph-heading">Connections</h1><div>${updated}<a class="ui-link" href="sources.html">Sources</a></div></div>` :
       customHeading ?? pageHeading(title, intro);
   const css = `${BASE_STYLE}
 ${PROFILE_BADGE_STYLE}${PORTRAIT_STYLE}
@@ -164,7 +164,7 @@ ${CONTACT_INFO_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus, tagging && !chrome.storeBacked)}
 <main><div class="app-main-head">${heading}${workspaceHeadActions()}</div>${body}
-${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
+${about ? `<details class="panel about-data"><summary class="ui-disclosure">About this data</summary>${about}</details>` : ''}
 ${sourceStatus}
 ${connections || home || page === 'sources' ? '' : updated}</main>${workspaceDetails(page, selectionEditor)}
 ${data}${reachActions ? workspaceReachOutData(reachActions) : ''}${workspaceData(chrome, sourceCards(sources).map(card => card.attention)
@@ -279,7 +279,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   }) : '';
   const reviewIds = options.linkPeopleIds ?? [];
   const reviewNotice = linkPeopleNotice(chrome.reviewCount ?? 0);
-  const reviewLink = reviewIds.length ? `<a id="link-person" class="connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
+  const reviewLink = reviewIds.length ? `<a id="link-person" class="ui-link connection-quiet" href="${LINK_PEOPLE_FILE}?search=1" data-people="${escape(reviewIds.join(' '))}" hidden>Link to a saved contact</a>` : '';
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const businessData = sheetBusinessData(business, graph);
@@ -333,7 +333,7 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     groupDates, triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
     addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
-<details><summary>${suggestions.length} shared addresses</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} contacts</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
+<details><summary class="ui-disclosure">${suggestions.length} shared addresses</summary>${suggestions.map(s => `<p>${escape(s.evidence)}<small>${s.people.length} contacts</small></p>`).join('') || '<p>No shared addresses found.</p>'}</details></section>` });
 
   const conversations = threads.flatMap(id => {
     // Unresolved SMS conversations count in the totals above but are never listed as generic entries.
@@ -367,7 +367,7 @@ ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
     return `<div class="source-row"><div><strong>${platform} · ${escape(label)}</strong>
 <small>${texts ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(date)}</small></div></div>`;
     }));
-    return museEvidence.length ? `<details><summary>${title}</summary>${museEvidence.join('')}</details>` : '';
+    return museEvidence.length ? `<details><summary class="ui-disclosure">${title}</summary>${museEvidence.join('')}</details>` : '';
   };
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ACTIVITY_SCRIPT],
@@ -384,7 +384,7 @@ ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
 <section class="panel"><div class="toolbar"><div><h2>Message activity</h2><small>${!observations ? 'No message activity available' : windowless ?
   'No date range' :
   escape(range)}</small></div>
-<label><span class="label">Conversation</span><select id="conversation-filter"><option value="">All captured conversations</option>${conversations}</select></label></div>
+<label><span class="label">Conversation</span><select class="ui-select" id="conversation-filter"><option value="">All captured conversations</option>${conversations}</select></label></div>
 <div id="timeline" class="timeline" aria-label="Daily observed message counts"></div>
 <p id="empty-chart" class="notice">No dated messages in this selection.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Shown as outgoing</small></div><div><strong id="incoming-count">—</strong><small>Shown as incoming</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
@@ -406,13 +406,13 @@ ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What chang
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
 <p>Reviews kept automatically: ${sheetReviewReceipt.carried}. Links needing attention: ${sheetReviewReceipt.needsAttention.length}.</p>
 ${sheetReviewReceipt.needsAttention.length ? `<ul>${sheetReviewReceipt.needsAttention.map(item => `<li>${item.kind}: ${escape(item.label)}</li>`).join('')}</ul>` : ''}</section>` : ''}
-<details class="panel" id="naming-coverage"><summary>Technical details: naming coverage</summary>
+<details class="panel" id="naming-coverage"><summary class="ui-disclosure">Technical details: naming coverage</summary>
 ${coverage.perSource.map(row => `<p><strong>${escape(row.source)}</strong>: ${row.named} named people,
 ${row.rawAddress} raw-address people, ${row.unknown} unknown-name people;
 ${row.unmatchedEmail} unmatched emails, ${row.unmatchedPhone} unmatched phones, ${row.pendingCandidates} pending candidates</p>`).join('')}
 <p>Unmatched: ${coverage.unmatchedEmail} email identities, ${coverage.unmatchedPhone} phone identities.
 ${coverage.pendingCandidates} pending contact candidates.</p>
-<p id="candidate-links"><a href="candidate-links.json">Download possible links</a></p></details>` });
+<p id="candidate-links"><a class="ui-link" href="candidate-links.json">Download possible links</a></p></details>` });
   return { dashboard, reachOut: reachOutPage, connections, people, activity, sources: sourcesPage };
 }
 

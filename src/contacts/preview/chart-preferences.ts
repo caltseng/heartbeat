@@ -112,18 +112,18 @@ export function sheetBusinessData(choices: SheetBusinessChoices, graph?: Connect
       reason: node.business === 'name-guess' ? 'Same name as a saved business, but no exact link' : null }))])}</script>`;
 }
 export const businessList = (about = '', inline = false) =>
-  `${inline ? '<div id="business-people"><h3>' : '<details id="business-people" class="notice"><summary>'}Businesses (<span id="business-list-count">0</span>)${inline ? '</h3>' : '</summary>'}<ul id="business-list"></ul>
+  `${inline ? '<div id="business-people"><h3>' : '<details id="business-people" class="notice"><summary class="ui-disclosure">'}Businesses (<span id="business-list-count">0</span>)${inline ? '</h3>' : '</summary>'}<ul id="business-list"></ul>
 <p id="business-list-status" role="status" hidden></p>${about}${inline ? '</div>' : '</details>'}
-<details id="probable-business-people" class="notice"><summary>Probably businesses (<span id="probable-business-count">0</span>)</summary>
+<details id="probable-business-people" class="notice"><summary class="ui-disclosure">Probably businesses (<span id="probable-business-count">0</span>)</summary>
 <p>Review these suggestions. They are not excluded unless you confirm.</p>
-<button type="button" id="confirm-probable-businesses">Confirm all</button><ul id="probable-business-list"></ul>
+<button class="ui-button" type="button" id="confirm-probable-businesses">Confirm all</button><ul id="probable-business-list"></ul>
 <p id="probable-business-status" role="status"></p></details>`;
 
 export const businessTransfer = (scope: string) =>
-  `<details class="panel"><summary>Business decision transfer</summary>
+  `<details class="panel"><summary class="ui-disclosure">Business decision transfer</summary>
 <p>Keep decisions in a local file to move them to another browser. This never writes to the Sheet.</p>
 <button class="ui-button" type="button" id="export-business-choices">Export business decisions</button>
-<label>Import business decisions <input id="import-business-choices" type="file" accept=".json,application/json"></label>
+<label>Import business decisions <input class="ui-file" id="import-business-choices" type="file" accept=".json,application/json"></label>
 <p id="business-transfer-status" role="status"></p>
 <script id="business-transfer-scope" type="application/json">${jsonForHtml(scope)}</script></details>`;
 
@@ -229,7 +229,7 @@ const rows=probably(edits).sort((a,b)=>a.label.localeCompare(b.label));
 list.replaceChildren(...rows.map(row=>{
 const item=document.createElement('li');item.append(row.label+' — '+row.reason+' ');
 for(const on of [true,false]){
-const button=document.createElement('button');button.type='button';button.className='chip';
+const button=document.createElement('button');button.type='button';button.className='ui-chip ui-chip-plain';
 button.textContent=on?'Confirm business':'Not a business';
 button.onclick=()=>{note.textContent=directoryChoice(row.tag,row.basis).change(on)?'Business choice saved.':'Business choice could not be saved.';};
 item.append(button);}
@@ -250,7 +250,7 @@ const state=businessState(edits,tag,basis);if(!state.active)continue;
 const item=document.createElement('li');item.append(label+' (saved contact; no chart entry) ');
 const detail=document.createElement('small');detail.textContent=state.basis;item.append(detail);
 if(!state.locked){
-const button=document.createElement('button');button.type='button';button.className='chip';button.textContent='Not a business';
+const button=document.createElement('button');button.type='button';button.className='ui-chip ui-chip-plain';button.textContent='Not a business';
 button.addEventListener('click',()=>{const choice=directoryChoice(tag,basis);
 if(!choice.active||!choice.change(false)){note.hidden=false;note.textContent='This browser could not change the saved business choice.';return;}
 note.hidden=true;document.dispatchEvent(new Event('heartbeat-chart-identities'));});item.append(button);}

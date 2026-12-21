@@ -931,7 +931,7 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
   assert.deepEqual([...TRIAGE_SYNC_SCRIPT.matchAll(/https?:\/\/[^'"\s)]+/g)].map(match => match[0]).filter((url, index, all) => all.indexOf(url) === index),
     [TRIAGE_SYNC_ORIGIN], 'the sync script names no other network origin');
-  assert.match(page, /<nav id="app-nav" class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html#quick-tag" aria-current="page">/);
+  assert.match(page, /<nav id="app-nav" class="site-nav" aria-label="Workspace pages">[^]*<a class="ui-link" href="triage.html#quick-tag" aria-current="page">/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
   assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|__name/);
   assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
@@ -940,7 +940,7 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   const tagSection = connections.match(/<section class="panel" id="friendship-tags">([\s\S]*?)<\/section>/)?.[1];
   assert.match(tagSection ?? '', /<a\b[^>]*\bhref="triage\.html"/);
   for (const view of [dashboard, connections]) {
-    assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
+    assert.match(view, /<a class="ui-link" href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
     assert.match(view, /id="connection-tag-editor"/);
     assert.ok(!view.includes('function startQuick(') && page.includes('function startQuick('), 'Quick tag code ships only on the Tag page');
     for (const absent of ['id="friendship-tags-title"', 'id="tag-page"', 'id="tag-contact"', 'id="tag-new"', 'x</b>',
@@ -2426,7 +2426,7 @@ test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps 
   assert.deepEqual(withCatalogue.contacts.map((contact: { sheet: { friendshipTags: string[] } }) => contact.sheet.friendshipTags),
     [['Work'], [], []]);
   const dashboard = fs.readFileSync(preview('with', 'dashboard.html'), 'utf8');
-  assert.ok(dashboard.includes('<a href="triage.html#quick-tag">') && !dashboard.includes('id="tag-page"'),
+  assert.ok(dashboard.includes('<a class="ui-link" href="triage.html#quick-tag">') && !dashboard.includes('id="tag-page"'),
     'the generated dashboard links to triage without embedding its queue');
   assert.match(dashboard, /id="connection-tag-editor"/);
   assert.deepEqual(tagData(fs.readFileSync(preview('with', 'triage.html'), 'utf8')).catalogue, LABELS);

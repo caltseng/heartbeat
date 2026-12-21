@@ -84,7 +84,7 @@ function render(info,name,o={}){
  const ms=info?.methods??[],ps=info?.postal??[],box=el('div','ci'),st=el('span','ci-status');
  if(o.label)box.ariaLabel=o.label;st.role='status';
  for(const m of ms)box.append(row(m.type,m.value,m.links,name,st));
- if(ps.length){const det=el('details','ci-postal'),s=el('summary');
+ if(ps.length){const det=el('details','ci-postal'),s=el('summary','ui-disclosure');
   s.append(ic('Address'),ps.length>1?'Addresses ('+ps.length+')':'Address',ic('Chevron','ci-chev'));
   det.append(s,...ps.map(v=>row('postal',v,[],name,st)));box.append(det)}
  if(!ms.length&&!ps.length){if(o.empty===false)return null;box.append(el('p','ci-empty','No contact info saved'))}
