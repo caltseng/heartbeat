@@ -2193,7 +2193,7 @@ export async function main() {
       query.dispatchEvent(new Event('input', { bubbles: true }));
       ${pick('#app-results .ui-row', name)}`;
     const showPeopleDate = `const person = [...document.querySelectorAll('.contact-select')].find(row =>
-      row.dataset.activity?.startsWith('Latest known one-to-one activity:'));
+      row.dataset.activity?.startsWith('Last contacted:'));
       if (!person) throw new Error('Missing fictional one-to-one activity');
       person.click();
       ${settle}
