@@ -6,23 +6,33 @@ import { CollectionError, array, object, text, instant, requireValue, hash, isDi
   manualOutputLocation, persistText, openLock, releaseLock, runCLI, flagPairs, readPrivateJSON } from '../core/lib.ts';
 import { emailKey } from '../core/identity.ts';
 import type { GmailRow, GmailSource, GmailNativeExclusion, GmailNativeProvenance } from './gmail-metadata.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { readGmailSnapshots } from './gmail-snapshots.ts';
 
-// Gmail metadata saved by the official gwscli: `gmail search_threads --view THREAD_VIEW_IDS_ONLY` over approved month
-// partitions, then `gmail get_thread --messageFormat METADATA_ONLY` per thread. gwscli 1.0.6 returns no payload.headers
-// and rejects --fields on Gmail commands; display names come from its `addressDisplayNames`, never from rebuilt headers.
+// Gmail metadata saved by the official gwscli: `gmail search_threads --view THREAD_VIEW_METADATA_ONLY` (participants and
+// dates, never subjects or snippets) for people mail only (threads the owner sent in, and threads from or to saved Sheet
+// contacts), then `gmail get_thread --messageFormat METADATA_ONLY` for each person's newest thread only. gwscli 1.0.6 returns no payload.headers and rejects --fields on Gmail commands; display names
+// come from its `addressDisplayNames`, never from rebuilt headers.
 export const GWSCLI_GMAIL_KIND = 'gmail-gwscli-metadata';
 export const GWSCLI_GMAIL_CONNECTOR = 'gwscli-gmail-metadata-only-v1';
 export const GWSCLI_NAME_PROVENANCE = 'gwscli parsed RFC 5322 header names';
 export const GWSCLI_GMAIL_MANIFEST = 'gmail-gwscli-metadata.json';
 export const MAX_GWSCLI_GMAIL_RUNS = 1000;
+// Every people search drops these, so promotions, newsletters, receipts and notifications are never discovered or read.
+export const PEOPLE_EXCLUSIONS = '-category:promotions -category:social -category:updates -category:forums -in:spam -in:trash';
+// Contact addresses are batched into OR groups whose whole query stays within this length.
+export const GMAIL_QUERY_MAX = 1000;
 const RUN_LOCK = 'gmail-gwscli.lock';
-const ROUTE = 'gwscli gmail search_threads --view THREAD_VIEW_IDS_ONLY; gmail get_thread --messageFormat METADATA_ONLY';
+const ROUTE = 'gwscli gmail search_threads --view THREAD_VIEW_METADATA_ONLY; gmail get_thread --messageFormat METADATA_ONLY';
 const PAGE_SIZE = 50, MAX_BYTES = 10 * 1024 * 1024, MAX_CALLS = 5000, MAX_MINUTES = 240, CALL_TIMEOUT_MS = 120000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const SEARCH_BACKOFF_MS = [1000, 2000];
-// Months whose searches fail through every retry in a row; gwscli itself is likely broken (path, auth), so stop early
-// rather than spending the approved budget, which reruns never replenish, on every remaining month.
-const MAX_FAILED_SEARCH_MONTHS = 2;
+// Searches that fail through every retry in a row; gwscli itself is likely broken (path, auth), so stop early
+// rather than spending the approved budget, which reruns never replenish, on every remaining search.
+const MAX_FAILED_SEARCHES = 2;
+const MAX_CONTACT_ADDRESSES = 20000;
+// Date-only months from earlier runs, the sent search and one contact batch per address at most.
+const MAX_PARTITIONS = 1001 + MAX_CONTACT_ADDRESSES;
 const MESSAGE_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sizeEstimate', 'viewUrl', 'sender',
   'toRecipients', 'ccRecipients', 'bccRecipients', 'addressDisplayNames', 'originalMessageId'];
 const SELECTED_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 'labelIds', 'sender', 'toRecipients',
@@ -31,8 +41,12 @@ const SELECTED_FIELDS = ['id', 'threadId', 'historyId', 'internalDate', 'date', 
 const CONTENT_FIELDS = ['subject', 'snippet', 'plaintextBody', 'htmlBody', 'raw', 'attachments', 'attachmentIds'];
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
-interface Partition { start: string; end: string; query: string; pages: number; nextPageToken: string | null; done: boolean;
-  capped: boolean; threadIds?: string[]; omittedCount?: number; searchFailed?: boolean }
+// Earlier runs searched date-only month partitions (no `kind`); those are kept for their saved discoveries but never searched
+// again. People partitions span the whole window: `sent` once, then batches of saved contact addresses.
+type PeopleKind = 'sent' | 'contacts';
+interface Partition { kind?: PeopleKind; addresses?: string[]; start: string; end: string; query: string; pages: number;
+  nextPageToken: string | null; done: boolean; capped: boolean; threadIds?: string[]; omittedCount?: number; searchFailed?: boolean;
+  allSeen?: true }
 interface SavedResponse { file: string; command: 'search_threads' | 'get_thread'; partition: number | null; threadId: string | null;
   sha256: string; bytes: number; at: string }
 interface SavedThread { id: string; response: number | null; failed?: boolean; failedAttempts?: number; expandedPreviously?: true }
@@ -53,7 +67,7 @@ interface Manifest {
 }
 type Execute = (args: string[], limits: { timeoutMs: number; maxBytes: number }) => Buffer;
 interface RetrieveOptions { account: string; start: string; end: string; maxCalls: number; maxMinutes: number; output: string;
-  dataClass?: string; executable?: string; seedFrom?: string }
+  dataClass?: string; executable?: string; seedFrom?: string; sheet?: string; savedGmail?: string[] }
 interface RetrieveDependencies { execute?: Execute; now?: () => number; sleep?: (ms: number) => void }
 
 const iso = (day: string) => `${day}T00:00:00.000Z`;
@@ -68,18 +82,63 @@ function validDay(value: string, label: string) {
   requireValue(DAY.test(value) && new Date(iso(value)).toISOString().slice(0, 10) === value, `${label} must be a YYYY-MM-DD date.`);
   return value;
 }
-// Month partitions keep each search small enough that pagination, not a silent provider cap, carries the window.
-function partitions(start: string, end: string): Partition[] {
-  const result: Partition[] = [];
-  for (let from = start; from < end;) {
+const monthQuery = (start: string, end: string) => `after:${gmailDay(start)} before:${gmailDay(end)}`;
+function monthCount(start: string, end: string) {
+  let count = 0;
+  for (let from = start; from < end; count++) {
     const date = new Date(iso(from));
-    const next = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
-    const to = next < end ? next : end;
-    result.push({ start: from, end: to, query: `after:${gmailDay(from)} before:${gmailDay(to)}`, pages: 0, nextPageToken: null,
-      done: false, capped: false, threadIds: [], omittedCount: 0 });
-    from = to;
+    from = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
   }
-  return result;
+  return count;
+}
+const isPeople = (partition: Partition) => partition.kind !== undefined;
+// The exact people queries. `{a b}` is Gmail's OR group; the window and exclusions apply to every query.
+const sentQuery = (start: string, end: string) => `{in:sent from:me} ${monthQuery(start, end)} ${PEOPLE_EXCLUSIONS}`;
+const contactsQuery = (addresses: readonly string[], start: string, end: string) =>
+  `{${addresses.map(address => `from:${address} to:${address}`).join(' ')}} ${monthQuery(start, end)} ${PEOPLE_EXCLUSIONS}`;
+const searchable = (address: string) => /^[^\s{}()"':\\]+@[^\s{}()"':\\]+$/.test(address);
+const newPartition = (kind: PeopleKind, start: string, end: string, query: string, addresses?: string[]): Partition =>
+  ({ kind, ...(addresses ? { addresses } : {}), start, end, query, pages: 0, nextPageToken: null, done: false, capped: false,
+    threadIds: [], omittedCount: 0 });
+
+// Adds the sent search and batches for contact addresses no earlier contact search covers, so adding contacts later
+// never repeats finished searches.
+function addPeoplePartitions(manifest: Manifest, addresses: readonly string[]) {
+  const { start, end } = manifest.window;
+  if (!manifest.partitions.some(partition => partition.kind === 'sent'))
+    manifest.partitions.push(newPartition('sent', start, end, sentQuery(start, end)));
+  const covered = new Set(manifest.partitions.flatMap(partition => partition.addresses ?? []));
+  let batch: string[] = [];
+  const flush = () => {
+    if (batch.length) manifest.partitions.push(newPartition('contacts', start, end, contactsQuery(batch, start, end), batch));
+    batch = [];
+  };
+  for (const address of addresses) {
+    if (covered.has(address)) continue;
+    if (contactsQuery([...batch, address], start, end).length > GMAIL_QUERY_MAX) flush();
+    batch.push(address);
+  }
+  flush();
+}
+
+// Email addresses on saved Sheet contacts, businesses excluded. Addresses Gmail search cannot express are counted, not searched.
+function sheetAddresses(file: string, dataClass: string, account: string) {
+  const snapshot = projectPreviewSheet(readPrivateFile(file, 10 * 1024 * 1024, 'Choose the bounded saved Sheet workbook.', dataClass),
+    dataClass as 'private' | 'synthetic');
+  const addresses = new Set<string>();
+  let unsearchable = 0;
+  for (const contact of snapshot.contacts) {
+    if (contact.business) continue;
+    for (const method of contact.addresses) {
+      if (method.type !== 'email') continue;
+      const key = emailKey(method.value);
+      if (key === null || key === account) continue;
+      if (searchable(key) && contactsQuery([key], '2000-01-01', '2000-02-01').length <= GMAIL_QUERY_MAX) addresses.add(key);
+      else unsearchable++;
+    }
+  }
+  requireValue(addresses.size <= MAX_CONTACT_ADDRESSES, `Choose a Sheet with at most ${MAX_CONTACT_ADDRESSES} contact addresses.`);
+  return { addresses: [...addresses].sort(), unsearchable };
 }
 
 // Gmail commands print the bare response their `--schema` documents; a `{"content": <response>}` wrapper (the Sheets
@@ -107,14 +166,34 @@ function executeGwscli(executable: string): Execute {
   };
 }
 
+// Participants of the up-to-five messages a THREAD_VIEW_METADATA_ONLY search shows for a thread; IDs-only pages show none.
+function messageAddresses(messages: unknown): string[] {
+  const keys = (value: unknown) => (Array.isArray(value) ? value : [value])
+    .map(item => typeof item === 'string' && item.length <= 320 ? emailKey(item) : null).filter((key): key is string => key !== null);
+  return [...new Set((Array.isArray(messages) ? messages : []).flatMap(message => message !== null && typeof message === 'object' ?
+    [...keys(message.sender), ...keys(message.toRecipients), ...keys(message.ccRecipients), ...keys(message.bccRecipients)] : []))];
+}
+// Dates of the non-draft messages a search summary shows, in epoch milliseconds. Drafts are never imported, so they never
+// make a saved copy look stale.
+function messageTimes(messages: unknown): number[] {
+  return (Array.isArray(messages) ? messages : []).map(message => message !== null && typeof message === 'object' &&
+    typeof message.date === 'string' && !(Array.isArray(message.labelIds) && message.labelIds.includes('DRAFT')) ?
+    Date.parse(message.date) : NaN).filter(time => Number.isFinite(time));
+}
+
 function searchPage(page: Record<string, unknown>) {
   object(page, ['threads', 'nextPageToken', 'resultCountEstimate', 'omittedContent'], 'gwscli search page');
-  const ids = (page.threads === undefined ? [] : array(page.threads, 'gwscli threads')).map(thread => {
+  const threads = (page.threads === undefined ? [] : array(page.threads, 'gwscli threads')).map(thread => {
     object(thread, ['id', 'messageCount', 'viewUrl', 'messages'], 'gwscli thread summary');
     const id = text(thread.id, 'Gmail thread ID');
     requireValue(id.length <= 200, 'Gmail thread ID exceeds its bound.', 'gwscli_shape');
-    return id;
+    const shown = Array.isArray(thread.messages) ? thread.messages.length : 0;
+    const total = Number(thread.messageCount);
+    // A summary showing fewer messages than the thread holds (or the full five without a count) may hide participants.
+    const truncated = Number.isSafeInteger(total) ? total > shown : shown >= 5;
+    return { id, participants: messageAddresses(thread.messages), truncated, times: messageTimes(thread.messages) };
   });
+  const ids = threads.map(thread => thread.id);
   const omitted: Manifest['omitted'] = [];
   if (page.omittedContent !== undefined) {
     object(page.omittedContent, ['omittedReasonCounts'], 'gwscli omitted content');
@@ -126,7 +205,7 @@ function searchPage(page: Record<string, unknown>) {
     }
   }
   const token = page.nextPageToken === undefined || page.nextPageToken === '' ? null : text(page.nextPageToken, 'page token');
-  return { ids, omitted, token };
+  return { ids, threads, omitted, token };
 }
 
 function addPartitionPage(partition: Partition, page: ReturnType<typeof searchPage>) {
@@ -158,25 +237,37 @@ function restorePartitionMembership(manifest: Manifest, folder: string) {
   for (const index of legacy) manifest.partitions[index].threadIds ??= [];
 }
 
-function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Partition[], folder: string): Manifest {
+function hydrateLedger(run: Manifest, prior: Manifest | undefined, folder: string): Manifest {
   const count = (value: number) => Number.isSafeInteger(value) && value >= 0;
   const invalid = 'The earlier Gmail run has an invalid discovery or expansion ledger.';
-  requireValue(Array.isArray(run.partitions) && run.partitions.length === expected.length &&
+  const { start, end } = run.window;
+  requireValue(Array.isArray(run.partitions) && run.partitions.length <= MAX_PARTITIONS &&
+    (!prior || run.partitions.length >= prior.partitions.length) &&
     Array.isArray(run.threads) && Array.isArray(run.omitted) && Array.isArray(run.responses), invalid);
   for (const [index, partition] of run.partitions.entries()) {
-    object(partition, ['start', 'end', 'query', 'pages', 'nextPageToken', 'done', 'capped', 'threadIds', 'omittedCount',
-      'searchFailed'], 'Gmail seed partition');
-    const month = expected[index];
-    requireValue(partition.start === month.start && partition.end === month.end && partition.query === month.query &&
-      count(partition.pages) && typeof partition.done === 'boolean' && typeof partition.capped === 'boolean' &&
+    object(partition, ['kind', 'addresses', 'start', 'end', 'query', 'pages', 'nextPageToken', 'done', 'capped', 'threadIds',
+      'omittedCount', 'searchFailed', 'allSeen'], 'Gmail seed partition');
+    const before = prior?.partitions[index];
+    const addresses = partition.addresses;
+    const query = partition.kind === undefined ? typeof partition.start === 'string' && DAY.test(partition.start) &&
+        typeof partition.end === 'string' && DAY.test(partition.end) && start <= partition.start && partition.start < partition.end &&
+        partition.end <= end && partition.query === monthQuery(partition.start, partition.end) && addresses === undefined :
+      partition.start === start && partition.end === end && (partition.kind === 'sent' ?
+        addresses === undefined && partition.query === sentQuery(start, end) :
+        partition.kind === 'contacts' && Array.isArray(addresses) && addresses.length > 0 &&
+          addresses.every(address => typeof address === 'string' && searchable(address)) &&
+          partition.query === contactsQuery(addresses, start, end) && partition.query.length <= GMAIL_QUERY_MAX);
+    requireValue(query && count(partition.pages) && typeof partition.done === 'boolean' && typeof partition.capped === 'boolean' &&
       (partition.nextPageToken === null || typeof partition.nextPageToken === 'string' && partition.nextPageToken.length > 0) &&
       (!partition.done || partition.nextPageToken === null) &&
       (partition.omittedCount === undefined || count(partition.omittedCount)) &&
-      (partition.searchFailed === undefined || typeof partition.searchFailed === 'boolean'), invalid);
+      (partition.searchFailed === undefined || typeof partition.searchFailed === 'boolean') &&
+      (partition.allSeen === undefined || partition.allSeen === true && partition.kind === 'contacts' && partition.done) &&
+      (!before || before.kind === partition.kind && before.query === partition.query), invalid);
   }
   restorePartitionMembership(run, folder);
   run.partitions = run.partitions.map((partition: Partition, index: number) => ({ ...partition,
-    threadIds: [...new Set([...(prior?.partitions[index].threadIds ?? []), ...array(partition.threadIds, 'Gmail partition threads')])] }));
+    threadIds: [...new Set([...(prior?.partitions[index]?.threadIds ?? []), ...array(partition.threadIds, 'Gmail partition threads')])] }));
   const discovered = new Set(run.partitions.flatMap(partition => partition.threadIds ?? []));
   const threads = new Map(prior?.threads.map((thread): [string, SavedThread] => [thread.id, { id: thread.id, response: null,
     ...(isExpanded(thread) ? { expandedPreviously: true } :
@@ -207,8 +298,10 @@ function hydrateLedger(run: Manifest, prior: Manifest | undefined, expected: Par
   return run;
 }
 
+interface SavedPage { partition: number; threads: { id: string; participants: string[]; truncated: boolean; times: number[] }[] }
+
 function loadRunChain(folder: string, digest: string, scope: Parameters<typeof loadLedger>[1], remaining: number):
-  Manifest | undefined {
+  { prior: Manifest | undefined; pages: SavedPage[]; full: Map<string, string[]> } {
   const chain: { folder: string; manifest: Manifest }[] = [];
   const visited = new Set<string>();
   while (true) {
@@ -225,52 +318,113 @@ function loadRunChain(folder: string, digest: string, scope: Parameters<typeof l
     digest = manifest.seedDigest;
     folder = path.join(path.dirname(folder), manifest.seedFolder);
   }
-  const expected = partitions(scope.start, scope.end);
   let prior: Manifest | undefined;
+  const pages: SavedPage[] = [];
+  const full = new Map<string, string[]>();
   while (chain.length) {
     const { folder, manifest } = chain.pop();
-    prior = hydrateLedger(manifest, prior, expected, folder);
-    verifySearchResponses(manifest.responses, folder, scope.dataClass);
-    for (const thread of manifest.threads) {
-      if (thread.response !== null) readThreadResponse(thread.id, manifest.responses[thread.response], folder, scope.dataClass);
-    }
+    prior = hydrateLedger(manifest, prior, folder);
+    pages.push(...verifySearchResponses(manifest.responses, folder, scope.dataClass));
+    readParticipants(manifest, folder, full);
   }
-  return prior;
+  return { prior, pages, full };
+}
+
+// Verifies each saved thread read and records everyone on it.
+function readParticipants(manifest: Manifest, folder: string, full: Map<string, string[]>) {
+  for (const thread of manifest.threads) {
+    if (thread.response === null) continue;
+    const value = readThreadResponse(thread.id, manifest.responses[thread.response], folder, manifest.dataClass);
+    full.set(thread.id, messageAddresses(value.messages));
+  }
 }
 
 // Keep only each folder's discoveries and expansion changes on disk; the digest-linked chain owns the rest.
 function ledgerForSave(manifest: Manifest, prior: Manifest | undefined, priorIds: Map<string, number>): Manifest {
   if (!prior) return manifest;
   return { ...manifest, partitions: manifest.partitions.map((partition, index) => ({ ...partition,
-    threadIds: partition.threadIds.slice(prior.partitions[index].threadIds.length) })),
+    threadIds: partition.threadIds.slice(prior.partitions[index]?.threadIds.length ?? 0) })),
   threads: manifest.threads.filter(thread => !thread.expandedPreviously &&
     (thread.response !== null || !priorIds.has(thread.id) || failedAttempts(thread) !== priorIds.get(thread.id))) };
 }
 
-function monthReport(manifest: Manifest) {
-  const expanded = new Set(manifest.threads.filter(isExpanded).map(thread => thread.id));
-  return manifest.partitions.slice().reverse().map(partition => {
-    const ids = partition.threadIds ?? [];
-    const read = ids.filter(id => expanded.has(id)).length;
-    const status = partition.done && !partition.capped && !partition.omittedCount && read === ids.length ? 'complete' :
-      partition.pages > 0 ? 'partial' : 'missing';
-    return { start: partition.start, end: partition.end, status, found: ids.length, read, pages: partition.pages,
-      searchFailed: partition.searchFailed === true };
-  });
+// One read per person: search pages come newest first, so the first thread on which an address appears is that address's
+// newest thread in the window. Only those threads are planned for reading. Contact searches resolve their own addresses;
+// the sent search resolves everyone else. The plan is rebuilt from saved search pages and saved reads, so reruns never
+// drift from it. A search shows at most five messages per thread, so a longer thread may hide the address it matched for:
+// such a thread is read (a probe) unless its visible people already justify the read, and the read reveals everyone in it.
+interface Plan { account: string; sheet: Set<string>; resolved: Set<string>; planned: string[]; plannedSet: Set<string>;
+  full: Map<string, string[]> }
+function newPlan(manifest: Manifest, full: Map<string, string[]>): Plan {
+  return { account: manifest.account, resolved: new Set(), planned: [], plannedSet: new Set(), full,
+    sheet: new Set(manifest.partitions.flatMap(partition => partition.kind === 'contacts' ? partition.addresses : [])) };
+}
+const relevant = (plan: Plan, partition: Partition, address: string) => address !== plan.account &&
+  (partition.kind === 'contacts' ? partition.addresses.includes(address) : !plan.sheet.has(address));
+function planPage(plan: Plan, partition: Partition, threads: SavedPage['threads']): string[] {
+  if (!isPeople(partition)) return [];
+  const fresh: string[] = [];
+  for (const thread of threads) {
+    const full = plan.full.get(thread.id);
+    const people = (full ?? thread.participants).filter(address => relevant(plan, partition, address) && !plan.resolved.has(address));
+    const probe = full === undefined && thread.truncated &&
+      (partition.kind === 'sent' || partition.addresses.some(address => !plan.resolved.has(address)));
+    if (!people.length && !probe) continue;
+    for (const address of people) plan.resolved.add(address);
+    if (plan.plannedSet.has(thread.id)) continue;
+    plan.plannedSet.add(thread.id);
+    plan.planned.push(thread.id);
+    fresh.push(thread.id);
+  }
+  return fresh;
+}
+// A read thread's full participants resolve the people a search summary could not show.
+function learn(plan: Plan, partition: Partition, id: string, participants: string[]) {
+  plan.full.set(id, participants);
+  for (const address of participants) if (relevant(plan, partition, address)) plan.resolved.add(address);
+}
+const allSeen = (plan: Plan, partition: Partition) =>
+  partition.kind === 'contacts' && partition.addresses.every(address => plan.resolved.has(address));
+
+const peopleSearches = (manifest: Manifest) => manifest.partitions.filter(isPeople);
+const isRead = (thread: SavedThread, saved: ReadonlySet<string>) => isExpanded(thread) || saved.has(thread.id);
+
+// Threads found per query type, and how many of them the one-read-per-person plan reads.
+function queryReport(manifest: Manifest, plan: Plan, saved: ReadonlySet<string>) {
+  const threads = new Map(manifest.threads.map(thread => [thread.id, thread]));
+  return (['contacts', 'sent', 'date-only'] as const).map(type => {
+    const parts = manifest.partitions.filter(partition => (partition.kind ?? 'date-only') === type);
+    const found = new Set(parts.flatMap(partition => partition.threadIds ?? []));
+    const planned = [...found].filter(id => plan.plannedSet.has(id));
+    return { type, searches: parts.length, finished: parts.filter(partition => partition.done).length,
+      pages: parts.reduce((sum, partition) => sum + partition.pages, 0), found: found.size, planned: planned.length,
+      read: planned.filter(id => isRead(threads.get(id), saved)).length,
+      searchFailed: parts.filter(partition => partition.searchFailed).length };
+  }).filter(row => row.searches > 0);
 }
 
-// Further calls are at least one per unread thread plus one search per unfinished month (unsearched months may hold more),
-// so the run estimate is a lower bound. The budget spans reruns, so a run's size is the headroom this approval added.
-function progressReport(manifest: Manifest, callsPerRun: number) {
-  const discovered = manifest.threads.length;
-  const expanded = manifest.threads.filter(isExpanded).length;
-  const searching = manifest.partitions.filter(partition => !partition.done).length;
-  const callsLeft = discovered - expanded + searching;
-  return { discovered, expanded, remaining: discovered - expanded, searching, months: manifest.partitions.length, callsPerRun,
-    minimumRuns: Math.ceil(callsLeft / callsPerRun), beyondFolderLimit: manifest.calls + callsLeft > MAX_CALLS };
+// Further calls are at least one per planned unread thread plus one per unfinished people search, so the run estimate is a
+// lower bound. The old plan read every thread found; the full people plan read every people thread found.
+function progressReport(manifest: Manifest, plan: Plan, saved: ReadonlySet<string>, callsPerRun: number) {
+  const threads = new Map(manifest.threads.map(thread => [thread.id, thread]));
+  const peopleThreads = new Set(peopleSearches(manifest).flatMap(partition => partition.threadIds ?? [])).size;
+  const planned = plan.planned.length;
+  const read = plan.planned.filter(id => isExpanded(threads.get(id))).length;
+  const alreadySaved = plan.planned.filter(id => !isExpanded(threads.get(id)) && saved.has(id)).length;
+  const remaining = planned - read - alreadySaved;
+  const searching = peopleSearches(manifest).filter(partition => !partition.done).length;
+  const callsLeft = remaining + searching;
+  const contactsCovered = [...plan.sheet].filter(address => plan.resolved.has(address)).length;
+  const contactSearchesDone = peopleSearches(manifest).every(partition => partition.kind !== 'contacts' || partition.done);
+  return { found: manifest.threads.length, peopleThreads, planned, read, alreadySaved, remaining, searching,
+    searches: peopleSearches(manifest).length, contacts: plan.sheet.size, contactsCovered,
+    contactsNotFound: contactSearchesDone ? plan.sheet.size - contactsCovered : null,
+    otherPeople: [...plan.resolved].filter(address => !plan.sheet.has(address)).length,
+    readsSavedVsPeoplePlan: peopleThreads - planned, readsSavedVsOldPlan: manifest.threads.length - planned,
+    callsPerRun, minimumRuns: Math.ceil(callsLeft / callsPerRun), beyondFolderLimit: manifest.calls + callsLeft > MAX_CALLS };
 }
 
-function recordGaps(manifest: Manifest) {
+function recordGaps(manifest: Manifest, plan: Plan, saved: ReadonlySet<string>) {
   const gaps: string[] = [];
   // A folder's budget is a total across reruns; only a new approval can add headroom or start another folder.
   const spent = manifest.calls >= manifest.budget.maxCalls || manifest.activeMs >= manifest.budget.maxMinutes * 60000;
@@ -278,20 +432,38 @@ function recordGaps(manifest: Manifest) {
   const seedHint = 'start a newly approved run in an empty folder with --seed-from.';
   const resume = !spent ? 'rerun the same command to resume.' : folderLimit ? `the folder budget limit is reached; ${seedHint}` :
     `the approved budget is spent; resume with a newly approved larger budget or ${seedHint}`;
-  const open = manifest.partitions.filter(partition => !partition.done).length;
-  if (open) gaps.push(`${open} of ${manifest.partitions.length} search partitions are unfinished; ${resume}`);
-  const searchFailed = manifest.partitions.filter(partition => partition.searchFailed).length;
-  if (searchFailed) gaps.push(`${searchFailed} search partitions encountered gwscli failures; ${resume}`);
-  const capped = manifest.partitions.filter(partition => partition.capped).length;
-  if (capped) gaps.push(`${capped} search partitions ended on a full page without a cursor and may be capped.`);
-  const pending = manifest.threads.filter(thread => !isExpanded(thread) && !thread.failed).length;
-  if (pending) gaps.push(`${pending} of ${manifest.threads.length} threads are not yet read; ${resume}`);
-  const failed = manifest.threads.filter(thread => !isExpanded(thread) && thread.failed).length;
+  const searches = peopleSearches(manifest);
+  const open = searches.filter(partition => !partition.done).length;
+  if (open) gaps.push(`${open} of ${searches.length} people searches are unfinished; ${resume}`);
+  const searchFailed = searches.filter(partition => partition.searchFailed).length;
+  if (searchFailed) gaps.push(`${searchFailed} people searches encountered gwscli failures; ${resume}`);
+  const capped = searches.filter(partition => partition.capped).length;
+  if (capped) gaps.push(`${capped} people searches ended on a full page without a cursor and may be capped.`);
+  const planned = manifest.threads.filter(thread => plan.plannedSet.has(thread.id) && !isRead(thread, saved));
+  const pending = planned.filter(thread => !thread.failed).length;
+  if (pending) gaps.push(`${pending} of ${plan.planned.length} newest people threads are not yet read; ${resume}`);
+  const failed = planned.filter(thread => thread.failed).length;
   if (failed) gaps.push(`${failed} threads could not be read (gwscli failed, for example a thread deleted after search); ${resume}`);
   const omitted = manifest.omitted.reduce((sum, item) => sum + item.count, 0);
   if (omitted) gaps.push(`gwscli omitted at least ${omitted} matching threads for security or policy reasons; they cannot be retried.`);
   manifest.gaps = gaps;
   manifest.status = open || pending || failed || capped || omitted ? 'partial' : 'finished';
+}
+
+// Threads another saved Gmail copy already holds, with everyone on their saved messages and their latest saved date. They
+// are not read again while search shows nothing newer, and their saved participants stand in for a read when planning.
+function savedThreads(inputs: readonly string[], dataClass: string) {
+  const { gmail } = readGmailSnapshots(inputs, dataClass);
+  const threads = new Map<string, { people: Set<string>; latest: number }>();
+  for (const row of gmail.observations) {
+    if (typeof row.providerThreadId !== 'string') continue;
+    const copy = threads.get(row.providerThreadId) ?? { people: new Set<string>(), latest: -Infinity };
+    for (const address of [row.from, ...row.to, ...row.cc, ...(row.bcc ?? [])]) if (address !== null) copy.people.add(address);
+    if (row.timestamp !== null) copy.latest = Math.max(copy.latest, Date.parse(row.timestamp));
+    threads.set(row.providerThreadId, copy);
+  }
+  return new Map([...threads].map(([id, copy]): [string, { people: string[]; latest: number }] =>
+    [id, { people: [...copy.people], latest: copy.latest }]));
 }
 
 // Saves original gwscli responses unchanged within the approved call and time budget; rerunning resumes the same run.
@@ -301,8 +473,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
   requireValue(account !== null, 'Give the approved Gmail account as a plain email address.');
   const start = validDay(options.start, 'Window start'), end = validDay(options.end, 'Window end (exclusive)');
   requireValue(start < end, 'The window start must be before its exclusive end.');
-  const expected = partitions(start, end);
-  requireValue(expected.length <= 1000, 'Choose a Gmail window of at most 1000 month partitions.');
+  requireValue(monthCount(start, end) <= 1000, 'Choose a Gmail window of at most 1000 months.');
   requireValue(Number.isSafeInteger(options.maxCalls) && options.maxCalls >= 1 && options.maxCalls <= MAX_CALLS &&
     Number.isFinite(options.maxMinutes) && options.maxMinutes > 0 && options.maxMinutes <= MAX_MINUTES,
   `Approve a call budget of 1-${MAX_CALLS} and a time budget of at most ${MAX_MINUTES} minutes.`);
@@ -312,6 +483,10 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
   const sleep = dependencies.sleep ?? ((ms: number) => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); });
   const clock = dependencies.now ?? Date.now, began = clock();
   const timer = dependencies.now ?? (() => performance.now()), activeStart = dependencies.now ? began : timer();
+  const contacts = options.sheet === undefined ? { addresses: [], unsearchable: 0 } : sheetAddresses(options.sheet, dataClass, account);
+  const savedCopies = options.savedGmail?.length ? savedThreads(options.savedGmail, dataClass) :
+    new Map<string, { people: string[]; latest: number }>();
+  const saved = new Set(savedCopies.keys());
   const lock = path.join(folder, RUN_LOCK);
   const fd = openLock(lock, () => new CollectionError('run_locked', 'Another Gmail retrieval is using this folder.'), {});
   try {
@@ -334,19 +509,44 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
       manifest = { schemaVersion: 2, dataClass, kind: GWSCLI_GMAIL_KIND, source: 'email', connector: GWSCLI_GMAIL_CONNECTOR,
         account, accountEvidence: 'owner-confirmed', window: { start, end }, budget: { maxCalls: options.maxCalls,
           maxMinutes: options.maxMinutes }, status: 'partial', startedAt: at, updatedAt: at, calls: 0, activeMs: 0,
-        partitions: expected, threads: [], omitted: [], responses: [], gaps: [] };
+        partitions: [], threads: [], omitted: [], responses: [], gaps: [] };
       if (seed && seedFolder !== undefined) {
         manifest.seedDigest = seed.inputDigest;
         manifest.seedFolder = path.basename(seedFolder);
       }
     }
-    const prior = manifest.seedDigest === undefined ? undefined : loadRunChain(path.join(path.dirname(folder), manifest.seedFolder),
-      manifest.seedDigest, scope, MAX_GWSCLI_GMAIL_RUNS - 1);
+    const { prior, pages, full } = manifest.seedDigest === undefined ?
+      { prior: undefined, pages: [] as SavedPage[], full: new Map<string, string[]>() } :
+      loadRunChain(path.join(path.dirname(folder), manifest.seedFolder), manifest.seedDigest, scope, MAX_GWSCLI_GMAIL_RUNS - 1);
     if (prior && !resuming) {
       manifest.partitions = prior.partitions.map((partition): Partition => ({ ...partition, threadIds: [] }));
       manifest.omitted = prior.omitted.map(omission => ({ ...omission }));
     }
-    hydrateLedger(manifest, prior, expected, folder);
+    hydrateLedger(manifest, prior, folder);
+    if (resuming) {
+      pages.push(...verifySearchResponses(manifest.responses, folder, dataClass));
+      readParticipants(manifest, folder, full);
+    }
+    addPeoplePartitions(manifest, contacts.addresses);
+    const fromSaved = new Set<string>();
+    for (const [id, copy] of savedCopies) if (!full.has(id)) { full.set(id, copy.people); fromSaved.add(id); }
+    const plan = newPlan(manifest, full);
+    // A saved copy stands in for a read only while search shows no newer in-window message in its thread; otherwise the
+    // thread is read again, so a reply in an old thread still refreshes that person's latest date.
+    const windowEnd = Date.parse(iso(end));
+    const refresh = (threads: SavedPage['threads']) => {
+      for (const thread of threads) {
+        const copy = savedCopies.get(thread.id);
+        if (!copy || !saved.has(thread.id) || !thread.times.some(time => time < windowEnd && time > copy.latest)) continue;
+        saved.delete(thread.id);
+        if (fromSaved.has(thread.id)) plan.full.delete(thread.id);
+      }
+    };
+    const origin = new Map<string, number>();
+    for (const page of pages) {
+      refresh(page.threads);
+      for (const id of planPage(plan, manifest.partitions[page.partition], page.threads)) origin.set(id, page.partition);
+    }
     const priorIds = new Map<string, number>(prior?.threads.map(thread => [thread.id, failedAttempts(thread)]));
     manifest.budget = { maxCalls: options.maxCalls, maxMinutes: options.maxMinutes };
     const callsPerRun = manifest.budget.maxCalls - manifest.calls > 0 ? manifest.budget.maxCalls - manifest.calls : manifest.budget.maxCalls;
@@ -356,7 +556,7 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
     const save = (activeMs = elapsed()) => {
       manifest.activeMs = activeMs;
       manifest.updatedAt = new Date(clock()).toISOString();
-      recordGaps(manifest);
+      recordGaps(manifest, plan, saved);
       const contents = JSON.stringify(ledgerForSave(manifest, prior, priorIds)) + '\n';
       requireValue(Buffer.byteLength(contents) <= MAX_BYTES,
         'The Gmail run ledger reached its size limit; continue from the last saved ledger in an empty folder.', 'gmail_ledger_limit');
@@ -399,17 +599,16 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
     try {
       const known = new Map(manifest.threads.map(thread => [thread.id, thread]));
       const attemptedThreads = new Set<string>();
-      let failures = 0, failedMonths = 0;
-      // Search order (newest first), whether or not a thread failed on an earlier run.
-      const partitionThreads = (partition: Partition) => (partition.threadIds ?? []).map(id => {
+      let failures = 0, failedSearches = 0;
+      const plannedThreads = (ids: readonly string[]) => ids.map(id => {
         const thread = known.get(id);
-        requireValue(thread !== undefined, 'Gmail partition refers to an unknown thread.');
+        requireValue(thread !== undefined, 'The Gmail read plan refers to an unknown thread.');
         return thread;
       });
-      const expand = (threads: Manifest['threads']) => {
+      const expand = (threads: Manifest['threads'], onRead?: (id: string, participants: string[]) => void) => {
         for (const thread of threads) {
           if (run.stopped !== null) break;
-          if (isExpanded(thread) || attemptedThreads.has(thread.id)) continue;
+          if (isRead(thread, saved) || attemptedThreads.has(thread.id)) continue;
           attemptedThreads.add(thread.id);
           const retry = thread.failed === true;
           let result: ReturnType<typeof call>;
@@ -430,29 +629,35 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           delete thread.failed;
           delete thread.failedAttempts;
           save();
+          onRead?.(thread.id, messageAddresses(result.value.messages));
         }
       };
-      // A repeatedly unreadable thread cannot consume every small continuation; retry it after known and undiscovered work.
-      const backlog = manifest.partitions.slice().reverse().flatMap(partitionThreads).filter(thread => !isExpanded(thread));
+      // Planned threads from saved searches are read first. A repeatedly unreadable thread cannot consume every small
+      // continuation; retry it after other planned reads and pending searches.
+      const backlog = plannedThreads(plan.planned).filter(thread => !isRead(thread, saved));
       const deferred = prior ? backlog.filter(thread => failedAttempts(thread) > 1) : [];
       const deferredIds = new Set(deferred.map(thread => thread.id));
-      const expandPending = (threads: SavedThread[]) => expand(threads.filter(thread => !deferredIds.has(thread.id)));
-      expandPending(backlog);
-      // Keep physical partition indexes stable for existing response records.
-      for (let index = manifest.partitions.length - 1; index >= 0 && run.stopped === null; index--) {
+      const expandPending = (threads: SavedThread[], onRead?: (id: string, participants: string[]) => void) =>
+        expand(threads.filter(thread => !deferredIds.has(thread.id)), onRead);
+      expandPending(backlog, (id, participants) => learn(plan, manifest.partitions[origin.get(id)], id, participants));
+      // Contacts before sent mail, so known people are covered first; earlier date-only partitions are never searched again.
+      const order = [...manifest.partitions.keys()].filter(index => manifest.partitions[index].kind === 'contacts')
+        .concat([...manifest.partitions.keys()].filter(index => manifest.partitions[index].kind === 'sent'));
+      for (const index of order) {
+        if (run.stopped !== null) break;
         const partition = manifest.partitions[index];
         let attempts = 0;
         while (!partition.done && run.stopped === null) {
           let result: ReturnType<typeof call>;
           try {
             result = call(['gmail', 'search_threads', '--query', partition.query, '--pageSize', String(PAGE_SIZE),
-              '--view', 'THREAD_VIEW_IDS_ONLY', ...(partition.nextPageToken ? ['--pageToken', partition.nextPageToken] : [])]);
+              '--view', 'THREAD_VIEW_METADATA_ONLY', ...(partition.nextPageToken ? ['--pageToken', partition.nextPageToken] : [])]);
           } catch (error) {
             if (errorCode(error) !== 'gwscli_failed') throw error;
             partition.searchFailed = true;
             save();
             const delay = SEARCH_BACKOFF_MS[attempts++];
-            if (delay === undefined && ++failedMonths >= MAX_FAILED_SEARCH_MONTHS)
+            if (delay === undefined && ++failedSearches >= MAX_FAILED_SEARCHES)
               run.stopped = 'gwscli searches keep failing; inspect gwscli and its authentication locally';
             if (delay === undefined || remainingBudget() <= delay) break;
             sleep(delay);
@@ -478,17 +683,30 @@ function retrieveGmailMetadata(options: RetrieveOptions, dependencies: RetrieveD
           if (page.token === null) { partition.done = true; partition.capped = page.ids.length >= PAGE_SIZE; }
           delete partition.searchFailed;
           attempts = 0;
-          failedMonths = 0;
+          failedSearches = 0;
           save();
-          // Each page's threads are read before the next search, so a budget smaller than discovery still saves metadata.
-          expandPending(page.ids.map(id => known.get(id) as Manifest['threads'][number]));
+          // Threads are planned and read one at a time, so a probe's full participants are known before later threads.
+          const onRead = (id: string, participants: string[]) => learn(plan, partition, id, participants);
+          for (const thread of page.threads) {
+            if (run.stopped !== null) break;
+            refresh([thread]);
+            expandPending(plannedThreads(planPage(plan, partition, [thread])), onRead);
+          }
+          // Older pages cannot hold a newer thread for anyone, so a contact search stops once each of its people is seen.
+          if (!partition.done && run.stopped === null && allSeen(plan, partition)) {
+            partition.done = true;
+            partition.nextPageToken = null;
+            partition.allSeen = true;
+            save();
+          }
         }
-        expandPending(partitionThreads(partition));
       }
       expand(deferred.sort((a, b) => failedAttempts(a) - failedAttempts(b)));
     } finally { save(); }
-    return { file, status: manifest.status, calls: manifest.calls, threads: manifest.threads.length, stopped: run.stopped, gaps: manifest.gaps,
-      months: monthReport(manifest), progress: progressReport(manifest, callsPerRun), exitCode: manifest.status === 'finished' ? 0 : 2 };
+    const progress = progressReport(manifest, plan, saved, callsPerRun);
+    return { file, status: manifest.status, calls: manifest.calls, threads: manifest.threads.length, stopped: run.stopped,
+      gaps: manifest.gaps, queries: queryReport(manifest, plan, saved), progress, unsearchableAddresses: contacts.unsearchable,
+      exitCode: manifest.status === 'finished' ? 0 : 2 };
   } finally { releaseLock(lock, fd); }
 }
 
@@ -514,8 +732,16 @@ function readThreadResponse(id: unknown, entry: unknown, folder: string, dataCla
   return saved.value;
 }
 
-function verifySearchResponses(saved: readonly unknown[], folder: string, dataClass: string) {
-  for (const entry of saved) if ((entry as SavedResponse)?.command === 'search_threads') readSavedResponse(entry, folder, dataClass);
+// Verifies saved search pages and returns them in saved order for the read plan.
+function verifySearchResponses(saved: readonly unknown[], folder: string, dataClass: string): SavedPage[] {
+  const pages: SavedPage[] = [];
+  for (const entry of saved) {
+    if ((entry as SavedResponse)?.command !== 'search_threads') continue;
+    const { value } = readSavedResponse(entry, folder, dataClass);
+    const partition = (entry as SavedResponse).partition;
+    if (partition !== null) pages.push({ partition, threads: searchPage(value).threads });
+  }
+  return pages;
 }
 
 // Decodes a saved gwscli run as first-class native v2 Gmail metadata. Original response bytes are verified by digest.
@@ -539,7 +765,7 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   requireValue(savedGaps.length <= 100 && savedGaps.every(gap => typeof gap === 'string' && gap.length <= 500),
     'Gmail gaps exceed their bounds.');
   const parts = array(value.partitions, 'Gmail search partitions') as Partition[];
-  requireValue(parts.length <= 1000 && parts.every(part => part !== null && typeof part === 'object' &&
+  requireValue(parts.length <= MAX_PARTITIONS && parts.every(part => part !== null && typeof part === 'object' &&
     typeof part.done === 'boolean' && typeof part.capped === 'boolean' && Number.isSafeInteger(part.pages)),
   'Invalid Gmail search partitions.');
   const saved = array(value.responses, 'gwscli responses');
@@ -616,17 +842,23 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
   }
   requireValue(observations.size <= 50000, 'gwscli Gmail metadata exceeds its bounded run.');
   const gaps = [...savedGaps as string[]];
+  const people = parts.filter(part => part.kind !== undefined);
   if (isDigest(value.seedDigest)) gaps.push('This Gmail copy depends on earlier run folders; include them when merging Gmail copies.');
-  else if (unread) gaps.push(`${unread} found threads were not read; their messages are unknown.`);
+  // People runs read only each person's newest thread by design; their saved gaps already count unread planned threads.
+  else if (unread && !people.length) gaps.push(`${unread} found threads were not read; their messages are unknown.`);
   if (undated) gaps.push(`${undated} messages lack a date; sent time remains unknown and internalDate is not used as a substitute.`);
   if (futureDated) gaps.push(`${futureDated} messages are dated after retrieval; their sent time is treated as unknown.`);
   if (droppedAddresses) gaps.push(`${droppedAddresses} unreadable addresses were dropped.`);
   if (droppedNames) gaps.push(`${droppedNames} display names were dropped as malformed or not matching a message address.`);
   const searchPages = parts.reduce((sum, part) => sum + part.pages, 0);
+  // Contact queries name addresses, so provenance describes the people searches instead of copying them.
+  const query = people.length ? `people mail only (${people.length} sent and contact searches) ${monthQuery(start, end)} ` +
+    PEOPLE_EXCLUSIONS : monthQuery(start, end);
+  const searched = people.length ? people : parts;
   const nativeProvenance: GmailNativeProvenance = { schemaVersion: 2, account, accountEvidence: 'owner-confirmed',
     selectedFields: SELECTED_FIELDS, retrieval: { retrievedAt, asOf: null, route: ROUTE,
-      query: `after:${gmailDay(start)} before:${gmailDay(end)}`, pages: searchPages,
-      cursorComplete: parts.every(part => part.done && !part.capped && !part.omittedCount), cursors: [] },
+      query, pages: searchPages,
+      cursorComplete: searched.every(part => part.done && !part.capped && !part.omittedCount), cursors: [] },
     exclusions, duplicateProviderIdsCollapsed: duplicates, gaps, connector: GWSCLI_GMAIL_CONNECTOR,
     nameProvenance: GWSCLI_NAME_PROVENANCE };
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf: null,
@@ -637,32 +869,36 @@ function readGwscliGmailMetadata(value: Record<string, unknown>, file: string, o
 }
 
 const USAGE = 'Usage: contacts:gmail-gwscli --account <approved@gmail.com> --start <YYYY-MM-DD> --end <YYYY-MM-DD exclusive> ' +
-  '--max-calls <n> --max-minutes <n> --output <empty or resumed private folder> [--seed-from <earlier private folder>] ' +
-  '[--gwscli <absolute gwscli.exe>]';
+  '--max-calls <n> --max-minutes <n> --output <empty or resumed private folder> [--sheet <saved Sheet workbook>] ' +
+  '[--saved-gmail <saved Gmail copy>]... [--seed-from <earlier private folder>] [--gwscli <absolute gwscli.exe>]';
 export function main() {
   return runCLI(() => {
-    const { flags } = flagPairs(process.argv.slice(2), ['--account', '--start', '--end', '--max-calls', '--max-minutes', '--output',
-      '--seed-from', '--gwscli'], { invalid: USAGE, code: 'invalid_arguments' });
+    const { flags, lists } = flagPairs(process.argv.slice(2), ['--account', '--start', '--end', '--max-calls', '--max-minutes',
+      '--output', '--sheet', '--saved-gmail', '--seed-from', '--gwscli'],
+    { invalid: USAGE, code: 'invalid_arguments', repeatable: ['--saved-gmail'] });
     for (const flag of ['--account', '--start', '--end', '--max-calls', '--max-minutes', '--output'])
       requireValue(flags.has(flag), USAGE, 'invalid_arguments');
     const executable = flags.get('--gwscli');
     requireValue(executable === undefined || path.isAbsolute(executable), 'Give the absolute path to gwscli.', 'invalid_arguments');
     const result = retrieveGmailMetadata({ account: flags.get('--account'), start: flags.get('--start'), end: flags.get('--end'),
       maxCalls: Number(flags.get('--max-calls')), maxMinutes: Number(flags.get('--max-minutes')), output: flags.get('--output'),
-      seedFrom: flags.get('--seed-from'), executable });
-    process.stdout.write(`${result.status}: ${result.threads} threads, ${result.calls} calls` +
+      sheet: flags.get('--sheet'), savedGmail: lists.get('--saved-gmail'), seedFrom: flags.get('--seed-from'), executable });
+    process.stdout.write(`${result.status}: ${result.threads} threads found, ${result.calls} calls` +
       `${result.stopped ? ` (${result.stopped})` : ''}. Saved ${result.file}\n${result.gaps.map(gap => `- ${gap}\n`).join('')}`);
+    for (const row of result.queries) process.stdout.write(`${row.type} searches: ${row.finished}/${row.searches} finished, ` +
+      `${row.pages} pages, ${row.found} threads found, ${row.planned} newest people threads, ${row.read} read or already saved` +
+      `${row.searchFailed ? ` (${row.searchFailed} failed)` : ''}\n`);
     const progress = result.progress;
-    process.stdout.write(`threads: ${progress.discovered} found, ${progress.expanded} read, ${progress.remaining} left; ` +
-      `${progress.searching} of ${progress.months} months still searching\n` +
+    process.stdout.write(`contacts covered: ${progress.contactsCovered} of ${progress.contacts} Sheet addresses` +
+      `${progress.contactsNotFound === null ? '' : `, ${progress.contactsNotFound} not found in the window`}` +
+      `${result.unsearchableAddresses ? `, ${result.unsearchableAddresses} unsearchable` : ''}; ` +
+      `${progress.otherPeople} other people from sent mail\n` +
+      `full people plan: ${progress.peopleThreads} reads (one per people thread found) -> ${progress.planned} newest threads, ` +
+      `${progress.read} read, ${progress.alreadySaved} already saved, ${progress.remaining} left; ` +
+      `reads saved: ${progress.readsSavedVsPeoplePlan} vs the people plan, ${progress.readsSavedVsOldPlan} vs reading every thread found\n` +
       `further runs at ${progress.callsPerRun} calls each: at least ${progress.minimumRuns}` +
+      `${progress.searching ? ` (${progress.searching} of ${progress.searches} people searches unfinished)` : ''}` +
       `${progress.beyondFolderLimit ? ` (beyond this folder's ${MAX_CALLS}-call limit)` : ''}\n`);
-    for (const status of ['complete', 'partial', 'missing']) {
-      const months = result.months.filter(month => month.status === status);
-      process.stdout.write(`${status} months: ${months.length}\n`);
-      for (const month of months) process.stdout.write(`- ${month.start.slice(0, 7)}: ${month.read}/${month.found} threads read, ` +
-        `${month.pages} search pages${month.searchFailed ? ' (search failed)' : ''}\n`);
-    }
     return result.exitCode;
   }, error => {
     process.stderr.write(`Gmail retrieval failed [${error.code || 'unexpected_error'}]: ${error.message}\n`);
