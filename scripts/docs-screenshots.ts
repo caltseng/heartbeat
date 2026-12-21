@@ -2213,6 +2213,24 @@ export async function main() {
           ] : [])
         ];
       });
+      shots.push(...[[1113, 900], [390, 844], [1440, 900]].flatMap(([width, height]) =>
+        [false, true].map(edit => ({
+          page: preview('people.html'), width, height,
+          clips: [{ file: `people-person-${edit ? 'edit-tags' : 'panel'}-${width}x${height}.png` }],
+          script: interact(`
+            click(pick('.contact-select', 'Maya Rivera'));
+            const panel = $(innerWidth >= 1360 ? '.app-side' : '#app-mobile-details[open]');
+            if (!panel) throw new Error('Person panel did not open');
+            await Promise.all(panel.getAnimations().map(animation => animation.finished));
+            if (${edit}) {
+              click(panel.querySelector('#connection-edit-tags'));
+              const editor = panel.querySelector('#connection-tag-editor');
+              if (editor.hidden || !editor.querySelector('.tag-choice')) throw new Error('Tag editor did not open');
+              editor.scrollIntoView({ block: 'center', inline: 'start' });
+            }
+            panel.scrollLeft = 0;
+          `)
+        }))));
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
         page: connections, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }],
         script: `${checkConnections};(() => {
