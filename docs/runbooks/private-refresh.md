@@ -1,23 +1,31 @@
 # Private dashboard refresh
 
-Use an owner-operated Windows terminal with Node/npm and Chromium
-(`HEARTBEAT_BROWSER`). Use official `gwscli` for approved Sheet reads and
-native clients for other sign-ins and pairing.
-
-Follow the [per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)
-and [private storage policy](../privacy.md#owner-authorized-manual-v0-retrieval).
-Approve each run's source, window, fields, budget and destinations. Keep originals
-and hashes unchanged; keep all run files outside Git, sync/sharing, agent-app
-storage, development, CI and review.
+Use an owner-operated Windows terminal with Node/npm, Chromium (`HEARTBEAT_BROWSER`),
+official `gwscli` for approved Sheet reads and native sign-ins/pairing elsewhere.
+Approve each run's source, window, fields, budget and destinations
+([per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)).
+Preserve originals and hashes; keep run files outside Git, sync/sharing,
+agent-app storage, development, CI and review
+([storage policy](../privacy.md#owner-authorized-manual-v0-retrieval)).
 
 ### Restore Graphiti without the npm registry
 
-With other dependencies installed, stop builds and move `node_modules\graphiti`
-aside. Extract the `package-lock.json` archive with
+With other dependencies installed, stop builds; move `node_modules\graphiti`
+aside, never overlay it. Extract the lockfile archive:
 `tar.exe -xf <locked-vendor-tgz> -C <empty-folder>`. Move `<empty-folder>\package`
-to `node_modules\graphiti` and rebuild. Never overlay an installation.
+to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
+
+Before each import or refresh source run, state:
+
+- Minimum feature fields and window.
+- Cheapest sufficient source: bulk exports, list/search responses or contact lists over per-item reads.
+- Source filters (people-only mail; no promotions or notifications).
+- Estimated calls (including pagination) versus remaining quota.
+- Resume plan: reuse saved items; never refetch.
+
+Brute-force pulls require an explicit owner reason.
 
 | Source | Save in a private input folder |
 | --- | --- |
@@ -28,45 +36,41 @@ to `node_modules\graphiti` and rebuild. Never overlay an installation.
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
-New Sheet reads preserve typed status and original grid responses, excluding
-formula diagnostics. Set
-`cli.spreadsheetFlag: "spreadsheetId"` and pin the SHA-256 of exact
-`gwscli sheets get_spreadsheet --schema` stdout as `cli.schemaDigest`. Remove
-`cli.valuesPath` from older requests. To replay a saved workbook with
-`christian_status` strings `TRUE` or `FALSE`, use `--sheet` in `recipe.args`
-instead of `sources.sheetRequest`; no new read is needed.
+Sheet reads preserve typed status and original grids, excluding formula diagnostics.
+Set `cli.spreadsheetFlag: "spreadsheetId"`, pin SHA-256 of exact
+`gwscli sheets get_spreadsheet --schema` stdout as `cli.schemaDigest`,
+and drop legacy `cli.valuesPath`. Replay saved workbooks with `christian_status`
+strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`.
 
-`sources.manualRuns` validates and saves handoffs, not batches. List batches,
-catalogue, reviewed people-links and permitted photo manifests/links in
-`recipe.args` ([flags](../spec/contacts-preview.md)). Keep photos beside their
-manifests; don't infer links.
+`sources.manualRuns` validates and saves handoffs, not batches. Use `recipe.args`
+for batches, catalogue, reviewed people-links and permitted photo manifests/links
+([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
 
-For GroupMe, use a fresh private preflight folder once to calculate the exact
-archive digest for the [protected request](../spec/contacts-sources.md#protected-native-meta-run):
+For GroupMe, compute the [protected request](../spec/contacts-sources.md#protected-native-meta-run)
+archive digest once in a fresh private preflight folder:
 
 ```powershell
 npm run contacts:retrieve-save -- --groupme "<part1.zip>" "<part2.zip>" --output "<empty private preflight>"
 (Get-FileHash "<empty private preflight>\groupme-metadata.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
-Pin the digest and absolute `<runDirectory>\groupme\groupme-metadata.zip` path
-in the request. Use a separate, empty, approved native `outputRoot`. Refresh
-rebuilds and verifies the ZIP before extraction. Keep authority and retention
-valid; approve photo access separately.
+Pin the digest and absolute `<runDirectory>\groupme\groupme-metadata.zip` in the
+request. Use a separate, empty, approved native `outputRoot`. Refresh rebuilds
+and verifies the ZIP before extraction. Keep authority/retention valid; approve
+photo access separately.
 
 ### Gmail across run folders
 
-Continue with `npm run contacts:gmail-gwscli` for the same approved account/window
-and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
-Exit 2 gives progress counts and minimum further runs. Keep folders unchanged
-outside Git; pass their parent as `--gmail`.
+Reuse unchanged saved folders outside Git (`--gmail` takes their parent).
+The date-only collector cannot filter noise. Continue unfiltered only with
+an explicit owner reason and [separate approval for the same account/window](../spec/contacts-sources.md#official-gwscli-metadata-retrieval).
 
 ## 2. Run or resume
 
-Use the [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
-Config paths are relative to the config; requests keep their own path rules.
-Precreate separate non-nested run, native output and target directories.
-Resume with the original config, directory and revision; leave inputs unchanged.
+See [schema](private-refresh.schema.json) and [synthetic example](private-refresh.synthetic.example.json).
+Paths are config-relative; requests retain their path rules.
+Precreate separate, non-nested run, native output and target directories.
+Resume with unchanged inputs, config, directory and revision.
 
 Convert an ordered `contacts:csv` array (bare or `{"args":[...]}`); map other
 formats to flag/value pairs. Paths resolve relative to the legacy file. Set
@@ -77,9 +81,8 @@ npm run contacts:refresh -- --convert-recipe "<legacy.json>" --template "<templa
 npm run contacts:refresh -- --config "<private refresh.json>"
 ```
 
-Conversion never overwrites files. Review replacements for `--output`,
-`--native-meta` and old Sheet directory/baseline flags before typing the
-displayed approval phrase.
+Conversion never overwrites. Review `--output`, `--native-meta` and legacy
+Sheet directory/baseline replacements before typing the displayed approval phrase.
 
 In order: pin originals; verify Sheet schema/ranges and save the snapshot;
 validate handoffs; slim GroupMe; run protected extraction and bind its receipt;
