@@ -775,7 +775,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(retried);
       assert.notEqual(retried.name, failed.name);
       assert.equal(retried.visible, false);
-      assert.equal(await evaluate(`(()=>{
+      const failEdit = () => evaluate(`(()=>{
         const chip=document.querySelector('#quick-chips [aria-pressed="false"]');
         window.clickedQuickTag=chip.dataset.quickTag;
         Storage.prototype.setItem=function(key,value){
@@ -784,7 +784,10 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         };
         chip.click();
         return document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]').getAttribute('aria-pressed');
-      })()`), 'true');
+      })()`);
+      const editedChip = () => evaluate(`document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]')
+        .getAttribute('aria-pressed')`);
+      assert.equal(await failEdit(), 'true');
       const failedEdit = await sample();
       stable(failedEdit);
       assert.ok(failedEdit.visible && failedEdit.notice.includes(failedEdit.name));
@@ -792,8 +795,24 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(await sample());
       assert.equal(await evaluate(`document.getElementById('quick-notice').hidden`), true);
       await evaluate(`document.getElementById('quick-undo').click();`);
-      assert.equal(await evaluate(`document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]')
-        .getAttribute('aria-pressed')`), 'false');
+      assert.equal(await editedChip(), 'false');
+      assert.equal(await failEdit(), 'true');
+      await evaluate(`Storage.prototype.setItem=writeStorage;`);
+      await clickDone();
+      stable(await sample());
+      await evaluate(`document.getElementById('quick-undo').click();`);
+      assert.equal(await editedChip(), 'true');
+      await evaluate(`document.getElementById('quick-undo').click();`);
+      assert.equal(await editedChip(), 'false');
+      assert.equal(await failEdit(), 'true');
+      await evaluate(`document.getElementById('quick-skip').click();`);
+      const skipped = await sample();
+      stable(skipped);
+      assert.notEqual(skipped.name, failedEdit.name);
+      assert.ok(skipped.visible && skipped.notice.includes(failedEdit.name));
+      await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
+      assert.equal((await sample()).visible, false);
+      await evaluate(`document.getElementById('quick-undo').click();document.getElementById('quick-undo').click();`);
       for (const key of ['s', 'z', 'Enter']) {
         await evaluate(`document.getElementById('quick-name').dispatchEvent(new KeyboardEvent('keydown',
           {key:${JSON.stringify(key)},bubbles:true,cancelable:true}));`);

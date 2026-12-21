@@ -82,6 +82,7 @@ max-inline-size:min(28rem,calc(100% - 24px));box-shadow:var(--shadow-card)}
 body[data-workspace-page="triage"]:has(#quick-tag:not([hidden])) .app-main-head{display:none}
 body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status[data-save-status] > :is(button,p){display:none}
+.quick-card-body{block-size:clamp(240px,40dvh,410px)}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
 }
 `;
@@ -161,10 +162,10 @@ const syncBanner=$('tag-sync-banner'),helperReady=()=>syncBanner?.dataset.state=
 const helperWaiting=()=>syncBanner?.dataset.state==='waiting-for-approval';
 const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.state);
 let quickMessage='',retrying=false;
-const quickFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
+const quickFailures=new Map(),draftFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
 const quickName=id=>byId.get(id)?.name||'Unnamed contact';
-function quickFailure(id,retry,text=statusMessage){
-quickFailures.set(id,{text,retry});
+function quickFailure(id,retry,text=statusMessage,failedDraft=false){
+(failedDraft?draftFailures:quickFailures).set(id,{text,retry});
 window.heartbeatSaving?.changed();drawQuickNotice();
 }
 function sheetFailure(id){
@@ -172,14 +173,19 @@ const state=syncState(id);
 return ['retry','not-sent','conflict','unverified'].includes(state?.state)?state:null;
 }
 function drawQuickNotice(){
-const failureFor=id=>quickFailures.get(id)??sheetFailure(id);
 const failureKey=failure=>failure.retry?failure:JSON.stringify([failure.state,failure.marker,failure.key,failure.message]);
-const id=[...new Set([...quickFailures.keys(),...quickEdited])].find(id=>{
-const failure=failureFor(id);
-if(!failure)dismissedFailures.delete(id);
-return failure&&failureKey(failure)!==dismissedFailures.get(id);
-});
-const failure=id===undefined?null:failureFor(id);
+let id,failure;
+for(const contact of new Set([...quickFailures.keys(),...draftFailures.keys(),...quickEdited])){
+const failures=[quickFailures.get(contact),draftFailures.get(contact),sheetFailure(contact)].filter(Boolean);
+const dismissed=dismissedFailures.get(contact);
+if(dismissed){
+const pendingKeys=new Set(failures.map(failureKey));
+for(const key of dismissed)if(!pendingKeys.has(key))dismissed.delete(key);
+if(!dismissed.size)dismissedFailures.delete(contact);
+}
+const next=failures.find(entry=>!dismissed?.has(failureKey(entry)));
+if(next){id=contact;failure=next;break;}
+}
 const conflict=['conflict','unverified'].includes(failure?.state);
 const text=failure?quickName(id)+': '+(failure.text||failure.message||'Could not save this change.'):quickMessage;
 const line=$('quick-message'),toast=$('quick-notice'),retry=$('quick-retry'),open=$('quick-open');
@@ -194,7 +200,7 @@ const hadFocus=toast.contains(document.activeElement);
 quickMessage='';
 retrying=true;drawQuickNotice();
 try{
-if(quickFailures.has(id))await quickFailures.get(id).retry();
+if(failure.retry)await failure.retry();
 else await window.heartbeatSheetSync?.();
 }finally{
 retrying=false;window.heartbeatSaving?.changed();drawQuickNotice();
@@ -206,7 +212,10 @@ if(!conflict&&window.heartbeatOpenWorkspacePerson?.(id,open))return;
 location.hash='#tag-queue-drafts';
 };
 $('quick-dismiss').onclick=()=>{
-if(failure)dismissedFailures.set(id,failureKey(failure));
+if(failure){
+const dismissed=dismissedFailures.get(id)??new Set();
+dismissed.add(failureKey(failure));dismissedFailures.set(id,dismissed);
+}
 message('');
 $(quickCard.hidden?'quick-finish':'quick-name').focus({preventScroll:true});
 };
@@ -453,6 +462,8 @@ if(kind==='skip'){
 if(!saveSkip(id)){quickFailure(id,()=>finishQuickContact(id,kind));return;}
 }else{
 if(waitForReadback(id)||waitForUndo(id)){message(statusMessage);return;}
+const failedDraft=draftFailures.get(id);
+if(failedDraft){failedDraft.retry();if(draftFailures.has(id))return;}
 const action=saveDone(id,[],()=>quickFailure(id,()=>finishQuickContact(id,kind)));
 if(!action){if(!quickFailures.has(id))message(statusMessage);return;}
 edited.add(id);quickEdited.add(id);
@@ -501,11 +512,13 @@ if(result==='blocked'){message('Resolve the draft in triage or check the tag lim
 if(result==='failed'){
 quickEdited.add(id);
 const draftFailed=unsaved.has(id);
-quickFailure(id,()=>applyQuickChange(id,change,bundle,adding,tag,draftFailed));
+quickFailure(id,()=>applyQuickChange(id,change,bundle,adding,tag,draftFailed),statusMessage,draftFailed);
 drawQuick();
 return;}
 if(result==='waiting'){message(statusMessage);drawQuick();return;}
-quickFailures.delete(id);window.heartbeatSaving?.changed();
+if(retryDraft)draftFailures.delete(id);
+else{quickFailures.delete(id);draftFailures.delete(id);}
+window.heartbeatSaving?.changed();
 if(result==='unchanged'){drawQuickNotice();return;}
 quickEdited.add(id);edited.add(id);
 const u=undo.length>previous?undo.at(-1):null;
@@ -524,8 +537,10 @@ for(const id of householdPlan()?.todo??[])rememberTags(id);
 const result=tagHousehold();
 if(!result){drawQuick();return;}
 for(const id of result.ids)edited.add(id);
-for(const {id,text} of result.failures)
-quickFailure(id,()=>applyQuickChange(id,{add:[result.tag]},true,false,result.tag,unsaved.has(id)),text);
+for(const {id,text} of result.failures){
+const draftFailed=unsaved.has(id);
+quickFailure(id,()=>applyQuickChange(id,{add:[result.tag]},true,false,result.tag,draftFailed),text,draftFailed);
+}
 if(result.action)historyQuick.push({u:result.action,restore:()=>undoEdit(result.action)});
 drawQuick(true);}
 function undoQuick(){
@@ -624,8 +639,8 @@ else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button,summary'))choose('done');
 else return;e.preventDefault();});
 renderQuick=drawQuick;
-quickUnsaved=()=>[...quickFailures.keys()];
-retryQuickUnsaved=()=>{for(const failure of [...quickFailures.values()])failure.retry();};
+quickUnsaved=()=>[...new Set([...draftFailures.keys(),...quickFailures.keys()])];
+retryQuickUnsaved=()=>{for(const failure of [...draftFailures.values(),...quickFailures.values()])failure.retry();};
 routeQuick();
 `;
 
