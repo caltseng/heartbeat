@@ -17,10 +17,8 @@ import type { TriageActivity } from './triage-activity.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { memberRef } from '../model/connection-identity.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { loadContactImport } from '../model/contact-import.ts';
-import { withReviewIdentity } from '../model/people-review.ts';
 import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
@@ -770,15 +768,13 @@ test('default full-name matching joins across saved sources without confusing na
     displayName: 'MULTI SOURCE', carriedLegacy: true, members: [{ source: 'groupme', userId: '15' },
       { source: 'instagram', reportedChatId: 'instagram-fixture-1', participantIndex: 0, participantName: 'Multi Source' }]
   }] satisfies ConfirmedPerson[];
-  const approvals = { ...linkPeopleFile(review, [], now), people: legacyPeople.map(person =>
-    withReviewIdentity(person, member => {
-      const account = review.accountsByRef[memberRef(member)];
-      assert.ok(account);
-      return account;
-    })) };
+  const approvals = { ...v3Review(review), people: legacyPeople };
   importContactCSV({ ...options, output: confirmed, peopleLinksFile: f.save('separately-confirmed.json', approvals) });
-  assert.equal(f.graph(confirmed).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
-  const confirmedReport: ImportReport = JSON.parse(f.page(confirmed, 'contact-import.json'));
+  const reopened = f.output('separately-confirmed-v4');
+  importContactCSV({ ...options, output: reopened, peopleLinksFile: path.join(confirmed, 'preview', 'people-links.json') });
+  assert.deepEqual(f.review(reopened).reviewAttention, []);
+  assert.equal(f.graph(reopened).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
+  const confirmedReport: ImportReport = JSON.parse(f.page(reopened, 'contact-import.json'));
   const confirmedPairs = confirmedReport.fieldCoverage.duplicates.pairs;
   assert.deepEqual(confirmedPairs.filter(pair => pair.name === 'multi source').map(pair => pair.reason), ['owner-separate']);
 
@@ -1085,8 +1081,11 @@ frame.onload=()=>{
     d.getElementById('link-export').click();
     w.Blob=NativeBlob;w.HTMLAnchorElement.prototype.click=nativeClick;
     const stable=${JSON.stringify(direct.identity)};
+    const contactIds=${JSON.stringify([f.target('same-a'), f.target('same-b')].sort())};
     check(noneExport?.schemaVersion===4&&noneExport.rejections.length===2&&
-      noneExport.rejections.every(r=>r.person===stable.person&&JSON.stringify(r.accounts)===JSON.stringify(stable.accounts)),
+      JSON.stringify(noneExport.rejections.map(r=>r.contact).sort())===JSON.stringify(contactIds)&&
+      noneExport.rejections.every(r=>r.person===stable.person&&
+        JSON.stringify(r.accounts??noneExport.rejections[r.identityFrom]?.accounts)===JSON.stringify(stable.accounts)),
       'export contains both stable pair rejections but not the browser-only decision marker');
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'one undo restores both candidates');
@@ -1312,7 +1311,7 @@ frame.onload=()=>{
   w.HTMLAnchorElement.prototype.click=function(){};
   d.getElementById('link-export').click();
   w.Blob=NativeBlob;
-  check(exported?.rejections.some(d=>d.person===${JSON.stringify(linkedRow.key)}&&d.contact===${JSON.stringify(target)}),
+  check(exported?.rejections.some(d=>d.person===${JSON.stringify(linkedRow.identity.person)}&&d.contact===${JSON.stringify(target)}),
     'export preserves the unlink choice as a rejection');
   finishBrowserCheck({status:item().querySelector('.link-status-chip').textContent});
 };

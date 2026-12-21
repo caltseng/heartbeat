@@ -286,14 +286,15 @@ type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
 function packLinkPeopleData<T extends LinkPeopleData>(data: T) {
-  return { ...data, rejections: packReviewRejections(data.rejections), activeRejections: packReviewRejections(data.activeRejections) };
+  const { rejections, activeRejections, ...rest } = data;
+  return { ...rest, rejections: packReviewRejections(rejections), activeRejections: packReviewRejections(activeRejections) };
 }
 
 type PackedLinkPeopleData = ReturnType<typeof packLinkPeopleData>;
 
 function unpackLinkPeopleData(data: PackedLinkPeopleData): LinkPeopleData {
   // The page's packer points directly to inline evidence. Imported files are validated separately.
-  const expand = (rows: PackedLinkPeopleData['rejections']): SavedLinkRejection[] => rows.map(row =>
+  const expand = (rows: ReturnType<typeof packReviewRejections>): SavedLinkRejection[] => rows.map(row =>
     'identityFrom' in row ? { ...rows[row.identityFrom], contact: row.contact } : row);
   return { ...data, rejections: expand(data.rejections), activeRejections: expand(data.activeRejections) };
 }

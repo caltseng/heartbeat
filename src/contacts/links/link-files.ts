@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { array, object, text, instant, requireValue, hash, readPrivateFile, readPrivateJSON, isDigest, PNG_SIGNATURE } from '../core/lib.ts';
 import { isGroupMeUserId, memberGroupKey, memberRef, profileKey } from '../model/connection-identity.ts';
-import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks, SavedLinkRejection } from '../model/connection-types.ts';
+import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks, LinkRejection, SavedLinkRejection } from '../model/connection-types.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
 
 const MAX_LEGACY_PEOPLE_LINK_BYTES = 1024 * 1024;
@@ -156,7 +156,7 @@ function reviewAccountGroups(value: unknown, accounts: string[]) {
   return groups;
 }
 
-function packReviewRejections(rows: SavedLinkRejection[]) {
+function packReviewRejections(rows: SavedLinkRejection[]): (SavedLinkRejection | (LinkRejection & { identityFrom: number }))[] {
   const first = new Map<string, number>();
   return rows.map((row, index) => {
     if (!row.accounts) return row;
