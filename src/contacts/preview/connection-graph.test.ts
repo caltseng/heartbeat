@@ -2298,7 +2298,8 @@ test('photo and self approvals follow participants across refreshes and keep unr
   assert.deepEqual(counts(build([{ ...subject, name: 'New Photo' }, { ...owner, name: 'New Owner' }])), [0, 1, 0, 1]);
   assert.deepEqual(counts(build([subject, owner, subject, owner])), [0, 1, 0, 1], 'position cannot disambiguate namesakes');
   assert.deepEqual(counts(build([subject, owner], 'another-chat')), [0, 1, 0, 1]);
-  assert.throws(() => build(identified, 'approved', ['100002']), /confirmed photo link conflicts/);
+  assert.throws(() => build(identified, 'approved', ['100002']), /confirmed self link conflicts/);
+  assert.throws(() => build([...identified].reverse(), 'approved', ['100002']), /confirmed photo link conflicts/);
 
   const promoted = refreshed.participantApprovals.promoted;
   for (const [file, field, ids] of [[photoFile, 'links', promoted.photo], [selfFile, 'slots', promoted.self]] as const) {
@@ -2849,9 +2850,10 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const missing = path.join(folder, 'missing');
   assert.equal((await invoke(missing, [oldest.links])).status, 1, 'partial positional link lists are rejected');
   assert.deepEqual(fs.readdirSync(missing), []);
-  fs.writeFileSync(middle.links, JSON.stringify({ ...middle.linksValue, links: [{
-    ...middle.linksValue.links[0], participantName: 'Different Fixture'
-  }] }));
+  const [adaLink, boLink] = oldest.linksValue.links;
+  fs.writeFileSync(oldest.links, JSON.stringify({ ...oldest.linksValue, links: [
+    { ...adaLink, profileReference: boLink.profileReference }, boLink
+  ] }));
   const conflict = path.join(folder, 'conflict');
   assert.equal((await invoke(conflict)).status, 1, 'conflicting decisions cannot silently overwrite one another');
   assert.deepEqual(fs.readdirSync(conflict), []);
