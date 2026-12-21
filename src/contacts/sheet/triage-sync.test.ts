@@ -795,10 +795,15 @@ test('helper-managed Reach out uses the shared save status and restores choices 
       const reach = Object.entries(edits.snapshot().entries).find(([key]) => key.startsWith('heartbeat.reachOut.v1:'));
       assert.ok(reach, 'the helper stored the choice without a download');
       assert.equal(JSON.parse(reach[1]).kind, 'reached-out');
-      // Clear the cache without using the page's shared-write wrapper.
-      await browser.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' }, sessionId);
-      assert.equal(await run(`localStorage.getItem(${JSON.stringify(reach[0])})`), null);
+      // Clear before the new document starts its edit client, so the old page cannot repopulate the cache.
+      await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+        if (location.pathname === '/connections.html') {
+          localStorage.clear();
+          window.reachOutCacheWasEmpty = localStorage.getItem(${JSON.stringify(reach[0])}) === null;
+        }`
+      }, sessionId);
       await browser.navigate(`${origin}/connections.html`, sessionId);
+      assert.equal(await run('window.reachOutCacheWasEmpty'), true);
       assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
       assert.match(String(await run("document.getElementById('reach-out-decisions').textContent")), /Ada Fixture: You marked reached out/);
       const undo = `document.querySelector('[aria-label="Undo decision for Ada Fixture"]').click()`;

@@ -1142,14 +1142,14 @@ async function captureHelper(output: string) {
         await Promise.allSettled(panel.getAnimations({subtree:true}).map(animation=>animation.finished));
         const narrow=matchMedia('(max-width: 899px)').matches;
         const sidebar=$('.app-sidebar');
-        const frame=${confirmation ? 'message' : 'heading'};
+        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus')" : 'heading'};
         if(narrow)window.scrollBy({top:frame.getBoundingClientRect().top-sidebar.getBoundingClientRect().bottom-12,behavior:'instant'});
         const visible=(node,top=0)=>{
           const rect=node.getBoundingClientRect();
           return rect.top>=top&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&rect.height>0;
         };
         const contentTop=narrow?sidebar.getBoundingClientRect().bottom:0;
-        if(!visible(label)||!(${confirmation ? 'visible(message,contentTop)' :
+        if(!visible(label)||!(${confirmation ? 'visible(frame,contentTop)&&visible(message,contentTop)' :
           'visible(heading,contentTop)&&visible(undo,contentTop)&&(narrow||visible(message))'}))
           throw Error('Reach out evidence is outside the visible viewport');`);
     await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
