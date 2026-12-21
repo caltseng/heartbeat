@@ -246,7 +246,7 @@ export class Browser {
           if (error.cause && error.cause !== this.disconnected) return false;
           throw new Error(`${step}: the page stopped responding: ${error.message}`, { cause: error });
         });
-      alive.catch(() => undefined);
+      alive.catch(() => {});
       if (await Promise.race([load, alive])) return;
     }
   }
