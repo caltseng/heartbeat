@@ -97,7 +97,7 @@ function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionO
 type GroupParticipant = NonNullable<NonNullable<TextObservations['threads']>[number]['participants']>[number];
 export function reconcileMessagesRoster(names: readonly string[], captured: readonly GroupParticipant[],
   linkedSlots: ReadonlyMap<string, SavedContact>, reviewed: ReadonlyMap<string, SavedContact>,
-  owner: ReturnType<typeof messagesOwner>) {
+  { owner, separate }: { owner: ReturnType<typeof messagesOwner>; separate?: ReadonlyMap<string, ReadonlySet<string>> }) {
   const ownerNames = new Set([owner.name, ...captured.filter(owner.slot).map(row => comparableName(row.displayName))]);
   type RosterEntry = { slots: string[]; label: string; phones: readonly string[]; contact?: SavedContact };
   const details: (RosterEntry & { capturedName: boolean })[] = [], roster: RosterEntry[] = [];
@@ -125,6 +125,7 @@ export function reconcileMessagesRoster(names: readonly string[], captured: read
     for (const { slot, name, contact } of labels) {
       if (assigned.has(slot) || (fallback && (counts.get(name) !== 1 || observedNames.has(name)))) continue;
       const candidates = details.filter(row => !matched.has(row) &&
+        !separate?.get(slot)?.has(row.slots[0]) &&
         (!contact || row.contact === contact || !row.contact && !row.phones.length) &&
         (fallback ? !!row.contact && comparableName(row.contact.displayName) === name &&
           (!row.capturedName || !counts.has(comparableName(row.label))) : row.capturedName && comparableName(row.label) === name));

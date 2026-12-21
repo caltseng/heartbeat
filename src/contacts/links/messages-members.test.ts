@@ -313,6 +313,33 @@ test('Sheet merge retains the original reviewed slot when its previously shared 
   assert.equal(contactSnapshotGraph(restored).messagesGroupMembers.linkedByReview, 1);
 });
 
+test('Sheet merge does not conflate same-name roster slots backed by different original rows', () => {
+  const phone = '+12025550102', name = 'Same Fixture', scopeKey = scope('run-a', runA);
+  const capture = batch('run-a', runA, [{ id: 'g1', phones: [phone], names: [name] }]);
+  const group = capture.conversations[0];
+  const observations = merge({ ...capture, conversations: [{ ...group,
+    participantMetadata: [{ ...group.participantMetadata[0], displayName: name }] }] });
+  const before = sheet({ 'c-ada': name, 'c-bo': name }), after = structuredClone(before), rows = after.tabs[0].values;
+  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
+  rows[1][4] = ['+12025550100', phone].map(value => ({ label: 'Mobile', value }));
+  rows[2].push('c-ada');
+  for (const corroborates of [false, true]) {
+    const memberLinks = links([{ scope: scopeKey, threadUiId: 'g1', member: 'member-name:0', memberName: name,
+      contactId: corroborates ? 'c-bo' : 'c-ada', contactName: name }]);
+    const graph = (value: typeof before) => contactSnapshotGraph({ snapshot: project(value), observations, memberLinks });
+    const check = (value: typeof before, reviewed: boolean) => {
+      const model = graph(value);
+      const [displayed, captured] = ['member-name:0', 'participant:0'].map(slot =>
+        model.messagesRoster.get(messagesRosterKey(scopeKey, 'g1', slot)).nodeId);
+      assert.equal(displayed === captured, corroborates);
+      assert.equal(model.messagesGroupMembers.reviewedBindings, Number(reviewed));
+    };
+    check(before, true);
+    check(after, corroborates);
+    check(before, true);
+  }
+});
+
 test('offline review path writes candidates, saves owner bindings and rebuilds with retained originals', async t => {
   const folder = tempFolder(t, 'messages-members-'), sheetFile = path.join(folder, 'sheet.json');
   const observationsFile = path.join(folder, 'batch.json'), csvFile = path.join(folder, 'contacts.csv');

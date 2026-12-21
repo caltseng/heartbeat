@@ -30,7 +30,7 @@ interface ContactSnapshot {
   sheet?: { spreadsheetId: string; selectedTab: string; retrievedAt: string | null; asOf: string | null;
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
     christianStatusColumn?: boolean;
-    aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; targetId: string }[] };
+    aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; addresses: Address[]; targetId: string }[] };
 }
 
 function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {

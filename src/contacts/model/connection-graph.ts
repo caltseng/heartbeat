@@ -72,7 +72,7 @@ interface RootNameGuard { reason: NameSeparation; roots: ReadonlySet<string>; co
 
 function createConnectionContext(options: ConnectionOptions) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
-    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null,
+    gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots,
     participantIdentities = null, collectLinkEvidence = false, mailboxReviewRefs = new Set<string>() } = options;
   // Calendar days need the owner's zone; without one, recency stays unknown rather than defaulting to UTC.
   const timeZone = observations?.period?.timeZone ?? zone;
@@ -126,7 +126,7 @@ function createConnectionContext(options: ConnectionOptions) {
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? []),
     textContactKeys: new Map<SavedContact, string>(), textNamePhones: new Map<string, readonly string[]>(),
     messagesRoster: new Map<string, { entryKey: string; chatId: string }>(),
-    memberLinks, usedMemberLinks: new Set<number>(), participantIdentities,
+    memberLinks, separateRosterSlots, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
@@ -384,7 +384,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
     'A reviewed Messages member binding would link one contact to two displayed group members.', ambiguous);
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
   const slots = captured?.every(row => row.isSelf !== null) ? participants.length : null;
-  const { roster, ownerNames } = reconcileMessagesRoster(group.memberNames ?? [], captured ?? [], linkedSlots, reviewed, owner);
+  const { roster, ownerNames } = reconcileMessagesRoster(group.memberNames ?? [], captured ?? [], linkedSlots, reviewed,
+    { owner, separate: context.separateRosterSlots?.get(thread?.threadUiId) });
   return { linked: [...linked.values()], roster, slots, ownerNames,
     unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
 }
@@ -1864,6 +1865,7 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
     snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>;
   }, conflicts?: ReviewConflicts) {
   const aliases = snapshot.sheet?.aliases;
+  let separateRosterSlots: ConnectionOptions['separateRosterSlots'];
   if (aliases?.length) {
     const contacts = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
     const byKey = new Map(aliases.map(alias => [alias.sourceKey, alias]));
@@ -1871,9 +1873,11 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
       const alias = byKey.get(key);
       return alias?.displayName === name ? contacts.get(alias.targetId) : undefined;
     };
-    if (memberLinks) memberLinks = {
-      ...memberLinks, bindings: sheetMemberBindings(snapshot, memberLinks, observations, selfLinks).bindings
-    };
+    if (memberLinks) {
+      const projected = sheetMemberBindings(snapshot, memberLinks, observations, selfLinks);
+      memberLinks = { ...memberLinks, bindings: projected.bindings };
+      separateRosterSlots = projected.separateRosterSlots;
+    }
     if (peopleLinks) {
       const grouped = new Map<string, typeof peopleLinks.people[number]>();
       const original = new Map<ReviewedPerson, ReviewedPerson[]>();
@@ -1915,7 +1919,7 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
   }
   return connectionModel({ observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
     contacts: snapshot.contacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs,
-    exactIdentitiesOnly }, conflicts);
+    exactIdentitiesOnly, separateRosterSlots }, conflicts);
 }
 
 export { connectionModel, contactSnapshotGraph, chatChronology, correspondenceHistory, PLATFORMS, RINGS };

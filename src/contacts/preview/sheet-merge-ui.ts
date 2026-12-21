@@ -68,6 +68,7 @@ function setupSheetMerges(){
    available=candidates.filter(({ids:[a,b]})=>!unavailable.has(a)&&!unavailable.has(b)&&kind(a)===kind(b));
   }catch(error){unreadable=true;}
   const stale=!!(live?.aliasRevision&&data.sheet.aliasRevision!==live.aliasRevision);
+  const dismissMobile=stale&&!document.body.hasAttribute('data-sheet-merge-stale')&&$('#app-mobile-details')?.open;
   document.body.toggleAttribute('data-sheet-merge-stale',stale);
   for(const container of main.children)
    if(!container.matches('.app-main-head,.app-merge-panel,.app-merge-notice'))container.inert=stale;
@@ -106,6 +107,10 @@ function setupSheetMerges(){
   }
   if(review)fill(review,available,showSeparate);
   fill(side,stale||!selected||selected.members?[]:available.filter(pair=>pair.ids.includes(selected.id)),false);
+  if(dismissMobile){
+   window.heartbeatCloseWorkspacePerson?.();
+   if(!dialog.open)notice.focus();
+  }
  };
  async function open(pair,from){
   request={spreadsheetId:data.sheet.id,selectedTab:data.sheet.tab,ids:pair.ids};const opening=request;
@@ -144,7 +149,8 @@ function setupSheetMerges(){
  dialog.oncancel=event=>{if(busy)event.preventDefault();};
  dialog.onclose=()=>{
   request=null;
-  if(returnFocus?.isConnected)returnFocus.focus();
+  if(!notice.hidden&&document.body.hasAttribute('data-sheet-merge-stale'))notice.focus();
+  else if(returnFocus?.isConnected)returnFocus.focus();
   else if(!notice.hidden)notice.focus();
   else if(review&&!review.section.hidden)review.heading.focus();
   else if(!side.section.hidden)side.heading.focus();

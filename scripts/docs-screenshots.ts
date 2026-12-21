@@ -1241,6 +1241,9 @@ async function captureHelper(output: string) {
   let portraitEdit: string | null = null;
   const mergeEdits = new Map<string, string>();
   let revision = 1;
+  let sheetMerged = false;
+  const mergeState = () => sheetMerged ? { aliasRevision: 'b'.repeat(64), mergedIds: ['c-maya-copy'] } :
+    { aliasRevision: sheetAliasRevision(snapshot.sheet), mergedIds: [] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
     const html = privatePages.get(url.pathname);
@@ -1280,12 +1283,16 @@ async function captureHelper(output: string) {
       }
       case 'GET /v1/status':
         res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true,
-          aliasRevision: sheetAliasRevision(snapshot.sheet), mergedIds: [] })); break;
+          ...mergeState() })); break;
       case 'POST /v1/sheet-merges/review':
         req.resume(); res.end(json({ state: 'ready', reviewed: 'a'.repeat(64), rows: [2, 16], names: ['Maya Rivera', 'Maya Rivera'],
           statuses: [true, false], writable: true })); break;
+      case 'POST /v1/sheet-merges/commit':
+        req.resume(); sheetMerged = true;
+        res.end(json({ state: 'saved', message: 'Rows merged.', ...mergeState() })); break;
       case 'GET /v1/saves':
-        res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
+        res.end(json({ saves: [{ id: 'example-save', ...(sheetMerged ? { kind: 'merge', summary: 'Duplicate rows merged' } :
+          { kind: 'tags', summary: 'Friendship tags and Christian status' }),
           state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
       case 'GET /v1/households':
         res.end(json({ households: household.members.includes(url.searchParams.get('contact') ?? '') ? [household] : [] })); break;
@@ -1431,6 +1438,22 @@ async function captureHelper(output: string) {
         const separate=merge.nextElementSibling;
         if(!separate||merge.getBoundingClientRect().top!==separate.getBoundingClientRect().top)
           throw Error('Duplicate row actions should stay together');`),
+      ...(width === 390 ? [{ ...shot('duplicate-people.html', 'mobile-merge-saves', width, height, `
+        (await wait('[data-contact] [data-person="c-maya"]')).click();
+        const inspector=$('#app-mobile-details'), dialog=$('#app-sheet-merge');
+        if(!inspector.open)throw Error('Missing mobile contact dialog');
+        (await wait('.app-selection .app-merge-panel .ui-primary')).click();
+        (await wait('#app-sheet-merge [name=samePerson]')).click();
+        (await wait('#app-sheet-merge [name=christian]')).click();
+        dialog.querySelector('[type=submit]').click();
+        await until(()=>dialog.querySelector('[role=status]').textContent.includes('You can undo'), 'verified merge');
+        dialog.querySelector('[data-close]').click();
+        const notice=await wait('.app-merge-notice:focus');
+        if(!notice.textContent.includes('Refresh')||inspector.open||dialog.open)
+          throw Error('Closing the merge left an open dialog or hid the refresh notice');
+        (await wait('.app-saves-open')).click();
+        await wait('#app-saves[open] [aria-label="Undo: Duplicate rows merged"]');`), clips: [],
+        afterCapture: async () => { sheetMerged = false; } }] : []),
       wrongPhotoShot(width, height),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
