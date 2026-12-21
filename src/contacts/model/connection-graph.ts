@@ -798,11 +798,12 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const observedThrough = datedWithOffset && (!asOf || sourceDay > asOf) ? sourceDay : asOf;
       const phones = peers.map(peer => peer.phoneKey);
       const singleGroupPeer = group && peers.length === 1;
+      const anonymousSlots = row.participants.length - peers.length -
+        row.participants.filter((_, position) => trace.self.has(`${ref}|${position}`)).length;
       const roster = peers.length && (!singleGroupPeer || title) && !ambiguousDirect &&
-        phones.every(Boolean) && new Set(phones).size === peers.length &&
-        row.participants.length === peers.length + row.participants.filter((_, position) => trace.self.has(`${ref}|${position}`)).length ?
+        phones.every(Boolean) && new Set(phones).size === peers.length && !anonymousSlots ?
         JSON.stringify([group, phones.sort(), ...(singleGroupPeer ? [title] : [])]) : null;
-      return { ref, sourceIndex, group, title, peers, roster, date: museTextActivityDay(reported, cutoff) ? reported : null,
+      return { ref, sourceIndex, group, title, peers, anonymousSlots, roster, date: museTextActivityDay(reported, cutoff) ? reported : null,
         observedThrough, chatName: row.chatName };
     });
   });
@@ -854,11 +855,12 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const phonePairs = new Set([...pairs].filter(([peer, other]) => sharedPhone(peer, other)).map(([, other]) => other));
       const paired = new Set(pairs.values());
       const hasUnnumberedSlot = saved.peers.some(peer => !peer.phones.length);
+      const reportedSlots = peers.length + row.anonymousSlots;
       // Disagreeing Details counts cannot corroborate an otherwise incomplete same-title match.
       const fitsCount = saved.maxPeers === undefined ||
-        saved.maxPeers !== null && Math.max(peers.length, saved.peers.length) <= saved.maxPeers;
+        saved.maxPeers !== null && Math.max(reportedSlots, saved.peers.length) <= saved.maxPeers;
       const titleCorroborated = sameTitle &&
-        hasUnnumberedSlot && fitsCount && (!saved.completeRoster || peers.length === saved.peers.length) &&
+        hasUnnumberedSlot && fitsCount && (!saved.completeRoster || reportedSlots === saved.peers.length) &&
         saved.peers.every(peer => peer.phones.length ? phonePairs.has(peer) : !(peer.name || peer.contact) || paired.has(peer)) &&
         (byPhone >= 1 || pairs.size >= 2);
       const overlap = group ? exactRoster || titleCorroborated : peers.length === 1 && pairs.size === 1;
@@ -950,9 +952,12 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       }
       for (const slot of peer.slots) trace.entries.set(slot, key);
     }
-    // A complete report can fill anonymous Details slots without adding people to the known total.
-    const maxPeers = match?.saved.maxPeers ?? (match?.saved.completeRoster ? match.saved.peers.length : null);
-    if (group && members[0].roster && typeof maxPeers === 'number' && (chat.unlinkedMembers ?? 0) > 0)
+    const completeBrowserCount = match?.saved.completeRoster ? match.saved.peers.length : null;
+    const maxPeers = match?.saved.maxPeers ?? completeBrowserCount;
+    // Unknown Muse slots are not new people; only a corroborated complete browser roster resolves the count.
+    if (group && members[0].anonymousSlots && completeBrowserCount === null) chat.unlinkedMembers = null;
+    else if (group && (members[0].roster || members[0].anonymousSlots) &&
+      typeof maxPeers === 'number' && (chat.unlinkedMembers ?? 0) > 0)
       chat.unlinkedMembers = Math.min(chat.unlinkedMembers, Math.max(0, maxPeers - represented.size));
     if (!chat.label) chat.label = chatName ?? peers[0]?.name ?? `Text conversation ${chats.length}`;
   }

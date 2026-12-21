@@ -22,7 +22,7 @@ import { validateObservations, validateIncrementalBatch, mergeObservationBatches
   readMuseRecency } from '../links/messages-observations.ts';
 import { renderDashboard, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
 import { peopleDirectory } from './people-directory.ts';
-import type { connectionData } from './connection-network.ts';
+import { groupMemberCount, type connectionData } from './connection-network.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
 import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
@@ -1420,6 +1420,41 @@ test('a complete browser group without a Details total counts an anonymous slot 
     const { chats } = connectionModel({ observations, contacts, muse, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' });
     assert.equal(chats.length, 1);
     assert.deepEqual([chats[0].members.length, chats[0].unlinkedMembers], [2, isSelf === false ? 0 : null]);
+  }
+});
+
+test('anonymous Muse group slots leave the count unknown unless the browser roster corroborates it', t => {
+  const asOf = '2026-12-07T18:00:00Z', title = 'Fixture Circle', phone = '+12025550100';
+  const file = path.join(tempFolder(t, 'muse-partial-roster-'), 'texts.json');
+  const unknown = { name: null, id: null };
+  const report = (participants: MuseTextParticipantFixture[]) => {
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'group', '2026-12-08', participants, title)
+    ])));
+    return [readMuseRecency(file, 'synthetic')];
+  };
+  const muse = report([{ id: phone }, unknown]);
+  const options = { muse, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  const alone = connectionModel({ ...options, observations: null }).chats;
+  assert.equal(alone.length, 1);
+  assert.deepEqual(groupMemberCount(alone[0]), { text: '1+', wording: 'At least 1 member' });
+  for (const isSelf of [false, null]) {
+    const input = incrementalBatch('fixture-partial-roster', asOf, 1, [{ id: 'group', kind: 'group', messages: ['m1'], extra: {
+      groupName: title, detailsParticipantCount: 2, participantMetadata: [
+        { participantIndex: 0, phone, isSelf: false, selfRoleEvidence: 'Fixture peer', evidence: 'Details' },
+        { participantIndex: 1, isSelf, selfRoleEvidence: 'Fixture anonymous row', evidence: 'Details' }
+      ]
+    } }]);
+    const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+    const { chats } = connectionModel({ ...options, observations });
+    assert.equal(chats.length, 1);
+    assert.equal(chats[0].latest, '2026-12-08');
+    assert.equal(groupMemberCount(chats[0]).text, isSelf === false ? '2' : '1+');
+    const identified = connectionModel({ ...options, observations, muse: report([{ id: phone }, { id: '+12025550101' }]) }).chats;
+    assert.equal(identified.length, 1);
+    assert.equal(identified[0].members.length, 2);
+    if (isSelf === false) assert.equal(groupMemberCount(identified[0]).text, '2');
+    assert.equal(connectionModel({ ...options, observations, muse: report([{ id: phone }, unknown, unknown]) }).chats.length, 2);
   }
 });
 

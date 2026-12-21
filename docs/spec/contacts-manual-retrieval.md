@@ -155,10 +155,11 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
    Use `null` for missing values. Keep timestamp offsets; participant `id` can be
    an international phone number.
 3. Keep JSON outside Git. Repeat `--muse "<texts.json>"` in `npm run contacts:csv --`;
-   keep `--observations`. Match complete phone rosters; one number also needs
-   the same title. Keep members and decisions. Compare instants; display their
-   local dates. Sources shows per-phone notes and shared gaps (unknown activity).
-   Show conflicting names without linking. Leave short codes unlinked.
+   retain `--observations` and decisions. Match complete phone rosters; one number
+   needs matching titles. Anonymous slots need browser corroboration for exact
+   counts. Compare instants; display local dates.
+   Sources: per-phone notes and shared gaps (unknown activity).
+   Show conflicting names; leave short codes unlinked.
 
 ### Google clients
 
