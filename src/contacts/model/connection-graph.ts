@@ -459,7 +459,7 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
 }
 
 type TextPeer = { name: string | null; phones: readonly string[]; contact?: SavedContact; key?: string };
-type TextThreadPeers = { chat: GraphChat; title: string | null; peers: TextPeer[] };
+type TextThreadPeers = { chat: GraphChat; title: string | null; peers: TextPeer[]; completeRoster?: boolean };
 type MessagesTitleGroup = { chat: GraphChat; thread: TextThread };
 
 function addTextContact(context: ConnectionContext, chat: GraphChat, contact: SavedContact,
@@ -620,7 +620,7 @@ function collectTextEntries(context: ConnectionContext) {
       }
       for (const [contact, key] of personKeys) if (!peers.some(peer => peer.key === key))
         peers.push({ name: contact.displayName, phones: [], contact, key });
-      browser.push({ chat, title: group.groupName?.trim() || null, peers });
+      browser.push({ chat, title: group.groupName?.trim() || null, peers, completeRoster: members.slots === peers.length });
     } else if (evidence?.kind === 'direct' && (linked || unlinked)) {
       const phones = participant?.phones ?? (linked?.phone ? [linked.phone] : []);
       browser.push({ chat, title: null, peers: [{ name: name ?? linked?.contact.displayName ?? null,
@@ -641,12 +641,14 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const key = capturedPhoneKey(phone);
     return key !== null && b.phones.some(other => capturedPhoneKey(other) === key);
   });
+  const peerNames = (peer: TextPeer) => [fullNameKey(peer.name), fullNameKey(peer.contact?.displayName)];
   const samePeer = (a: TextPeer, b: TextPeer) => {
     if (a.contact && b.contact && a.contact !== b.contact) return false;
     if (sharedPhone(a, b)) return true;
     if (a.phones.length && b.phones.length) return false;
-    const name = fullNameKey(a.name);
-    if (!name || name !== fullNameKey(b.name) || separate.has(name) || (directory.get(name)?.length ?? 0) > 1) return false;
+    const otherNames = peerNames(b);
+    if (!peerNames(a).some(name => name && otherNames.includes(name) && !separate.has(name) &&
+      (directory.get(name)?.length ?? 0) <= 1)) return false;
     return [[a, b], [b, a]].every(([reported, saved]) => {
       if (!reported.phones.length || !saved.contact) return true;
       const phones = saved.contact.addresses.filter(address => address.type === 'phone').map(address => address.value);
@@ -699,7 +701,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     byRoster.set(row.roster, bucket);
   }
   const consumed = new Set<MuseTextRow>();
-  const browserClaims = new Map<GraphChat, number>();
+  const browserClaims = new Map<GraphChat, { total: number; byPhone: number }>();
   const rows = rawRows.flatMap(row => {
     if (consumed.has(row)) return [];
     const { group } = row;
@@ -734,19 +736,29 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const byPhone = [...pairs].filter(([peer, other]) => sharedPhone(peer, other)).length;
       const exactRoster = byPhone >= 2 && byPhone === peers.length && byPhone === saved.peers.length;
       const phonePairs = new Set([...pairs].filter(([peer, other]) => sharedPhone(peer, other)).map(([, other]) => other));
-      const incompleteRoster = saved.peers.some(peer => !peer.phones.length);
+      const paired = new Set(pairs.values());
+      const hasUnnumberedSlot = saved.peers.some(peer => !peer.phones.length);
       const titleCorroborated = title && title === saved.title &&
-        incompleteRoster && saved.peers.every(peer => !peer.phones.length || phonePairs.has(peer)) &&
+        hasUnnumberedSlot && (!saved.completeRoster || peers.length === saved.peers.length) &&
+        saved.peers.every(peer => peer.phones.length ? phonePairs.has(peer) : !(peer.name || peer.contact) || paired.has(peer)) &&
         (byPhone >= 1 || pairs.size >= 2);
       const overlap = group ? exactRoster || titleCorroborated : peers.length === 1 && pairs.size === 1;
       return overlap ? [{ saved, pairs, byPhone }] : [];
     });
     const matches = !group && candidates.some(candidate => candidate.byPhone) ? candidates.filter(candidate => candidate.byPhone) : candidates;
-    for (const { saved } of matches) browserClaims.set(saved.chat, (browserClaims.get(saved.chat) ?? 0) + 1);
+    for (const { saved, byPhone } of matches) {
+      const claims = browserClaims.get(saved.chat) ?? { total: 0, byPhone: 0 };
+      claims.total++;
+      if (byPhone) claims.byPhone++;
+      browserClaims.set(saved.chat, claims);
+    }
     return [{ members, group, title, latest, at, observedThrough, chatName, peers, matches }];
   });
   for (const { members, group, title, latest, at, observedThrough, chatName, peers, matches } of rows) {
-    const match = matches.length === 1 && browserClaims.get(matches[0].saved.chat) === 1 ? matches[0] : undefined;
+    const [candidate] = matches;
+    const claims = candidate && browserClaims.get(candidate.saved.chat);
+    const unique = claims && (!group && claims.byPhone ? candidate.byPhone > 0 && claims.byPhone === 1 : claims.total === 1);
+    const match = matches.length === 1 && unique ? candidate : undefined;
     const chat: GraphChat = match?.saved.chat ?? { id: `c${chats.length + 1}`, platform: 'messages',
       kind: group ? 'group' : peers.length === 1 ? 'one-to-one' : 'text', label: '', members: [], latest: null, asOf: observedThrough,
       ...(group && { memberDatesUnknown: true }), ...(group && !peers.length && { membersKnown: false }) };
@@ -2714,7 +2726,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   });
   const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && !chat.unresolved &&
     (chat.members.length || chat.membersKnown === false || chat.groupPhoto)).map(chat => {
-    const day = contactDay(chat.latest);
+    const day = contactDay(chat.latest, chat.latestMuseAt);
     const ring = ringForDay(day, ringDay);
     return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
       ring: ring.id, ringLabel: ring.label, lastActivity: day,

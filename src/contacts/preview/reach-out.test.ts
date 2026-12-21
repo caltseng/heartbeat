@@ -600,9 +600,12 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   const recent = fixture([contact('recent')]);
   recent.addChat(recent.saved.contacts[0], 'one-to-one', '2026-11-25');
   writePage('recent.html', recent);
-  const unzoned = fixture([contact('utc', ['Saved friends'])]);
+  const unzoned = fixture([contact('utc', ['Saved friends']), contact('muse')]);
   unzoned.graph.timeZone = null;
   unzoned.addChat(unzoned.saved.contacts[0], 'one-to-one', '2026-10-03T00:05:06Z', 'gmail');
+  const muse = unzoned.addChat(unzoned.saved.contacts[1], 'one-to-one', '2026-10-04');
+  muse.latestFromMuse = true;
+  muse.latestMuseAt = '2026-10-04T00:05:06+02:00';
   writePage('unzoned.html', unzoned);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;
@@ -744,9 +747,12 @@ phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html'
 if(phase===4){
 checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
 phase=5;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'unzoned.html')).href)};return;}
-const utc=rows()[0]?.querySelector('.reach-out-date time');
+const dateRow=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
+const utc=dateRow('utc')?.querySelector('.reach-out-date time');
 checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC')&&
-rows()[0].querySelector('.reach-out-age').textContent.includes('Local contact date unknown');
+dateRow('utc').querySelector('.reach-out-age').textContent.includes('Local contact date unknown');
+const muse=dateRow('muse')?.querySelector('.reach-out-date time');
+checks.museReportedDay=muse?.dateTime==='2026-10-04'&&muse.textContent==='Oct 4, 2026';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);

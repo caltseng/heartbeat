@@ -75,8 +75,8 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const lastContact = (row: typeof rows[number]) => row.group ?
     contactDateLines(row.latest && { ...row.latest, source: PLATFORMS[row.latest.platform] }, row.group, today)
       .map(line => `<span class="contact-date-line" title="${escape(line)}">${escape(line)}</span>`).join('') : row.latest ?
-    `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
-      formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
+    `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.sourceLocalDay ? row.latest.day : row.latest.at ?? row.latest.day)}" title="${escape(
+      row.latest.at && !row.latest.sourceLocalDay ? formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
     row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
       escape(isReachOutDay(row.shared.day) ? shortAge(reachOutAge(row.shared.day, today)) : 'Date unknown')}</span></span>` : '<span>No saved date</span>';
   const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">

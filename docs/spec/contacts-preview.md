@@ -118,10 +118,10 @@ window, roles and paging evidence); roster names/IDs don't bind Meta identities.
 Meta's native sent-time field still requires explicit owner-sent evidence.
 
 [Muse texts](contacts-manual-retrieval.md#google-messages-via-muse) use v1 only.
-Join by unique exact phone, then the name rules below. Corroborated threads
-keep browser members and decisions. The latest message in either direction
-counts toward last contact, including shared groups; it adds no direct cadence
-or message counts. Group email counts without creating a group chat.
+Unique exact phone outranks name. Matched groups must corroborate known browser
+members and retain decisions. The latest message in either direction counts on
+its reported day, including groups, without adding cadence or message counts.
+Group email counts without creating a group chat.
 
 ### Connections presentation parity
 

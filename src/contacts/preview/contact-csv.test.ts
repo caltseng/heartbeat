@@ -1037,6 +1037,8 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
   const fixture = museTextFixture([
     museTextRecord('other-direct-id', 'one_to_one', '2026-12-05', [{ phone: '(202) 555-0100' }]),
     museTextRecord('other-group-id', 'group', '2026-12-08', [{ phone: '+12025550100' },
+      { name: 'Bea Fixture', id: '+12025550101' }], 'Fixture Circle'),
+    museTextRecord(null, 'group', '2026-12-09', [{ id: '+12025550100' },
       { name: 'Cy Fixture', id: '+12025550102' }], 'Fixture Circle')
   ]);
   const folder = tempFolder(t, 'muse-text-overlap-');
@@ -1044,20 +1046,20 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
   fs.writeFileSync(file, JSON.stringify(fixture));
   fs.writeFileSync(second, JSON.stringify(museTextFixture([
     museTextRecord(null, 'direct', '2026-12-07', [{ id: '+12025550100' }]),
-    museTextRecord(null, 'group', '2026-12-07', [{ id: '+12025550102' }, { id: '+12025550100' }])
+    museTextRecord(null, 'group', '2026-12-07', [{ id: '+12025550101' }, { id: '+12025550100' }])
   ])));
   const muse = [file, second].map(path => readMuseRecency(path, 'synthetic'));
   const options = { observations, contacts: snapshot.contacts, memberLinks };
   const baseline = connectionModel(options);
   const graph = connectionModel({ ...options, muse });
   assert.deepEqual(graph.textThreadChats, baseline.textThreadChats);
-  assert.equal(graph.chats.length, baseline.chats.length);
-  const group = graph.chats.find(row => row.kind === 'group');
+  assert.equal(graph.chats.length, baseline.chats.length + 1, 'a matching title does not replace a reviewed member without a phone');
+  const group = graph.chats.find(row => row.id === graph.textThreadChats.get(thread.threadUiId));
   const direct = graph.chats.find(row => row.kind === 'one-to-one');
   assert.deepEqual([direct.latest, direct.latestFromMuse, group.latest, group.label, group.initials],
     ['2026-12-07', true, '2026-12-08', 'Fixture Circle', baseline.chats.find(row => row.kind === 'group').initials]);
   assert.deepEqual(graph.nodes.filter(node => group.members.includes(node.id)).map(node => node.label).sort(),
-    ['Ada Fixture', 'Bea Fixture', 'Cy Fixture'], 'saved review binding and the added name all survive');
+    ['Ada Fixture', 'Bea Fixture'], 'the reviewed member survives and the conflicting member stays out');
   assert.equal(graph.messagesGroupMembers?.linkedByReview, 1);
   const activity = workspaceActivity({ snapshot, observations, muse, graph, activityGraph: graph, buildAt: fixture.retrievedAt, suggestions: [] });
   assert.equal(activity.groupDates.get(bea.sourceKey)?.[0].day, '2026-12-08');
@@ -1065,9 +1067,32 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
   assert.equal(activity.activityByContact.get(bea.id)?.day, '2026-12-08');
   const ada = snapshot.contacts.find(contact => contact.displayName === 'Ada Fixture');
   assert.deepEqual([activity.activityByContact.get(ada.id)?.day, activity.activityByContact.get(ada.id)?.days],
-    ['2026-12-08', 1], 'a newer Muse group day changes last contact but does not erase or add direct cadence');
+    ['2026-12-09', 1], 'a newer Muse group day changes last contact but does not erase or add direct cadence');
   const reversed = connectionModel({ ...options, muse: [...muse].reverse() });
   assert.deepEqual(reversed.chats.map(chat => [chat.id, chat.latest, chat.label]), graph.chats.map(chat => [chat.id, chat.latest, chat.label]));
+});
+
+test('a name-only Muse direct report does not veto an exact phone match to a browser thread', t => {
+  const asOf = '2026-12-07T18:00:00Z', phone = '+12025550100', name = 'Ada Fixture';
+  const input = incrementalBatch('fixture-direct-claims', asOf, 1, [{ id: 'direct', phones: [phone], messages: ['m1'] }]);
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const contacts = projectGoogleCSV(bytes(`Name,Phone 1 - Value\n${name},${phone}\n`), 'synthetic', asOf).contacts;
+  const folder = tempFolder(t, 'muse-direct-claims-');
+  const muse = [[{ id: phone }], [{ name }]].map((participants, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'direct', index ? '2026-12-08' : '2026-12-07', participants)
+    ])));
+    return readMuseRecency(file, 'synthetic');
+  });
+  for (const reports of [muse, [...muse].reverse()]) {
+    const graph = connectionModel({ observations, contacts, muse: reports, timeZone: 'UTC',
+      buildAt: '2026-12-09T00:00:00Z' });
+    const browserId = graph.textThreadChats.get(observations.threads[0].threadUiId);
+    const browser = graph.chats.find(chat => chat.id === browserId);
+    assert.deepEqual([browser?.latest, browser?.latestFromMuse, graph.chats.length], ['2026-12-07', true, 2]);
+    assert.ok(graph.chats.some(chat => chat.id !== browserId && chat.latest === '2026-12-08'));
+  }
 });
 
 test('Muse text groups with different known rosters do not merge by title', t => {
@@ -1112,6 +1137,7 @@ test('Muse text instants keep the source day across build zones and link phone-o
   const [ada, bea, cy] = snapshot.contacts;
   assert.deepEqual([ada, bea, cy].map(contact =>
     activity.graph.nodes.find(node => node.label === contact.displayName)?.lastActivity), [day, day, null]);
+  assert.equal(activity.graph.groups[0]?.lastActivity, day);
   assert.deepEqual(activity.chrome.people.find(person => person.key === ada.sourceKey)?.chats.map(row => row.day), [day]);
   assert.equal(activity.groupDates.get(bea.sourceKey)?.[0].day, day);
   const members = activity.reachOut.candidates.flatMap(candidate => candidate.members);
