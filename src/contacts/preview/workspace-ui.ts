@@ -146,6 +146,7 @@ const storedKey=key=>prefix+(portraitKeys.get(key)??key);
 const hidden=key=>!!key&&localStorage.getItem(storedKey(key))==='1';
 function mark(badge,key){
  if(key)badge.dataset.personPortrait=key;
+ else delete badge.dataset.personPortrait;
  badge.toggleAttribute('data-portrait-hidden',hidden(key));
  return badge;
 }

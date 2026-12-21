@@ -1499,11 +1499,15 @@ function attachConnectionPhotos(context: ConnectionContext) {
   type Claimant = Person | string;
   const claimant = (claim: Claim): Claimant => claim.inferred ? claim.account : claim.person;
   const byAsset = new Map<string, Map<Claimant, boolean>>();
+  const assetFiles = new Map<string, Set<string>>();
   const indexClaim = (photo: Photo, identity: Claimant, confirmed = false) => {
     for (const key of [photo.file, photo.digest]) {
       const matches = byAsset.get(key) ?? new Map<Claimant, boolean>();
       matches.set(identity, matches.get(identity) === true || confirmed);
       byAsset.set(key, matches);
+      const files = assetFiles.get(key) ?? new Set<string>();
+      files.add(photo.file);
+      assetFiles.set(key, files);
     }
   };
   for (const claim of claims) indexClaim(claim.photo, claimant(claim), claim.confirmed && !claim.inferred);
@@ -1513,16 +1517,16 @@ function attachConnectionPhotos(context: ConnectionContext) {
   }
   // Without a unique confirmed pairing, the same asset on competing accounts has no provable owner.
   const ambiguous = new Map<string, Claimant | null>();
+  const duplicateFiles = new Set<string>();
   for (const [key, owners] of byAsset) if (owners.size > 1) {
     const confirmed = [...owners].filter(([, verified]) => verified);
     ambiguous.set(key, confirmed.length === 1 ? confirmed[0][0] : null);
+    for (const file of assetFiles.get(key) ?? []) duplicateFiles.add(file);
   }
-  const duplicateFiles = new Set<string>();
   const preferred = new Map<Person, Claim>();
   for (const claim of claims) {
     const { person, source, photo } = claim;
     const keys = [photo.file, photo.digest];
-    if (keys.some(key => ambiguous.has(key))) duplicateFiles.add(photo.file);
     if (claim.inferred || keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
     const current = preferred.get(person);
     if (!current || priority[source] < priority[current.source] ||

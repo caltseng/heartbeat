@@ -1062,9 +1062,13 @@ async function captureHelper(output: string) {
   graph.contactPhotos = new Map([[maya.sourceKey, photo.file]]);
   graph.contactPortraitKeys = new Map([[maya.sourceKey, 'synthetic-portrait-account']]);
   const pages = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], timeZone: 'UTC' });
+  const portraitTag = renderTriagePage({
+    snapshot: { ...snapshot, contacts: [{ ...maya, sheet: { ...maya.sheet, friendshipTags: [] } }] },
+    graph, observations: null, photoFor: () => `data:image/png;base64,${bytes.toString('base64')}`
+  });
   const privatePages = new Map([
     ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
-    ['/triage.html', renderTriagePage({ snapshot, observations: null })]
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/portrait-tag.html', portraitTag]
   ].map(([name, html]) => [name, withHelperUI(html)] as const));
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
@@ -1170,8 +1174,27 @@ async function captureHelper(output: string) {
         if(!fresh.contentDocument.querySelector('[data-person-portrait]').hasAttribute('data-portrait-hidden'))
           throw Error('A freshly opened page showed the removed portrait');
         fresh.remove();
+        const checkTagPortraits=async hidden=>{
+          const tag=document.createElement('iframe');tag.hidden=true;tag.src='portrait-tag.html';
+          await new Promise(resolve=>{tag.onload=resolve;document.body.append(tag);});
+          try{
+            const doc=tag.contentDocument;
+            const check=async (selector,label)=>{
+              const avatar=await until(()=>doc.querySelector(selector),label);
+              await avatar.querySelector('img').decode();
+              if(avatar.hasAttribute('data-portrait-hidden')!==hidden||
+                (tag.contentWindow.getComputedStyle(avatar.querySelector('img')).display==='none')!==hidden)
+                throw Error(label+' did not follow the saved portrait correction');
+            };
+            await check('[data-contact-id="c-maya"] .tag-avatar','Tag portrait');
+            doc.getElementById('tag-quick-link').click();
+            await check('#quick-avatar[data-id="c-maya"]','Quick Tag portrait');
+          }finally{tag.remove();}
+        };
+        ${width >= 900 ? 'await checkTagPortraits(true);' : ''}
         button.click();
         if(button.textContent!=='Wrong photo'||badge.hasAttribute('data-portrait-hidden'))throw Error('Undo did not restore the portrait');
+        ${width >= 900 ? 'await checkTagPortraits(false);' : ''}
         button.click();`);
     const reachOutShot = (width: number, height: number, confirmation = false) =>
       shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `

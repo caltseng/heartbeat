@@ -81,6 +81,8 @@ test('a couple sharing one Google portrait file never shows the same face on bot
   const unlinked = connectionModel({ observations: null, gmail: gmail(), contacts: [contacts[0]], googlePhotos: read() });
   assert.equal(unlinked.photoCoverage.duplicatePortraitFiles, 1);
   assert.equal(unlinked.contactPhotos.size, 0, 'another profile still claims the file even if not linked locally');
+  const noContacts = connectionModel({ observations: null, googlePhotos: read() });
+  assert.equal(noContacts.photoCoverage.duplicatePortraitFiles, 1, 'source conflicts are reported without local matches');
 
   partner.photos = [{ ...asset(), sourceType: 'CONTACT' }];
   fs.writeFileSync(file, JSON.stringify(value));
