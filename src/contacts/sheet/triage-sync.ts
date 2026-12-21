@@ -612,13 +612,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return done();
     };
     let report: ReturnType<typeof friendshipTagReadback>, readRows: ReturnType<typeof currentRows>, verifiedAt: number;
+    const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
     const moved = new Set<string>();
     const movedMessage = 'Sheet rows or columns changed while saving; another cell may have been overwritten. Check the helper receipt.';
     try {
       const { bytes: after, values, retrievedAt, entered } = await read(sheetId, exactStatus);
       readRows = currentRows(values, entered);
       verifiedAt = Date.parse(retrievedAt);
-      const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
       // Value readback follows identity, so separately verify the coordinates sent to gwscli.
       for (const column of [plan, plan.christianStatus]) {
         if (!column) continue;
@@ -672,7 +672,6 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       syncedAt = new Date(verifiedAt).toISOString();
     const savedIds = new Set(plannable.filter(c => results.get(c.contactId)?.state === 'saved').map(c => c.contactId));
     if (savedIds.size) {
-      const header = afterValues[0] ?? [], idColumn = header.indexOf('Contact ID');
       const cells: SavedCell[] = [], names = new Map<string, string>();
       for (const column of [plan, plan.christianStatus]) if (column) for (const update of column.updates) {
         if (!savedIds.has(update.contactId)) continue;
