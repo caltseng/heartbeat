@@ -24,7 +24,7 @@ It checks your files, reads the approved Sheet cells, builds once, tests the
 pages in a browser and only then copies them to your dashboard folders. If
 something goes wrong, `--rollback` restores the previous pages.
 
-For a quick build from files you already saved, call the builder directly:
+For a quick build from saved files, call the builder directly:
 
 ```powershell
 npm run contacts:csv -- --sheet "<saved Sheet file>" --observations "<messages metadata>" --gmail "<gmail metadata>" --output "<new empty private folder>"
@@ -39,7 +39,7 @@ Add the files that keep your earlier choices: `--people-links`,
 - Exit code **0**: everything built.
 - Exit code **2**: pages were built, but some data is partial; check
   [Data sources](data-sources.md).
-- Exit code **1**: nothing was published. Fix the named problem and use a new
+- Exit code **1**: nothing published; fix the named problem and use a new
   folder.
 
 Builds stop if names, dates, chat members or photos go missing, a chat shows an
