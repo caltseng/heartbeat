@@ -295,12 +295,6 @@ Home (three cards) starts with a due regular, then a long-lost tie when availabl
 **See all** groups regulars, long-lost ties, and other suggestions; Connections
 otherwise shows five.
 
-Removing a suggestion leaves the other cards in place. The next eligible
-suggestion fills the vacated slot and receives keyboard focus on its first
-action. If none is available, unused space collapses at the end of the grid;
-Undo restores the removed suggestion in its original slot. The transition
-respects reduced motion and does not scroll to the replacement.
-
 Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
 days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
 groups, tags, and households outrank large-group-only ties, used as fallback.
@@ -313,7 +307,9 @@ without match details. All groups count for recency, not cadence; newer groups
 delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
 **Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
 **More** selects members, excludes, marks businesses, and shows dates and details.
-Announce replacements, restore focus on Undo, and respect reduced motion.
+Cross-fade replacements in place and focus their first action without scrolling.
+Collapse only trailing empty slots. Undo restores the original slot and focus.
+Announce changes and respect reduced motion.
 
 The helper autosaves choices with shared status; other private copies are read-only.
 Synthetic backups: **Sources → Reach-out backup → Download backup**; restore via

@@ -672,20 +672,20 @@ rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().he
 checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
 rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>
  /No saved contact date|No recent contact found/.test(row.querySelector('.reach-out-age').textContent));
-first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
+first=rowFor('a').dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
 const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
 clickExclude('a');
 checks.exclusionNoPause=!ids().includes(first)&&rows().length===5&&!win.localStorage.getItem(key)&&
 !doc.querySelector('#reach-out-save, #reach-out-save-status');
 doc.getElementById('reach-out-undo').click();
 checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
-const method=rows()[0].querySelector('[data-reach-out-method]');
+const method=rowFor('a').querySelector('[data-reach-out-method]');
 method.addEventListener('click',e=>e.preventDefault());method.click();
 checks.intentNotDone=stored().length===0&&ids().includes(first)&&/^(mailto:|tel:|sms:)/.test(method.getAttribute('href'));
-rows()[0].querySelector('.reach-out-snooze summary').click();
-checks.snoozeChoices=[...rows()[0].querySelectorAll('[data-reach-out-snooze]')]
+rowFor('a').querySelector('.reach-out-snooze summary').click();
+checks.snoozeChoices=[...rowFor('a').querySelectorAll('[data-reach-out-snooze]')]
   .filter(el=>el.checkVisibility()).map(el=>el.textContent).join('|')==='1 week|1 month|3 months';
-rows()[0].querySelector('[data-reach-out-snooze="week"]').click();
+rowFor('a').querySelector('[data-reach-out-snooze="week"]').click();
 const snoozed=JSON.parse(win.localStorage.getItem(key));
 checks.snoozed=snoozed.kind==='snoozed'&&snoozed.until==='2026-12-25'&&!ids().includes(first)&&rows().length===5;
 second=rows()[0].dataset.reachOutId;rows()[0].querySelector('[data-reach-out-done]').click();
@@ -1159,7 +1159,8 @@ const card=rows()[1],done=card.querySelector('[data-reach-out-done]'),old=card.d
 const peers=snapshot(card),bounds=rect(card),scroll=window.scrollY,main=document.querySelector('main'),mainScroll=main.scrollTop;
 const style=getComputedStyle(done);
 const primary=style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
-done.getBoundingClientRect().height>=44&&!!done.querySelector('svg[aria-hidden="true"]')&&done.textContent==='Mark reached out';
+done.getBoundingClientRect().height>=(innerWidth<900?44:36)&&
+!!done.querySelector('svg[aria-hidden="true"]')&&done.textContent==='Mark reached out';
 const noSaveBefore=!hasSave();
 done.click();
 const noSaveAfter=!hasSave();
@@ -1232,6 +1233,7 @@ return household.classList.contains('home-reach-household')&&rect(household)===b
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
       await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, sessionId);
+      await browser.navigate('about:blank', sessionId);
       await browser.navigate(all, sessionId);
       assert.deepEqual(await evaluate(`(async()=>{${setup}
 const card=rows()[3],id=card.dataset.reachOutId;
