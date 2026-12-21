@@ -12,6 +12,7 @@ import { deflateSync } from 'node:zlib';
 import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
+import { participantApprovalKey, promoteParticipantApprovals } from '../model/participant-approvals.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
@@ -2246,7 +2247,7 @@ test('named and unnamed groups share display labels without changing chat or per
   const uncaptioned = network(original).nodes.filter(node => node.role === 'thread');
   assert.ok(uncaptioned.every(node => node.mapLabel === undefined));
   assert.ok(uncaptioned.flatMap(node => node.group.members).every(member => member.label !== 'Owner Fixture'));
-  const selfLinks = new Map([['messenger|group-2|0', 'Name Only']]);
+  const selfLinks = new Map([[participantApprovalKey('messenger', 'group-2', 'Name Only', 0), 'Name Only']]);
   const withoutSelfSlot = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC', selfLinks });
   assert.equal(withoutSelfSlot.chats[2].label, 'Members unknown');
   assert.equal(original.chats[2].label, 'Name Only');
@@ -2301,7 +2302,7 @@ test('every platform chip has a bounded icon and an accessible source name', () 
   assert.equal(connectionsPanel({ ...model, nodes: [] }), '');
 });
 
-test('owner-confirmed photo links attach faces to ID-less participants only where confirmed', t => {
+test('owner-confirmed photo links attach faces only where confirmed', t => {
   const folder = tempFolder(t, 'photo-links-synthetic-');
   const file = path.join(folder, 'links.json');
   const link = { source: 'messenger', reportedChatId: 'group-2', participantIndex: 0, participantName: 'Name Only',
@@ -2317,15 +2318,93 @@ test('owner-confirmed photo links attach faces to ID-less participants only wher
   assert.equal(confirmed[0].ring, 'today', 'the joined person keeps their latest shared activity');
   assert.equal(model.nodes.filter(node => node.label === 'Name Only' && node.photo === null).length, 1, 'unconfirmed same name stays separate');
   write([{ ...link, participantName: 'Someone Else' }]);
-  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
-    photoLinks: readPhotoLinks(file, 'synthetic', photos) }), /no longer matches/);
+  assert.equal(connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) }).participantApprovals.photoUnused, 1);
   write([{ ...link, participantIndex: 9 }]);
-  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
-    photoLinks: readPhotoLinks(file, 'synthetic', photos) }), /no matching/);
+  assert.equal(connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) }).participantApprovals.photoUsed, 1);
   write([{ ...link, profileReference: 'https://www.facebook.com/unsaved' }]);
   assert.throws(() => readPhotoLinks(file, 'synthetic', photos), /saved photo/);
   write([link], { photosInputDigest: 'y' });
   assert.throws(() => readPhotoLinks(file, 'synthetic', photos), /different photo manifest/);
+});
+
+test('photo and self approvals follow participants across refreshes and keep unresolved approvals', t => {
+  const folder = tempFolder(t, 'participant-approvals-synthetic-');
+  const photoFile = path.join(folder, 'photo.json'), selfFile = path.join(folder, 'self.json');
+  type Participant = { name: string; id: string | null };
+  const subject: Participant = { name: 'Photo Fixture', id: null }, owner: Participant = { name: 'Owner Fixture', id: null };
+  const approval = { source: 'messenger', reportedChatId: 'approved', participantIndex: 0 };
+  const write = (file: string, value: object) => fs.writeFileSync(file, JSON.stringify(value));
+  const header = { schemaVersion: 1, dataClass: 'synthetic', confirmedAt: now };
+  write(photoFile, { ...header, kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', links: [
+    { ...approval, participantName: subject.name, profileReference: 'https://www.facebook.com/ada.fixture' }
+  ] });
+  write(selfFile, { ...header, kind: 'owner-confirmed-self-slots', museInputDigest: 'a'.repeat(64), slots: [
+    { ...approval, participantIndex: 1, participantName: owner.name }
+  ] });
+  const build = (participants: Participant[], chatId = 'approved', selfIds?: string[], otherParticipants?: Participant[]) =>
+    connectionModel({ observations: null, photos, timeZone: 'UTC', buildAt: now,
+      photoLinks: readPhotoLinks(photoFile, 'synthetic', photos), selfLinks: readSelfLinks(selfFile, 'synthetic'),
+      muse: [{ source: 'messenger', retrievedAt: now, ...(selfIds ? { selfIds } : {}),
+        records: [{ chatType: 'group', reportedChatId: chatId, reportedLatestSentAt: now, participants },
+          ...(otherParticipants ? [{ chatType: 'one_to_one', reportedChatId: 'other', reportedLatestSentAt: now,
+            participants: otherParticipants }] : [])] }] });
+  const counts = (graph: ReturnType<typeof build>) => {
+    const { photoUsed, photoUnused, selfUsed, selfUnused } = graph.participantApprovals;
+    return [photoUsed, photoUnused, selfUsed, selfUnused];
+  };
+  const original = build([subject, owner]);
+  const reordered = build([owner, subject]);
+  assert.deepEqual(counts(reordered), [1, 0, 1, 0]);
+  assert.equal(reordered.nodes.find(node => node.label === subject.name)?.photo, photoName);
+  assert.ok(!reordered.nodes.some(node => node.label === owner.name));
+
+  const identified = [{ ...owner, id: '100001' }, { ...subject, id: '100002' }];
+  const refreshed = build(identified, 'approved', ['100001']);
+  assert.deepEqual(counts(refreshed), [1, 0, 1, 0], 'the now-redundant self approval still counts');
+  const portrait = (graph: ReturnType<typeof build>) => graph.nodes.find(node => node.photo === photoName)?.portraitKey;
+  assert.ok(portrait(original));
+  assert.equal(portrait(refreshed), portrait(original), 'Wrong photo and Undo keep the same portrait key');
+  assert.equal(refreshed.selfHidden, 0);
+  assert.equal(build(identified).selfHidden, 1, 'a newly identified owner is hidden even without a native self claim');
+  assert.deepEqual(counts(build([{ ...subject, name: 'New Photo' }, { ...owner, name: 'New Owner' }])), [0, 1, 0, 1]);
+  assert.deepEqual(counts(build([subject, owner, subject, owner])), [0, 1, 0, 1], 'position cannot disambiguate namesakes');
+  assert.deepEqual(counts(build([subject, owner], 'another-chat')), [0, 1, 0, 1]);
+  assert.throws(() => build(identified, 'approved', ['100002']), /confirmed self link conflicts/);
+  assert.throws(() => build([...identified].reverse(), 'approved', ['100002']), /confirmed photo link conflicts/);
+  assert.throws(() => build([subject, { ...owner, id: '100003' }], 'approved', ['100001'], [identified[0]]),
+    /confirmed self link conflicts/, 'comparable owner evidence applies even when the owner is in a different chat');
+
+  const promoted = refreshed.participantApprovals.promoted;
+  for (const [file, field, ids] of [[photoFile, 'links', promoted.photo], [selfFile, 'slots', promoted.self]] as const) {
+    const originalBytes = fs.readFileSync(file);
+    const saved = promoteParticipantApprovals(originalBytes, field, ids);
+    assert.ok(saved);
+    assert.ok(!originalBytes.includes('participantId'));
+    write(file, saved);
+  }
+  assert.deepEqual(counts(build(identified.map(person => ({ ...person, name: `Renamed ${person.name}` })))), [1, 0, 1, 0]);
+
+  const other: Participant = { name: 'Alternate Fixture', id: null };
+  write(photoFile, { ...header, kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', links: [
+    { ...approval, participantName: subject.name, profileReference: 'https://www.facebook.com/ada.fixture' },
+    { ...approval, reportedChatId: 'other', participantName: other.name, profileReference: 'https://www.facebook.com/ada.fixture' }
+  ] });
+  const mixed = build(identified, 'approved', ['100001'], [other]);
+  assert.deepEqual(counts(mixed), [2, 0, 1, 0]);
+  assert.equal(mixed.nodes.length, 1);
+  assert.equal(mixed.nodes[0].chats.length, 2);
+  assert.equal(portrait(mixed), portrait(original), 'a partially identified roster keeps the approved portrait');
+  assert.throws(() => build(identified, 'approved', ['100001'], [{ ...other, id: '100003' }]),
+    /confirmed photo link conflicts/, 'an approval cannot bridge distinct reported IDs through one portrait');
+  assert.throws(() => build(identified, 'approved', ['100001'], [
+    { name: 'Reported by ID', id: '100002' },
+    { name: 'Reported by profile', id: 'https://www.facebook.com/ada.fixture' }
+  ]), /confirmed photo link would join distinct participants/,
+  'an approved pairing cannot collapse two reported slots in an unapproved roster');
+  assert.throws(() => build(identified, 'approved', ['100001'], [{ name: 'Reported by ID', id: '100002' }, other]),
+    /confirmed photo link would join distinct participants/, 'a photo-derived account key is also subject to the roster guard');
 });
 
 test('positional business identities are scoped to the exact capture without a time zone', () => {
@@ -2904,9 +2983,10 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const missing = path.join(folder, 'missing');
   assert.equal((await invoke(missing, [oldest.links])).status, 1, 'partial positional link lists are rejected');
   assert.deepEqual(fs.readdirSync(missing), []);
-  fs.writeFileSync(middle.links, JSON.stringify({ ...middle.linksValue, links: [{
-    ...middle.linksValue.links[0], participantName: 'Different Fixture'
-  }] }));
+  const [adaLink, boLink] = oldest.linksValue.links;
+  fs.writeFileSync(oldest.links, JSON.stringify({ ...oldest.linksValue, links: [
+    { ...adaLink, profileReference: boLink.profileReference }, boLink
+  ] }));
   const conflict = path.join(folder, 'conflict');
   assert.equal((await invoke(conflict)).status, 1, 'conflicting decisions cannot silently overwrite one another');
   assert.deepEqual(fs.readdirSync(conflict), []);
@@ -2991,14 +3071,18 @@ test('photo-link review proposes unique exact-name pairs, and only approved numb
     photoLinks: readPhotoLinks(links, 'private', readProfilePhotos(photosFile, 'private')) });
   const ada = model.nodes.filter(node => node.photo === photoName);
   assert.equal(ada.length, 1);
-  assert.deepEqual(ada[0].chats.length, 2, 'approved pairings join one person across chats');
+  assert.equal(ada[0].chats.length, 1, 'a duplicate name remains unresolved even at its old position');
   assert.equal(model.nodes.filter(node => node.label === 'Bo Fixture')[0].photo, null);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], photosFile, timeZone: 'UTC', photoLinksFile: links });
-  const imported = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).profilePhotos;
+  const receipt = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  const imported = receipt.profilePhotos;
   assert.match(imported.linkRule, /owner-confirmed/);
   assert.deepEqual([imported.ownerConfirmedLinks.links, imported.ownerConfirmedLinks.inputDigest], [2, hash(fs.readFileSync(links))]);
+  assert.deepEqual(receipt.participantApprovals, { photoUsed: 1, photoUnused: 1, selfUsed: 0, selfUnused: 0 });
+  const ledger = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'coverage-ledger.json'), 'utf8'));
+  assert.equal(ledger.unusedEvidence.unappliedParticipantApproval, 1);
   assert.deepEqual(fs.readFileSync(path.join(output, 'preview', 'photo-links.original.json')), fs.readFileSync(links));
 });
 
@@ -3036,8 +3120,8 @@ test('self review hides only owner-approved same-name slots from the graph', t =
   const stale = JSON.parse(fs.readFileSync(self, 'utf8'));
   fs.writeFileSync(self, JSON.stringify({ ...stale, museInputDigest: 'e'.repeat(64) }));
   const again = path.join(folder, 'preview-again'); fs.mkdirSync(again);
-  assert.throws(() => importContactCSV({ input: csv, output: again, museFiles: [museFile], timeZone: 'UTC',
-    selfLinksFile: self }), /different Muse snapshot/);
+  const rebuilt = importContactCSV({ input: csv, output: again, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: self });
+  assert.deepEqual(rebuilt.approvalCounts, { photoUsed: 0, photoUnused: 0, selfUsed: 2, selfUnused: 0 });
 });
 
 test('owner name rule hides every exact-name participant in any snapshot', t => {
@@ -3735,8 +3819,8 @@ test('a confirmed person never carries two different photos', () => {
   const separateChats = chain([['one', 'Ada', null], ['two', 'other@example.invalid', null]]);
   const dropped: string[] = [];
   const refreshed = connectionModel({ observations: null, timeZone: 'UTC', contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
-    photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
-      ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
+    photoLinks: new Map([[participantApprovalKey('messenger', 'one', 'Ada', 0), { name: 'Ada', key: 'user:one.fixture' }],
+      [participantApprovalKey('messenger', 'two', 'other@example.invalid', 0), { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
   { onSheetConflict: person => { dropped.push(person.displayName); } });
   assert.deepEqual(dropped, ['Ada Fixture']);
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
@@ -3752,13 +3836,14 @@ test('a confirmed person never carries two different photos', () => {
   assert.deepEqual(droppedProfile, ['Ada Fixture']);
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);
-  const photoLink = new Map([['messenger|c4|0', { name: 'Ada L', key: 'user:two.fixture' }]]);
+  const photoLink = new Map([[participantApprovalKey('messenger', 'c4', 'Ada L', 0), { name: 'Ada L', key: 'user:two.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaPhoto], photos: two, timeZone: 'UTC',
     photoLinks: photoLink, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
     'a first-name match cannot bridge distinct photo pairings through a shared profile');
   const viaLink = chain([['d1', 'Ada', null], ['d2', 'Ada', '33333'], ['d3', 'Ada L', null],
     ['d4', 'Ada L', 'https://www.facebook.com/other.fixture']]);
-  const shared = new Map([['messenger|d1|0', { name: 'Ada', key: 'user:pp.fixture' }], ['messenger|d3|0', { name: 'Ada L', key: 'user:pp.fixture' }]]);
+  const shared = new Map([[participantApprovalKey('messenger', 'd1', 'Ada', 0), { name: 'Ada', key: 'user:pp.fixture' }],
+    [participantApprovalKey('messenger', 'd3', 'Ada L', 0), { name: 'Ada L', key: 'user:pp.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaLink], photos: null, timeZone: 'UTC',
     photoLinks: shared, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
     'a full-name match cannot override a distinct username in a confirmed pairing');

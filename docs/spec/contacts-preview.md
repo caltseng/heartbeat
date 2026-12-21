@@ -227,20 +227,14 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 ## Profile photos and owner links
 
 Portrait priority: exact Google account, GroupMe member, then Facebook account
-or confirmed pairing. Names, households and group photos don't assign portraits.
-An obvious identity join retains portraits already tied to a joined source
-account, unless the joined accounts have different portraits. The private
-`contact-import.json` manifest reports person and portrait counts by activity ring.
-A Gmail name match can add mail to an existing person without replacing their
-source-backed portrait, including one tied to the same verified contact.
-The new mailbox cannot supply a portrait, but can still make a Google photo
-match ambiguous. A name rule that adds Gmail does not make unobserved saved
-email aliases eligible for a portrait.
-The build counts shared files or bytes and uses initials unless one pairing is
-confirmed. **Wrong photo** follows the portrait account across rebuilds and
-contact links, including the **Linked** section in Review links. **Undo** restores
-it through the helper. Originals stay unchanged.
-Windows builds add 96 and 192 px JPEG thumbnails.
+or approved pairing. Names, households and group photos don't assign portraits.
+Joins preserve account portraits unless they disagree. Gmail name matches add
+mail, not portraits or eligibility for unobserved aliases, and can make Google
+photo matches ambiguous. Shared files or bytes yield initials unless one pairing
+is approved. **Wrong photo** follows the portrait account across rebuilds and
+contact links; **Undo** restores it. Originals stay unchanged. Windows builds
+add 96 and 192 px JPEG thumbnails. `contact-import.json` counts people and
+portraits by activity ring.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -249,8 +243,12 @@ npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Pairing drift fails; later rounds preserve approvals. `contacts:self-links`
-hides approved owner slots or exact owner-name matches.
+Within each source chat, approvals follow reported ID or unique exact name, not
+position. An approved portrait can bridge unambiguous account aliases across
+chats. Unmatched approvals remain saved; see **Review links**. Conflicts fail
+the build. When a unique match gains an ID, reuse the derived
+`photo-links*.stable.json` or `self-links.stable.json` on refresh to survive
+renames. `contacts:self-links` also supports exact owner-name rules.
 See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
