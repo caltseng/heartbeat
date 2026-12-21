@@ -165,7 +165,7 @@ const added=[...after].filter(([key])=>!before.has(key)).map(([,tag])=>tag);
 const removed=[...before].filter(([key])=>!after.has(key)).map(([,tag])=>tag);
 if(added.length||removed.length)changes.push((byId.get(id).name||'Unnamed contact')+': '+
 [added.length&&added.join(', '),removed.length&&'Removed '+removed.join(', ')].filter(Boolean).join('; ')+
-(awaitingDone(id)?' (draft)':''));}
+(awaitingDone(id)?' (not finished)':''));}
 const skipped=results.filter(kind=>kind==='skip').length;
 $('quick-summary').textContent=(changes.length===0?'No tag changes':changes.length===1?'Tags changed for 1 person':
 'Tags changed for '+changes.length+' people')+(skipped?' · '+skipped+' skipped':'')+'.';
@@ -369,7 +369,7 @@ round=quickRuns(kind==='random'?candidates.slice(0,10):candidates);
 started=true;drawQuick(focus);}
 function undoEdit(u){
 const i=undo.lastIndexOf(u);
-if(i<0){message('This choice is no longer undoable here. Check the contact’s draft in triage.');return false;}
+if(i<0){message('Could not undo this choice. Review it in All tags.');return false;}
 if(u.kind!=='business'&&u.kind!=='done'&&u.kind!=='batch'){
 const businesses=businessIds(true);
 if(!businesses||businesses.has(u.id)){message('This contact is no longer eligible for tagging.');return false;}}
@@ -512,7 +512,7 @@ $('quick-save')?.addEventListener('click',()=>{
 const businesses=businessIds(true),ids=roundDrafts(businesses),notice=$('quick-sync-message');
 if(!businesses){notice.textContent=statusMessage;return;}
 if(helperReady()){
-if(!ids.length){notice.textContent='There are no eligible drafts to save.';return;}
+if(!ids.length){notice.textContent='No changes to save.';return;}
 const saved=ids.map(id=>saveCard(id)).every(Boolean);
 notice.textContent=saved?'Saving to the Sheet.':statusMessage;
 render();

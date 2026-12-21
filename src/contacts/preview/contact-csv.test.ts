@@ -868,7 +868,8 @@ test('legacy and incremental Messages snapshots combine as separate sources with
   assert.deepEqual(report.observations.sourceGroups.map(group => group.snapshotFormat),
     ['bounded-ui-metadata-observations', 'google-messages-incremental-ui-metadata-batch']);
   assert.equal(report.sources.find(source => source.source === 'text-messages').label, 'Google Messages (2 separate snapshot sources)');
-  assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
+  assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'), /same Messages account is unknown/);
+  assert.doesNotMatch(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
   assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'),
     /id="source-text-messages"[^]*<summary>Technical details<\/summary>[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
     'combined independent snapshots keep each source\'s own retrieval time');
@@ -1490,7 +1491,7 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   assert.ok(html.includes('One-to-one chat') && html.includes('Group chat'));
   assert.ok(html.includes('Latest sent as returned: Unknown'));
   assert.ok(!html.includes('<script>fixture</script>'));
-  assert.ok(html.includes('not message totals'));
+  assert.match(html, /<summary>Reported Messenger and Instagram activity<\/summary>/);
   for (const family of ['instagram', 'messenger']) {
     const card = html.match(new RegExp(`id="source-${family}"[^]*?</article>`))?.[0] ?? '';
     assert.match(card, /data-source-state="missing">Never imported</, `Muse is not native ${family} evidence`);

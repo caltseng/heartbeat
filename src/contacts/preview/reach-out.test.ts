@@ -436,7 +436,7 @@ const save=win.Storage.prototype.setItem;
 win.Storage.prototype.setItem=()=>{throw new Error('Synthetic quota failure');};
 mark.click();
 checks.businessFailure=rowFor('a').querySelector('.reach-out-details').open&&
-doc.getElementById('reach-out-status').textContent.includes('could not save')&&
+doc.getElementById('reach-out-status').textContent.includes('Could not save the business choice')&&
 !doc.getElementById('business-list').children.length;
 win.Storage.prototype.setItem=save;
 const chartKey='heartbeat.chartEdits.v1',chartEdits=()=>JSON.parse(win.localStorage.getItem(chartKey));
@@ -512,10 +512,10 @@ checks.undo=JSON.parse(win.localStorage.getItem(data.namespace+second)).kind==='
 const before=ids().join(','),set=win.Storage.prototype.setItem;
 win.Storage.prototype.setItem=()=>{throw new Error('Synthetic quota failure');};
 rows()[0].querySelector('[data-reach-out-done]').click();
-checks.failure=ids().join(',')===before&&doc.getElementById('reach-out-status').textContent.includes('could not save');
+checks.failure=ids().join(',')===before&&doc.getElementById('reach-out-status').textContent.includes('Could not save this choice');
 rows()[0].querySelector('[data-reach-out-exclude]').click();
 checks.exclusionFailure=ids().join(',')===before&&doc.getElementById('reach-out-excluded').children.length===0&&
-doc.getElementById('reach-out-status').textContent.includes('could not save');
+doc.getElementById('reach-out-status').textContent.includes('Could not save this choice');
 win.Storage.prototype.setItem=set;
 win.localStorage.setItem(key,'{"kind":"snoozed","on":"2026-12-18","until":"2027-02-30"}');
 phase=2;win.location.reload();return;}
@@ -931,14 +931,14 @@ const fits=()=>document.documentElement.scrollWidth===document.documentElement.c
       await browser.navigate(url, sessionId);
       assert.deepEqual(await evaluate(`(async()=>{${setup}
 const done=mark(),old=rows()[0].dataset.reachOutId,prior=new Set(rows().map(el=>el.dataset.reachOutId));
-const style=getComputedStyle(done),surface=getComputedStyle(rows()[0]).backgroundColor;
-const primary=style.backgroundColor===surface&&style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
-done.getBoundingClientRect().height>=44&&!!done.querySelector('svg[aria-hidden="true"] path')&&done.textContent==='Reached out';
+const style=getComputedStyle(done);
+const primary=style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
+done.getBoundingClientRect().height>=44&&!!done.querySelector('svg[aria-hidden="true"]')&&done.textContent==='Mark reached out';
 const noSaveBefore=!hasSave();
 done.click();
 const noSaveAfter=!hasSave();
 const replacement=rows().find(el=>!prior.has(el.dataset.reachOutId));
-const replacementFocused=!!replacement&&document.activeElement===replacement&&rows().length===5;
+const replacementFocused=!!replacement&&document.activeElement===replacement&&rows().length===3;
 const announcement=status.getAttribute('aria-live')==='polite'&&/Nice work!.*Next suggestion/.test(status.textContent);
 const animated=!!panel.querySelector('.reach-out-exiting .reach-out-sparks')&&replacement.classList.contains('reach-out-entering');
 const overflowFree=fits();

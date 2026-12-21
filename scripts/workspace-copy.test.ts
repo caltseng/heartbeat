@@ -5,7 +5,7 @@ import { openPage, withBrowser, withFictionalPreview, workspacePages } from './d
 import { findBrowser } from './fixtures.ts';
 
 const checkCopy = String.raw`(() => {
-  const banned = /\b(?:in this browser|rebuild(?:s|ing)?|import(?:s|ed|ing)?|export(?:s|ed|ing)?|decision files?|snapshots?|draft scope|local copy|saved locally|choose Done to finalize|marking a reach-out updates)\b/i;
+  const banned = /\b(?:in this browser|browser storage|rebuild(?:s|ing)?|import(?:s|ed|ing)?|export(?:s|ed|ing)?|decision files?|snapshots?|draft scope|local copy|saved locally|read-back|choose Done to finalize|marking a reach-out updates)\b/i;
   const problems = new Set();
   if (document.body.dataset.workspacePage === 'sources') return [];
   function check(value) {

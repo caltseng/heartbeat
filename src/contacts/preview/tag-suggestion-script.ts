@@ -45,7 +45,7 @@ const value=JSON.parse(keywordInput.value),rules=parseKeywords(value,validTag,ta
 if([...rules.keys()].some(key=>!catalogueTags.has(key)))throw new Error('Use only tags in the catalogue.');
 localStorage.setItem(keywordsKey,JSON.stringify(value));
 }catch(e){keywordStatus.textContent='Keywords not saved. '+(e instanceof SyntaxError?'Check the JSON format.':
-e instanceof DOMException?'Check browser storage.':e.message);return;}
+e instanceof DOMException?'Try again.':e.message);return;}
 readKeywords();keywordStatus.textContent='Keywords saved.';render();
 });
 $('tag-keywords')?.addEventListener('toggle',()=>{
@@ -120,7 +120,7 @@ b.setAttribute('aria-label','Dismiss '+tag+' suggestion');
 b.addEventListener('click',()=>{
 try{const dismissed=dismissedTags(id);dismissed.add(tagKey(tag));
 localStorage.setItem(keyOf(DISMISSED,id),JSON.stringify([...dismissed]));}
-catch{say('This browser could not save the dismissal.');return;}
+catch{say('Could not dismiss the suggestion.');return;}
 render();say('Dismissed '+tag+' for this contact.');refocusAfterDismiss();
 });
 li.append(b);list.append(li);

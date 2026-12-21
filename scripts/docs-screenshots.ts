@@ -416,7 +416,7 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   const name = $('quick-name').textContent;
   const chip = () => $('quick-chips').querySelector('[data-quick-tag="climbing gym"]');
   if (!chip()) throw new Error('Missing fictional tag: Climbing gym');
-  chip().click();
+  if (chip().getAttribute('aria-pressed') !== 'true') chip().click();
   if ($('quick-name').textContent !== name || chip()?.getAttribute('aria-pressed') !== 'true') {
     throw new Error('Quick tag did not keep the fictional contact and its chosen tag on screen.');
   }
@@ -531,7 +531,7 @@ function tagPolishShots(page: string): Shot[] {
     if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
     bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
       '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
-    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet' : 'Conflict: The Sheet changed.')})) {
       throw new Error('Missing fictional Sheet result.');
     }
   `;

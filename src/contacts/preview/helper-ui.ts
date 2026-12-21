@@ -213,7 +213,7 @@ householdForm.onsubmit=async event=>{
   confirmed=result.state==='saved';
   notWritten=result.state==='conflict'&&result.notWritten===true;
   if(householdFormId!==formId)return;
-  householdStatus.textContent=confirmed?'Saved to your Sheet and read back.':result.message;
+  householdStatus.textContent=confirmed?'Saved to the Sheet.':result.message;
   if(result.household&&(result.household.members.includes(person)||result.state!=='saved'))shownHousehold=result.household;
   else if(result.state==='saved')shownHousehold=null;
   renderHousehold();

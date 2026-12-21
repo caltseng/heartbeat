@@ -326,7 +326,7 @@ const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${review.draftScope}`)};
 let phase=0,saved;
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
-  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)})?.textContent.includes('Confirmed draft:');
+  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)})?.textContent.includes('Link accepted; not yet applied.');
   const bulk=d.getElementById('link-confirm-exact');
   if(phase===2){
     checks.hiddenConflictBlocked=!!d.getElementById(${JSON.stringify(other.id)})&&bulk.disabled;
@@ -381,7 +381,7 @@ let phase=0,batch,single;
 const checks={};
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument,$=id=>d.getElementById(id);
-  const confirmed=id=>$(id)?.textContent.includes('Confirmed draft:');
+  const confirmed=id=>$(id)?.textContent.includes('Link accepted; not yet applied.');
   const undo=$('link-undo'),undoBulk=$('link-undo-all'),hidden=$('link-hidden-drafts');
   if(phase===0){
     $('link-confirm-exact').click();
@@ -1004,17 +1004,17 @@ frame.onload=()=>{
     check(!JSON.parse(w.localStorage.getItem(storage)).some(d=>d.kind==='rejected'),
       'undo restores suggestions and search rejections together');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
-    check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'one click saves a draft');
+    check(card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'one click saves a draft');
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'undo restores confirmation choices');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(d.getElementById('link-confirm-exact').disabled&&d.getElementById('link-exact-list').children.length===0,
       'bulk excludes namesakes, marked-separate names and nickname matches');
     control(${JSON.stringify(group.id)},'confirm','group').click();
-    check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'a marked-separate name can be reviewed individually');
+    check(card(${JSON.stringify(group.id)}).textContent.includes('Link accepted; not yet applied.'),'a marked-separate name can be reviewed individually');
     d.getElementById('link-undo').click();
     check(control(${JSON.stringify(group.id)},'confirm','group')&&
-      card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'undo preserves earlier decisions');
+      card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'undo preserves earlier decisions');
     control(${JSON.stringify(repeated[0].id)},'confirm','same-a').click();
     check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
     d.getElementById('link-undo').click();
@@ -1030,9 +1030,9 @@ frame.onload=()=>{
     w.location.reload();
     return;
   }
-  check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
-  check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'individual draft restored');
-  check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Confirmed draft:')&&
+  check(card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'draft restored after reload');
+  check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Link accepted; not yet applied.'),'individual draft restored');
+  check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Link accepted; not yet applied.')&&
     !d.getElementById('link-hidden-drafts').hidden,'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;

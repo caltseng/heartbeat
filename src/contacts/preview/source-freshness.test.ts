@@ -526,7 +526,7 @@ selected.querySelector('[aria-label="More actions for Bo Fixture"]').click();
 selected.querySelector('[aria-label="Exclude Bo Fixture from reach-out suggestions"]').click();
 checks.excluded=mark.hidden&&!mail()&&status.textContent.startsWith('Excluded');
 mark.click();
-checks.cannotSaveExcluded=win.localStorage.getItem(key)===saved&&status.textContent.includes('could not be saved');
+checks.cannotSaveExcluded=win.localStorage.getItem(key)===saved&&status.textContent.includes('This person is no longer eligible.');
 selected.querySelector('[aria-label="Restore Bo Fixture to reach-out suggestions"]').click();
 checks.restored=!mark.hidden&&!!mail()&&status.textContent.startsWith('Restored');
 finishBrowserCheck(checks);

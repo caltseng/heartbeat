@@ -279,7 +279,7 @@ checks.dismissNotes=!shown(notes)&&controls()&&win.localStorage.getItem(KEY)==='
 phase=1;win.location.reload();return;}
 if(phase===1){
 checks.persisted=!shown(guide)&&!shown(notes)&&shown('explainers-restore')&&controls()&&
-  doc.getElementById(notes).textContent.includes('partial, unverified saves');
+  doc.getElementById(notes).textContent.includes('Partial history.');
 restore.click();
 checks.restored=shown(guide)&&shown(notes)&&!shown('explainers-restore')&&win.localStorage.getItem(KEY)==='[]'&&
   doc.activeElement===doc.querySelector('[data-dismiss="'+guide+'"]');
@@ -1234,7 +1234,7 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.equal(rows[2].relative, '1 day before 2026-11-26');
   assert.match(rows[2].note, /participants unlinked/);
   assert.equal(rows[3].date, 'Date unknown');
-  assert.equal(rows[3].relative, 'Age unknown (2026-11-26)');
+  assert.equal(rows[3].relative, 'Age unknown');
   const noZone = correspondenceHistory(model.chats);
   assert.match(noZone[0].date, /UTC/);
   assert.match(noZone[0].relative, /Age unknown/);
@@ -2777,7 +2777,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
     'a same-as name with no other entry still shows under the name you gave it');
   assert.equal(model.nodes.filter(n => /zed/i.test(n.label)).length, 2, 'two people in one chat stay separate');
   assert.equal(model.sameAsUnjoined, 1);
-  assert.match(connectionsPanel(model), /1 of your "same person" names could not be combined/);
+  assert.match(connectionsPanel(model), /1 name kept separate because the details conflict/);
   const ada = model.nodes.filter(n => /ada/i.test(n.label));
   assert.deepEqual(ada.map(n => n.hidden), [true, true], 'hidden people stay in the data, marked hidden');
   const unchanged = path.join(folder, 'self-3.json');

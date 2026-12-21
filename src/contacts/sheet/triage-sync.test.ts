@@ -743,7 +743,7 @@ phase=1;frame.src='triage.html?opened=1#heartbeat-sync=${'k'.repeat(43)}';});ret
 if(phase===1){settle(win,state=>{checks.sameOrigin=win.location.origin===location.origin&&state==='read-only';
 checks.keyRemovedFromAddress=!win.location.hash.includes('heartbeat-sync');
 win.heartbeatLoadFriendshipTagChanges(${JSON.stringify(JSON.stringify(draft))});
-checks.imported=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&
+checks.imported=$('tag-status').textContent.startsWith('Restored 1 change')&&
 (changes=>changes.length===1&&changes[0].contactId==='contact-a'&&changes[0].after.join()==='Work')(win.heartbeatFriendshipTagChanges().changes);
 const links=[...doc.querySelectorAll('a[href]')].filter(a=>!a.getAttribute('href').startsWith('#'));
 checks.linksStayOnOrigin=links.every(a=>new URL(a.href).origin===location.origin||a.href.startsWith('https://'));

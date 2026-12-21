@@ -106,7 +106,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         if (!showPause() && (!quiet || !alreadyReady)) readyBanner();
       } catch {
         return showHelperNotice(token, 'absent',
-          'The Sheet helper is not responding. Heartbeat will check again automatically.');
+          'The Sheet connection is unavailable.');
       }
       return helper;
     },
@@ -167,7 +167,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       try {
         if (!detected) {
           if (await detect(true) !== 'ready') {
-            env.status(ids, 'pending', helper === 'absent' ? 'Pending: the Sheet helper is not running' : 'Pending: Sheet saving is not connected');
+            env.status(ids, 'pending', 'Sheet saving is not connected');
             // Keep checking quietly so drafts save soon after the helper starts.
             if (helper === 'absent') wait(15000);
             return;
@@ -266,12 +266,12 @@ function createTriageSyncController(env: SyncEnvironment) {
       } catch {
         helper = 'absent';
         if (sentWrite) {
-          env.status(ids, 'unverified', 'Conflict: the write could not be verified; check the Sheet and helper receipt.');
+          env.status(ids, 'unverified', 'Sheet save not confirmed. Check the Sheet.');
           pause('unverified');
           return;
         }
-        releaseUnwritten(ids, startedKeys, 'The helper connection was interrupted while checking the Sheet.');
-        env.banner('absent', 'The Sheet helper stopped. Heartbeat will check again automatically.');
+        releaseUnwritten(ids, startedKeys, 'Could not check the Sheet.');
+        env.banner('absent', 'The Sheet connection was lost.');
         wait(15000);
       }
     }
@@ -347,7 +347,7 @@ window.heartbeatApproveColumn=()=>controller.approveColumn();
 $('tag-sync-approve').addEventListener('click',window.heartbeatApproveColumn);
 $('tag-sync-retry').addEventListener('click',()=>{void controller.retry();});
 $('tag-sync-connect').addEventListener('click',()=>{const value=$('tag-sync-key').value.trim();
-if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='That is not a Sheet helper key.';return;}
+if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){$('tag-sync-message').textContent='Invalid connection key.';return;}
 token=value;$('tag-sync-key').value='';try{localStorage.setItem(KEY,token);}catch(e){}controller.reconnect();});
 bridge.subscribe(()=>controller.changed());
 window.addEventListener('focus',()=>{if(mode)void controller.refreshStatus();});

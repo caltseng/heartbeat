@@ -956,7 +956,7 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <p id="combined-heading" hidden>Combined names</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
 <p id="edits-note" class="muted"></p>
 ${businessList('', true)}</details>
-${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} names kept separate because their details conflict.</div>` : ''}
+${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} ${model.sameAsUnjoined === 1 ? 'name' : 'names'} kept separate because the details conflict.</div>` : ''}
 </div></div></section>`;
 }
 
