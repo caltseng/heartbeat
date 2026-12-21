@@ -1157,7 +1157,8 @@ if(r.bottom<=0||r.top>=window.innerHeight)continue;
 const ghost=li.cloneNode(true);ghost.removeAttribute('data-contact-id');
 ghost.inert=true;ghost.setAttribute('aria-hidden','true');ghost.classList.add('tag-exit');
 for(const el of ghost.querySelectorAll('[id]'))el.removeAttribute('id');
-Object.assign(ghost.style,{top:r.top+window.scrollY+'px',left:r.left+window.scrollX+'px',width:r.width+'px',height:r.height+'px'});
+for(const [name,value] of Object.entries({top:r.top+window.scrollY,left:r.left+window.scrollX,width:r.width,height:r.height}))
+ghost.style.setProperty('--ghost-'+name,value+'px');
 document.body.append(ghost);
 const motion=ghost.animate([{opacity:1},{opacity:0,transform:'translateY(-6px)'}],{duration:160,easing:'ease-out'});
 motion.onfinish=motion.oncancel=()=>ghost.remove();

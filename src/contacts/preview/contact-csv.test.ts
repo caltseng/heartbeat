@@ -1275,10 +1275,10 @@ test('offline dashboard renders contact evidence safely and executes its filters
   assert.ok(pages.people.includes('No saved date'));
   assert.ok(pages.activity.includes('Estimated message dates'));
   const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-  const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: Record<string, string>;
+  const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: { setProperty: (name: string, value: string) => void };
     className: string; children: unknown[]; addEventListener: (name: string, listener: () => void) => void;
     replaceChildren: () => void; append: (...items: unknown[]) => void; setAttribute: () => void }>();
-  const make = () => ({ textContent: '', value: '', hidden: false, style: {}, className: '', children: [],
+  const make = () => ({ textContent: '', value: '', hidden: false, style: { setProperty() {} }, className: '', children: [],
     addEventListener() {}, replaceChildren() { this.children = []; }, append(...items) { this.children.push(...items); }, setAttribute() {} });
   let filter: () => void;
   const document = {

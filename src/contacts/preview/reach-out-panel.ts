@@ -243,8 +243,8 @@ ghost.inert=true;ghost.setAttribute('aria-hidden','true');delete ghost.dataset.r
 for(const menu of ghost.querySelectorAll('.reach-out-menu')){menu.open=false;menu.removeAttribute('name');}
 for(const el of ghost.querySelectorAll('*')){
 for(const attr of [...el.attributes])if(attr.name.startsWith('data-reach-out-'))el.removeAttribute(attr.name);}
-Object.assign(ghost.style,{top:(prior.top-panelBox.top-panel.clientTop)+'px',left:(prior.left-panelBox.left-panel.clientLeft)+'px',
-width:prior.width+'px',height:prior.height+'px'});
+for(const [name,value] of Object.entries({top:prior.top-panelBox.top-panel.clientTop,left:prior.left-panelBox.left-panel.clientLeft,
+width:prior.width,height:prior.height}))ghost.style.setProperty('--ghost-'+name,value+'px');
 if(celebrate){const burst=text('span','*','reach-out-sparks');burst.textContent='\\u2726 \\u2713 \\u2726';ghost.append(burst);}
 panel.append(ghost);
 const fadeOut=animate(ghost,[{opacity:1},{opacity:0}],celebrate?240:180,()=>{
@@ -843,7 +843,7 @@ box-shadow:var(--shadow-card)}
 .reach-out-sized .reach-out-methods{min-height:0;overflow:auto;overflow-wrap:anywhere;
 padding:4px;margin:-4px;outline-offset:-2px}
 .reach-out-item:has(.reach-out-menu[open]){z-index:2}
-.reach-out-exiting{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
+.reach-out-exiting{position:absolute;top:var(--ghost-top);left:var(--ghost-left);width:var(--ghost-width);height:var(--ghost-height);pointer-events:none;overflow:hidden;z-index:1}
 .reach-out-sparks{position:absolute;inset:36% 0 auto;text-align:center;color:#244634;font-size:2rem;font-weight:800;
 text-shadow:0 0 12px #fffdf9;animation:reach-out-pop 370ms ease-out both}
 @keyframes reach-out-pop{from{opacity:0;transform:scale(.55)}35%{opacity:1;transform:scale(1.18)}to{opacity:0;transform:translateY(-20px) scale(1)}}

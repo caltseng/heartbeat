@@ -940,7 +940,7 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map :is(.gn-map,.gn-band-overflow){overflow-wrap:normal;word-break:normal}
 #connections-map :is(.gn-caption>span,.gn-record-overflow>span,.gn-band-overflow>.gn-band-pill){display:block;overflow:hidden;overflow-wrap:normal;white-space:nowrap;text-overflow:ellipsis}
 #connections-map .gn-priority-group-rail .gn-record-overflow>span:first-child{white-space:normal}
-#connections-map .gn-controls button,.graph-icon-button{font-size:var(--text-small)}
+#connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 #connections-map .gn-controls button:hover{background:var(--sunken)}
 #connections-map .gn-controls button:active{background:var(--accent-line)}
 .gn-controls button svg,.graph-icon-button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}

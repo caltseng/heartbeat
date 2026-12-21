@@ -49,6 +49,12 @@ const checkControls = `(() => {
   return missing(document);
 })()`;
 
+// Data-driven geometry and colors pass through CSS custom properties; Graphiti positions its own chart marks.
+const checkInlineStyles = `[...document.querySelectorAll('[style]')]
+  .filter(node => !node.closest('#connections-map') &&
+    [...node.style].some(property => !property.startsWith('--')))
+  .map(node => node.outerHTML.split('>')[0])`;
+
 const fictionalSheetConflict = `
   localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)}, 'fictional-copy-test-key');
   window.fetch = async (url, options) => {
@@ -85,6 +91,9 @@ test('workspace copy stays plain across pages and after editing actions', async 
         const controls = await evaluate(checkControls);
         assert.ok(Array.isArray(controls), `${name} did not return control results`);
         failures.push(...new Set(controls.map(control => `${name} (${state}) needs a shared control: ${control}`)));
+        const styled = await evaluate(checkInlineStyles);
+        assert.ok(Array.isArray(styled), `${name} did not return inline style results`);
+        failures.push(...new Set(styled.map(node => `${name} (${state}) needs a shared class or custom property: ${node}`)));
       };
       await check('initial');
       if (hasReachOut) {

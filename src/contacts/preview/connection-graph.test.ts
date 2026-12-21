@@ -108,7 +108,7 @@ test('only people with one-to-one chats are eligible for a focused line', () => 
   const model = connectionModel({ observations: { messages: [{ threadUiId: 'text', inferredLocalDate: null, requestedWindowMembership: 'unknown' }] },
     muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const panel = connectionsPanel(model);
-  const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
+  const controls = [...panel.matchAll(/<input class="ui-check" type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
   assert.deepEqual(controls.map(([, type, checked, label]) => [type, !!checked, label]), [['direct', true, 'Show lines for one-to-one chats']]);
   const snapshot = network(model);
   assert.deepEqual(snapshot.edges.map(edge => [edge.source, edge.target, edge.role]),
@@ -2148,7 +2148,7 @@ test('workspace pages embed the approved responsive brand and favicon without co
     fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`)).toString('base64');
   const icon = embedded('icon'), wordmark = embedded('wordmark');
   for (const [page, html] of Object.entries(pages)) {
-    const brand = html.match(/<a class="app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
+    const brand = html.match(/<a class="ui-link app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
     assert.ok(brand, page);
     assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/webp;base64,([^"]+)"/)?.[1], icon, page);
     assert.equal(brand.match(/<img src="data:image\/webp;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
