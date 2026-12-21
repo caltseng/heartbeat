@@ -500,6 +500,7 @@ const chart=JSON.parse(doc.getElementById('connections-data').textContent).nodes
 const expected=chart.map(n=>n.id).sort();
 const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
 const initial=before===JSON.stringify(expected)&&edges()===0;
+const chartStyled=win.getComputedStyle(doc.querySelector('.gn-controls')).display==='flex';
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
 const icons=new Map([...doc.querySelectorAll('[data-network-badges]')].map(el=>[el.dataset.networkBadges,el]));
 const badges=peers.length===120&&peers.every(peer=>{
@@ -514,7 +515,7 @@ const toggled=edges()===0&&JSON.stringify(marks())===before;
 const saved=JSON.parse(win.heartbeatDecisions.get(['chart']).value);
 doc.getElementById('connection-clear').click();
 const found=win.heartbeatOpenWorkspacePerson(chart[0].editKey,null)&&doc.getElementById('connection-name').textContent===chart[0].label;
-finishBrowserCheck({initial,badges,focused,toggled,found,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
+finishBrowserCheck({initial,chartStyled,badges,focused,toggled,found,saved:saved.lines.direct===false,fits:doc.documentElement.scrollWidth<=doc.documentElement.clientWidth});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });

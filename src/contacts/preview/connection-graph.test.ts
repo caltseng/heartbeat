@@ -252,8 +252,8 @@ checks.oneSearch=toolbar.querySelectorAll('input[list]').length===1&&
   !doc.querySelector('.gn-info>.gn-chooser');
 checks.noLinesRow=doc.querySelectorAll('.graph-tools').length===1&&
   [...doc.querySelectorAll('[data-line-filter]')].every(el=>menu.contains(el));
-checks.noRingStrip=!doc.querySelector('.gn-band-key')&&
-  css(doc.querySelector('.gn-band-overflow')).position==='absolute';
+checks.noOverlayKey=!doc.querySelector('.gn-band-key')&&
+  css(doc.querySelector('.gn-band-overflow')).position==='static';
 checks.summary=doc.querySelector('#connection-ring-summary li')!==null&&!doc.getElementById('hidden-people').open;
 for(const width of [320,375,797,1280]){frame.style.width=width+'px';
 const fg=css(doc.body).color,family=css(doc.body).fontFamily;
@@ -522,7 +522,8 @@ ${body}
       camera:map.querySelector('svg>g').getAttribute('transform')
     };`);
     const captions = () => evaluate<{ count: number; names: string[]; groupInPicker: boolean }>(
-      `return { count:marks().length-1, names:[...map.querySelectorAll('.gn-caption')].filter(painted).map(el=>el.textContent),
+      `return { count:marks().length-1, names:[...document.querySelectorAll('[data-network-label-node]')]
+  .filter(el=>el.checkVisibility({checkOpacity:true})).map(el=>el.firstElementChild.textContent),
 groupInPicker:[...document.querySelectorAll('#connection-options option')].some(el=>el.label.startsWith(${JSON.stringify(title + ' — ')})) };`);
     await evaluate("document.querySelector('#older-filter').click();[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click();map.scrollIntoView({block:'center'});");
     await frame();
@@ -635,6 +636,7 @@ test('Fit paints plain activity labels without collisions on sparse and dense Co
   const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
   const labels = ['Most recent day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
   const failures: string[] = [];
+  const placements = new Set<string>();
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'about:blank', 797, 824);
     for (const [peerCount, groupCount] of [[7, 1], [300, 54]]) {
@@ -682,9 +684,8 @@ const inside=(r,b)=>r.left>=b.left-.5&&r.right<=b.right+.5&&r.top>=b.top-.5&&r.b
 const overlaps=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
 const painted=[],captions=[],legendEntries=[],diagnostics=[];
 const overflow=host.querySelector('.gn-band-overflow'), overflowBox=overflow.getBoundingClientRect();
-const splitLabels=visible(overflow)&&[...overflow.children].some(el=>el.hidden);
-for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
-  const text=el.textContent.trim(),legend=el.matches('.gn-band-overflow li');
+for(const el of host.querySelectorAll('[data-network-band-label]')){
+  const text=el.textContent.trim(),legend=el.matches('li');
   (legend?legendEntries:captions).push(text);
   const content=legend?el:el.firstElementChild;
   const range=document.createRange();range.selectNodeContents(content);
@@ -693,7 +694,7 @@ for(const el of host.querySelectorAll('.gn-caption-band,.gn-band-overflow li')){
   const status=!visible(el)?'hidden':fontSize<10?'small font':
     !rects.length?'no text geometry':!legend&&(content.scrollWidth>content.clientWidth||
     content.scrollHeight>content.clientHeight)?'caption text overflows':
-    !rects.every(r=>inside(r,legend&&${width}<=360?overflowBox:mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
+    !rects.every(r=>inside(r,legend?overflowBox:mapBox)&&r.left>=-.5&&r.right<=document.documentElement.clientWidth+.5)?
     'outside map clip':'painted';
   diagnostics.push({text,legend,status,...(status==='painted'||status==='hidden'?{}:{fontSize,rects,mapBox,hostBox})});
   if(status==='painted')painted.push({name:text,rects,legend});
@@ -711,25 +712,26 @@ const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-
   .filter(visible).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
 return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
   groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
-  captions,legendEntries,legendName,summaryLabels,jargon,diagnostics,
-  partialLegendExplained:!splitLabels||getComputedStyle(overflow,'::before').content==='"More ranges"',
-  legendBelowMap:${width}>360||!visible(overflow)||overflowBox.top>=mapBox.bottom,
+  captions,legendEntries,legendName,summaryLabels,jargon,diagnostics,placements:painted.map(label=>label.legend?'key':'ring'),
+  legendBelowMap:!visible(overflow)||overflowBox.top>=mapBox.bottom,
   collisions:painted.filter(({rects,legend},i)=>rects.some(rect=>!legend&&obstructions.some(r=>overlaps(r,rect))||
     painted.slice(i+1).some(label=>label.rects.some(r=>overlaps(r,rect))))).map(label=>label.name) };
 })()`
           }, sessionId);
           assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-          const { diagnostics, ...observed } = result.value as {
+          const { diagnostics, placements: observedPlacements, ...observed } = result.value as {
             checked: boolean; peers: number; groups: number; names: string[];
             captions: string[]; legendEntries: string[]; legendName: string; summaryLabels: string[]; jargon: string[];
             collisions: string[]; diagnostics: unknown;
-            partialLegendExplained: boolean; legendBelowMap: boolean;
+            placements: string[];
+            legendBelowMap: boolean;
           };
+          for (const placement of observedPlacements) placements.add(placement);
           try {
             assert.deepEqual(observed, {
               checked: showOlder, peers: visibleCount(peerCount), groups: visibleCount(groupCount), names: [...expected].sort(),
-              captions: expected, legendEntries: expected, legendName: 'Activity dates', summaryLabels: expected,
-              jargon: [], collisions: [], partialLegendExplained: true, legendBelowMap: true
+              captions: expected, legendEntries: expected, legendName: 'Map label key', summaryLabels: expected,
+              jargon: [], collisions: [], legendBelowMap: true
             });
           } catch (error) {
             if (!(error instanceof assert.AssertionError)) throw error;
@@ -740,16 +742,17 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
     }
   });
   assert.equal(failures.join('\n'), '');
+  assert.deepEqual(placements, new Set(['ring', 'key']), 'labels use the ring when possible and the key when crowded');
 });
 
-test('generated Connections shows member pills and fits a twelve-member focus ring', async t => {
+test('generated Connections pairs group labels and fits a twelve-member focus ring', async t => {
   if (!findBrowser()) return t.skip('No Chromium browser found');
   const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const group = graph.groups[0], chat = graph.chats.find(row => row.id === group.groupChat);
   const direct = graph.chats.find(row => row.kind === 'one-to-one');
   graph.groups = [group];
   graph.chats = [chat, direct];
-  group.label = chat.label = 'Synthetic Group UninterruptedCaptionWord';
+  group.label = chat.label = 'Synthetic Group UninterruptedCaptionWordUninterruptedCaptionWordUninterruptedCaptionWord';
   graph.namedGroupChats = new Set([chat.id]);
   group.lastActivity = '2026-11-26';
   group.ring = 'today';
@@ -819,6 +822,8 @@ const painted=el=>{const r=el.getBoundingClientRect(),box=map.getBoundingClientR
 return el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true})&&r.width>0&&r.height>0&&
 r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1};
 const labels=kind=>all('.gn-caption-'+kind).filter(painted).map(el=>el.innerText);
+const paired=()=>all('[data-network-label-node="${group.id}"]',map.parentElement)
+  .filter(el=>el.checkVisibility({checkOpacity:true}));
 const pill=()=>map.querySelector('.gn-count-pill[data-network-count-pill="${group.id}"]');
 const shape=()=>map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
 const sourceBadge=()=>map.querySelector('[data-network-badges="${group.id}"] [data-network-badge]');
@@ -853,28 +858,37 @@ ${body}})()` }, sessionId);
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       for (const [url, count, accessible, detail, unlinked] of [
-        [linked, '14', '14 members · 12 members linked, 2 not linked', '14 members · 12 members listed', '2 other members not named'],
-        [partial, '12+', 'At least 12 members', 'At least 12 members · 12 members listed', 'The total number of members is unknown.'],
-        [unknown, '?', 'Member count unknown · Members not linked yet', 'Member count unknown · Members not linked yet', ''],
-        [unlistable, '3', '3 members · Members not linked yet', '3 members · Members not linked yet', '3 other members not named'],
+        [linked, '14 members', '14 members · 12 members linked, 2 not linked', '14 members · 12 members listed', '2 other members not named'],
+        [partial, 'At least 12 members', 'At least 12 members', 'At least 12 members · 12 members listed', 'The total number of members is unknown.'],
+        [unknown, 'Member count unknown', 'Member count unknown · Members not linked yet', 'Member count unknown · Members not linked yet', ''],
+        [unlistable, '3 members', '3 members · Members not linked yet', '3 members · Members not linked yet', '3 other members not named'],
         [unnamed, '12', '12 members listed', '12 members', ''],
-        [listed, '12', '12 members listed', '12 members', '']
+        [listed, '12 members', '12 members listed', '12 members', '']
       ]) {
         await browser.navigate(url, sessionId);
         assert.deepEqual(await evaluate(`const older=document.querySelector('#older-filter');
 if(!older.checked)older.click();
 fit();
 await frame();
-const captions={separate:!map.querySelector('.gn-caption-count'),
-  hasName:all('.gn-caption').some(el=>el.textContent.startsWith('Synthetic Group'))};
+const blocks=paired().map(el=>{
+  const box=el.getBoundingClientRect(),range=document.createRange();
+  range.selectNodeContents(el);
+  const connector=map.parentElement.querySelector('[data-network-label-for="${group.id}"]');
+  return {name:el.firstElementChild.textContent,count:el.querySelector('.gn-record-secondary')?.textContent,
+    anchored:el.matches('li')?!!connector&&connector.getAttribute('visibility')!=='hidden':painted(el),
+    clipped:[...range.getClientRects()].some(r=>r.width>0&&(r.left<box.left-1||r.right>box.right+1||
+      r.left<0||r.right>document.documentElement.clientWidth))};
+});
 await zoom(-240);await zoom(-120);
 const badge=pill();
-const visual={value:badge?.textContent, icon:!!badge?.querySelector('svg'), pills:all('.gn-count-pill').length,
-  painted:!!badge&&painted(badge), clear:!!badge&&!intersectsBoxes(badge.getBoundingClientRect(),sourceBadge().getBoundingClientRect())};
+const standalone=badge&&painted(badge)&&!intersectsBoxes(badge.getBoundingClientRect(),sourceBadge().getBoundingClientRect())
+  ? badge.textContent : null;
 fit();
 await frame();
-return {...captions,...visual};`),
-        { separate: true, hasName: url !== unnamed, value: count, icon: true, pills: 1, painted: true, clear: true }, `group pill at ${width}px`);
+return {blocks,standalone,separate:!!map.querySelector('.gn-caption-count'),pills:all('.gn-count-pill').length};`),
+        { blocks: url === unnamed ? [] : [{ name: group.label, count, anchored: true, clipped: false }],
+          standalone: url === unnamed ? count : null, separate: false, pills: url === unnamed ? 1 : 0 },
+        `group labels at ${width}px`);
         assert.equal(await evaluate(`return map.querySelector('[data-network-node="${group.id}"] title').textContent.includes(${JSON.stringify(accessible)});`), true);
         assert.equal(await evaluate(`return all('#connection-options option',document).some(el=>el.label.startsWith('Synthetic Group')&&el.label.includes(${JSON.stringify(accessible)}));`), true);
         if (url === unlistable) {
@@ -895,26 +909,18 @@ return {hasDetailsAction, count:document.querySelector('#connection-member-count
         `group details at ${width}px`);
         await evaluate(`document.querySelector('#connection-clear').click();`);
       }
-      assert.deepEqual(await evaluate(`const caption=all('.gn-caption>span').find(el=>el.textContent.startsWith('Synthetic Group'));
-if(!caption)return null;
-const style=getComputedStyle(caption);
-return {wrap:style.whiteSpace, wordBreak:style.overflowWrap, ellipsis:style.textOverflow};`),
-      { wrap: 'nowrap', wordBreak: 'normal', ellipsis: 'ellipsis' }, `single-line group name at ${width}px`);
-      const zoomed = await evaluate<{ zoomedIn: boolean; zoomedOut: boolean; aligned: boolean; lowZoomClear: boolean }>(`
+      const zoomed = await evaluate<{ zoomedIn: boolean; zoomedOut: boolean; inLabels: string[]; outLabels: string[] }>(`
 const size=shape().width;
 await zoom(-240);await zoom(-120);
-const mark=shape(), badge=pill()?.getBoundingClientRect(), platform=sourceBadge().getBoundingClientRect();
-const aligned=!!badge&&Math.abs(center(mark)-center(badge))<2&&
-  badge.top<=mark.bottom+2&&badge.bottom>=mark.bottom-2&&badge.height>=14&&!intersectsBoxes(badge,platform);
+const zoomedIn=shape().width>size,inLabels=paired().map(el=>el.lastElementChild.textContent);
 fit();
 await zoom(240);
-const small=pill(), low=small?.getBoundingClientRect();
-const zoomedOut=shape().width<size;
-const lowZoomClear=!small||!painted(small)||!!low&&low.height>=14&&!intersectsBoxes(low,sourceBadge().getBoundingClientRect());
+const zoomedOut=shape().width<size,outLabels=paired().map(el=>el.lastElementChild.textContent);
 fit();
 await frame();
-return {zoomedIn:mark.width>size, zoomedOut, aligned, lowZoomClear};`);
-      assert.deepEqual(zoomed, { zoomedIn: true, zoomedOut: true, aligned: true, lowZoomClear: true }, `member pill at both zoom levels at ${width}px`);
+return {zoomedIn,zoomedOut,inLabels,outLabels};`);
+      assert.deepEqual(zoomed, { zoomedIn: true, zoomedOut: true, inLabels: ['12 members'], outLabels: ['12 members'] },
+        `label pairs at both zoom levels at ${width}px`);
       const multi = ['10,124,255', '197,34,31'];
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
       assert.deepEqual(await evaluate(`const mark=map.querySelector('[data-group-portrait]');
@@ -931,15 +937,14 @@ return all('.gn-caption-band').map((el,i)=>{
   return {text:el.textContent,painted:painted(el),
     distance:Math.abs(Math.hypot(x-r.left-r.width/2,y-r.top-r.height/2)-r.width/2)};
 });`);
-      assert.ok(bands.some(band => band.text === 'No date' && band.painted) &&
-        bands.filter(band => band.painted).every(band => band.distance <= 12), `${width}px: ${JSON.stringify(bands)}`);
+      assert.ok(bands.filter(band => band.painted).every(band => band.distance <= 12), `${width}px: ${JSON.stringify(bands)}`);
       const anchor = await evaluate<{ x: number; y: number }>(`map.scrollIntoView({block:'center'});
 const rect=map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
 return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...anchor }, sessionId);
       await evaluate(waitForMemberPreview);
       assert.equal(await evaluate("return map.querySelector('.gn-group-focus').getAttribute('aria-description');"),
-        'Group chat, 12 members');
+        '12 members');
       const memberRows = `const members=all('button[data-network-member]'),photos=all('.gn-member-face img');
 const rects=members.map(b=>b.getBoundingClientRect());
 const intersects=(a,b)=>Math.hypot(a.left-b.left,a.top-b.top)<(a.width+b.width)/2-.1;
@@ -958,7 +963,8 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
       assert.equal(await evaluate("return all('.gn-edge-line').length;"), 0, `${width}px: no lines from You at rest`);
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
-      assert.equal(await evaluate("await zoom(-240);await zoom(-120);return pill()?.textContent;"), '12', `restored pill at ${width}px`);
+      assert.deepEqual(await evaluate("await zoom(-240);await zoom(-120);return paired().map(el=>el.lastElementChild.textContent);"),
+        ['12 members'], `restored pair at ${width}px`);
     }
   });
 });
@@ -2083,10 +2089,8 @@ return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
   note:doc.getElementById('older-note').hidden?'':doc.getElementById('older-note').textContent,
   memberNames:[...map.querySelectorAll('button[data-network-member]')].map(el=>el.getAttribute('aria-label')),
   centerLine:!!map.querySelector('.gn-edge-line'),
-  labels:[...map.querySelectorAll('.gn-caption-band')].filter(el=>{
-    const r=rect(el);return el.checkVisibility({checkOpacity:true})&&r.width>0&&
-      r.left>=box.left-1&&r.right<=box.right+1&&r.top>=box.top-1&&r.bottom<=box.bottom+1;
-  }).map(el=>el.textContent),
+  labels:[...doc.querySelectorAll('#connections-map [data-network-band-label]')]
+    .filter(el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})).map(el=>el.textContent),
   fitsPage:doc.documentElement.scrollWidth<=innerWidth,
   fitted:marks.every(mark=>{const r=rect(mark.querySelector('.gn-node-shape'));
     return r.width>0&&r.left>=box.left&&r.right<=box.right&&r.top>=box.top&&r.bottom<=box.bottom;})};
