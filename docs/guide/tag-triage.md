@@ -29,7 +29,7 @@ Pick a **Round**; toggling tags doesn't advance. **Find a tag** searches beyond 
 Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
 **Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the previous person's tags.
 
-**Contact** under the name lists saved emails, phones and addresses to email, text, call or copy.
+**Contact** on the card lists saved emails, phones and addresses to email, text, call or copy.
 
 Select the group chat count for chat names. **?** opens shortcuts.
 Review household offers and Christian defaults before **Done**.

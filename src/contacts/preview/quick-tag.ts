@@ -83,6 +83,7 @@ body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
 #quick-tag{--quick-banner-space:0px}
 main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
 .quick-card-body{block-size:clamp(160px,calc(40dvh - 84px - var(--quick-banner-space)),378px)}
+.quick-card-body{display:flex;flex-direction:column}#quick-contact{order:1;margin:var(--space-2) 0 0}
 .quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
 #quick-tag #quick-contact .ui-icon-button{width:44px;min-height:44px}
