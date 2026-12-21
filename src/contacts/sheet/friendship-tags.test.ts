@@ -522,6 +522,32 @@ frame.onload=async()=>{
    const pick=card(a).querySelector('.tag-pick');
    key(pick,'a');checks.triageStillReviewsDefault=!done(a)&&!exported(a)&&exact(draft(a),[...strong,'Peer Tag']);
    $('tag-undo').click();checks.triageUndo=!done(a)&&!draft(a);
+   await go(()=>$('tag-quick-link').click());
+   const store=win.Storage.prototype.setItem;
+   const failAccept=()=>{
+     win.Storage.prototype.setItem=function(key,value){
+       if(key.startsWith('heartbeat.friendshipTagDraft.v1:'))throw new win.DOMException('Fixture quota','QuotaExceededError');
+       return store.call(this,key,value);
+     };
+     try{$('quick-accept').click();}finally{win.Storage.prototype.setItem=store;}
+   };
+   failAccept();
+   checks.acceptDraftFailureCanRetry=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&
+     !$('quick-retry').hidden&&!$('quick-open').hidden&&$('workspace-save-label').textContent==='1 change not saved';
+   $('quick-retry').click();
+   checks.retryAcceptCompletes=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all)&&$('quick-notice').hidden;
+   quick('z');
+   const other=document.createElement('iframe');
+   await new Promise(resolve=>{other.onload=resolve;other.src='triage.html';document.body.append(other);});
+   failAccept();
+   const od=other.contentDocument,ow=other.contentWindow;
+   od.getElementById('tag-queue-all').click();
+   od.querySelector('[data-contact-id="contact-a"] .tag-pick')
+     .dispatchEvent(new ow.KeyboardEvent('keydown',{key:'s',bubbles:true,cancelable:true}));
+   $('quick-retry').click();
+   checks.retryRespectsExternalSkip=!done(a)&&!draft(a)&&name()!=='Ada Fixture'&&
+     $('quick-message').textContent.includes('Skipped on another page.');
+   other.remove();
    finishBrowserCheck(checks);return;
  }
  const input=$('tag-keywords-input'),settings=JSON.parse(input.value);

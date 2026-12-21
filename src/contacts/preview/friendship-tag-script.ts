@@ -1079,6 +1079,7 @@ if(add.length){
 const result=editCard(id,{add},true);
 if(result!=='saved'){
 if(result==='blocked')status('Too many tags for this contact. Choose individual tags instead.');
+if(result==='failed')onWriteFailure();
 return null;}
 suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }

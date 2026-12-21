@@ -90,9 +90,13 @@ body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status[data-save-status] > :is(button,p){display:none}
 #quick-tag{--quick-banner-space:0px}
 main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
-.quick-card-body{block-size:clamp(160px,calc(40dvh - 84px - var(--quick-banner-space)),378px)}
+.quick-card-body{block-size:calc(clamp(160px,40dvh - 84px - var(--quick-banner-space),378px) - var(--quick-action-row,0px))}
 .quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
+}
+@media(max-width:479px){
+/* Reserve space when decision buttons wrap below the icon controls. */
+#quick-tag{--quick-action-row:calc(var(--control) + var(--space-2))}
 }
 @media(min-width:360px) and (max-width:899px){
 .quick-notice #quick-message{flex:1 1 0;min-inline-size:0}
@@ -483,6 +487,12 @@ if(u&&!undoEdit(u))return false;
 lastCompletion=previousCompletion;
 results.pop();at=step;finished=false;return true;}});
 drawQuick(true);}
+function quickNotSkipped(id){
+try{if(!storedSkip(id))return true;}
+catch{message('Could not check whether this contact was skipped. No changes were made.');return false;}
+if(!state.skipped.includes(id))state.skipped.push(id);
+if(quickFailures.delete(id))window.heartbeatSaving?.changed();
+drawQuick(true);message('Skipped on another page.');return false;}
 function finishQuickContact(id,kind,confirmedTags){
 if(kind==='skip'){
 if(!saveSkip(id)){quickFailure(id,()=>finishQuickContact(id,kind));return;}
@@ -495,9 +505,18 @@ if(accepting&&(!add.length||add.some(tag=>!confirmedTags.has(tagKey(tag))))){
 if(quickFailures.delete(id))window.heartbeatSaving?.changed();
 drawQuick();message(keywordError||evidenceError||(add.length?
 'Suggestions changed. Review them before accepting.':'No suggestions to accept.'));return;}
-const onWriteFailure=()=>quickFailure(id,()=>finishQuickContact(id,kind,accepting?new Set(add.map(tagKey)):undefined));
+const onWriteFailure=()=>{
+const failedDraft=accepting&&unsaved.has(id);
+quickFailure(id,()=>{
+if(!quickNotSkipped(id))return;
+if(failedDraft)applyQuickChange(id,{},true,false,undefined,true);
+else finishQuickContact(id,kind,accepting?new Set(add.map(tagKey)):undefined);
+},statusMessage,failedDraft);
+};
 const action=saveDone(id,add,{confirmDefault:accepting,onWriteFailure});
-if(!action){if(!quickFailures.has(id))message(statusMessage);return;}
+if(!action){
+if(accepting)drawQuick();
+if(!quickFailures.has(id)&&!draftFailures.has(id))message(statusMessage);return;}
 edited.add(id);quickEdited.add(id);
 kind=action.restoreBusiness?'business':'next';
 }
@@ -509,11 +528,7 @@ function choose(kind,tag){
 if(quick.hidden||quickCard.hidden)return;
 const id=round[at],businesses=businessIds(true);
 if(!businesses||!canShow(id,businesses)){drawQuick(true);return;}
-let skipped;
-try{skipped=storedSkip(id);}
-catch{message('Could not check whether this contact was skipped. No changes were made.');return;}
-if(skipped){
-state.skipped.push(id);drawQuick(true);message('Skipped on another page.');return;}
+if(!quickNotSkipped(id))return;
 hideUndo();
 message('');
 if(kind==='accept'){if(shown!==id){drawQuick(true);return;}
