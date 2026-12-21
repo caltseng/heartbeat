@@ -109,15 +109,19 @@ function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionO
 }
 
 type GroupParticipant = NonNullable<NonNullable<TextObservations['threads']>[number]['participants']>[number];
+export const messagesGroupPeer = (isSelf: unknown, incremental: boolean | undefined) =>
+  isSelf === false || !incremental && isSelf === undefined;
+
 export function reconcileMessagesRoster(names: readonly string[], captured: readonly GroupParticipant[],
   linkedSlots: ReadonlyMap<string, SavedContact>, reviewed: ReadonlyMap<string, SavedContact>,
-  { owner, separate }: { owner: ReturnType<typeof messagesOwner>; separate?: ReadonlyMap<string, ReadonlySet<string>> }) {
+  { owner, separate, incremental }: { owner: ReturnType<typeof messagesOwner>;
+    separate?: ReadonlyMap<string, ReadonlySet<string>>; incremental?: true }) {
   const ownerNames = new Set([...owner.names, ...captured.filter(owner.slot).map(row => comparableName(row.displayName))]);
   type RosterEntry = { slots: string[]; label: string; phones: readonly string[]; contact?: SavedContact };
   const details: (RosterEntry & { capturedName: boolean })[] = [], roster: RosterEntry[] = [];
   for (const [index, participant] of captured.entries()) {
     const contact = linkedSlots.get(participant.key), capturedName = participant.displayName;
-    if (participant.isSelf === null && !contact || owner.slot(participant)) continue;
+    if ((!messagesGroupPeer(participant.isSelf, incremental) && !contact) || owner.slot(participant)) continue;
     const label = messagesPersonName(capturedName) ? capturedName : contact?.displayName;
     if (!messagesPersonName(label)) continue;
     details.push({ slots: [participant.key ?? `participant:${index}`], label, phones: participant.phones, contact,

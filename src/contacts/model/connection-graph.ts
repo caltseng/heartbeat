@@ -8,7 +8,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
 import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
-  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
+  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
@@ -395,7 +395,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   for (const participant of participants ?? []) {
     const contact = phoneContact(participant.phones);
     // Unknown self-role does not defeat an exact Sheet phone match, but does not permit a name-only link.
-    if (contact && (thread?.incremental && hasSheet ? contact.sheet : participant.isSelf !== null)) exact.set(participant.key, contact);
+    if (contact && (thread?.incremental && hasSheet ? contact.sheet : messagesGroupPeer(participant.isSelf, thread?.incremental)))
+      exact.set(participant.key, contact);
   }
   const reviewed = new Map<string, SavedContact>();
   const originalKeys = new Map<SavedContact, Set<string>>();
@@ -447,9 +448,10 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
   requireValue(new Set(named).size === named.length,
     'A reviewed Messages member binding would link one contact to two displayed group members.', ambiguous);
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
-  const slots = participants?.every(row => row.isSelf !== null || linkedSlots.has(row.key)) ? participants.length : null;
+  const slots = participants?.every(row => messagesGroupPeer(row.isSelf, thread?.incremental) || linkedSlots.has(row.key)) ?
+    participants.length : null;
   const { roster, ownerNames } = reconcileMessagesRoster(group.memberNames ?? [], captured ?? [], linkedSlots, reviewed,
-    { owner, separate: context.separateRosterSlots?.get(thread?.threadUiId) });
+    { owner, separate: context.separateRosterSlots?.get(thread?.threadUiId), incremental: thread?.incremental });
   return { linked: [...linked.values()], linkedSlots, roster, slots, ownerNames, originalKeys,
     unlinked: slots === null ? null : Math.max(0, slots - linked.size), gaps };
 }
@@ -633,7 +635,9 @@ function linkMessagesTitleGroups(context: ConnectionContext, groups: MessagesTit
   type Slot = { slot: string; self?: true; phone?: string; contact?: SavedContact; reason?: MessagesGroupLinkGap;
     review?: Omit<MessagesTitleNameJoin, 'chatId'> };
   for (const { chat, thread } of groups) {
-    const slots = chat.label.split(',').map((part, index): Slot | null => {
+    const labels = chat.label.split(',');
+    if (thread.detailsParticipantCount !== undefined && thread.detailsParticipantCount !== labels.length) continue;
+    const slots = labels.map((part, index): Slot | null => {
       const label = part.trim(), slot = `title:${index}`, comparable = comparableName(label);
       const phone = capturedPhoneKey(label);
       if (phone) {

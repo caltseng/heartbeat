@@ -53,7 +53,8 @@ interface TextObservations { period?: { end: string; timeZone: string }; message
   groupThreads?: GroupThreadMetadata[];
   threads?: { threadUiId: string; kind: string; incremental?: true; conversationName?: string | null; participants: { key?: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null;
     selfRoleEvidence?: string | null }[] | null; observedThrough?: string;
-    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true; displayedActivityDay?: string }[] }
+    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true; displayedActivityDay?: string;
+    detailsParticipantCount?: number | null }[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;

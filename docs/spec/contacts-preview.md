@@ -198,8 +198,9 @@ records unresolved links. Guarded name joins prefer observed evidence.
 Reviewed pins require matching slot evidence and Sheet IDs; conflicts fail.
 
 Use comma-separated titles only when all labels have phone, Sheet or owner
-evidence, with no roster or conflicting capture. Leave namesakes unlinked;
-partial counts show `N+`. Not the same rejects only the title name slot.
+evidence, no roster or conflicting capture, and any saved count agrees.
+Leave namesakes unlinked; partial counts show `N+`. Not the same rejects only
+the title name slot in the displayed chat.
 Title links prove neither captured-slot coverage nor past membership.
 The chat date counts as shared contact.
 

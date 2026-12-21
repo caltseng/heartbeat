@@ -11,6 +11,7 @@ import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
+import { formatDay } from './source-freshness.ts';
 import { trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
@@ -24,7 +25,7 @@ interface LinkRow {
   inferredTarget?: number;
   // Connections joined this person to `inferredTarget` automatically because the names obviously match.
   // `name` is the chat name that was joined.
-  autoJoin?: { reason: NameMatchReason; name: string; text: string };
+  autoJoin?: { reason: NameMatchReason; name: string; text: string; chat?: string };
   rejectionOnly?: true;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
@@ -297,9 +298,11 @@ graph: ConnectionModel, localPhotos = false) {
     const node = byContact.get(contactKey)?.find(node => chat.members.includes(node.id));
     if (!node || node.hidden || node.business) continue;
     const identity = reviewPersonKey([account]);
+    const day = dayOf(chat.latest) ?? '';
+    const chatLabel = day ? `${chat.label} · ${formatDay(day)}` : chat.label;
     rows.push({ id: node.id, key: identity.person, identity, rejectionOnly: true, inferredTarget: index,
-      autoJoin: { name: label, reason, text: 'Name in a Google Messages group title.' },
-      label, businessTag: nodeBusinessTag(node), initials: initials(label), day: dayOf(chat.latest) ?? '', samples: chat.latest ? 1 : 0,
+      autoJoin: { name: label, reason, text: `Google Messages group: ${chatLabel}`, chat: chatLabel },
+      label, businessTag: nodeBusinessTag(node), initials: initials(label), day, samples: chat.latest ? 1 : 0,
       activity: 'Shared activity', sources: node.platformLabels, members: [], facts: { chats: [], profiles: [], photo: null },
       warnings: [], choices: [], exactTargets: [], observed: [], directDay: null, bulkTarget: null, previous: [] });
   }
@@ -322,7 +325,8 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, co
   const names = new Map(contacts.map(contact => [contact.sourceKey, contact.displayName ?? '']));
   const items = (data?.rows ?? []).filter(row => row.autoJoin && row.inferredTarget !== undefined).map(row => {
     const contact = data.contacts[row.inferredTarget];
-    return { person: row.key, contact: contact.key, label: row.autoJoin.name, contactName: contact.name ?? '', reason: row.autoJoin.reason, text: row.autoJoin.text };
+    const { name: label, reason, text, chat } = row.autoJoin;
+    return { person: row.key, contact: contact.key, label, contactName: contact.name ?? '', reason, text, ...(chat ? { chat } : {}) };
   });
   const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason }) => {
     const [first, second] = [names.get(a) ?? '', names.get(b) ?? ''];

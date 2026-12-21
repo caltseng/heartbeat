@@ -48,7 +48,8 @@ const mergeFixtureRows = (before: ReturnType<typeof sheet>, ids: [string, string
   return after;
 };
 
-type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: string[]; names?: string[]; title?: string };
+type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: (string | null)[]; names?: string[]; title?: string;
+  detailsParticipantCount?: number };
 function batch(runId: string, asOf: string, conversations: Conversation[],
   sourceRoute = '/web/u/0/conversations', selectedScope: string | null = null) {
   return { schemaVersion: 1, dataClass: 'private', kind: 'google-messages-incremental-ui-metadata-batch', runId, asOf,
@@ -57,7 +58,8 @@ function batch(runId: string, asOf: string, conversations: Conversation[],
     bodyExtraction: false, spamExclusion: { scope: 'normal-inbox-only', knownSpamExcluded: true, unknownSpamStatusNotInferred: true },
     coverage: { completeness: 'partial', exactNativeTimestamps: false, historicalMembershipVerified: false, sourceEndVerified: false,
       snapshotLocalIdsOnly: true },
-    conversations: conversations.map(({ id, kind = 'group', phones = [], names, title }) => ({ threadUiId: id, idKind: 'snapshot-local',
+    conversations: conversations.map(({ id, kind = 'group', phones = [], names, title, detailsParticipantCount }) => ({
+      threadUiId: id, idKind: 'snapshot-local',
       sourcePath: `${sourceRoute}/${id}`, kind, groupName: title ?? null, displayedActivityLabel: 'Fixture label',
       normalInboxObserved: true, spamStatus: 'no-explicit-flag-observed-otherwise-unknown', observedAt: asOf,
       participantMetadata: phones.map((phone, participantIndex) => ({ participantIndex, phone, evidence: 'Fixture details row',
@@ -66,6 +68,7 @@ function batch(runId: string, asOf: string, conversations: Conversation[],
         identityVerifiedAgainstDirectory: false, observedAt: asOf })),
       observations: [{ messageUiId: `${id}-m`, idKind: 'snapshot-local', dateLabel: 'Yesterday', clockLabel: '9:41 PM',
         outgoingAttribute: null as string | null, observedAt: asOf, timestampEvidence: 'Fixture label only', bodyExtracted: false }],
+      ...(detailsParticipantCount === undefined ? {} : { detailsParticipantCount }),
       ...(names ? { memberNames: names } : {}) }))
   };
 }
@@ -126,15 +129,17 @@ test('phone recovery links a custom group without directory verification or expl
   const captured = batch('run-a', runA, [
     { id: 'group', title: 'Weekend / Plans', phones: ['+12025550100', '+12025550102', '+12025550104'] },
     { id: 'gaps', title: 'Ada Saved, Bo Saved', phones: ['+12025550103', '+12025550199'] },
+    { id: 'name-only', title: 'Book Club', phones: [null] },
     { id: 'direct', kind: 'direct', phones: ['+12025550102'] }
   ]);
   for (const conversation of captured.conversations) {
     conversation.participantMetadata.forEach((row, i) => {
-      row.isSelf = i === 0 && conversation.threadUiId === 'group' ? undefined : null;
+      row.isSelf = conversation.threadUiId === 'name-only' || i === 0 && conversation.threadUiId === 'group' ? undefined : null;
       row.selfRoleEvidence = undefined;
     });
   }
   captured.conversations[0].participantMetadata[1].displayName = 'Bo Details';
+  captured.conversations[2].participantMetadata[0].displayName = 'Cy Saved';
   captured.conversations[0].displayedActivityLabel = 'Nov 25';
   const observations = mergeObservationBatches([{ ...validateIncrementalBatch(captured, 'private'),
     originalBytes: Buffer.from(JSON.stringify(captured)), inputDigest: 'a'.repeat(64) }]);
@@ -161,7 +166,9 @@ test('phone recovery links a custom group without directory verification or expl
   assert.deepEqual(recent, keys.map(key => [key, chat.latest, 'Google Messages']));
   assert.deepEqual([...directTextActivity(snapshot, graph, observations)], []);
   const gaps = graph.chats.find(row => row.id === graph.textThreadChats.get('gaps'));
+  const nameOnly = graph.chats.find(row => row.id === graph.textThreadChats.get('name-only'));
   assert.equal(gaps.membersKnown, false, 'a title cannot override a captured phone');
+  assert.deepEqual(nameOnly.members, [], 'an omitted role cannot link a Details name without a phone');
   assert.deepEqual(graph.messagesGroupMembers.unlinkedReasons, [
     { chatId: gaps.id, slot: 'participant:0', reason: 'ambiguous-phone' },
     { chatId: gaps.id, slot: 'participant:1', reason: 'phone-not-in-directory' }
@@ -180,6 +187,12 @@ test('phone recovery links a custom group without directory verification or expl
   roster.delete(slot);
   const lost = fieldCoverage(input, { ...graph, messagesRoster: roster }).sources.find(source => source.source === 'google-messages').fields;
   assert.deepEqual([lost.personName.lost, lost.chatParticipants.lost], [1, 1], 'title evidence cannot cover a lost Details slot');
+  const missingPhoneOnly = new Map(graph.messagesRoster);
+  missingPhoneOnly.delete(messagesRosterKey(thread.scope, 'group', 'participant:0'));
+  const missing = fieldCoverage(input, { ...graph, messagesRoster: missingPhoneOnly }).sources
+    .find(source => source.source === 'google-messages').fields;
+  assert.deepEqual([missing.personName.lost, missing.chatParticipants.lost], [0, 1],
+    'an omitted-role phone-only slot must survive even when another participant still shows');
 });
 
 test('participant-list titles use obvious Sheet identities without guessing a custom or conflicted roster', () => {
@@ -188,13 +201,16 @@ test('participant-list titles use obvious Sheet identities without guessing a cu
     ['c-owner-namesake', 'Me', [], [], [{ label: 'Mobile', value: '+12025550105' }], [], [], '']);
   const snapshot = project(value);
   const captured = batch('run-a', runA, [
-    { id: 'names', title: 'Bob Fixture, Spouse Fixture, Owner Fixture, Me' },
+    { id: 'names', title: 'Bob Fixture, Spouse Fixture, Owner Fixture, Me', detailsParticipantCount: 4 },
     { id: 'mixed', title: 'Bert Fixture, (202) 555-0102, (202) 555-0104' },
     { id: 'namesake', title: 'Cy Saved, Spouse Fixture' },
     { id: 'custom', title: 'Weekend Plans, Spouse Fixture' },
     { id: 'conflict', title: 'Bob Fixture, Spouse Fixture', phones: ['+12025550100'] },
     { id: 'late-roster', title: 'Bob Fixture, Spouse Fixture' },
     { id: 'changed-title', title: 'Bob Fixture, Spouse Fixture' },
+    { id: 'partial-title', title: 'Bob Fixture, Spouse Fixture', detailsParticipantCount: 6 },
+    { id: 'late-count', title: 'Bob Fixture, Spouse Fixture' },
+    { id: 'conflicting-count', title: 'Bob Fixture, Spouse Fixture', detailsParticipantCount: 2 },
     { id: 'details', phones: ['+12025550104', '+12025550105'] }
   ]);
   captured.conversations[0].displayedActivityLabel = 'Nov 25';
@@ -205,7 +221,9 @@ test('participant-list titles use obvious Sheet identities without guessing a cu
   const observations = merge(captured,
     batch('run-a', runA, [{ id: 'conflict', title: 'Bob Fixture, Spouse Fixture', phones: ['+12025550102'] },
       { id: 'late-roster', title: 'Bob Fixture, Spouse Fixture', names: ['Cy Saved'] },
-      { id: 'changed-title', title: 'Weekend Plans' }]));
+      { id: 'changed-title', title: 'Weekend Plans' },
+      { id: 'late-count', title: 'Bob Fixture, Spouse Fixture', detailsParticipantCount: 6 },
+      { id: 'conflicting-count', title: 'Bob Fixture, Spouse Fixture', detailsParticipantCount: 3 }]));
   const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture',
     sameAs: [{ name: 'bert fixture', as: 'robert fixture', label: 'Robert Fixture' }] });
   const model = contactSnapshotGraph({ snapshot, observations, selfLinks, timeZone: 'UTC' });
@@ -220,7 +238,7 @@ test('participant-list titles use obvious Sheet identities without guessing a cu
   assert.equal(chat('namesake').unlinkedMembers, null);
   assert.deepEqual(model.messagesGroupMembers.unlinkedReasons,
     [{ chatId: chat('namesake').id, slot: 'title:0', reason: 'namesake' }]);
-  for (const id of ['custom', 'conflict', 'late-roster', 'changed-title']) {
+  for (const id of ['custom', 'conflict', 'late-roster', 'changed-title', 'partial-title', 'late-count', 'conflicting-count']) {
     assert.deepEqual(labels(id), []);
     assert.equal(chat(id).membersKnown, false);
   }
@@ -235,7 +253,7 @@ test('a Messages title name rejection survives rebuilding and only separates tha
   const snapshot = project(sheet({ 'c-ada': 'Robert Fixture' }));
   const observations = merge(batch('run-a', runA, [
     { id: 'title', title: 'Bob Fixture, Bo Saved' },
-    { id: 'other-title', title: 'Bob Fixture, Bo Saved' },
+    { id: 'other-title', title: 'Bo Saved, Bob Fixture' },
     { id: 'phone', title: 'Weekend Plans', phones: ['+12025550100'] }
   ]));
   const build = (peopleLinks?: ReturnType<typeof validatePeopleLinks>) =>
@@ -252,7 +270,10 @@ test('a Messages title name rejection survives rebuilding and only separates tha
     join.contactKey === robert.sourceKey);
   const title = data.rows.find(row => row.identity?.accounts[0] === account);
   assert.equal(summary.items.filter(row => row.label === 'Bob Fixture').length, 2);
-  assert.match(autoJoinSection(summary).body, /Not the same: Bob Fixture and Robert Fixture/);
+  const { body } = autoJoinSection(summary);
+  assert.match(body, /Not the same: Bob Fixture and Robert Fixture in Bob Fixture, Bo Saved/);
+  assert.match(body, /Not the same: Bob Fixture and Robert Fixture in Bo Saved, Bob Fixture/);
+  assert.match(body, /Google Messages group: Bo Saved, Bob Fixture/);
   const decision = { person: title.key, contact: robert.sourceKey };
   const edit = { ...decision, kind: 'rejected' as const, scope: data.draftScope };
   assert.equal(classify(data, edit, []), 'apply');
