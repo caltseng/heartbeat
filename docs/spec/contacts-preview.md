@@ -146,7 +146,7 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 
 Names ellipsize; tooltips and picker retain full names and counts. For a person
 named “Last, First”, use the given name on the map. Selection clearing is
-announced without a visible status. Compact focus names sit above the plot.
+announced without a visible status. Focus names sit above the plot.
 Details name the chat or channel and match the ring date under source filters.
 
 **Last contacted** is the latest saved correspondence with each person across

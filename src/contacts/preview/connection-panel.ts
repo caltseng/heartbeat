@@ -641,7 +641,7 @@ const icon=document.createElementNS(NS,'svg'),path=document.createElementNS(NS,'
 icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('aria-hidden','true');
 path.setAttribute('d',cameraIcons[i]);icon.append(path);button.prepend(icon);
 const text=button.lastChild,span=document.createElement('span');span.hidden=true;span.append(text);button.append(span);});
-// The compact focus name uses the camera toolbar instead of covering marks or links.
+// Keep the person preview outside the plot so it cannot cover marks or links.
 const focusName=document.createElement('strong'),preview=map.querySelector('.gn-preview');
 focusName.className='connection-focus-name';
 controls.prepend(focusName);
@@ -883,7 +883,10 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-controls{justify-content:flex-end;gap:4px}
-#connections-map .connection-focus-name{display:none}
+#connections-map .connection-focus-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  flex:1;min-width:0;padding-inline-end:4px;overflow:hidden;overflow-wrap:anywhere;
+  font-size:var(--text-small);line-height:var(--leading-small)}
+#connections-map .gn-map:not(.gn-focus-view) .gn-preview:has(>.gn-group-count[hidden]){visibility:hidden;pointer-events:none}
 #connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
 #connections-map :is(.gn-map,.gn-band-overflow){overflow-wrap:normal;word-break:normal}
 #connections-map :is(.gn-caption>span,.gn-record-overflow>span,.gn-band-overflow>.gn-band-pill){display:block;overflow:hidden;overflow-wrap:normal;white-space:nowrap;text-overflow:ellipsis}
@@ -964,10 +967,6 @@ a.connection-quiet{display:inline-flex;align-items:center}
 @media(max-width:600px){
 #connections-map .gn{gap:.35rem}
 #connections-map .gn-map{height:max(260px,calc(100dvh - 380px))}
-#connections-map .connection-focus-name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
-  flex:1;min-width:0;padding-inline-end:4px;overflow:hidden;overflow-wrap:anywhere;
-  font-size:var(--text-small);line-height:var(--leading-small)}
-#connections-map .gn-map:not(.gn-focus-view) .gn-preview:has(>.gn-group-count[hidden]){visibility:hidden;pointer-events:none}
 }
 @media(max-width:420px){
 .graph-search{flex-basis:100%;max-width:none}

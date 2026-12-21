@@ -602,9 +602,18 @@ return {expected,targets:lines.map(line=>line.dataset.networkFocusTarget).sort()
       assert.deepEqual(actual, { targets: expected, straight: true, legacyLine: false });
       assertCamera(await camera(), beforePreview, 'highlighting a person');
     };
+    const checkUnobscuredFocusName = async (viewport: string) => {
+      assert.equal(await evaluate(`const label=document.querySelector('.connection-focus-name');
+const cue=map.querySelector('line[data-network-focus-target="you"]');
+return label.textContent===${adaName}&&label.checkVisibility()&&
+  label.getBoundingClientRect().bottom<=map.getBoundingClientRect().top&&
+  !!cue&&cue.getTotalLength()>0&&getComputedStyle(map.querySelector('.gn-preview')).visibility==='hidden';`), true,
+      `the full name stays outside the ${viewport} plot and leaves the center cue clear`);
+    };
     await mouse('mouseMoved', await point(`node(person(${adaName})).querySelector('.gn-node-shape')`));
     await frame();
     await checkPersonConnections();
+    await checkUnobscuredFocusName('desktop');
     await mouse('mouseMoved', { x: 0, y: 0 });
     await evaluate(`const search=document.querySelector('#connection-search');
 search.focus();search.value=[...search.list.options].find(option=>option.dataset.nodeId===person(${adaName})).value;`);
@@ -682,12 +691,7 @@ document.querySelector('.gn-controls button[aria-label="Fit map"]').click();map.
     await frame();
     await mouse('mouseMoved', await point(`node(person(${adaName})).querySelector('.gn-node-shape')`));
     await frame();
-    assert.equal(await evaluate(`const label=document.querySelector('.connection-focus-name');
-const cue=map.querySelector('line[data-network-focus-target="you"]');
-return label.textContent===${adaName}&&label.checkVisibility()&&
-  label.getBoundingClientRect().bottom<=map.getBoundingClientRect().top&&
-  !!cue&&cue.getTotalLength()>0&&getComputedStyle(map.querySelector('.gn-preview')).visibility==='hidden';`), true,
-    'the full name stays outside the phone plot and leaves the center cue clear');
+    await checkUnobscuredFocusName('phone');
     await mouse('mouseMoved', { x: 0, y: 0 });
     await frame();
     assert.equal(await evaluate("return document.querySelector('.connection-focus-name').textContent;"), '');
