@@ -5,6 +5,7 @@ import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -2369,7 +2370,6 @@ test('Connections hides older bands until toggled, searched or selected, without
   const today = { name: 'Today Person', id: '200001' };
   const undated = { name: 'Undated Person', id: '200006' };
   const retrievedAt = '2026-11-25T17:00:00-08:00';
-  const dashboard = path.join(tempFolder(t, 'connections-group-rings-synthetic-'), 'dashboard.html');
   const graph = connectionModel({
     observations: null,
     timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id],
@@ -2393,11 +2393,26 @@ test('Connections hides older bands until toggled, searched or selected, without
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
   const { connections: html, reachOut } = renderWorkspace({ graph, snapshot, observations: null, suggestions: [] });
   assert.ok(Buffer.byteLength(html) < 512 * 1024);
-  fs.writeFileSync(dashboard, html);
-  fs.writeFileSync(path.join(path.dirname(dashboard), 'reach-out.html'), reachOut);
-  const rebuilt = path.join(path.dirname(dashboard), 'rebuilt.html');
-  fs.writeFileSync(rebuilt, html.replace('<title>Heartbeat', '<title>Rebuilt Heartbeat'));
-  const rebuiltUrl = pathToFileURL(rebuilt).href;
+  const pages = new Map([
+    ['/connections.html', html], ['/reach-out.html', reachOut],
+    ['/rebuilt.html', html.replace('<title>Heartbeat', '<title>Rebuilt Heartbeat')]
+  ]);
+  const server = http.createServer((req, res) => {
+    const page = pages.get(req.url ?? '');
+    res.writeHead(page === undefined ? 404 : 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(page);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+  }));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const rebuiltUrl = `${origin}/rebuilt.html`;
   // Inside to outside; a band exists only while one of its marks is visible.
   const bands: [band: string, labels: string[]][] = [
     ['today', ['Today Person', 'Today Circle']], ['week', ['Week Person']], ['fortnight', ['Fortnight Circle']],
@@ -2405,7 +2420,7 @@ test('Connections hides older bands until toggled, searched or selected, without
   ];
   const groups = ['Today Circle', 'Fortnight Circle', 'Older Circle', 'Undated Circle'];
   const recent = bands.slice(0, 3);
-  const url = pathToFileURL(dashboard).href;
+  const url = `${origin}/connections.html`;
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, url, 797, 900);
     const measure = async (body: string) => {
@@ -2518,7 +2533,7 @@ search.dispatchEvent(new Event('change'));`);
     assert.equal((await measure('older.click();')).checked, false);
     const rebuiltAgain = html.replace('<body ', '<body data-rebuilt="again" ');
     assert.notEqual(rebuiltAgain, html);
-    fs.writeFileSync(rebuilt, rebuiltAgain);
+    pages.set('/rebuilt.html', rebuiltAgain);
     await browser.send('Page.navigateToHistoryEntry', { entryId: previous.id }, sessionId);
     const deadline = Date.now() + 5_000;
     for (;;) {
@@ -2564,7 +2579,7 @@ search.dispatchEvent(new Event('change'));`);
     assert.equal(olderOff.placed['Undated Person'], undefined);
     assertCamera(olderOff.camera, hoverCamera.camera, 'hiding older contacts');
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
-    const suggestions = await openPage(browser, pathToFileURL(path.join(path.dirname(dashboard), 'reach-out.html')).href, 797, 900);
+    const suggestions = await openPage(browser, `${origin}/reach-out.html`, 797, 900);
     const { result: links, exceptionDetails } = await browser.send('Runtime.evaluate', {
       returnByValue: true, expression: `['Today Person','Undated Person'].map(label=>
 document.querySelector('summary[aria-label="Details for '+label+'"]').parentElement
