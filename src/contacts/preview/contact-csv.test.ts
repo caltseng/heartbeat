@@ -1260,6 +1260,33 @@ test('Muse text groups with unique phone rosters reconcile across renames withou
   }
 });
 
+test('a same-title Muse group cannot exceed the browser Details participant count', t => {
+  const asOf = '2026-12-07T18:00:00Z', title = 'Fixture Circle';
+  const input = incrementalBatch('fixture-title-count', asOf, 1, [{ id: 'group', kind: 'group', messages: ['m1'], extra: {
+    groupName: title, detailsParticipantCount: 4, participantMetadata: [
+      { participantIndex: 0, phone: '+12025550100', isSelf: false, selfRoleEvidence: 'Fixture peer', evidence: 'Details' },
+      { participantIndex: 1, displayName: 'Bea Fixture', isSelf: false, selfRoleEvidence: 'Fixture peer', evidence: 'Details' },
+      { participantIndex: 2, phone: '+12025550109', isSelf: true, selfRoleEvidence: 'Fixture owner', evidence: 'Details' }
+    ]
+  } }]);
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const options = { observations, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  const file = path.join(tempFolder(t, 'muse-same-title-count-'), 'texts.json');
+  const participants = [{ id: '+12025550100' }, { id: '+12025550101', name: 'Bea Fixture' },
+    { id: '+12025550102' }, { id: '+12025550103' }];
+  const baseline = connectionModel(options);
+  for (const size of [3, 4]) {
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'group', '2026-12-08', participants.slice(0, size), title)
+    ])));
+    const graph = connectionModel({ ...options, muse: [readMuseRecency(file, 'synthetic')] });
+    const browserId = graph.textThreadChats.get(observations.threads[0].threadUiId);
+    assert.equal(graph.chats.length, size === 3 ? 1 : 2);
+    assert.equal(graph.chats.find(chat => chat.id === browserId)?.latest,
+      size === 3 ? '2026-12-08' : baseline.chats[0].latest);
+  }
+});
+
 test('a later Muse text report cannot hide eligible browser or phone group activity', t => {
   const buildAt = '2026-12-07T22:40:00Z', phones = ['+12025550100', '+12025550101'];
   const input = incrementalBatch('fixture-cutoff', '2026-12-07T18:00:00Z', 1, [{

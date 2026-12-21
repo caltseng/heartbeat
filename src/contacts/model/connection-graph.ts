@@ -550,7 +550,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
 }
 
 type TextPeer = { name: string | null; phones: readonly string[]; contact?: SavedContact; key?: string };
-type TextThreadPeers = { chat: GraphChat; title: string | null; peers: TextPeer[]; completeRoster?: boolean };
+type TextThreadPeers = { chat: GraphChat; title: string | null; peers: TextPeer[];
+  completeRoster?: boolean; maxPeers?: number | null };
 type MessagesTitleGroup = { chat: GraphChat; thread: TextThread };
 
 function addTextContact(context: ConnectionContext, chat: GraphChat, contact: SavedContact,
@@ -714,7 +715,9 @@ function collectTextEntries(context: ConnectionContext, buildAt: string) {
       const count = evidence?.detailsParticipantCount;
       const completeRoster = members.slots === peers.length &&
         (count === undefined || count === evidence?.participants?.length);
-      browser.push({ chat, title: group.groupName?.trim() || null, peers, completeRoster });
+      const maxPeers = typeof count === 'number' ?
+        count - (evidence?.participants ?? []).filter(slot => owner.slot(slot)).length : count;
+      browser.push({ chat, title: group.groupName?.trim() || null, peers, completeRoster, maxPeers });
     } else if (evidence?.kind === 'direct' && (linked || unlinked)) {
       const phones = participant?.phones ?? (linked?.phone ? [linked.phone] : []);
       browser.push({ chat, title: null, peers: [{ name: name ?? linked?.contact.displayName ?? null,
@@ -840,8 +843,11 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const phonePairs = new Set([...pairs].filter(([peer, other]) => sharedPhone(peer, other)).map(([, other]) => other));
       const paired = new Set(pairs.values());
       const hasUnnumberedSlot = saved.peers.some(peer => !peer.phones.length);
+      // Disagreeing Details counts cannot corroborate an otherwise incomplete same-title match.
+      const fitsCount = saved.maxPeers === undefined ||
+        saved.maxPeers !== null && Math.max(peers.length, saved.peers.length) <= saved.maxPeers;
       const titleCorroborated = title && titles.every(name => name === saved.title) &&
-        hasUnnumberedSlot && (!saved.completeRoster || peers.length === saved.peers.length) &&
+        hasUnnumberedSlot && fitsCount && (!saved.completeRoster || peers.length === saved.peers.length) &&
         saved.peers.every(peer => peer.phones.length ? phonePairs.has(peer) : !(peer.name || peer.contact) || paired.has(peer)) &&
         (byPhone >= 1 || pairs.size >= 2);
       const overlap = group ? exactRoster || titleCorroborated : peers.length === 1 && pairs.size === 1;
