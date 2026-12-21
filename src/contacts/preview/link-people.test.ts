@@ -1060,7 +1060,7 @@ test('confirmed links appear in a collapsed Linked section with reversible unlin
   const linkedData = f.review(output), linkedRow = linkedData.rows.find(row => row.confirmedMatch === 'review');
   assert.ok(linkedRow);
   const reviewURL = await serveHelper(t, path.join(output, 'preview'), f.options.sheetFile);
-  const result = JSON.parse(read(path.join(f.folder, 'confirmed-link-harness.html'), `
+  const result = JSON.parse(read(path.join(output, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 function check(ok,message){if(!ok)throw new Error(message);}
 frame.onload=()=>{
@@ -1092,6 +1092,7 @@ frame.onload=()=>{
   item().querySelector('.link-unlink').click();
   const NativeBlob=w.Blob;let exported;
   w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);exported=JSON.parse(parts[0]);}};
+  w.URL.createObjectURL=()=> 'blob:synthetic-review';
   w.HTMLAnchorElement.prototype.click=function(){};
   d.getElementById('link-export').click();
   w.Blob=NativeBlob;
@@ -1100,7 +1101,7 @@ frame.onload=()=>{
   finishBrowserCheck({status:item().querySelector('.link-status-chip').textContent});
 };
 frame.src=${JSON.stringify(reviewURL('link-people.html'))};
-document.body.append(frame);`));
+document.body.append(frame);`, reviewURL('activity.html')));
   assert.deepEqual(result, { status: 'Linked' });
 });
 

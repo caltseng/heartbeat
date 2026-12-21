@@ -258,13 +258,11 @@ Save a rule:
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-A name rule or exported **Link people** confirmation joins both names to one Sheet
-contact across sources barring email, phone or rejection conflicts.
-Chats, dates, photos and sources follow; groups stay
-shared. Confirmed name links are separate from pending review and its counts.
-Open **Linked** in **Review links**, choose **Unlink**, then export and rebuild
-to apply the change. **Undo unlink** removes the draft before rebuilding.
-You can also remove a rule with `--not-same`.
+Name rules and exported confirmations link across sources unless email, phone
+or rejections conflict. Activity follows; groups stay shared.
+Confirmed links leave the review queue and counts. Under **Linked**, choose
+**Unlink**, then export and rebuild, or **Undo unlink** to discard the draft.
+Remove rules with `--not-same`.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
