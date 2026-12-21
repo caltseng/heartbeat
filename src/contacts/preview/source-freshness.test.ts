@@ -439,7 +439,7 @@ test('Recently in touch lists up to five saved people and dates the latest saved
   assert.match(pages.dashboard, /class="home-recent-description">One-to-one chats, as of Nov 22<\/p>/);
   const empty = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' }).dashboard;
   assert.match(empty, /class="home-recent-description">One-to-one chats<\/p>/);
-  assert.match(empty, /No one-to-one chats with saved people yet\./);
+  assert.match(empty, /No recent contact with saved people yet\./);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'workspace-recent-people-'), home = path.join(folder, 'dashboard.html');

@@ -7,7 +7,7 @@ import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT } from '../sources/groupm
 import { GROUPME_PROFILE, INSTAGRAM_PROFILE, NATIVE_PROFILES, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
   secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
-import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent } from '../links/native-meta-inputs.ts';
+import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent, type NativeGroupParticipation } from '../links/native-meta-inputs.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import { isNativePhotoFile, MAX_NATIVE_PHOTOS, nativePhotoCache } from '../sources/native-photo-assets.ts';
 import { saveGroupMeAvatars, threadPhotoPath } from './native-photos.ts';
@@ -47,11 +47,12 @@ export interface Canary {
 }
 
 type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; latest: string | null; parts: Set<number>;
-  conflict: boolean; undated: number; directEvents: NativeDirectEvent[]; groupName?: string;
+  conflict: boolean; undated: number; directEvents: NativeDirectEvent[]; authors: Map<number, string>; groupName?: string;
   groupImage?: string; photoConflict?: boolean };
 export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
-  directEvents?: NativeDirectEvent[]; groupName?: string; groupPhoto?: string; instagramUsernameKey?: string };
+  directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
+  groupName?: string; groupPhoto?: string; instagramUsernameKey?: string };
 
 function runError(code: string): CollectionError {
   return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
@@ -71,11 +72,27 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
   const self = selfMatcher(input);
   const ownerIds = input.self.nativeIds;
   const messenger = input.profile === 'messenger-secure-storage-v1';
-  const roster = messenger && shard.marker === 'direct' ? shard.roster.map(secureStorageMember) : shard.roster;
+  const roster = messenger ? shard.roster.map(secureStorageMember) : shard.roster;
+  const group = shard.marker === 'group' && roster.length >= 3 && roster.length <= MAX_PARTICIPANTS + 1 &&
+    roster.filter(self).length === 1 && roster.every((member, index) =>
+      (member.nativeId !== null || metaIdentityName(member) !== null) &&
+      !roster.some((other, i) => i !== index && matchesMetaMember(member, other)));
   let latest: string | null = null;
   const directEvents: NativeDirectEvent[] = [];
+  const authors = new Map<number, string>();
   for (const row of rows) {
     if (row.kind !== 'message' || row.occurredAt === null) continue;
+    if (group) {
+      const reportedSender = messenger ? secureStorageMember(row.sender) : row.sender;
+      const positions = roster.flatMap((member, index) => matchesMetaMember(reportedSender, member) ? [index] : []);
+      if (positions.length === 1) {
+        const [position] = positions, member = roster[position];
+        const reportedName = metaIdentityName(reportedSender), rosterName = metaIdentityName(member);
+        if ((reportedSender.nativeId === null || !ownerIds.length || ownerIds.includes(reportedSender.nativeId) === self(member)) &&
+            (input.profile === GROUPME_PROFILE || reportedName === null || rosterName === null || reportedName === rosterName) &&
+            row.occurredAt > (authors.get(position) ?? '')) authors.set(position, row.occurredAt);
+      }
+    }
     if (shard.marker === 'direct') {
       const reportedSender = messenger ? secureStorageMember(row.sender) : row.sender;
       const senders = roster.filter(member => matchesMetaMember(reportedSender, member));
@@ -95,7 +112,7 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
     }
     if (latest === null || row.occurredAt > latest) latest = row.occurredAt;
   }
-  return { latest, directEvents };
+  return { latest, directEvents, authors };
 }
 
 // Raw JSON is parsed transiently; only allowlisted metadata and aggregate structural canary results leave this pass.
@@ -149,14 +166,14 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
         });
         messages += rows.length;
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
-        const { latest, directEvents } = projectActivity(shard, rows, input);
+        const { latest, directEvents, authors } = projectActivity(shard, rows, input);
         const undated = rows.filter(row => row.occurredAt === null).length;
         const groupImage = cache && shard.marker === 'group' ? threadPhotoPath(profile, name, value) : null;
         const roster = JSON.stringify(shard.roster);
         const data = threads.get(location.thread);
         if (!data) {
           threads.set(location.thread, { nativeId: shard.nativeId, marker: shard.marker, roster: shard.roster, latest,
-            parts: new Set([location.part]), conflict: false, undated, directEvents, ...(groupImage && { groupImage }) });
+            parts: new Set([location.part]), conflict: false, undated, directEvents, authors, ...(groupImage && { groupImage }) });
         } else {
           metaCheck(!data.parts.has(location.part), 'native_meta_duplicate_shard');
           data.parts.add(location.part);
@@ -169,6 +186,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
           }
           if (latest !== null && (data.latest === null || latest > data.latest)) data.latest = latest;
           for (const event of directEvents) data.directEvents.push(event);
+          for (const [position, at] of authors) if (at > (data.authors.get(position) ?? '')) data.authors.set(position, at);
           data.undated += undated;
         }
         parsed++;
@@ -338,8 +356,15 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
     const username = input.profile === INSTAGRAM_PROFILE && chatType === 'one_to_one' ?
       /^inbox\/([a-z0-9_](?:[a-z0-9._]{0,28}[a-z0-9_])?)_[0-9]+$/i.exec(thread)?.[1].toLowerCase() : null;
     const groupPhoto = chatType === 'group' && data.groupImage && !data.photoConflict ? groupPhotos?.get(data.groupImage) : undefined;
+    const ownerAt = selves.length === 1 ? data.authors.get(data.roster.indexOf(selves[0])) : undefined;
+    const members = chatType === 'group' && ownerAt && listed.length === data.roster.length - 1 ?
+      listed.flatMap((member, position): NativeGroupParticipation['members'] => {
+        const at = data.authors.get(data.roster.indexOf(member));
+        return at ? [[position, at < ownerAt ? at : ownerAt]] : [];
+      }) : [];
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
       reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && { directEvents: data.directEvents }),
+      ...(members.length && { groupParticipation: { size: data.roster.length, members } }),
       ...(username && !username.includes('..') && { instagramUsernameKey: hashJSON(['instagram-dm-username', username]) }),
       ...(chatType === 'group' && data.groupName && { groupName: data.groupName }),
       ...(groupPhoto && { groupPhoto }) };

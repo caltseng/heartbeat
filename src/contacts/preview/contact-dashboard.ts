@@ -12,7 +12,7 @@ import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
-import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, groupTagReviewData, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { WORKSPACE_SAVING_SCRIPT } from './workspace-saving.ts';
@@ -27,6 +27,7 @@ import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstan
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
+import { savedGroupDates } from './contact-dates.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
@@ -187,16 +188,17 @@ function workspaceActivity(options: DashboardOptions) {
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
   const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
+  const groupDates = savedGroupDates(activityGraph, snapshot.importedAt);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
-    groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
+    groupDates, groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business });
+    directIndex, chartIndex, business, groupDates });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
@@ -212,7 +214,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.nameMatched && { nameMatched: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
-  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
+  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
     photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
@@ -226,7 +228,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
+  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -279,7 +281,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const inlineTagData = (data: string) => data ? `<script id="friendship-tag-data" type="application/json">${data}</script>` : '';
   const selectionTagData = inlineTagData(options.friendshipTagProposals == null ? tagData :
     connectionTagData({ ...tagOptions, proposals: null }));
-  const inlineScripts = tagEditor ? [FRIENDSHIP_TAGS_SCRIPT] : [];
+  const inlineScripts = tagEditor ? [INLINE_FRIENDSHIP_TAGS_SCRIPT] : [];
   const connectionBody = `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) :
     `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
 <p>Your chats will appear here after you add a source with conversation data.</p>
@@ -327,6 +329,7 @@ ${observations ? `<p>${linkedTexts ?
       'No verified participant-number link was captured for one-to-one text conversations.')}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
+      groupDates,
     triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
     addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>

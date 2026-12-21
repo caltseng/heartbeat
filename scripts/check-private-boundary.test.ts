@@ -71,7 +71,8 @@ test('reserved private handoffs fail outside ignored storage', t => {
   const f = fixture(t);
   for (const name of ['contacts.csv', 'contacts.original.csv', 'contacts.json', 'people.json', 'contact-import.json',
     'contacts.original.json', 'candidate-links.json', 'people-link-candidates.json', 'people-links.json', 'people-links.original.json',
-    'gmail-names.json', 'gmail-names.original.json', 'wrapped.json', 'wrapped.md', 'wrapped.md.12345678-abcd.tmp',
+    'gmail-names.json', 'gmail-names.original.json', 'gmail-takeout-metadata.json', 'gmail-takeout-metadata.12345678-abcd.tmp',
+    'All mail Including Spam and Trash.mbox', 'wrapped.json', 'wrapped.md', 'wrapped.md.12345678-abcd.tmp',
     'recurring-state.json', 'recurring-run-12345678-1234-4234-8234-123456789abc.json', 'recurring-config.json', 'recurring.lock',
     'messages-member-candidates.json', 'messages-member-links.original.json',
     'messages-identities-1.original.json',
