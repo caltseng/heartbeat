@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { Readable, Writable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
+import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import { createInflateRaw } from 'node:zlib';
 import { CollectionError, errorCode } from '../core/lib.ts';
@@ -250,32 +249,41 @@ async function* compressedChunks(fd: number, entry: ZipEntry): AsyncGenerator<Bu
   }
 }
 
-export async function readZipEntry(fd: number, entry: ZipEntry): Promise<Buffer> {
-  const bytes = Buffer.allocUnsafe(entry.expanded);
+export async function* streamZipEntry(fd: number, entry: ZipEntry): AsyncGenerator<Buffer> {
   let size = 0, crc = U32_MAX;
   if (entry.compressed > 0) {
-    const source = Readable.from(compressedChunks(fd, entry), { objectMode: false });
-    const sink = new Writable({ write(chunk: Buffer, _encoding, done) {
-      if (chunk.length > bytes.length - size) {
-        done(new CollectionError('native_meta_entry_size', 'A native Meta entry exceeded its declared size.'));
-        return;
+    const chunks = compressedChunks(fd, entry);
+    const source = Readable.from(chunks, { objectMode: false });
+    const inflate = entry.method === 0 ? null : createInflateRaw();
+    if (inflate) source.on('error', error => inflate.destroy(error));
+    try {
+      for await (const chunk of inflate ? source.pipe(inflate) : source) {
+        if (chunk.length > entry.expanded - size)
+          throw new CollectionError('native_meta_entry_size', 'A ZIP entry exceeded its declared size.');
+        size += chunk.length;
+        crc = updateCrc(chunk, crc);
+        yield chunk;
       }
-      chunk.copy(bytes, size);
-      size += chunk.length;
-      crc = updateCrc(chunk, crc);
-      done();
-    } });
-    if (entry.method === 0) await pipeline(source, sink);
-    else {
-      const inflate = createInflateRaw();
-      try { await pipeline(source, inflate, sink); }
-      catch (error) {
-        if (!errorCode(error)?.startsWith('Z_')) throw error;
-        metaCheck(false, INTEGRITY);
-      }
-      metaCheck(inflate.bytesWritten === entry.compressed, INTEGRITY);
+      metaCheck(inflate === null || inflate.bytesWritten === entry.compressed, INTEGRITY);
+    } catch (error) {
+      if (!errorCode(error)?.startsWith('Z_')) throw error;
+      metaCheck(false, INTEGRITY);
+    } finally {
+      source.destroy();
+      inflate?.destroy();
+      // The caller owns the descriptor. Finish any pending read before it can close it.
+      await chunks.return(undefined);
     }
   } else metaCheck(entry.method === 0, INTEGRITY);
-  metaCheck(size === bytes.length && (~crc >>> 0) === entry.crc, INTEGRITY);
+  metaCheck(size === entry.expanded && (~crc >>> 0) === entry.crc, INTEGRITY);
+}
+
+export async function readZipEntry(fd: number, entry: ZipEntry): Promise<Buffer> {
+  const bytes = Buffer.allocUnsafe(entry.expanded);
+  let offset = 0;
+  for await (const chunk of streamZipEntry(fd, entry)) {
+    chunk.copy(bytes, offset);
+    offset += chunk.length;
+  }
   return bytes;
 }

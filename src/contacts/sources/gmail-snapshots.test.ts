@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { errorCode } from '../core/lib.ts';
-import { readGmailMetadata } from './gmail-metadata.ts';
+import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
@@ -52,10 +52,13 @@ test('saved Gmail copies merge by message identity so a partial newer copy loses
   assert.deepEqual(merged.snapshots.map(source => source.inputDigest), [older.inputDigest, newer.inputDigest]);
   assert.deepEqual([merged.retrievedAt, merged.coverage.start, merged.coverage.end],
     ['2026-11-25T00:00:00.000Z', '2026-10-01T00:00:00.000Z', '2026-11-25T00:00:00.000Z']);
-  assert.deepEqual(gmailCoverageSummary(older), { threads: 3, messages: 3, namedAddresses: 3, latestActivity: '2026-11-10T10:00:00.000Z' });
-  assert.deepEqual(gmailCoverageSummary(newer), { threads: 2, messages: 2, namedAddresses: 3, latestActivity: '2026-11-24T10:00:00.000Z' });
+  assert.deepEqual(gmailCoverageSummary(older), { threads: 3, messages: 3, namedAddresses: 3, latestActivity: '2026-11-10T10:00:00.000Z',
+    participantAddresses: 4, datedMessages: 3 });
+  assert.deepEqual(gmailCoverageSummary(newer), { threads: 2, messages: 2, namedAddresses: 3, latestActivity: '2026-11-24T10:00:00.000Z',
+    participantAddresses: 3, datedMessages: 2 });
   const comparison = gmailCoverageComparison(merged, ['gmail-1.original.json', 'gmail-2.original.json'], null, []);
-  assert.deepEqual(comparison.merged, { threads: 4, messages: 4, namedAddresses: 5, latestActivity: '2026-11-24T10:00:00.000Z' });
+  assert.deepEqual(comparison.merged, { threads: 4, messages: 4, namedAddresses: 5, latestActivity: '2026-11-24T10:00:00.000Z',
+    participantAddresses: 5, datedMessages: 4 });
   assert.deepEqual(comparison.snapshots.map(row => [row.file, row.threads]), [['gmail-1.original.json', 3], ['gmail-2.original.json', 2]]);
   assert.equal(comparison.status, 'passed');
 
@@ -85,6 +88,19 @@ test('saved Gmail copies merge by message identity so a partial newer copy loses
   requireGmailKept(previous, ['threads', 'names', 'latest-date']);
 });
 
+test('existing Gmail copies keep the latest name when it returns to an earlier value', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-names-');
+  const copies = ['Ada Fixture', 'Adele Fixture', 'Ada Fixture'].map((name, index) => {
+    const file = path.join(folder, `${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(snapshot('synthetic', `2026-11-2${index}T00:00:00.000Z`, [
+      sent('m1', 't1', `${name} <ada@example.invalid>`, '2026-11-01T10:00:00Z'),
+    ])));
+    return file;
+  });
+  const { gmail } = readGmailSnapshots(copies, 'synthetic');
+  assert.equal(gmailAddressNames(gmail, null).get('ada@example.invalid')?.name, 'Ada Fixture');
+});
+
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {
   const folder = tempFolder(t, 'gmail-snapshots-build-'), copies = path.join(folder, 'gmail');
   fs.mkdirSync(copies);
@@ -99,7 +115,7 @@ test('contacts:csv keeps every saved Gmail copy and stops when the merge has les
   assert.deepEqual(fs.readFileSync(path.join(preview, 'gmail-2.original.json')), fs.readFileSync(partial));
   assert.equal(manifest.gmail.records, 4);
   assert.deepEqual(manifest.gmail.coverageComparison.merged,
-    { threads: 4, messages: 4, namedAddresses: 5, latestActivity: '2026-11-24T10:00:00.000Z' });
+    { threads: 4, messages: 4, namedAddresses: 5, latestActivity: '2026-11-24T10:00:00.000Z', participantAddresses: 5, datedMessages: 4 });
 
   const previous = path.join(preview, 'contact-import.json'), second = path.join(folder, 'second');
   fs.mkdirSync(second);
