@@ -1413,7 +1413,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     for (let pending = guards; ;) {
       const before = excluded.size;
       for (const guard of pending) {
-        const evidence = guard.evidenceRoots.filter(root => roots.has(root) && !excluded.has(root));
+        const evidence = guard.evidenceRoots.filter(root => roots.has(root));
+        if (evidence.some(root => excluded.has(root))) continue;
         const loose = evidence.filter(root => !boundToContact(root));
         for (const root of loose.length ? loose : evidence) excluded.add(root);
       }

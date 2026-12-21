@@ -690,7 +690,7 @@ test('sender names on a saved mailbox join when they shorten the saved name and 
   const account = 'owner@example.invalid';
   const mail = (names: string[]): GmailSource => ({ account, coverage: { start: '2026-11-01T00:00:00Z', end: now,
     completeness: 'partial', basis: 'Synthetic' }, observations: ['colefixture@gmail.com', 'cole.fixture@gmail.com'].map(
-    (address, index) => ({ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: account, to: [address], cc: [],
+    (address, index) => ({ timestamp: '2026-11-18T10:00:00Z', direction: 'sent' as const, from: account, to: [address], cc: [] as string[],
       headerNames: [{ address, name: names[index] }] })) });
   const build = (gmail: GmailSource) => {
     const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, gmail, timeZone: 'UTC' });
