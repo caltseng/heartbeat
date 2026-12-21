@@ -136,27 +136,27 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 | --- | --- | --- | --- |
 | CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Day bands count back from the build day: 0, 1–6, 7–13, 14–29, 30+, unknown. Source freshness stays on Sources. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Name/compact count at mark or key; `+` minimum, `?` unknown. Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
-| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Hover/focus/selection shows a faint line for direct chats only. Group focus dims nonmembers and connects members. |
+| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Named groups are labeled on the plot or in its attached Group names strip when space is tight, with compact counts (`+` minimum, `?` unknown). Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
+| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Hover and picker labels include names, chat type or source, and “Contacted” dates (or “Contact date unknown”), not IDs. |
+| CP-05 | [Filters][before-filters] | Search/source/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Person focus highlights straight links to their groups and, when one-to-one lines are enabled, to You. No lines connect map marks to the label key below the chart. Group focus dims nonmembers and connects members. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request at any width; filters can refit. Edits and older-contact toggles preserve pan/zoom even if rings disappear. Deselecting clears only the inspector. Links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
 
-Names ellipsize; tooltips and picker retain full names and counts.
+Names ellipsize; tooltips and picker retain full names and counts. For a person
+named “Last, First”, use the given name on the map. Selection clearing is
+announced without a visible status. Focus names sit above the plot.
+Details name the chat or channel and match the map date. Unknown age doesn't hide dates.
 
 **Last contacted** is the latest saved correspondence with each person across
 one-to-one chats, every shared group chat on every platform, and group emails.
-Group contact counts because for most people it's the only contact; the goal is
-to show whom the owner has lost touch with. A chat with no dated
-messages isn't correspondence. Missing history is unknown.
+Undated chats don't establish a contact date.
 
-Home, People, Connections, Reach out and details share this date. **Recently in
-touch** ranks up to five saved people; details show when and where. Use saved
-member dates, otherwise the latest chat date. Rings count back from build day
-in the configured time zone. Snapshot dates indicate freshness on **Sources**,
-not contact age. **Activity** remains one-to-one history.
+Home, People, Connections and Reach out share this date. **Recently in touch**
+ranks up to five saved people. Prefer member dates, then the latest chat date.
+Rings count back from build day in the configured time zone. Snapshots show
+source freshness; contact dates stop at build time. **Activity** remains one-to-one history.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,

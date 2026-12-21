@@ -65,14 +65,15 @@ After preview changes, regenerate and review the 2x README set in `docs/assets/s
 npm run docs:screenshots
 ```
 
-Capture Home, Connections and Tag at 1440x900 and 390x844, including mobile
-person sheet, keyboard focus, Quick tag Undo, simulated Sheet results, and dense
-Connections rings at Fit and both zoom extremes.
-Tag captures block network and never use a real Sheet:
+Capture Connections at 1440x900 and 390x844: mobile details, person focus, and
+dense rings at Fit and both zoom extremes.
 
 ```powershell
 npm run docs:screenshots -- --connections-polish --output "<review-directory>"
 ```
+
+Use `--workspace-polish` locally to add Home, People, and Tag (keyboard focus,
+Quick tag Undo, simulated Sheet results). Tag runs offline without a real Sheet.
 
 For Sources, Review links and Home attention, use
 `npm run docs:screenshots -- --sources-review-polish --output "<review-directory>"`.

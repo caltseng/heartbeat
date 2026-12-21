@@ -1173,7 +1173,8 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   }], photos: new Map([[pictures[0].file, pictures[0]]]) };
   const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner', ownerAddresses: ['owner@example.test'] });
   const activityModel = (muse: MuseRecency[]) => connectionModel({ observations: null, contacts,
-    selfLinks, timeZone: 'America/Los_Angeles', exactIdentitiesOnly: true, muse: mergeNativeMeta(muse, [withAuthors]).graph });
+    selfLinks, timeZone: 'America/Los_Angeles', buildAt: withAuthors.retrievedAt,
+    exactIdentitiesOnly: true, muse: mergeNativeMeta(muse, [withAuthors]).graph });
   const nativeOnly = activityModel([]);
   const deduped = activityModel([{ ...muse[0], source: 'messenger', records: [savedMessenger] }]);
   const exactDates = savedGroupDates(deduped, withAuthors.retrievedAt);
@@ -1195,7 +1196,9 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   const ann = chart.nodes.find(node => node.label === 'Ann Fixture');
   const club = chart.chats.find(chat => chat.kind === 'group');
   assert.ok(ann && club);
-  assert.deepEqual(chart.exactGroupDates, [[ann.id, [[club.id, groupAt, expected.size, expected.snapshot]]]]);
+  assert.deepEqual(savedGroupDates(withDirect, withAuthors.retrievedAt).get('ann'), [expected]);
+  assert.equal(ann.lastActivity, expected.day);
+  assert.deepEqual(new Map(chart.groupDates).get(ann.id), [[club.id, groupAt, expected.snapshot]]);
   assert.ok(!ann.chats.includes(club.id) && !club.members.includes(ann.id));
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
