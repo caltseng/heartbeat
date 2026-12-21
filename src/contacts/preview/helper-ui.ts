@@ -9,7 +9,7 @@ const SAVES_BUTTON = `<button type="button" class="ui-icon-button ui-ghost app-s
 const SAVES_DIALOG = `<dialog class="app-dialog" id="app-saves" aria-labelledby="app-saves-title">
 <div class="app-dialog-heading"><h2 id="app-saves-title">Recent saves</h2>
 <button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
-<p class="muted">Changes saved to your Sheet by the helper since it last started.</p>
+<p class="muted">Recent Sheet changes saved by the helper.</p>
 <ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></dialog>`;
 const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
 <button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
@@ -98,7 +98,8 @@ const savesDialog=$('#app-saves'),savesList=savesDialog.querySelector('.app-save
 let savesReturn=null;
 async function drawSaves(){
  let saves;
- try{saves=(await helperCall('/v1/saves')).saves;}catch(error){savesStatus.textContent=error.message;return;}
+ try{saves=(await helperCall('/v1/saves')).saves;}
+ catch(error){savesList.replaceChildren();savesStatus.textContent=error.message;return;}
  savesList.replaceChildren(...saves.map(save=>{
   const item=el('li','','app-save'),copy=el('span','','ui-row-copy');
   const title=el('strong',save.summary,'ui-ellipsis');title.title=save.summary;
@@ -123,7 +124,10 @@ async function drawSaves(){
  }));
  if(!saves.length&&!savesStatus.textContent)savesStatus.textContent='Nothing saved yet.';
 }
-if(savesOpen)savesOpen.onclick=()=>{savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();void drawSaves();};
+if(savesOpen)savesOpen.onclick=()=>{
+ savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();
+ void drawSaves().then(()=>sheetStatus(false));
+};
 savesDialog.querySelector('[data-close]').onclick=()=>savesDialog.close();
 savesDialog.addEventListener('close',()=>{savesReturn?.focus();savesReturn=null;});
 const household=detail.querySelector('.app-household'),householdView=household.querySelector('.app-household-view');

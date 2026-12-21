@@ -135,7 +135,7 @@ const data=JSON.parse(document.getElementById('sheet-business-data')?.textConten
 const directory=new Map(),aliasCounts=new Map();
 for(const row of data)if(!directory.has(row.tag))directory.set(row.tag,row);
 for(const row of data)for(const alias of row.aliases)aliasCounts.set(alias,(aliasCounts.get(alias)||0)+1);
-for(const row of data)for(const alias of row.aliases)if(aliasCounts.get(alias)===1)directory.set(alias,row);
+for(const row of data)for(const alias of row.aliases)if(aliasCounts.get(alias)===1&&!directory.has(alias))directory.set(alias,row);
 function read(){
 if(transfer)transfer.all(true);
 const v=JSON.parse((transfer?transfer.get(['chart'])?.value:localStorage.getItem(key))||'null');

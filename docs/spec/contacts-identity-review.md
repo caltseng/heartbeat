@@ -19,10 +19,11 @@ and Muse/native entries. Distinct profiles, shared chats, competing Sheet IDs,
 address/household conflicts and exceptions block joins. Exact chat overlaps keep
 IDs; Instagram usernames from folders are hashed.
 
-Confirmed aliases join across sources absent email, phone or rejection conflicts.
-Rosters stay shared. **Not the same** and rebuilding reverse name links, not exact
-links. Inferred links say “matched by name.” Gmail Triage uses owner-sent dates.
-Wrapped and tags stay unchanged.
+Confirmed other names join one Sheet contact across sources unless email,
+phone or rejection conflicts.
+**Unlink**, export and rebuild to reverse name links; exact links survive.
+Inferred links say “matched by name.” Gmail
+Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
 
 The private gate checks pairs, separations, Reach out gaps (including Messages
 rosters), joins and nicknames. Missing eligible name activity fails;
@@ -33,10 +34,10 @@ only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ### Merging duplicate Sheet rows
 
-The authenticated helper unions details, sources and tags and verifies read-back.
-`merged_into` points to the survivor, which inherits both rows' households.
-Dangling references and cycles fail. Undo restores unchanged rows' entered
-values, leaving the header.
+The helper unions details, sources and tags, retains business classification,
+and verifies read-back. `merged_into` gives the survivor both households;
+dangling references and cycles fail. Recent saves recovers Undo after restart
+only if live rows match the private receipt. Undo leaves headers intact.
 
 ## Request and workflow
 
@@ -233,8 +234,10 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   Connections tags Sheet-linked members with one Undo; resolve missing links in **Link people**.
   Triage also handles chart-only tags, Christian defaults and newcomer reviews.
 - **Done** (All tags: D; Quick tag: Enter/Space) finalizes; **Skip** defers. Undo restores the card, not Sheet cells.
-- Quick tag advances only on Done or Skip. The footer stays put, choices scroll inside the card,
-  and name focus doesn't scroll the page. Success stays in the sidebar; failures have an overlay with recovery actions.
+- Quick tag advances the round on Done or Skip. **Previous** (Left arrow or swipe right)
+  opens earlier cards, including Done and Skipped, with current choices. **Next** returns
+  forward without saving; **Done** finalizes edits. Choices scroll inside a steady card
+  without moving the page. Save failures show recovery actions.
 - **Repeat last (R)** copies tags without advancing. Review Christian defaults before Done.
   Rounds group by household, chat or tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.

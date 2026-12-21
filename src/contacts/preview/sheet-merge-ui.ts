@@ -1,4 +1,5 @@
 import { icon } from './workspace-ui.ts';
+import { LEGACY_CHART } from '../model/decision-keys.ts';
 
 const DIALOG = `<dialog class="app-dialog" id="app-sheet-merge" aria-labelledby="app-sheet-merge-title">
 <form><div class="app-dialog-heading"><h2 id="app-sheet-merge-title">Merge rows</h2>
@@ -29,6 +30,7 @@ body[data-sheet-merge-stale] :is([data-find],.app-side,#app-search,#app-mobile-d
 export const SHEET_MERGE_SCRIPT = `
 function setupSheetMerges(){
  const page=document.body.dataset.workspacePage,main=$('main'),candidates=data.duplicatePairs||[];
+ const businessById=new Map(people.map(person=>[person.id,person.business]));
  const notice=el('div','','app-merge-notice');notice.setAttribute('role','status');notice.hidden=true;
  notice.tabIndex=-1;
  main.querySelector('.app-main-head').after(notice);
@@ -55,7 +57,16 @@ function setupSheetMerges(){
  const render=()=>{
   const usable=live&&helperReady;
   const unavailable=new Set(live?.mergedIds||[]);
-  const available=usable?candidates.filter(pair=>pair.ids.every(id=>!unavailable.has(id))):[];
+  let available=[],unreadable=false;
+  const pref=window.heartbeatChartPreferences;
+  if(usable&&pref)try{
+   const edits=pref.read(),kinds=new Map();
+   const kind=id=>{
+    if(!kinds.has(id))kinds.set(id,pref.businessState(edits,businessById.get(id),null).active);
+    return kinds.get(id);
+   };
+   available=candidates.filter(({ids:[a,b]})=>!unavailable.has(a)&&!unavailable.has(b)&&kind(a)===kind(b));
+  }catch(error){unreadable=true;}
   const stale=!!(live?.aliasRevision&&data.sheet.aliasRevision!==live.aliasRevision);
   document.body.toggleAttribute('data-sheet-merge-stale',stale);
   for(const container of main.children)
@@ -63,8 +74,8 @@ function setupSheetMerges(){
   if(stale){
    notice.replaceChildren(el('p','The Sheet has changed. Refresh your Heartbeat dashboard to see the current contacts.'),
      ...(review?[]:[Object.assign(el('a','Review duplicate rows'),{href:'link-people.html'})]));
-  }else notice.replaceChildren();
-  notice.hidden=!stale;
+  }else notice.textContent=unreadable?'Saved business choices could not be read.':'';
+  notice.hidden=!stale&&!unreadable;
   const kept=pair=>localStorage.getItem(storageKey(pair))==='yes';
   function decide(panel,pair,separate){
    try{
@@ -140,7 +151,10 @@ function setupSheetMerges(){
   returnFocus=null;
  };
  document.addEventListener('heartbeat-selection',event=>{selected=event.detail;render();});
- window.addEventListener('storage',event=>{if(event.key?.startsWith('heartbeat.sheetMerge.separate.'))render();});
+ document.addEventListener('heartbeat-chart-identities',render);
+ window.addEventListener('storage',event=>{
+  if(event.key===${JSON.stringify(LEGACY_CHART)}||event.key?.startsWith('heartbeat.sheetMerge.separate.'))render();
+ });
  return state=>{if(state?.aliasRevision)live=state;render();};
 }
 const showSheetMerges=setupSheetMerges();`;

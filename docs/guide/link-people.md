@@ -21,8 +21,8 @@ drafts aren't exported; restore exclusions before batch undo.
 Using the Sheet helper, review duplicates in **Review links** or contact details.
 **Keep separate** hides pairs; **Show kept separate** reopens them. **Merge rows**
 combines details in the fuller row (earlier on ties); the other remains as a
-reference. Resolve conflicting Christian statuses before merging. **Recent saves → Undo**
-restores unchanged rows. Rebuild after either action; reloading isn't enough.
+reference. Resolve conflicting Christian statuses. **Recent saves → Undo**
+restores unchanged rows after a restart, too. Rebuild after merging or undoing.
 
 ## Same person or not
 

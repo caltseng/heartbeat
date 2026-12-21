@@ -38,7 +38,7 @@ export function sheetDuplicatePairs(contacts: PreviewContact[], rules?: Rules): 
   const order: DuplicateReason[] = ['confirmed', 'email', 'phone', 'name', 'nickname'];
   const pairs = new Map<string, DuplicatePair>();
   const record = (a: PreviewContact, b: PreviewContact, reason: DuplicateReason) => {
-    if (a.id === b.id || Boolean(a.business) !== Boolean(b.business)) return;
+    if (a.id === b.id) return;
     const [first, second] = a.id < b.id ? [a, b] : [b, a];
     const ids: [string, string] = [first.id, second.id], key = JSON.stringify(ids), previous = pairs.get(key);
     if ((!previous && pairs.size < 250) || previous && order.indexOf(reason) < order.indexOf(previous.reason))

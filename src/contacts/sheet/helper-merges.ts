@@ -1,5 +1,6 @@
-import { canonical, hashJSON, requireValue } from '../core/lib.ts';
-import type { ContactSnapshot } from '../model/contact-data.ts';
+import { canonical, decodeJSON, hashJSON, requireValue } from '../core/lib.ts';
+import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
+import { chartTag } from '../model/decision-keys.ts';
 import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, friendshipTagKey, isBlankCell,
   isFormattedChristianStatus, parseChristianStatus, parseFriendshipTags, resolveSheetAliases } from '../model/sheet-tables.ts';
@@ -48,13 +49,44 @@ export function withMergeCells<T>(values: T[][], cells: SavedCell[], value: (cel
   return next;
 }
 
-export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: Pair, limit: number, choice?: boolean) {
+export function sheetMergeBusiness(page: Buffer, saved: string | undefined) {
+  const match = page.toString('utf8').match(/<script id="sheet-business-data" type="application\/json">([^<]*)<\/script>/);
+  const rows = match ? decodeJSON(Buffer.from(match[1]), 'Sheet business data') : null;
+  type BusinessRow = { tag: string; aliases: string[]; basis: string | null };
+  const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
+  requireValue(Array.isArray(rows) && rows.every((row: BusinessRow) =>
+    row && typeof row.tag === 'string' && strings(row.aliases) &&
+    (row.basis === null || ['contacts', 'rule', 'automated'].includes(row.basis))),
+  'Refresh your Heartbeat dashboard before merging rows.', 'invalid_merge');
+  const choices = saved === undefined ? {} : decodeJSON(Buffer.from(saved), 'Saved business choices');
+  requireValue(choices && typeof choices === 'object' && !Array.isArray(choices) &&
+    (saved === undefined || [choices.hide, choices.show, choices.combine].every(Array.isArray)) &&
+    (choices.business === undefined || strings(choices.business)) &&
+    (choices.person === undefined || strings(choices.person)), 'Could not verify saved business choices.', 'invalid_merge');
+  const marked = new Set<string>(choices.business), dismissed = new Set<string>(choices.person);
+  const byTag = new Map<string, BusinessRow>(), counts = new Map<string, number>();
+  for (const row of rows as BusinessRow[]) {
+    byTag.set(row.tag, row);
+    for (const alias of row.aliases) counts.set(alias, (counts.get(alias) ?? 0) + 1);
+  }
+  return (contact: PreviewContact) => {
+    const tag = chartTag('', contact.sourceKey), row = byTag.get(tag);
+    requireValue(row, 'Refresh your Heartbeat dashboard before merging rows.', 'invalid_merge');
+    const aliases = row.aliases.filter(alias => !byTag.has(alias) && counts.get(alias) === 1);
+    return !dismissed.has(tag) && (marked.has(tag) || !aliases.some(alias => dismissed.has(alias)) &&
+      (Boolean(contact.business || row.basis) || aliases.some(alias => marked.has(alias))));
+  };
+}
+
+export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: Pair, limit: number,
+  isBusiness: (contact: PreviewContact) => boolean, choice?: boolean) {
   const { values, entered } = grid, [headers] = values, rows = rowIndices(values);
   const active = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const contacts = ids.map(id => active.get(id));
   requireValue(ids[0] !== ids[1] && contacts.every(Boolean),
     'One of these rows was merged, moved or removed. Nothing was written.', 'invalid_merge');
-  requireValue(Boolean(contacts[0].business) === Boolean(contacts[1].business),
+  const businesses = contacts.map(isBusiness), business = businesses[0];
+  requireValue(business === businesses[1],
     'A business and a person cannot be merged.', 'invalid_merge');
   const exact = (row: number, column: number): Cell => {
     const value = entered[row]?.[column] ?? null, live = values[row]?.[column] ?? null;
@@ -85,13 +117,16 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
     cells.push({ tab: 'selected', row, column, prior, written, header,
       key: row ? { column: keyColumn, header: 'Contact ID', value: row === keep ? survivor : duplicate } : null });
   };
+  let nextColumn = headers.length;
+  const addColumn = (header: string) => {
+    const column = nextColumn++;
+    requireValue(column < limit && values.every(row => isBlankCell(row[column])),
+      `The Sheet has no room for the ${header} column.`, 'invalid_merge');
+    set(0, column, header, header);
+    return column;
+  };
   let marker = headers.indexOf(MERGED_INTO_COLUMN);
-  if (marker < 0) {
-    marker = headers.length;
-    requireValue(marker < limit && values.every(row => isBlankCell(row[marker])),
-      'The Sheet has no room for a merged-row column.', 'invalid_merge');
-    set(0, marker, MERGED_INTO_COLUMN, MERGED_INTO_COLUMN);
-  }
+  if (marker < 0) marker = addColumn(MERGED_INTO_COLUMN);
   requireValue(isBlankCell(exact(keep, marker)), 'The surviving row already has a merge marker.', 'invalid_merge');
   set(alias, marker, survivor, MERGED_INTO_COLUMN);
   const keepFields = active.get(survivor).sheet.fields, aliasFields = active.get(duplicate).sheet.fields;
@@ -107,8 +142,15 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
     if (union.length > a.length) set(keep, headers.indexOf(field), JSON.stringify(union), field);
   }
   const name = headers.indexOf('Name');
-  if (isBlankCell(values[keep][name]) && !isBlankCell(values[alias][name]))
+  const addName = isBlankCell(values[keep][name]) && !isBlankCell(values[alias][name]);
+  if (addName)
     set(keep, name, exact(alias, name), 'Name');
+  const sourceBusiness = active.get(survivor).business;
+  if (business && (!sourceBusiness || sourceBusiness === 'company' && addName)) {
+    const header = headers.includes('business') ? 'business' : 'Business';
+    const column = headers.includes(header) ? headers.indexOf(header) : addColumn(header);
+    set(keep, column, true, header);
+  }
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN);
   if (tags >= 0) {
     const prior = parseFriendshipTags(values[keep][tags]), seen = new Set(prior.map(friendshipTagKey));
@@ -123,7 +165,7 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   if (status >= 0 && desired !== null && desired !== undefined && desired !== keepStatus)
     set(keep, status, desired, CHRISTIAN_STATUS_COLUMN);
   const nameOf = (id: string) => active.get(id).displayName ?? 'Unnamed contact';
-  return { cells, survivor, summary: `Merged ${nameOf(duplicate)} into ${nameOf(survivor)}`, christianConflict,
+  return { cells, survivor, business, summary: `Merged ${nameOf(duplicate)} into ${nameOf(survivor)}`, christianConflict,
     names: [nameOf(survivor), nameOf(duplicate)], rows: [keep + 1, alias + 1],
     ...(christianConflict ? { statuses: [keepStatus, aliasStatus] } : {}) };
 }

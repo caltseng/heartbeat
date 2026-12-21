@@ -229,7 +229,8 @@ Portrait priority: exact Google account, GroupMe member, then Facebook account
 or confirmed pairing. Names, households and group photos don't assign portraits.
 The build counts shared files or bytes and uses initials unless one pairing is
 confirmed. **Wrong photo** follows the portrait account across rebuilds and
-contact links; **Undo** restores it through the helper. Originals stay unchanged.
+contact links, including the **Linked** section in Review links. **Undo** restores
+it through the helper. Originals stay unchanged.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -258,10 +259,12 @@ Save a rule:
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Name rules and exported **Link people** confirmations join sources unless email,
-phone or rejections conflict. Chats and dates follow; groups remain shared.
-Remove rules with `--not-same` or export **Not the same** and rebuild. Exact links
-survive. No chaining, owner names or separated names.
+Name rules and exported confirmations link across sources unless email, phone
+or rejections conflict. Chats and dates follow; groups stay shared.
+Confirmed links leave the review queue and counts. Under **Linked**, choose
+**Unlink**, then export and rebuild, or **Undo unlink** to discard the draft.
+Remove rules with `--not-same`.
+Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
