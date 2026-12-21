@@ -772,7 +772,7 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved', 'Ada']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
-  assert.match(html, /Saved one-to-one text activity requires an exact number or a link you confirmed/);
+  assert.match(html, /Group activity is not one-to-one contact/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(withoutParticipants.nodes.map(node => [node.label, node.kind]), [['Bo Saved', 'group'], ['Ada', 'group']],
     'legacy saves without participant evidence show roster names but cannot link one-to-one SMS');
@@ -1269,8 +1269,8 @@ test('offline dashboard renders contact evidence safely and executes its filters
   }
   const instagramCard = pages.sources.match(/id="source-instagram"[^]*?<\/article>/)?.[0] ?? '';
   assert.match(instagramCard, /data-source-state="missing">Never imported</);
-  assert.ok(pages.people.includes('No verified participant-number link'));
-  assert.ok(pages.activity.includes('not exact native timestamps'));
+  assert.ok(pages.people.includes('No known activity date.'));
+  assert.ok(pages.activity.includes('Estimated message dates'));
   const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: Record<string, string>;
     className: string; children: unknown[]; addEventListener: (name: string, listener: () => void) => void;

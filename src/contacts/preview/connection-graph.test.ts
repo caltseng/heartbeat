@@ -1760,7 +1760,6 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
-  assert.ok(html.includes('No photos are attached by name or face'));
 });
 
 test('group-only people are inspected through one bubble per chat without lines from You and with independent recency', () => {
@@ -1779,7 +1778,7 @@ test('group-only people are inspected through one bubble per chat without lines 
   assert.deepEqual(mapped.bands.map(band => band.id), ['today', 'fortnight', 'unknown'], 'bands holding only groups are kept');
   for (const group of model.groups) {
     assert.ok(!mapped.edges.some(edge => edge.target === group.id), 'chats never get a line from You');
-    assert.match(group.lastNote, /(?:not a direct interaction|no dated interaction)/);
+    assert.match(group.lastNote, /(?:not one-to-one contact|no dated interaction)/);
     assert.match(group.identityNote, /membership is not evidence of a direct interaction/);
   }
   assert.equal(model.chats[1].members.includes(direct.id), true, 'people with direct chats remain listed group members too');

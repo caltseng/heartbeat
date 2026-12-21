@@ -334,6 +334,7 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     body: activitySummary(activityData, zone, { photoFor }),
     about: `<p>Partial history · ${escape(zone)}</p>
 <h3>Google Messages</h3>
+<p>Estimated message dates</p>
 <section class="cards three" aria-label="Message dates">
 <div class="card"><div class="label">Dated messages</div><div id="inside-count" class="metric">—</div></div>
 <div class="card"><div class="label">Near range boundary</div><div id="boundary-count" class="metric">—</div></div>

@@ -2092,7 +2092,7 @@ if(phase===0){s.clear();s.setItem(key,draft);phase=1;win.location.reload();retur
 const checkbox=doc.querySelector('[data-contact-id="contact-a"] [data-role="faith"]');
 if(phase===1){
 checks.legacyDoesNotClear=s.getItem(key)===draft&&!checkbox.checked&&
-  $('tag-state').textContent.includes('does not confirm the change was written');
+  $('tag-state').textContent.includes('change not confirmed');
 checks.noAutomaticRebase=$('tag-keep').hidden;
 phase=2;frame.src=native;return;
 }

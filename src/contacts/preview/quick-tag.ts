@@ -124,7 +124,7 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <ul id="quick-changes" aria-label="Tag changes by person"></ul>
 <div class="quick-controls" id="quick-recap-actions">
 <button class="tag-button" type="button" id="quick-restart">Keep going</button>
-${faith ? `<button class="tag-button primary" type="button" id="quick-save">Prepare Sheet changes</button>
+${faith ? `<button class="tag-button primary" type="button" id="quick-save" title="May include private status choices">Prepare Sheet changes</button>
 <button class="tag-button" type="button" id="quick-connect" hidden>Set up Sheet saving</button>
 <a class="quick-links" id="quick-review" href="#tag-sync">Review Sheet changes</a>
 <a class="quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in All tags</a>` : ''}

@@ -221,7 +221,7 @@ ${sheetSyncBanner(true)}</details>`}
 <section class="panel" id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab">
 <template id="tag-card-icons"><span data-icon="look">${icon('users')}</span><span data-icon="skip">${icon('skip')}</span><span data-icon="undo">${icon('undo')}</span><span data-icon="remove">${icon('x')}</span><span data-icon="check">${icon('check')}</span></template>
 <div class="tag-intro"><h2 id="friendship-tags-title">Friendship tags</h2>
-${storeBacked ? '' : '<button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button>'}</div>
+${storeBacked ? '' : '<button type="button" id="tag-download-private" class="tag-button primary" title="May include private status choices">Prepare Sheet changes</button>'}</div>
 ${groupReview}
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}

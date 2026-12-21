@@ -74,7 +74,7 @@ test('unique exact participant numbers link observed group members to saved peop
     ambiguous: 2, reviewedBindings: 0 });
   assert.match(bo.identityNote, /Group membership is not a direct interaction/);
   assert.match(bo.lastNote, /current Messages group member only/);
-  assert.match(model.groups[0].identityNote, /1 other observed member\(s\) are unnamed.*not historical/);
+  assert.match(model.groups[0].identityNote, /1 unnamed.*Past membership unknown/);
   const mapped = connectionNetwork([ada, ...model.groups], RINGS, true,
     new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo], named: false }]]), icons: sourceIcons });
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
@@ -88,7 +88,7 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.deepEqual(filtered.group.countPill, group.countPill, 'filtering the roster does not change the saved count');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
-  assert.match(pages.people, /Messages group rosters show current members and shared group activity, not one-to-one contact/);
+  assert.match(pages.people, /Last contact means the latest known one-to-one conversation/);
   assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
 });
 

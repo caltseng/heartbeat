@@ -425,6 +425,8 @@ toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
   doc.getElementById('connection-summary').textContent.includes(' on Instagram (');
+checks.plainDetails=[doc.getElementById('connection-summary'),doc.getElementById('connection-data-note')]
+  .every(el=>!/\\b(?:snapshot|export|import|rebuild)\\b/i.test(el.textContent));
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);

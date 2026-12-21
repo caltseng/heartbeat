@@ -142,9 +142,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
       ring: ring.id, ringLabel: ring.label, kind: 'direct', lastActivity: newest.latestDay,
-      lastNote: `Latest saved direct day. Snapshot: ${snapshotDay ?? 'unknown'}.`,
+      lastNote: 'Last known one-to-one contact.',
       platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
-      photo: null, identityNote: 'Reviewed direct activity. History is partial.' };
+      photo: null, identityNote: 'Reviewed match · Partial history' };
     for (const row of rows) {
       const chatId = `c-${hashJSON([id, row.accountId, row.importId])}`;
       node.chats.push(chatId);
@@ -164,9 +164,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       latest: row.latest, asOf, members: [], membersKnown: false });
     const node: GraphNode = { id: `thread-${row.id}`, label, initials: 'WA', kind: row.kind,
       ...(group && { groupChat: row.id }), ring: ring.id, ringLabel: ring.label,
-      lastActivity: day, lastNote: 'Saved WhatsApp thread activity; historical recipients are unknown.',
+      lastActivity: day, lastNote: 'Last known WhatsApp activity.',
       platforms: ['whatsapp'], platformLabels: [PLATFORMS.whatsapp], chats: [row.id], photo: null,
-      identityNote: 'Thread activity only. No direct activity or historical roster is attributed to a person.' };
+      identityNote: 'No verified one-to-one contact. Past membership unknown.' };
     (group ? graph.groups : graph.nodes).push(node);
   }
   const snapshot: ContactSnapshot = { schemaVersion: 1, dataClass, source: 'google-sheets',
@@ -195,7 +195,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     for (const [profile, lineage] of indexRows(rows, row => row.profile ?? '')) {
       if (!lineage.every(unavailableImport)) continue;
       unavailableSources.push(profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'Facebook Accounts Center' :
-        profile === 'messenger-secure-storage-v1' ? 'Messenger Secure Storage' : NATIVE_EXPORTS.get(profile) ?? label);
+        profile === 'messenger-secure-storage-v1' ? 'Messenger Secure Storage' : PLATFORMS[family]);
     }
     const basis = unavailable ? 'No usable import; saved evidence is unavailable' :
       family === 'whatsapp' ? 'Selected exports only; unselected chats, historical rosters and complete history are unknown' :

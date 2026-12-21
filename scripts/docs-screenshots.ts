@@ -656,7 +656,7 @@ function tagPolishShots(page: string): Shot[] {
     ['tag-sheet-checking', `
       $('tag-sheet-saving').open = true;
       if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
-          $('tag-sync-message').textContent !== 'Checking for the Sheet helper…' ||
+          $('tag-sync-message').textContent !== 'Checking Sheet connection…' ||
           !$('tag-sync-credentials').hidden || !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
         const seen = { hidden: $('tag-sync-banner').hidden, state: $('tag-sync-banner').dataset.state,
           message: $('tag-sync-message').textContent, credentials: !$('tag-sync-credentials').hidden,
@@ -674,7 +674,7 @@ function tagPolishShots(page: string): Shot[] {
       window.fetch = async () => Response.json({}, { status: 401 });
       window.dispatchEvent(new Event('focus'));
       ${sheetStatus('token')}
-      if (!$('tag-sync-message').textContent.includes('The Sheet helper restarted')) {
+      if ($('tag-sync-message').textContent !== 'Reconnect to save to the Sheet.') {
         throw new Error('Returning to Tag did not show the restarted helper.');
       }
     `, undefined, helper(true)],
@@ -941,7 +941,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         JSON.stringify({base:[],tags:['Climbing gym']}));`,
       script: `const banner=document.querySelector('.edit-store-banner');
         if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||
-          banner.querySelector('p')?.textContent!==${json('This copy is read-only. It has 1 change that isn’t in Heartbeat yet.')}||
+          banner.querySelector('p')?.textContent!==${json('Read-only. 1 change that isn’t in Heartbeat yet.')}||
           banner.querySelector('button')?.textContent!=='Move to Heartbeat'||
           banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)}||!document.getElementById('saved-edits'))
           throw Error("Read-only draft recovery or saving guidance is missing");` },
