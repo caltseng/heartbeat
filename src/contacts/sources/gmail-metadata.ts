@@ -14,7 +14,7 @@ interface GmailNativeProvenance {
   exclusions: GmailNativeExclusion[];
   duplicateProviderIdsCollapsed: number;
   gaps: string[];
-  // gwscli runs only: the saving connector and where display names came from.
+  // The saving connector and, for gwscli, where display names came from.
   connector?: string;
   nameProvenance?: string;
 }
@@ -53,17 +53,26 @@ export const GMAIL_TAKEOUT_MAX_BYTES = 64 * 1024 * 1024;
 export const GMAIL_TAKEOUT_MAX_MESSAGES = 250000;
 export const GMAIL_TAKEOUT_MAX_HEADER = 64 * 1024;
 
-function mergeGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+  requireValue(!older.providerThreadId || !newer.providerThreadId || older.providerThreadId === newer.providerThreadId,
+    'Matching Gmail message IDs disagree on their thread; check the saved Takeout and Gmail copies.', 'snapshot_conflict');
   const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
-  const names = new Map([...(older.headerNames ?? []), ...(newer.headerNames ?? [])]
+  const names = new Map((older.headerNames ?? [])
     .map(name => [`${name.address}\0${name.name}`, name]));
+  for (const name of newer.headerNames ?? []) {
+    const key = `${name.address}\0${name.name}`;
+    names.delete(key);
+    names.set(key, name);
+  }
   const headers = new Map([...(older.nativeHeaders ?? []), ...(newer.nativeHeaders ?? [])]
     .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header]));
+  const labels = union(older.labelIds, newer.labelIds);
   return { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,
-    direction: newer.direction === 'unknown' ? older.direction : newer.direction,
+    direction: labels.some(label => /^sent$/i.test(label)) ? 'sent' :
+      newer.direction === 'unknown' ? older.direction : newer.direction,
     from: newer.from ?? older.from, to: union(older.to, newer.to), cc: union(older.cc, newer.cc),
     ...(older.bcc || newer.bcc ? { bcc: union(older.bcc, newer.bcc) } : {}),
-    ...(older.labelIds || newer.labelIds ? { labelIds: union(older.labelIds, newer.labelIds) } : {}),
+    ...(older.labelIds || newer.labelIds ? { labelIds: labels } : {}),
     ...(older.directionEvidence || newer.directionEvidence ?
       { directionEvidence: union(older.directionEvidence, newer.directionEvidence) } : {}),
     ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}),
@@ -386,10 +395,8 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     const previous = observations.get(id);
     if (!previous) { observations.set(id, row); continue; }
     if (takeout) {
-      requireValue(!previous.providerThreadId || !row.providerThreadId || previous.providerThreadId === row.providerThreadId,
-        'Repeated Takeout message IDs name different Gmail threads.');
       duplicateProviderIdsCollapsed++;
-      observations.set(id, mergeGmailRows(previous, row));
+      observations.set(id, mergeTakeoutGmailRows(previous, row));
       continue;
     }
     requireValue(previous.providerThreadId === threadId &&
@@ -511,5 +518,5 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeGmailRows };
+export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows };
 export type { AddressNameSource, GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

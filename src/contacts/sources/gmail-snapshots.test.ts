@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { errorCode } from '../core/lib.ts';
-import { readGmailMetadata } from './gmail-metadata.ts';
+import { gmailAddressNames, readGmailMetadata } from './gmail-metadata.ts';
 import { gmailCoverageComparison, gmailCoverageSummary, gmailSnapshotFiles, mergeGmailSources,
   readGmailSnapshots, requireGmailKept, GMAIL_COVERAGE_FILE } from './gmail-snapshots.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
@@ -86,6 +86,19 @@ test('saved Gmail copies merge by message identity so a partial newer copy loses
   assert.throws(() => requireGmailKept(previous, []), (error: unknown) => errorCode(error) === 'gmail_coverage_dropped',
     'dropping Gmail from the build is a loss too');
   requireGmailKept(previous, ['threads', 'names', 'latest-date']);
+});
+
+test('existing Gmail copies keep the latest name when it returns to an earlier value', t => {
+  const folder = tempFolder(t, 'gmail-snapshots-names-');
+  const copies = ['Ada Fixture', 'Adele Fixture', 'Ada Fixture'].map((name, index) => {
+    const file = path.join(folder, `${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(snapshot('synthetic', `2026-11-2${index}T00:00:00.000Z`, [
+      sent('m1', 't1', `${name} <ada@example.invalid>`, '2026-11-01T10:00:00Z'),
+    ])));
+    return file;
+  });
+  const { gmail } = readGmailSnapshots(copies, 'synthetic');
+  assert.equal(gmailAddressNames(gmail, null).get('ada@example.invalid')?.name, 'Ada Fixture');
 });
 
 test('contacts:csv keeps every saved Gmail copy and stops when the merge has less than the previous build', t => {

@@ -145,7 +145,8 @@ out-of-window messages; reject content.
 From/To/Cc display names, Date, labels and IDs only; drafts excluded, coverage
 partial. Decimal `X-GM-MSGID`/`X-GM-THRID` map to Gmail hex IDs. Otherwise RFC
 Message-ID matches only Takeout copies; mbox digest/position matches exact
-replay. Never join gwscli messages by thread, date or participants alone.
+replay. Never join by thread, date or participants alone. Conflicting thread
+IDs stop the merge.
 
 ### Gmail names
 

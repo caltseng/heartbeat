@@ -3,7 +3,7 @@ import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
 import { emailKey } from '../core/identity.ts';
-import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeGmailRows, readGmailMetadata,
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeTakeoutGmailRows, readGmailMetadata,
   type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
@@ -98,14 +98,30 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
   const accounts = new Set(snapshots.map(source => source.account).filter(account => account !== null));
   requireValue(accounts.size <= 1, 'Saved Gmail copies are from different accounts; merge only one mailbox.', 'gmail_account_mismatch');
   const rows = new Map<string, GmailRow>();
+  const takeout = new Map<string, GmailRow>();
   let duplicatesRemoved = 0;
   for (const source of snapshots) {
+    const fromTakeout = source.nativeProvenance?.connector === GMAIL_TAKEOUT_CONNECTOR;
+    const copies = fromTakeout ? takeout : rows;
     for (const row of source.observations) {
-      const key = rowKey(row), older = rows.get(key);
-      if (!older) { rows.set(key, row); continue; }
+      const key = rowKey(row), older = copies.get(key);
+      if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
-      rows.set(key, mergeGmailRows(older, row));
+      if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
+      const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
+      copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
+        ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
+        direction: row.direction === 'unknown' ? older.direction : row.direction,
+        ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
+          { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
+        ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });
     }
+  }
+  // Takeout fills gaps without replacing established Gmail evidence when both copies have it.
+  for (const [key, row] of takeout) {
+    const saved = rows.get(key);
+    if (saved) duplicatesRemoved++;
+    rows.set(key, saved ? mergeTakeoutGmailRows(row, saved) : row);
   }
   const newest = snapshots.at(-1);
   const account = [...accounts][0] ?? null;

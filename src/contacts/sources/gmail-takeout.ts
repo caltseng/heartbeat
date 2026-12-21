@@ -86,6 +86,7 @@ function project(headers: Map<string, string[]>, account: string, retrievedAt: s
   }
   const rawDate = single('date');
   const date = rawDate?.replace(/\s+\([^()]*\)$/, '').replace(/\s+/g, ' ')
+    .replace(/ -0000$/, ' +0000')
     .replace(/ (\d\d:\d\d) (?=[+-]\d{4}|GMT|UT)/, ' $1:00 ');
   const sentAt = parseEmailSentTime(date, retrievedAt);
   if (sentAt) selected.push({ name: 'Date', value: new Date(sentAt).toUTCString() });

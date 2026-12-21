@@ -35,7 +35,7 @@ const first = [
 ].join('\r\n');
 const second = [
   envelope, 'Message-ID: <rfc@example.invalid>', 'X-GM-THRID: 9007199254740996', 'X-Gmail-Labels: Sent',
-  `From: ${owner}`, 'To: Ty Fixture <ty@example.invalid>', 'Date: Tue, 3 Nov 2020 10:00 +0000', '', 'payload', '',
+  `From: ${owner}`, 'To: Ty Fixture <ty@example.invalid>', 'Date: Tue, 3 Nov 2020 10:00 -0000', '', 'payload', '',
 ].join('\n');
 
 test('streams raw and zipped Gmail Takeout; only approved header metadata reaches the snapshot', async t => {
@@ -75,7 +75,7 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
   fs.writeFileSync(raw, first + second);
   const takeout = await importGmailTakeout(raw, fs.mkdtempSync(path.join(folder, 'takeout-')), owner);
   const fake = fakeGmail([{ id: '20000000000003', messages: [{ id: '20000000000001', date: '2020-11-02T09:14:02Z',
-    sender: 'joe@example.invalid', toRecipients: [owner], bccRecipients: ['bee@example.invalid'],
+    sender: 'joe@example.invalid', toRecipients: [owner], bccRecipients: ['bee@example.invalid'], labelIds: ['SENT'],
     addressDisplayNames: [{ emailAddress: 'bee@example.invalid', displayName: 'Bee Fixture' }] }] },
   { id: '20000000000008', messages: [{ id: '20000000000007', date: '2020-11-04T10:00:00Z',
     sender: owner, toRecipients: ['zed@example.invalid'] }] }]);
@@ -85,6 +85,7 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
   const { gmail } = readGmailSnapshots([file, takeout.snapshot], 'private');
   assert.equal(gmail.observations.length, 3);
   const matched = gmail.observations.find(row => row.providerMessageId === '20000000000001');
+  assert.equal(matched.direction, 'sent', 'the gwscli SENT label establishes sent mail even from a different address');
   assert.deepEqual(matched.bcc, ['bee@example.invalid']);
   assert.deepEqual(matched.cc, ['cy@example.invalid']);
   assert.equal(gmailAddressNames(gmail, null).get('bee@example.invalid')?.name, 'Bee Fixture');
@@ -100,6 +101,10 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
     assert.ok(fields[key].raw.present > 0, `${key} has Gmail evidence`);
     assert.equal(fields[key].lost, 0, `${key} reached the dashboard`);
   }
+
+  fs.writeFileSync(raw, first.replace('X-GM-THRID: 9007199254740995', 'X-GM-THRID: 9007199254740997'));
+  const conflict = await importGmailTakeout(raw, fs.mkdtempSync(path.join(folder, 'conflict-')), owner);
+  assert.throws(() => readGmailSnapshots([file, conflict.snapshot], 'private'), { code: 'snapshot_conflict' });
 });
 
 test('does not publish a damaged or truncated Takeout input', async t => {
