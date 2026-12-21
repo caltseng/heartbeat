@@ -13,8 +13,8 @@ Suggested Sheet matches come first, with recent one-to-one chats atop each group
 - **Download reviewed links** saves `people-links.json` for `--people-links "<that file>"`.
   Keep it private: it may contain contact details.
 
-Drafts don't edit the Sheet. Undo with **Show all people**.
-Exports omit excluded drafts; restore exclusions before undoing a batch.
+Drafts don't edit the Sheet. In groups: **Show all people**, then **Undo**.
+Exports omit excluded drafts; restore them before batch undo.
 Only undecided links count.
 
 ## Same person or not
