@@ -640,7 +640,8 @@ function tagAvatar(p){
 const avatar=document.createElement('span');avatar.className='ui-avatar tag-avatar ui-tone-'+avatarTone(p.name||'');
 avatar.setAttribute('aria-hidden','true');avatar.textContent=tagInitials(p);
 if(p.photo){const photo=document.createElement('img');photo.alt='';photo.hidden=true;
-photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);}return avatar;}
+photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);
+window.heartbeatPortrait?.mark(avatar,p.portraitContactKey);}return avatar;}
 function cloneTagIcon(key){return $('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true);}
 function styleTagChoiceCheck(button){
 button.classList.add('tag-choice-check');button.prepend(cloneTagIcon('check'));}

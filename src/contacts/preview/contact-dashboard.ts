@@ -39,6 +39,7 @@ import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELIN
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
 import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
+  PORTRAIT_SCRIPT, PORTRAIT_STYLE,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
 
@@ -130,7 +131,7 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
   // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
   const owner = snapshot.dataClass === 'private';
   const saveStatus = owner;
-  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), ...scripts,
+  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), PORTRAIT_SCRIPT, ...scripts,
     ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
     ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
@@ -143,7 +144,7 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
     connections ? `<div class="connections-heading"><h1 id="graph-heading">Connections</h1><div>${updated}<a href="sources.html">Sources</a></div></div>` :
       customHeading ?? pageHeading(title, intro);
   const css = `${BASE_STYLE}
-${PROFILE_BADGE_STYLE}
+${PROFILE_BADGE_STYLE}${PORTRAIT_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
 ${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
@@ -188,7 +189,7 @@ function workspaceActivity(options: DashboardOptions) {
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
-    photoFor, connectionsByContact, addressNames: graph.addressNames,
+    photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
     groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
@@ -443,7 +444,8 @@ function renderTriagePage(options: TriageOptions): string {
   return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
-      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
+      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames,
+        portraitKeys: graph.contactPortraitKeys })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '<p>These contacts come from the saved Sheet. Check the sidebar to see whether a change has reached the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,

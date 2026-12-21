@@ -1756,7 +1756,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script(?: id="graphiti-renderer")?>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 7, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
+  assert.equal(hashes.length, 8, 'Graphiti, its adapter, portrait corrections, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
   assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
@@ -2313,10 +2313,11 @@ test('private preview copies only exactly linked photos beside the dashboard', t
   const folder = tempFolder(t, 'connection-preview-synthetic-');
   const input = path.join(folder, 'fixture.csv'), output = path.join(folder, 'output'), photoDir = path.join(folder, 'photos');
   fs.writeFileSync(input, 'Name\nFixture\n'); fs.mkdirSync(output); fs.mkdirSync(photoDir);
-  const unlinked = `profile-photo-${'c'.repeat(64)}.png`;
-  fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, unlinked), png);
+  const otherPng = Buffer.concat([png, Buffer.from([1])]), otherDigest = hash(otherPng);
+  const unlinked = `profile-photo-${otherDigest}.png`;
+  fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, unlinked), otherPng);
   const saved = manifest('private');
-  saved.profiles.push({ ...saved.profiles[0], profileReference: 'https://www.facebook.com/someone.else', file: unlinked });
+  saved.profiles.push({ ...saved.profiles[0], profileReference: 'https://www.facebook.com/someone.else', file: unlinked, digest: otherDigest });
   fs.writeFileSync(path.join(photoDir, 'profile-photos.json'), JSON.stringify(saved));
   const { gaps, retrievedAt, ...rest } = muse(['100001']);
   const museFile = path.join(folder, 'muse.private.json');
@@ -2334,7 +2335,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const folder = tempFolder(t, 'photo-rounds-synthetic-');
   const input = path.join(folder, 'contacts.csv'), museFile = path.join(folder, 'muse.json');
   fs.writeFileSync(input, 'Name\nFixture\n');
-  const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Ada Fixture'];
+  const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Unlinked Fixture'];
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
     source: 'messenger', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic fixture'],
     records: names.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `chat-${index}`,
@@ -2378,7 +2379,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const data: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.photos.map(([file]) => file).sort(), expected.map(photo => photo.file).sort(),
-    'unapproved same-name slots never get a photo');
+    'unapproved slots never get a photo');
   assert.ok(!html.includes(oldest.saved.profiles[0].file), 'superseded photo is not rendered');
   assert.ok(!html.includes(middle.saved.profiles[0].file), 'last flag cannot override a newer retrieval');
   const provenance = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')).profilePhotos;
@@ -2806,7 +2807,8 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 
 // `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
 // Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
-function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true) {
+function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true,
+  sharedAvatar = false) {
   const folder = tempFolder(t, 'same-as-sheet-synthetic-');
   const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
   const full = 'William Alder', address = 'alder@example.invalid';
@@ -2815,14 +2817,19 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   updateNameRule(rule, removed, { notSame: [nickname] }, 'synthetic', now);
   const bytes = syntheticPortrait([40, 100, 150]);
   const avatar = { file: photoName, digest: hash(bytes), bytes, key: 'fixture-avatar' };
+  const avatarPhotos = new Map([['17', avatar]]);
+  if (sharedAvatar) avatarPhotos.set('18', { ...avatar, key: '18' });
   const social = (source: MuseSource['source'], name: string, id: string | null, chatType = 'one_to_one'): MuseSource => ({
     source, retrievedAt: now, records: [{ chatType, reportedChatId: `${source}-fixture`,
       participants: [{ name, id }], reportedLatestSentAt: '2026-11-25T12:00:00Z' }]
   });
   const muse = [social('instagram', nickname, null), social('messenger', nickname, null), {
-    ...social('groupme', full, '17', 'group'), avatarPhotos: new Map([['17', avatar]])
+    ...social('groupme', full, '17', 'group'), avatarPhotos
   }];
   muse[2].records[0].groupName = 'Synthetic book club';
+  if (sharedAvatar) {
+    muse[2].records.push({ ...social('groupme', 'Robin Fixture', '18').records[0], reportedChatId: 'distinct-fixture' });
+  }
   if (bystanders) muse[1].records.push({ chatType: 'one_to_one', reportedChatId: 'messenger-bystander',
     participants: [{ name: 'Bill Alder', id: null }], reportedLatestSentAt: '2026-11-22T12:00:00Z' });
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
@@ -2857,6 +2864,16 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   } };
 }
 
+test('a name-linked GroupMe account still blocks its duplicate portrait on another account', t => {
+  const { build, rule, full } = sheetNicknameFixture(t, undefined, false, true, true);
+  const graph = build(rule);
+  const sheetPerson = graph.nodes.find(node => node.label === full);
+  const otherAccount = graph.nodes.find(node => node.label === 'Robin Fixture');
+  assert.equal(sheetPerson?.photo, null);
+  assert.equal(otherAccount?.photo, null);
+  assert.equal(graph.photoCoverage.duplicatePortraitFiles, 1);
+});
+
 test('confirming a Sheet nickname joins every source without turning group activity into direct activity', t => {
   const { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review } = sheetNicknameFixture(t);
   const before = build(base);
@@ -2864,8 +2881,8 @@ test('confirming a Sheet nickname joins every source without turning group activ
   const joined = (graph: ConnectionModel) => {
     assert.equal(graph.nodes.length, 1);
     const [person] = graph.nodes;
-    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.photo, person.lastActivity],
-      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], photoName, '2026-11-25']);
+    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.lastActivity],
+      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], '2026-11-25']);
     assert.deepEqual(person.chats, graph.chats.map(chat => chat.id));
     assert.ok(graph.chats.every(chat => chat.members.length === 1 && chat.members[0] === person.id));
     assert.equal(graph.groups.length, 1);
@@ -2876,6 +2893,7 @@ test('confirming a Sheet nickname joins every source without turning group activ
   };
   const ruled = build(rule);
   joined(ruled);
+  assert.equal(ruled.nodes[0].photo, null, 'a name rule does not establish a portrait pairing');
   assert.deepEqual(build(removed).nodes, build(base).nodes, 'removing the rule restores the original joins');
   assert.deepEqual(build(rule, undefined, undefined, true).nodes, build(base, undefined, undefined, true).nodes,
     'the exact-only identity graph ignores name rules');
@@ -3175,8 +3193,9 @@ test('a confirmed person never carries two different photos', () => {
   const chain = (rows: [string, string, string | null][]) => ({ source: 'messenger' as const, retrievedAt: now, gaps: ['Synthetic gap'],
     records: rows.map(([chat, name, id]) => ({ chatType: 'group' as const, reportedChatId: chat, reportedLatestSentAt: now,
       nativeEvidenceVerified: false as const, participants: [{ name, id }] })) });
+  const otherBytes = Buffer.concat([png, Buffer.from('second fictional photo')]);
   const two = { inputDigest: 'x', photos: [{ key: 'user:one.fixture', file: photoName, bytes: png, digest: hash(png) },
-    { key: 'user:two.fixture', file: other, bytes: png, digest: hash(png) }] };
+    { key: 'user:two.fixture', file: other, bytes: otherBytes, digest: hash(otherBytes) }] };
   const contacts = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,other@example.invalid\n'), 'synthetic', now).contacts;
   const reviewed: PeopleLinks['people'][number] = { displayName: 'Ada Fixture', members: [
     { source: 'google-contacts' as const, sourceKey: contacts[0].sourceKey },

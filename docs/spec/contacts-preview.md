@@ -155,20 +155,17 @@ contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-Home's **Recently in touch** shows up to five saved people, newest one-to-one
-chat first, with one row per person. The muted subtitle reads “One-to-one chats,
-as of [date]” using the newest saved activity date, or “One-to-one chats” when
-no date is known. Keep the **Activity** link. An empty list reads “No one-to-one
-chats with saved people yet.”
+Home's **Recently in touch** lists up to five saved people by latest one-to-one
+chat, with **Activity** and an optional “as of” date. Empty: “No one-to-one chats
+with saved people yet.”
 
-Home, Connections, People and Tag share a wide aside or narrow sheet. Person
-details show a portrait, last contact, actions, tags and chats. Groups show
-group activity, members and **Tag group** where eligible; on Tag it opens the
-group editor in place and returns focus to **Tag group**. Home and People draft
-edits locally for review in Tag. Chats sort newest first, undated last; data
-notes collapse. UTC fallback preserves rings; selection cancels stale fills.
-**Same person as** searches names, sources, emails, phones. Confirm a local
-Sheet link; **Not combined** explains why not. Undo with **Undo** or **Separate again**.
+Home, Connections, People and Tag share a wide aside or narrow sheet. People
+show portrait, last contact, actions, tags and chats; groups show shared activity,
+members and **Tag group**. Tag's inline editor restores focus. Home and People
+draft locally for Tag. Chats sort newest first, undated last. Notes collapse,
+UTC preserves rings, and selection cancels stale fills. **Same person as**
+searches names, sources, email and phone. Confirm locally; **Not combined**
+explains refusals. Reverse with **Undo** or **Separate again**.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -228,8 +225,11 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-Merged people show one portrait: Sheet/Google Contacts, then GroupMe, then
-other saved photos. Fallbacks are initials or numbered group badges.
+Portrait priority: exact Google account, GroupMe member, then Facebook account
+or confirmed pairing. Names, households and group photos don't assign portraits.
+The build counts shared files or bytes and uses initials unless one pairing is
+confirmed. **Wrong photo** follows the portrait account across rebuilds and
+contact links; **Undo** restores it through the helper. Originals stay unchanged.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -259,7 +259,7 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 ```
 
 Name rules and exported confirmations link across sources unless email, phone
-or rejections conflict. Activity follows; groups stay shared.
+or rejections conflict. Chats and dates follow; groups stay shared.
 Confirmed links leave the review queue and counts. Under **Linked**, choose
 **Unlink**, then export and rebuild, or **Undo unlink** to discard the draft.
 Remove rules with `--not-same`.
