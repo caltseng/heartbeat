@@ -1349,7 +1349,8 @@ test('browser shows compact person details across combine, hide and business cho
   const unzoned = path.join(folder, 'unzoned.html');
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value,Phone 1 - Value\nFixture,,\nCasey Fixture,casey@example.invalid,+12025550100\nNative Fixture,native@example.invalid,+12025550199\n'),
     'synthetic', now);
-  const workspace = renderWorkspace({ snapshot,
+  const buildAt = '2026-11-27T14:00:00Z';
+  const workspace = renderWorkspace({ snapshot, buildAt,
     observations: { period: resolvePeriod({ preset: '7d', timeZone: 'UTC', asOf: now }), messages: [], gaps: ['Synthetic group-only capture'],
       groupThreads: [{ threadUiId: 'text-group', groupName: 'Messages <Fixture> Circle', memberNames: ['Fixture'] }] },
     suggestions: [], muse: [source, instagram], photos: null, timeZone: 'UTC',
@@ -1364,7 +1365,7 @@ test('browser shows compact person details across combine, hide and business cho
   fs.writeFileSync(dashboard, workspace.connections);
   const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
     participants: [{ name: 'Unzoned Fixture', id: 'ig-unzoned' }] }] };
-  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, observations: null, suggestions: [], muse: [unzonedSource] }).connections);
+  fs.writeFileSync(unzoned, renderWorkspace({ snapshot, buildAt, observations: null, suggestions: [], muse: [unzonedSource] }).connections);
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 1000);
     const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
@@ -3434,7 +3435,8 @@ test('a group with per-member dates rings and lists each member by the same date
       groupParticipation: { size: 3, members: [[0, '2026-11-27T12:00:00.000Z']] } }] },
   { source: 'instagram', retrievedAt: '2026-11-12T12:00:00.000Z', records: [
     { chatType: 'one_to_one', reportedChatId: 'fixture-after-snapshot',
-      reportedLatestSentAt: '2026-11-14T12:00:00.000Z', participants: [slot('Bo Fixture')] }] }];
+      reportedLatestSentAt: '2026-11-28T13:00:00.000Z', participants: [slot('Bo Fixture')],
+      directEvents: [[Date.parse('2026-11-14T12:00:00.000Z'), 'incoming']] }] }];
   const buildAt = '2026-11-28T12:00:00.000Z';
   const model = connectionModel({ observations: null, muse, timeZone: 'UTC', buildAt });
   const [ann, bo] = ['Ann Fixture', 'Bo Fixture'].map(label => model.nodes.find(node => node.label === label));
@@ -3448,8 +3450,10 @@ test('a group with per-member dates rings and lists each member by the same date
     'Reach out and the detail line use the same date as the ring');
   const reach = prepareReachOut({ snapshot, graph: model, observations: null, groupDates: dates });
   const annReach = reach.candidates.flatMap(row => row.members).find(row => row.id === ann.sheetContactKey);
+  const boReach = reach.candidates.flatMap(row => row.members).find(row => row.id === bo.sheetContactKey);
   assert.equal(reachOutRecency(annReach, '2026-11-28', Date.parse(buildAt))?.latest.day, ann.lastActivity);
-  const { dashboard } = renderWorkspace({ snapshot, graph: model, observations: null, suggestions: [], buildAt });
+  assert.equal(reachOutRecency(boReach, '2026-11-28', Date.parse(buildAt))?.latest.day, bo.lastActivity);
+  const { dashboard } = renderWorkspace({ snapshot, graph: model, activityGraph: model, observations: null, suggestions: [], buildAt });
   const recent = JSON.parse(dashboard.match(/id="home-recent-data" type="application\/json">(.*?)<\/script>/)[1]);
   assert.deepEqual(recent.map(([key, day]) => [key, day]), [[ann.sheetContactKey, ann.lastActivity], [bo.sheetContactKey, bo.lastActivity]]);
 });

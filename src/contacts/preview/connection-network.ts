@@ -185,6 +185,7 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
     timeZone: model.timeZone, photos: [...photos], storeBacked,
     ...(model.ringDay && { ringDay: model.ringDay }),
     ...(model.buildAt && { buildAt: model.buildAt }),
+    ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
     ...(exactGroupDates.length ? { exactGroupDates } : {}),
     ...(model.exactGroupActivityByChat?.size ? { exactChats: [...model.exactGroupActivityByChat.keys()] } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };

@@ -188,7 +188,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     // Directory decisions need an exact identity even if a legacy chart name is missing or ambiguous.
     const businessTag = chartTag('', contact.sourceKey);
     if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: choice?.basis ?? null });
-    const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap(([chatId]) => {
+    const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap<ReachOutObservation>(([chatId]) => {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :

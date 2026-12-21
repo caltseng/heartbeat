@@ -47,6 +47,7 @@ const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
+const contactFallbackDays=new Map(model.contactFallbackDays);
 let personHistory=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
@@ -278,7 +279,10 @@ const extra=[...own.keys()].flatMap(id=>{
 });
 return [...history,...extra].flatMap(row=>{
  const {chat}=row;
- if(chat.kind!=='group'&&chat.kind!=='shared-email')return [row];
+ if(chat.kind!=='group'&&chat.kind!=='shared-email'){
+  const fallback=contactFallbackDays.get(chat.id);
+  return [!eligible(row)&&fallback?{...row,day:fallback,dayOnly:true}:row];
+ }
  if(chat.unresolved)return [];
  const at=exactChats.has(chat.id)?own.get(chat.id):chat.groupActivity?.members
   .filter(([id])=>ids.has(id)).map(([,at])=>at).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];

@@ -1823,7 +1823,7 @@ function syntheticGroupConnections(dense = true, named = true) {
     });
   });
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
-  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
+  return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC', buildAt: '2026-11-30T23:00:00Z',
     muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
 }
 

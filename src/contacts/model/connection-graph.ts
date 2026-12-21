@@ -2213,6 +2213,16 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const day = dayOf(at);
     return day && day <= ringDay && (at === day || Date.parse(at) <= buildInstant) ? day : null;
   };
+  const contactFallbackDays = new Map<string, string>();
+  for (const chat of chats) {
+    if (chat.kind !== 'one-to-one' || contactDay(chat.latest)) continue;
+    const latestDay = dayOf(chat.latest);
+    let fallback: string | null = null;
+    for (const day of context.activityDatesByChat.get(chat.id) ?? []) {
+      if (day <= ringDay && day !== latestDay && (!fallback || day > fallback)) fallback = day;
+    }
+    if (fallback) contactFallbackDays.set(chat.id, fallback);
+  }
   const sourceDays = [...new Set(chats.map(c => c.asOf).filter((d): d is string => d !== null))].sort();
   const asOf = sourceDays.length === 0 ? null : sourceDays.length === 1 ? sourceDays[0] : `${sourceDays[0]} to ${sourceDays.at(-1)}`;
   const direct = (chat: GraphChat) => chat.kind === 'one-to-one' || chat.kind === 'text';
@@ -2280,8 +2290,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const dated = [...new Set([...node.chats, ...exactDates?.keys() ?? []])].map(id => chatsById.get(id));
     for (const chat of dated) {
       const own = exactGroupActivityByChat.has(chat.id) ? exactDates?.get(chat.id) : ownGroupAt.get(chat.id)?.get(node.id);
-      const day = contactDay(own ?? chat.latest);
-      if (day === null) continue;
+      const day = contactDay(own ?? chat.latest) ?? contactFallbackDays.get(chat.id);
+      if (!day) continue;
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, chat };
     }
     const ring = ringForDay(last?.day ?? null, ringDay);
@@ -2377,6 +2387,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
+    ...(contactFallbackDays.size && { contactFallbackDays }),
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
     ...(groupContactKeys.size && { groupContactKeys }),
     ...(exactGroupActivityByChat.size && { exactGroupActivityByChat }),

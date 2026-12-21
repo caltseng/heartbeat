@@ -55,7 +55,8 @@ export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<strin
   }
   for (const chat of graph.chats) {
     record(chat, chat.latest);
-    for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, date);
+    const futureLatestDay = isReachOutInstant(chat.latest) && Date.parse(chat.latest) > buildInstant ? localDate(chat.latest, zone) : null;
+    for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) if (date !== futureLatestDay) record(chat, date);
   }
   // Some saved sources contain multiple dated observations per conversation, not just a latest date.
   for (const message of observations?.messages ?? []) {
