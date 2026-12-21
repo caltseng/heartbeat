@@ -36,7 +36,7 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
 // Owner-confirmed people: each groups entries from any source that the owner said are the same person.
 type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string | null; snapshotChatIndex?: number;
   participantIndex: number; participantName: string | null } | { source: 'gmail'; address: string } |
-  { source: 'groupme'; userId: string };
+  { source: 'groupme'; userId: string } | { source: 'whatsapp'; participantKey: string; phone: string | null };
 type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string };
 interface LinkRejection { person: string; contact: string }
 interface ReviewPersonKey { person: string; accounts: string[]; together?: string[][] }
@@ -95,13 +95,14 @@ interface GraphNode {
 interface MessagesTitleNameJoin {
   account: string; chatId: string; contactKey: string; label: string; reason: NameMatchReason;
 }
-interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
+interface GroupActivity { size: number | null; snapshot: string | null; members: [key: string, at: string][] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`); their latest date still counts as contact
 // with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
   groupActivity?: GroupActivity;
+  memberDatesOnly?: true;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
@@ -140,6 +141,9 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   activityDatesByChat?: Map<string, Set<string>>;
   nativeUtcDaysByChat?: Map<string, Set<string>>;
   exactContactKeysByChat?: Map<string, string>;
+  whatsappContactKeysByNode?: ReadonlyMap<string, string>;
+  whatsappGroupSizes?: ReadonlyMap<string, ReadonlyMap<string, number | null>>;
+  ownerContactKeys?: ReadonlySet<string>;
   // Contacts from rejections whose recorded person no longer exists as one node; browser combines keep honoring them.
   rejectedSheetLinks?: string[];
   groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
@@ -170,6 +174,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
 interface ConnectionOptions {
   collectCreationMethods?: boolean;
   observations: TextObservations | null;
+  whatsapp?: import('../sources/whatsapp-metadata.ts').WhatsAppInput | null;
   buildAt?: string;
   muse?: MuseSource[];
   photos?: PhotoSet | null;

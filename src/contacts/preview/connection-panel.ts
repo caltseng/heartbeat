@@ -279,12 +279,17 @@ if(withinBuild(day,dayOnly,instant)&&(!previous||instant>previous.instant)){
 verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),instant});}
 else if(!verified.has(chatId))verified.set(chatId,null);}
 // Like savedGroupDates, do not substitute the room date for a member's future date.
-for(const {day,dayOnly,chat,instant} of rows){
+for(const row of rows){
+const {day,dayOnly,chat,instant}=row;
+if(chat.memberDatesOnly&&!n.groupChat){
+const own=verified.get(chat.id);
+Object.assign(row,own||{day:null,dayOnly:false,instant:NaN});}
 if(chat.unresolved)continue;
 if(verified.has(chat.id)){
 const own=verified.get(chat.id);
 if(own)dates.push(own);
 verified.delete(chat.id);continue;}
+if(chat.memberDatesOnly&&!n.groupChat)continue;
 if(withinBuild(day,dayOnly,instant)){
 dates.push({day,dayOnly,chat,instant});
 }else{
@@ -293,7 +298,8 @@ if(withinBuild(fallback,true))dates.push({day:fallback,dayOnly:true,chat});}}
 for(const own of verified.values())if(own)dates.push(own);
 dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant));
 personContacts.set(n,dates);
-personHistory.set(n,rows.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank));}
+personHistory.set(n,rows.sort((a,b)=>!a.day||!b.day?Number(!a.day)-Number(!b.day)||a.rank-b.rank:
+b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant)||a.rank-b.rank));}
 function historyFor(n){
 const rows=personHistory.get(n);
 return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):rows;
@@ -463,7 +469,7 @@ const members=document.getElementById('connection-members');members.replaceChild
 document.getElementById('connection-member-section').hidden=!n.groupChat;
 if(n.groupChat){const gc=chats.get(n.groupChat),listed=groupMembers(gc);
 const count=groupMemberCount(gc);
-const roster=gc.membersKnown===false?'Members not linked yet':
+const roster=gc.membersKnown===false?'Members not linked yet':gc.memberDatesOnly?listed.length+' seen in saved chats':
 listed.length+(listed.length===1?' member listed':' members listed');
 document.getElementById('connection-member-count').textContent=gc.membersKnown!==false&&count.text===String(listed.length)
 ?count.wording:count.wording+' · '+roster;

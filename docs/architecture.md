@@ -85,7 +85,8 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `contacts:google` | `sources/google.ts` | Mock Google People import ([Google](spec/contacts-sources.md#google-identities-011012)) |
 | `contacts:messenger` | `sources/messenger.ts` | Messenger shards ([Messenger](spec/contacts-sources.md#messenger-017018)) |
 | `contacts:text-xml` | `sources/text-xml.ts` | Text message XML ([texts](spec/contacts-sources.md#text-messages-015016)) |
-| `contacts:whatsapp` | `sources/whatsapp.ts` | WhatsApp TXT exports ([WhatsApp](spec/contacts-sources.md#whatsapp-019020)) |
+| `contacts:whatsapp` | `sources/whatsapp.ts` | Synthetic WhatsApp events |
+| `contacts:whatsapp-days` | `sources/whatsapp-metadata.ts` | Private WhatsApp days ([WhatsApp](spec/contacts-sources.md#whatsapp-019020)) |
 | `contacts:collect` | `review/collect.ts` | Imports metadata into a collection ([technical](spec/contacts-technical-spec.md)) |
 | `contacts:review` | `review/identity-review.ts` | Identity review ([review](spec/contacts-identity-review.md)) |
 | `contacts:operate` | `review/operations.ts` | Status, refresh, resync, retain, delete, recover ([operations](spec/contacts-source-operations.md)) |

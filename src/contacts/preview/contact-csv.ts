@@ -170,6 +170,9 @@ function contactImportManifest(preview: ContactPreview) {
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       photoCoverage: graph.photoCoverage,
+      ...(preview.whatsapp && { whatsapp: { coverage: 'partial', chats: preview.whatsapp.chats.size,
+        batches: preview.whatsapp.batches.map(({ file, inputDigest, batch }) => ({ file, inputDigest,
+          retrievedAt: batch.retrievedAt, method: batch.method, chats: batch.chats.length })) } }),
       observations: observations ? { file: observations.batches.length === 1 ? observations.batches[0].file : null,
         inputDigest: observations.inputDigest, retrievedAt: observations.retrievedAt, period: observations.period,
         records: observations.messages.length, coverage: 'partial', sourceCoverage: observations.coverage ?? null,
@@ -273,7 +276,7 @@ function contactImportManifest(preview: ContactPreview) {
 }
 
 function publishContactPreview(preview: ContactPreview) {
-  const { folder, bytes, snapshot, observations, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
+  const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
   const staging = path.join(folder, '.staging');
   fs.mkdirSync(staging);
@@ -282,6 +285,7 @@ function publishContactPreview(preview: ContactPreview) {
     fs.writeFileSync(path.join(staging, sheetFile === undefined && googlePeopleFile === undefined ? 'contacts.original.csv' : 'contacts.original.json'),
       bytes, { flag: 'wx', mode: 0o600 });
     for (const batch of observations?.batches ?? []) fs.writeFileSync(path.join(staging, batch.file), batch.originalBytes, { flag: 'wx', mode: 0o600 });
+    for (const batch of whatsapp?.batches ?? []) fs.writeFileSync(path.join(staging, batch.file), batch.originalBytes, { flag: 'wx', mode: 0o600 });
     for (const source of muse) fs.writeFileSync(path.join(staging, `muse-${source.source}.original.json`), source.originalBytes, { flag: 'wx', mode: 0o600 });
     for (const round of photoRounds) {
       if (round.links) fs.writeFileSync(path.join(staging, round.linksFile), round.links.originalBytes, { flag: 'wx', mode: 0o600 });
@@ -346,6 +350,7 @@ function publishContactPreview(preview: ContactPreview) {
         fs.rmdirSync(photoDir);
       }
       for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file), 'muse-messenger.original.json', 'muse-instagram.original.json',
+              ...(whatsapp?.batches ?? []).map(batch => batch.file),
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
               REVIEWED_PEOPLE_LINKS_FILE, REVIEW_EDITS_FILE,
@@ -378,7 +383,7 @@ export function main() {
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
         '--previous-coverage'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--whatsapp <saved-chat-days.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       ownerMissesFile: flags.get('--owner-misses'),
       previousCoverageFiles: flags.has('--previous-coverage') ? [flags.get('--previous-coverage')!] : [],

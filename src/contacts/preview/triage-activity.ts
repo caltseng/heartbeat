@@ -33,10 +33,10 @@ function rankActivity(evidence: ReadonlyMap<string, ActivityEvidence[]>, asOf = 
   return ranked;
 }
 
-function linkedContactIds(snapshot: ContactSnapshot, graph: ConnectionModel): Map<string, string | undefined> {
+function linkedContactIds(snapshot: ContactSnapshot, graph: ConnectionModel, whatsapp = false): Map<string, string | undefined> {
   const contactIds = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact.id]));
-  return new Map(graph.nodes.map(node =>
-    [node.id, node.sheetContactKey === undefined ? undefined : contactIds.get(node.sheetContactKey)]));
+  return new Map(graph.nodes.map(node => [node.id, contactIds.get(node.sheetContactKey ??
+    (whatsapp ? graph.whatsappContactKeysByNode?.get(node.id) : undefined))]));
 }
 
 const SHARED_CHATS_SHOWN = 5;
@@ -108,24 +108,28 @@ function nameMatchedChats(graph: ConnectionModel) {
 }
 
 function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
-  observations: Observations | null, gmail: GmailSource | null): Map<string, TriageActivity> {
+  observations: Observations | null, gmail: GmailSource | null, whatsappGraph = graph): Map<string, TriageActivity> {
   const people = linkedContactIds(snapshot, graph);
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const nameMatches = nameMatchedChats(graph);
+  const whatsappPeople = whatsappGraph.whatsappContactKeysByNode?.size ? linkedContactIds(snapshot, whatsappGraph, true) : people;
+  const whatsappNameMatches = whatsappGraph === graph ? nameMatches : nameMatchedChats(whatsappGraph);
   const evidence = new Map<string, ActivityEvidence[]>();
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
-  function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true) {
+  function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true, onlyMember?: string) {
     if (!chat || chat.unresolved || chat.memberDatesUnknown || chat.membersKnown === false ||
       !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
-    const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
+    const whatsapp = chat.platform === 'whatsapp';
+    const source = whatsapp ? whatsappGraph : graph;
+    const asOf = source.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
     if (!asOf || !day || day > asOf) return;
-    for (const member of chat.members) {
-      const id = people.get(member);
+    for (const member of onlyMember ? [onlyMember] : chat.members) {
+      const id = (whatsapp ? whatsappPeople : people).get(member);
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
       rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
-        ...(nameMatches.get(member)?.has(chat.id) && { nameMatched: true as const }) });
+        ...((whatsapp ? whatsappNameMatches : nameMatches).get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
     }
   }
@@ -141,8 +145,12 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   }
   const ownerSentMail = new Set([...evidence].filter(([, rows]) =>
     rows.some(row => row.source === PLATFORMS.gmail)).map(([id]) => id));
-  for (const chat of graph.chats) {
-    if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
+  const activityChats = whatsappGraph === graph ? graph.chats :
+    [...graph.chats.filter(chat => chat.platform !== 'whatsapp'), ...whatsappGraph.chats.filter(chat => chat.platform === 'whatsapp')];
+  for (const chat of activityChats) {
+    if (chat.memberDatesOnly) {
+      for (const [member, at] of chat.groupActivity?.members ?? []) record(chat, dayOf(at), true, undefined, member);
+    } else if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
     else if (chat.kind === 'one-to-one') {
       const member = chat.members[0];
       if (chat.platform === 'gmail') {
@@ -156,10 +164,11 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
         continue;
       }
       record(chat, dayOf(chat.latest), false);
-      for (const day of graph.activityDatesByChat?.get(chat.id) ?? []) record(chat, dayOf(day), false);
+      const source = chat.platform === 'whatsapp' ? whatsappGraph : graph;
+      for (const day of source.activityDatesByChat?.get(chat.id) ?? []) record(chat, dayOf(day), false);
     }
   }
-  const asOf = graph.chats.reduce((latest, chat) => chat.asOf && chat.asOf > latest ? chat.asOf : latest, '');
+  const asOf = activityChats.reduce((latest, chat) => chat.asOf && chat.asOf > latest ? chat.asOf : latest, '');
   return rankActivity(evidence, asOf);
 }
 
