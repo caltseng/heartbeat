@@ -738,13 +738,23 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   assert.ok(confirmed);
   assert.deepEqual(confirmed.platforms.sort(), ['gmail', 'messenger']);
   assert.equal(confirmed.photo, photoFile);
-  assert.deepEqual(fs.readFileSync(path.join(preview, 'photos', photoFile)), photoBytes);
+  assert.deepEqual(fs.readFileSync(path.join(reviewedOutput, 'preview', 'photos', photoFile)), photoBytes);
   assert.ok(!graph.nodes.some(node => node.label === 'Legacy Fixture'));
   const refreshed = fixture('private');
   refreshed.tabs[0].values[1][3] = '[]';
   fs.writeFileSync(f.sheet, encode(refreshed));
   aliases.sheetInputDigest = hash(fs.readFileSync(f.sheet));
   fs.writeFileSync(aliasesFile, encode(aliases));
+  const aliasRefreshOutput = f.output('alias-refresh');
+  importContactCSV({ ...options, sheetAliasesFile: aliasesFile, peopleLinksFile: linksFile, output: aliasRefreshOutput });
+  const aliasRefreshHtml = fs.readFileSync(path.join(aliasRefreshOutput, 'preview', 'connections.html'), 'utf8');
+  const aliasRefreshGraph = JSON.parse(aliasRefreshHtml.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  const aliasRefreshPerson = aliasRefreshGraph.nodes.find((node: { confirmed?: boolean; label: string }) =>
+    node.confirmed && node.label === 'Same Fixture');
+  assert.ok(aliasRefreshPerson);
+  assert.equal(aliasRefreshPerson.sheetContactKey, aliased.sheetContactKey);
+  assert.equal(aliasRefreshPerson.editKey, aliased.editKey);
+  assert.deepEqual(aliasRefreshPerson.platforms, ['gmail']);
   const refreshOutput = f.output('refresh');
   importContactCSV({ ...options, selfLinksFile: visibleRule, peopleLinksFile: reviewedLinksFile, output: refreshOutput });
   const refreshHtml = fs.readFileSync(path.join(refreshOutput, 'preview', 'connections.html'), 'utf8');
@@ -753,6 +763,7 @@ test('explicit digest-bound legacy aliases preserve reviewed joins and saved ori
   assert.equal(refreshPerson.sheetContactKey, confirmed.sheetContactKey);
   assert.equal(refreshPerson.editKey, confirmed.editKey);
   assert.equal(refreshPerson.photo, confirmed.photo, 'explicit reviewed anchors keep photos when current methods change');
+  assert.deepEqual(fs.readFileSync(path.join(refreshOutput, 'preview', 'photos', photoFile)), photoBytes);
   const snapshot = projectPreviewSheet(fs.readFileSync(f.sheet), 'private', now);
   for (const bad of [
     { ...aliases, sheetInputDigest: 'a'.repeat(64) },
