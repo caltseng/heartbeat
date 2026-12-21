@@ -257,7 +257,10 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 compares label-free names, obvious variants, Sheet Name details and normalized
 addresses across saved sources. Joined people use Sheet names without changing
 explicit chat titles. **Joined automatically** offers **Not the same**;
-**Merge rows** lists possible Sheet duplicates by Contact ID.
+**Merge rows** lists possible Sheet duplicates by Contact ID. A name shared
+with another Sheet row keeps people apart, except a row that has the name only
+as an alias when the person matches one row by exact email or phone and that
+alias row's saved email or phone conflicts with it.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
