@@ -453,13 +453,16 @@ frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
 await win.heartbeatConnectionsReady;
 for(const filter of doc.querySelectorAll('[data-platform-filter]:checked'))if(filter.value!=='whatsapp')filter.click();
-const older=doc.getElementById('older-filter');if(!older.checked)older.click();
-const mark=doc.querySelector('[data-network-node="thread-synthetic-wa"]');
+const findMark=()=>doc.querySelector('[data-network-node="thread-synthetic-wa"]');
+const older=doc.getElementById('older-filter');if(older.checked)older.click();
+const hiddenByDefault=!findMark();
+older.click();
+const mark=findMark();
 mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
-const bands=[...doc.querySelectorAll('[data-network-band-label]')].map(el=>el.textContent);
+const unknownLabels=[...doc.querySelectorAll('[data-network-band-label="unknown"]')];
 finishBrowserCheck({tooltip:mark.querySelector('title').textContent.includes('Contacted Mar 25'),
   summary:/^Last contacted Mar 25(?:, 2026)? on WhatsApp$/.test(doc.getElementById('connection-summary').textContent),
-  unknownAge:bands.join(',')==='Age unknown'});
+  unknownAge:hiddenByDefault&&unknownLabels.some(el=>el.textContent.trim()==='Age unknown')});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });

@@ -1428,7 +1428,7 @@ test('browser uses verified group contact instead of a newer room date', t => {
       groupParticipation: { size: 3, members: [[1, '2026-11-10T12:00:00Z']] } }
   ] };
   const graph = connectionModel({ observations: null, muse: [source, {
-    source: 'instagram', retrievedAt: now, gaps: [], records: [{ ...direct, chatType: 'direct',
+    source: 'instagram', retrievedAt: now, records: [{ ...direct, chatType: 'direct',
       participants: [{ id: 'ig-fixture', name: person.name }], reportedLatestSentAt: '2026-11-04T12:00:00Z' }]
   }], timeZone: 'UTC' });
   const peer = graph.nodes.find(node => node.label === person.name && node.platforms.includes('messenger'));
