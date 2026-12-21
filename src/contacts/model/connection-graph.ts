@@ -1992,16 +1992,16 @@ function joinUniqueFullNames(context: ConnectionContext) {
         names.add(name);
         byToken.set(token, names);
       }
-      for (const [name, rows] of byDetail) {
-        sheetNames.set(name, [...new Set([...sheetNames.get(name) ?? [], ...rows.filter(row => !row.business)])]);
-        for (const token of name.split(' ')) {
-          const names = byToken.get(token) ?? new Set<string>();
-          names.add(name);
-          byToken.set(token, names);
-        }
-      }
     }
     if (!sheetNames.size) return;
+    for (const [name, rows] of byDetail) {
+      sheetNames.set(name, [...new Set([...sheetNames.get(name) ?? [], ...rows.filter(row => !row.business)])]);
+      for (const token of name.split(' ')) {
+        const names = byToken.get(token) ?? new Set<string>();
+        names.add(name);
+        byToken.set(token, names);
+      }
+    }
     const blockedName = (name: string) => name === ownerName || hidden.has(name) || businessKeys.has(name) || separate.has(name);
     const eligible = (contact: SavedContact, name = fullNameKey(contact.displayName)) => {
       return !!contact.sourceKey && contact !== context.mergedOwner && !context.ownerContacts.has(contact) && !contact.business &&
