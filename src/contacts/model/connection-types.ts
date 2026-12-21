@@ -95,7 +95,7 @@ interface GraphNode {
 interface MessagesTitleNameJoin {
   account: string; chatId: string; contactKey: string; label: string; reason: NameMatchReason;
 }
-interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
+interface GroupActivity { size: number | null; sizeDay?: string | null; snapshot: string | null; members: [key: string, at: string][] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`); their latest date still counts as contact
 // with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).

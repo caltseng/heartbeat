@@ -106,11 +106,13 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string }[] = [];
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string;
+    rosterSlots?: string[] }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string) =>
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string,
+    rosterSlots?: string[]) =>
     entries.push({ key, label, platform, chat, profile, photo, member, name, groupAt, ...(contactName ? { contactName } : {}),
-      ...(gmailName ? { gmailName } : {}) });
+      ...(gmailName ? { gmailName } : {}), ...(rosterSlots && { rosterSlots }) });
   const parent = new Map<string, string>();
   const businessKeys = new Map<string, string>();
   const businessAnchors = new Set<string>();
@@ -206,42 +208,31 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
     const asOf = maxDay(observations.map(({ batch }) => localDate(batch.retrievedAt, batch.timeZone)));
     const days = new Set(observations.flatMap(({ chat }) => chat.days));
     const latest = maxDay(days), group = kind === 'group';
+    const web = group ? observations.filter(({ batch, chat }) => batch.method === 'web' && chat.participants.length > 0).at(-1)?.chat
+      : undefined;
+    const size = web?.participants.filter(row => !isOwner(row, row.phone ? phoneContact.each(row.phone) : null)).length ?? null;
     const chat: GraphChat = {
       id: `c${context.chats.length + 1}`, platform: 'whatsapp', kind: group ? 'group' : 'one-to-one',
       label: newest.chat.name, latest, asOf, members: [],
       ...(group && { groupReviewKey: hashJSON(['whatsapp', id]), memberDatesOnly: true,
-        groupActivity: { size: 0, snapshot: asOf, members: [] } })
+        groupActivity: { size, sizeDay: web?.days[0] ?? null, snapshot: asOf, members: [] } })
     };
     context.chats.push(chat);
     trace.chats.set(`whatsapp|${id}`, chat.id);
     context.activityDatesByChat.set(chat.id, days);
     if (group) context.namedGroupChats.add(chat.id);
 
-    const nameKey = (label: string | null) => fullNameKey(label) ?? comparableName(label);
-    const namesakes = new Set<string>(), possiblePhones = new Map<string, Set<string>>();
     const ambiguousContacts = new Set<SavedContact>();
     const slots = observations.flatMap(({ chat, batch }, round) => {
-      const names = new Set<string>(), seenContacts = new Set<SavedContact>();
-      for (const row of chat.participants) {
-        const contact = row.phone ? phoneContact.each(row.phone) : null;
-        if (isOwner(row, contact)) continue;
-        const name = nameKey(row.name);
-        if (name) {
-          if (names.has(name)) namesakes.add(name);
-          names.add(name);
-          const phones = possiblePhones.get(name) ?? new Set<string>();
-          if (row.phone) phones.add(row.phone);
-          possiblePhones.set(name, phones);
-        }
-        if (contact && seenContacts.has(contact)) ambiguousContacts.add(contact);
-        if (contact) seenContacts.add(contact);
-      }
+      const seenContacts = new Set<SavedContact>(), roster = `whatsapp|${id}|${round}`;
       return chat.participants.flatMap((row, index) => {
-        const slot = `whatsapp|${id}|${round}|${index}`;
+        const slot = `${roster}|${index}`;
         const contact = row.phone ? phoneContact.each(row.phone) : null;
         if (isOwner(row, contact)) { trace.self.add(slot); return []; }
+        if (contact && seenContacts.has(contact)) ambiguousContacts.add(contact);
+        if (contact) seenContacts.add(contact);
         const dated = batch.method === 'web' ? chat.days : row.days;
-        return [{ ...row, slot, evidence: [batchKeys.get(batch), index], contact,
+        return [{ ...row, slot, roster, evidence: [batchKeys.get(batch), index], contact,
           date: maxDay(dated.filter(date => date <= buildDay)) }];
       });
     });
@@ -250,17 +241,12 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
       'whatsapp_chat_identity_conflict');
     const members = new Map<string, typeof slots>();
     for (const row of slots) {
-      const name = nameKey(row.name), namePhones = possiblePhones.get(name);
-      const safeName = name && !namesakes.has(name) && !selfLinks?.separateNames?.some(label => nameKey(label) === name);
-      const phone = row.phone ?? (safeName && namePhones?.size === 1 ? [...namePhones][0] : null);
-      const key = !group ? 'direct' : phone ? `phone:${phone}` :
-        safeName && !namePhones?.size ? `name:${name}` : row.slot;
+      const key = !group ? 'direct' : row.phone ? `phone:${row.phone}` : row.slot;
       const rows = members.get(key) ?? [];
       rows.push(row);
       members.set(key, rows);
     }
     if (!members.size) chat.membersKnown = false;
-    if (chat.groupActivity) chat.groupActivity.size = members.size;
     for (const [localKey, rows] of members) {
       const newestFirst = [...rows].reverse();
       const phone = newestFirst.find(row => row.phone)?.phone ?? null;
@@ -280,7 +266,7 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
         phone ?? (localKey === rows[0].slot ? rows[0].evidence : localKey)]) };
       context.reviewAccounts?.set(member, reviewAccountKey(member));
       context.add(key, label, 'whatsapp', chat, contact ? 'whatsappPhone' : null, null, member, name ?? phone,
-        contact?.displayName ?? undefined, undefined, groupAt ?? undefined);
+        contact?.displayName ?? undefined, undefined, groupAt ?? undefined, group ? rows.map(row => row.roster) : undefined);
     }
   }
 }
@@ -1490,7 +1476,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
   const instagramUsername = 'instagram|folder-username';
   const factsFor = () => ({ names: new Set<string>(), labels: new Set<string>(), platforms: new Set<Platform>(),
     identities: new Map<string, Set<string>>(),
-    addresses: new Set<string>(), chats: new Set<string>(), whatsappChats: new Set<string>(),
+    addresses: new Set<string>(), chats: new Set<string>(), rosterSlots: new Set<string>(), whatsappChats: new Set<string>(),
     photos: new Set<string>(), textNames: 0, blocked: false,
     headerConflict: false, capturedPhone: false, addressGuard: null as NameSeparation | null });
   const facts = new Map<string, ReturnType<typeof factsFor>>();
@@ -1532,6 +1518,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     // A username and a numeric ID on the same platform are not comparable.
     const addAccount = (key: string) => addIdentity(key.slice(0, key.indexOf(':')), key);
     if (entry.profile === 'reported' || entry.profile === 'confirmed') addAccount(entry.key);
+    if (entry.member?.source === 'whatsapp' && entry.member.phone) addIdentity('whatsapp|phone', entry.member.phone);
     const nativePeerKey = context.nativePeerKeys.get(entry.key);
     if (nativePeerKey) addAccount(nativePeerKey);
     for (const username of context.instagramUsernameKeys.get(entry.key) ?? [])
@@ -1551,6 +1538,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
       }
     }
     fact.chats.add(entry.chat.id);
+    // Two slots in one roster can be namesakes; repeated observations of a room can describe the same person.
+    for (const slot of entry.rosterSlots ?? [entry.chat.id]) fact.rosterSlots.add(slot);
     if (entry.platform === 'whatsapp') fact.whatsappChats.add(entry.chat.id);
     if (entry.photo) fact.photos.add(entry.photo.file);
     if (entry.member && context.mailboxReviewRefs.has(memberRef(entry.member)) ||
@@ -1605,7 +1594,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const addressGuard = (address: string): NameSeparation => address.startsWith('email:') ? 'conflicting-email' : 'conflicting-phone';
     for (const [index, fact] of held.entries()) {
       const key = keys[index];
-      for (const chat of fact.chats) {
+      for (const chat of fact.rosterSlots) {
         if (chatIds.has(chat)) keepApart('namesake', [chatIds.get(chat), key], [], 'bucket');
         else chatIds.set(chat, key);
       }

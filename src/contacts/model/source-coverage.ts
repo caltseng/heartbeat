@@ -20,7 +20,7 @@ interface FreshnessSource {
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
-  retrievals?: { label: string; retrievedAt: string | null; usable?: boolean }[];
+  retrievals?: { label: string; retrievedAt: string | null; usable?: boolean; superseded?: true }[];
   savedCount?: { value: number; unit: 'contact' | 'email record' | 'text record' | 'chat record' };
   // Build-time raw-versus-chart critical-field counts, shown in the card's technical details; not saved provenance.
   fieldCoverage?: readonly SourceFieldCoverage[];
@@ -49,6 +49,8 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
   }) : null;
   const contactFamily = snapshot.sheet ? 'google-sheets' :
     snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'contacts-csv' : 'google-people';
+  const latestWhatsAppBatches = new Set([...(whatsapp?.chats.values() ?? [])]
+    .map(({ observations }) => observations.at(-1)?.batch));
   return [
     { source: snapshot.source, family: contactFamily, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
       snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
@@ -64,7 +66,8 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
       source: 'whatsapp', family: 'whatsapp' as const, label: 'WhatsApp',
       retrievedAt: whatsapp.batches.map(({ batch }) => batch.retrievedAt).sort().at(-1) ?? null, asOf: null,
       coverage: { ...partial, basis: 'Only saved chats, participants and dates' },
-      retrievals: whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt })),
+      retrievals: whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt,
+        ...(!latestWhatsAppBatches.has(batch) && { superseded: true as const }) })),
       savedCount: { value: whatsapp.chats.size, unit: 'chat record' as const }
     }] : []),
     ...muse.map((source): FreshnessSource => ({ source: source.source, family: source.source, viaMuse: true,
@@ -88,9 +91,14 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
   ];
 }
 
+function usableRetrievalTimes(source: FreshnessSource) {
+  return source.retrievals?.length ? source.retrievals.filter(row => row.usable !== false && !row.superseded)
+    .map(row => row.retrievedAt) : [source.retrievedAt];
+}
+
 // Display groupings, counts, and usability do not change the saved provenance.
 const sourceProvenance = ({ family, round, usable, hasFailedSave, viaMuse, fieldCoverage, savedCount, retrievals, ...source }: FreshnessSource) =>
   ({ ...source, ...(retrievals && { retrievals: retrievals.map(({ label, retrievedAt }) => ({ label, retrievedAt })) }) });
 
-export { dashboardSources, sourceProvenance };
+export { dashboardSources, sourceProvenance, usableRetrievalTimes };
 export type { FreshnessSource };

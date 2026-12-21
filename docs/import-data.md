@@ -68,8 +68,8 @@ Chat names, people, phone numbers and dates for direct and group chats. No messa
 
 1. Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.
 2. Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.
-3. On iPhone, choose Export Chat, then Without Media. The TXT still contains messages; keep it private and follow the setup guide.
-4. Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.
+3. Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.
+4. If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.
 
 ## Muse
 

@@ -6,6 +6,7 @@ import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
 import { sheetModelContacts } from '../model/preview-sheet.ts';
+import { usableRetrievalTimes } from '../model/source-coverage.ts';
 import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
@@ -160,7 +161,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const relevant = input.sources.filter(row => row.family === family);
     const usable = relevant.filter(row => row.usable !== false);
     const asOfDates = usable.flatMap(row => row.retrievals?.length
-      ? row.retrievals.filter(save => save.usable !== false).map(save => day(save.retrievedAt))
+      ? usableRetrievalTimes(row).map(day)
       : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
     const asOf = asOfDates.length && asOfDates.every(date => date !== null) ? asOfDates.sort()[0] : null;
     const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(day(builtAt)!) - Date.parse(asOf)) / DAY));

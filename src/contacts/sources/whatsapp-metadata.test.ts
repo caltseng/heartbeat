@@ -2,18 +2,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
 import { hash } from '../core/lib.ts';
-import { cli, tempFolder } from '../dev/fixtures.ts';
+import { cli, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
-import { detachedGroupDates } from '../preview/connection-network.ts';
+import { detachedGroupDates, groupMemberCount } from '../preview/connection-network.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { workspaceActivity } from '../preview/contact-dashboard.ts';
 import { buildCoverageLedger } from '../preview/coverage-ledger.ts';
 import { linkPeopleFile, prepareLinkPeople } from '../preview/link-people-data.ts';
+import { importSourceSection } from '../preview/source-freshness.ts';
+import { reachOutQueue } from '../preview/reach-out.ts';
 import { projectIPhoneChat, readWhatsAppBatches, whatsappBatch, type Participant, type WhatsAppBatch } from './whatsapp-metadata.ts';
 
 const account = '00000000-0000-4000-8000-000000000001';
@@ -174,7 +177,7 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   const iphone = projectIPhoneChat(txt, { schema: 'whatsapp-iphone-days-ledger-v1', account, timeZone: 'UTC',
     dateOrder: 'DMY', sha256: hash(txt), messageStarts: [1], chat: {
       id: group, kind: 'group', name: 'Fixture group', participants: [
-        { name: ada.name, phone: adaPhone, self: false, sender: 'Display Ada' },
+        { name: ada.name, phone: null, self: false, sender: 'Display Ada' },
         { name: self.name, phone: ownerPhone, self: true, sender: 'Display Owner' }
       ]
     } }, '2025-02-10T12:00:00.000Z');
@@ -198,7 +201,10 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   assert.deepEqual(couple.members.map(member => [member.name, member.direct[0]?.day]).sort(),
     [[ada.name, '2025-02-06'], ['William Alder', undefined]]);
   assert.equal(groupDates.get(adaKey)?.[0].day, '2025-02-07');
+  assert.equal(groupDates.get(adaKey)?.[0].size, null);
+  assert.equal(groupDates.get(adaKey)?.[0].nameMatched, true);
   assert.equal(groupDates.get(willKey)?.[0].day, '2025-02-09');
+  assert.equal(groupDates.get(willKey)?.[0].size, 2);
   assert.equal(groupDates.get(willKey)?.[0].nameMatched, true);
   assert.equal(reachOutDisplay.sharedActivity[directoryKey(lena.name)]?.day, '2025-02-03');
   assert.equal(activityData.find(row => row.direct && row.platform === 'whatsapp')?.contactKey, adaKey);
@@ -209,6 +215,8 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
     assert.equal(node.lastActivity, day);
     assert.ok(node.ring !== null);
     const chat = graph.chats.find(row => row.platform === 'whatsapp' && row.kind === 'group');
+    assert.ok(chat);
+    assert.equal(groupMemberCount(chat).wording, '2 members in last Web capture');
     assert.ok(chat.groupActivity.members.some(([id, memberDay]) => id === node.id && memberDay === day));
     assert.deepEqual(detailDates.get(node.id)?.map(([id, day]) => [id, day]), [[chat.id, day]]);
   }
@@ -224,6 +232,106 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   const apart = graphFor(rejected);
   assert.ok(apart.nodes.some(row => row.label === will.name && !row.sheetContactKey && row.lastActivity === '2025-02-09'));
   assert.ok(!apart.nodes.some(row => row.sheetContactKey === willKey && row.platforms.includes('whatsapp')));
+});
+
+test('a phone-less WhatsApp roster cannot inherit the earlier phone match of a namesake', t => {
+  const folder = tempFolder(t, 'whatsapp-namesakes-');
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\nAda,Alder,${lena.phone}\n`);
+  const first = webBatch('2025-02-03', [chat(group, 'group', '2025-02-03', [ada, self])]);
+  const last = webBatch('2025-02-09', [chat(group, 'group', '2025-02-09', [{ ...ada, phone: null }, self])]);
+  const files = [first, last].map((batch, index) => {
+    const file = path.join(folder, `batch-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(batch));
+    return file;
+  });
+  const imported = loadContactImport({ input, output: folder, timeZone: 'UTC', whatsappFiles: files });
+  const graph = contactSnapshotGraph({ ...imported, buildAt });
+  const { groupDates } = workspaceActivity({ ...imported, graph, buildAt, suggestions: [] });
+  assert.deepEqual(imported.snapshot.contacts.map(row => groupDates.get(row.sourceKey)?.[0].day), ['2025-02-03', undefined]);
+  assert.deepEqual(graph.nodes.filter(row => row.label === ada.name).map(row => row.lastActivity).sort(),
+    ['2025-02-03', '2025-02-09']);
+});
+
+test('a TXT sender is not a known small group, and display freshness uses the newest save of each chat', t => {
+  const folder = tempFolder(t, 'whatsapp-freshness-');
+  const input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\n`);
+  const old = webBatch('2025-01-01', [chat(direct, 'direct', '2025-01-01', [ada])]);
+  const fresh = webBatch('2025-02-09', [chat(direct, 'direct', '2025-01-01', [ada])]);
+  const txtBatch: WhatsAppBatch = {
+    ...webBatch('2025-01-05', [chat(group, 'group', '2025-01-05', [{ ...ada, days: ['2025-01-05'] }, self])]),
+    method: 'iphone-txt'
+  };
+  const files = [old, fresh, txtBatch].map((batch, index) => {
+    const file = path.join(folder, `batch-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(batch));
+    return file;
+  });
+  const load = (whatsappFiles: string[]) => loadContactImport({ input, output: folder, timeZone: 'UTC', whatsappFiles });
+  const sources = (imported: ReturnType<typeof load>) => importSourceSection(imported.sources.filter(row => row.source === 'whatsapp'), buildAt, 'UTC')
+    .match(/<article[^>]*id="source-whatsapp"[^]*?<\/article>/)?.[0] ?? '';
+  const recaptured = load(files.slice(0, 2));
+  assert.match(sources(recaptured), /data-source-state="recent"/);
+  assert.match(sources(recaptured), /Saved batch 1: Jan 1, 2025[^\n]*newer saves available/);
+  const partial = load(files);
+  assert.match(sources(partial), /data-source-state="stale"/);
+  const graph = contactSnapshotGraph({ ...partial, buildAt });
+  const coverage = buildCoverageLedger(partial, graph, buildAt);
+  assert.equal(coverage.sources.find(row => row.source === 'whatsapp')?.asOf, '2025-01-05');
+  const room = graph.chats.find(row => row.kind === 'group');
+  assert.ok(room);
+  assert.equal(groupMemberCount(room).wording, 'Member count unknown');
+  const { reachOut } = workspaceActivity({ ...partial, graph, buildAt, suggestions: [] });
+  assert.ok(!reachOutQueue(reachOut, {}, '2025-02-03').some(row => row.category === 'reconnect'));
+  assert.ok(reachOutQueue(reachOut, {}, '2025-02-04').some(row =>
+    row.category === 'reconnect' && row.members.some(member => member.name === ada.name) && /Jan 5.*Fixture group/.test(row.evidence)));
+});
+
+test('browser sorts WhatsApp Chats by member date and leaves undated membership under Date unknown', t => {
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const folder = tempFolder(t, 'whatsapp-history-');
+  const input = path.join(folder, 'contacts.csv'), output = path.join(folder, 'out');
+  fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\nLena,Fixture,${lena.phone}\n`);
+  fs.mkdirSync(output);
+  const batches = [
+    webBatch('2025-02-03', [chat(group, 'group', '2025-02-03', [ada, self])]),
+    webBatch('2025-02-09', [chat(group, 'group', '2025-02-09', [will, self]), chat(direct, 'direct', '2025-02-06', [ada])]),
+    webBatch('2025-02-10', [{ ...chat(group, 'group', '2025-02-09', [lena, self]), days: [] }])
+  ];
+  const whatsappFiles = batches.map((batch, index) => {
+    const file = path.join(folder, `batch-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(batch));
+    return file;
+  });
+  importContactCSV({ input, output, whatsappFiles, timeZone: 'UTC' });
+  const file = path.join(output, 'preview', 'connections.html');
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
+const chart=JSON.parse(doc.getElementById('connections-data').textContent);
+const older=doc.getElementById('older-filter');if(!older.checked)older.click();
+const settle=async()=>{
+  for(let i=0;i<3;i++)await new Promise(resolve=>win.requestAnimationFrame(resolve));
+};
+const select=async id=>{
+  doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+  await settle();
+};
+const dates=()=>[...doc.querySelectorAll('#connection-chats time')].map(time=>time.dateTime);
+await select(chart.nodes.find(n=>n.label==='Ada Alder').id);
+const ordered=dates().join(',')==='2025-02-06,2025-02-03';
+await select(chart.groups.find(n=>n.label==='Fixture group').id);
+const roomDate=dates().join(',')==='2025-02-09';
+const lena=chart.nodes.find(n=>n.label==='Lena Fixture');
+doc.querySelector('[data-member="'+lena.id+'"]').click();
+await settle();
+const undated=!dates().length&&doc.querySelector('#connection-undated .connection-chat-title')?.textContent==='Fixture group';
+finishBrowserCheck({ordered,undated,roomDate});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
 test('WhatsApp preview retains only canonical metadata bytes and exposes the verified Sources guide', t => {

@@ -23,7 +23,7 @@ interface ReachOutObservation {
   nameMatched?: true;
   coverage?: 'partial' | 'unknown';
 }
-export type ReachOutGroup = GroupContactDate & { size: number; at: string | null; snapshot: string | null };
+export type ReachOutGroup = GroupContactDate & { size: number | null; at: string | null; snapshot: string | null };
 interface ReachOutMember {
   id: string;
   exclusionId?: string;
@@ -345,7 +345,8 @@ function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, toda
 function latestReachOutGroup(member: ReachOutMember, today: string, now = Infinity): ReachOutGroup | undefined {
   return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today &&
     (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now))
-    .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size)[0];
+    .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) ||
+      (a.size ?? Infinity) - (b.size ?? Infinity))[0];
 }
 
 function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number, utcToday?: string) {
@@ -356,7 +357,8 @@ function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: numbe
   const latest = useGroup ? { ...group, platform: group.source, group: true as const } : direct && { ...direct, group: false as const };
   if (!latest) return;
   // Keep the actual date for display; smaller groups postpone reminders by up to two weeks.
-  const delay = useGroup ? group.size <= 6 ? 14 : group.size <= 12 ? 7 : 0 : 0;
+  const size = useGroup ? group.size ?? Infinity : Infinity;
+  const delay = size <= 6 ? 14 : size <= 12 ? 7 : 0;
   const sortAt = Date.parse(latest.day) + delay * 86400000;
   return { latest, sortAt, gap: (Date.parse(today) - sortAt) / 86400000 };
 }
@@ -399,8 +401,8 @@ function reachOutRhythm(member: ReachOutMember, today: string): number | undefin
 
 function reachOutTie(member: ReachOutMember, household: boolean, today: string, viewedAt?: number, utcToday?: string) {
   const direct = latestReachOut(member, today, utcToday, viewedAt);
-  const small = latestReachOutGroup({ ...member, group: member.group?.filter(row => row.size <= 12) }, today, viewedAt);
-  return (direct ? 4 : 0) + (small ? small.size <= 6 ? 3 : 2 : 0) +
+  const small = latestReachOutGroup({ ...member, group: member.group?.filter(row => (row.size ?? Infinity) <= 12) }, today, viewedAt);
+  return (direct ? 4 : 0) + (small ? (small.size ?? Infinity) <= 6 ? 3 : 2 : 0) +
     (member.tags.length ? 2 : 0) + (household ? 2 : 0);
 }
 

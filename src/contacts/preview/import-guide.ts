@@ -91,8 +91,8 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     steps: [
       'Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.',
       'Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.',
-      'On iPhone, choose Export Chat, then Without Media. The TXT still contains messages; keep it private and follow the setup guide.',
-      'Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.'
+      'Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.',
+      'If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.'
     ]
   },
   {

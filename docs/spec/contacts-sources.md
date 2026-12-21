@@ -264,7 +264,7 @@ Approve each run's account, chats, fields, dates and private destination. No bri
    only for known dates. Don't save incomplete rosters.
    Automatic layout support needs a separately approved live check.
 
-**iPhone fallback:** Export Chat > Without Media still contains messages.
+**Separately approved iPhone fallback:** Export Chat > Without Media still contains messages.
 Keep the TXT unchanged. Review actual message-start line numbers locally,
 skipping system lines and continuations even when they look like headers.
 Make a private JSON ledger: `schema: "whatsapp-iphone-days-ledger-v1"`, `account`
@@ -281,7 +281,9 @@ npm run contacts:whatsapp-days -- --txt "<chat.txt>" --ledger "<private.json>" -
 Exit 2 saves partial metadata, not full history. Only the new batch goes to
 `--whatsapp`; repeat for earlier batches. Web dates use the saved roster; TXT
 group dates count only for observed senders. When rosters change, newer dates
-aren't assigned to people absent from that capture. The TXT and ledger never
+aren't assigned to people absent from that capture. Group size comes from the
+last saved Web roster, not from TXT senders or a union of old rosters. Sources
+uses the newest saved observation of each chat for freshness. The TXT and ledger never
 enter the dashboard. Legacy `contacts:whatsapp` stays synthetic-only.
 
 ### Protected adoption handoff

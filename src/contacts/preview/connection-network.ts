@@ -16,6 +16,11 @@ export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform =
 }));
 
 export function groupMemberCount(chat: GraphChat): { text: string; wording: string } {
+  if (chat.memberDatesOnly) {
+    const size = chat.groupActivity?.size;
+    return size == null ? { text: '?', wording: 'Member count unknown' } :
+      { text: String(size), wording: `${size} ${size === 1 ? 'member' : 'members'} in last Web capture` };
+  }
   const unlinked = chat.unlinkedMembers;
   const total = chat.members.length + (unlinked ?? 0);
   if (!total && (unlinked === null || (unlinked === undefined && chat.membersKnown === false)))

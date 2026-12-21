@@ -20,7 +20,7 @@ export function contactDateLines(direct: ContactDate | undefined | null, group: 
   return [`${plain ? 'Last contacted' : 'Contacted'} ${date} ${where}${!plain && row.nameMatched ? ' · matched by name' : ''}`];
 }
 
-type SavedGroupDate = GroupContactDate & { size: number; at: string | null; snapshot: string | null };
+type SavedGroupDate = GroupContactDate & { size: number | null; at: string | null; snapshot: string | null };
 
 // Every group chat and group email counts as contact with each member: their own date when the chat records one,
 // otherwise the chat's latest date. `finishConnectionModel` rings people by the same rule.
@@ -61,7 +61,8 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       const day = dayOnly ? at : localDate(at, zone);
       dated.add(key);
       if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
-      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size: activity.size, ...where,
+      const size = activity.sizeDay !== undefined && day !== activity.sizeDay ? null : activity.size;
+      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
     if (chat.memberDatesOnly) continue;
@@ -83,6 +84,6 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
     }
   }
   for (const rows of byContact.values()) rows.sort((a, b) => b.day.localeCompare(a.day) ||
-    (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size);
+    (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || (a.size ?? Infinity) - (b.size ?? Infinity));
   return byContact;
 }
