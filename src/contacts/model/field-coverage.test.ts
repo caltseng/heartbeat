@@ -39,14 +39,15 @@ const groupme: GraphRecency = { source: 'groupme', selfIds: ['11'], retrievedAt:
 test('remaining Meta name mojibake fails coverage even when no fields were dropped', () => {
   const graphMuse: GraphRecency[] = [{ ...groupme, source: 'messenger', avatarPhotos: undefined,
     records: [{ ...groupme.records[0], groupName: 'Mixed \u6d4b\u8bd5 \u00e2\u009d\u00a4',
-      participants: [{ id: '12', name: 'Fixture Caf\u00c3\u00a9' }] }] }];
+      participants: [{ id: '12', name: 'Fixture Caf\u00c3\u00a9' }, { id: '13', name: 'Fixture \u00e2\u0080' },
+        { id: '14', name: 'CAF\u00c9\u00a0CLUB' }] }] }];
   const model = connectionModel({ observations: null, contacts: [], muse: graphMuse, timeZone: 'UTC' });
   const report = fieldCoverage(input({ graphMuse, museCount: 1 }), model);
   assert.deepEqual(dropped(report), []);
   assert.equal(report.status, 'failed');
-  assert.deepEqual(report.nameMojibake[0], { source: 'Messenger via Muse', participantNames: 1, groupNames: 1 });
+  assert.deepEqual(report.nameMojibake[0], { source: 'Messenger via Muse', participantNames: 2, groupNames: 1 });
   assert.throws(() => requireFieldCoverage(report), (error: Error & { code?: string }) =>
-    error.code === 'critical_name_mojibake' && error.message.includes('Messenger via Muse: 1 person/participant name(s), 1 group name(s)') &&
+    error.code === 'critical_name_mojibake' && error.message.includes('Messenger via Muse: 2 person/participant name(s), 1 group name(s)') &&
     !error.message.includes('Fixture'));
 });
 

@@ -424,7 +424,7 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
     })) as Record<CoverageField, FieldCount> }));
   const duplicates = duplicateCoverage(input, model);
   const latestActivity = latestActivityConsistency(input, model, nodes, chats);
-  const nameMojibake = [];
+  const nameMojibake: FieldCoverageReport['nameMojibake'] = [];
   for (const [index, source] of input.graphMuse.entries()) {
     if (source.source === 'groupme') continue;
     const id = index < input.museCount ? `muse-${source.source}` as const : source.source;
