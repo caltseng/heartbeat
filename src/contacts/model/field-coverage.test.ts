@@ -688,10 +688,17 @@ test('a new conflicting mailbox stays apart from a contact whose own mailbox alr
 const assertPreserved = (before: ReturnType<typeof connectionModel>, after: ReturnType<typeof connectionModel>) => {
   const guards = [...after.nameMatches?.guards?.values() ?? []].flat();
   for (const prior of before.nodes) {
-    if (!prior.chats.length) continue;
+    if (!prior.chats.length) {
+      if (prior.sheetContactKey) assert.ok(after.nodes.some(node => node.sheetContactKey === prior.sheetContactKey),
+        `${prior.label}: the Sheet binding is kept`);
+      continue;
+    }
     const holders = after.nodes.filter(node => prior.chats.some(chat => node.chats.includes(chat)));
     const holder = holders.find(node => prior.chats.every(chat => node.chats.includes(chat)));
-    const explained = holders.some(node => guards.some(guard => guard.nodeIds.has(node.id) && guard.evidence.nodeIds.includes(node.id)));
+    // The conflict must lie with another node: a person moved onto the conflicting node is not explained by it.
+    const holderIds = new Set(holders.map(node => node.id));
+    const explained = holders.some(node => guards.some(guard => guard.nodeIds.has(node.id) &&
+      guard.evidence.nodeIds.length > 0 && guard.evidence.nodeIds.every(id => !holderIds.has(id))));
     const kept = !!holder && prior.platforms.every(platform => holder.platforms.includes(platform)) &&
       holder.sheetContactKey === prior.sheetContactKey;
     assert.ok(kept || explained, `${prior.label}: platforms, chats and Sheet binding stay on one person`);
@@ -708,19 +715,22 @@ test('a new conflicting Gmail variant does not detach a middle-name variant alre
   const joined = (model: ReturnType<typeof connectionModel>) => model.nodes.find(node => node.sheetContactKey === contact.sourceKey);
   const prior = connectionModel({ ...options, ...namedMail([['saved@example.invalid', 'Pine Fixture']]) });
   assert.deepEqual(joined(prior)?.platforms.sort(), ['gmail', 'instagram', 'messenger']);
-  const mail = namedMail([['saved@example.invalid', 'Pine Fixture'], ['new@example.invalid', 'Pine M Fixture']]);
-  const model = connectionModel({ ...options, ...mail });
-  const after = joined(model);
-  assert.deepEqual(after?.platforms.sort(), ['gmail', 'instagram', 'messenger'], 'new Gmail evidence only adds accounts');
-  assert.ok(joined(prior).chats.every(chat => after.chats.includes(chat)));
-  assertPreserved(prior, model);
-  const mailbox = model.nodes.find(node => node !== after && node.platforms.includes('gmail'));
-  assert.ok(mailbox && !mailbox.sheetContactKey);
-  const separation = model.nameMatches?.guards?.get('pine m fixture') ?? [];
-  assert.ok(separation.length && separation.every(guard => guard.reason === 'conflicting-email' &&
-    guard.evidence.nodeIds.includes(mailbox.id)), 'the mailbox left apart cites its own conflict');
-  assert.ok(separation.some(guard => guard.evidence.contactKeys.includes(contact.sourceKey)));
-  requireFieldCoverage(fieldCoverage(input({ bytes, snapshot, graphMuse: muse, ...mail }), model));
+  // The new mailbox may carry a different variant, or exactly the name the Messenger chats already use.
+  for (const variant of ['Pine M Fixture', 'Pine Middle Fixture']) {
+    const mail = namedMail([['saved@example.invalid', 'Pine Fixture'], ['new@example.invalid', variant]]);
+    const model = connectionModel({ ...options, ...mail });
+    const after = joined(model);
+    assert.deepEqual(after?.platforms.sort(), ['gmail', 'instagram', 'messenger'], `${variant}: new Gmail evidence only adds accounts`);
+    assert.ok(joined(prior).chats.every(chat => after.chats.includes(chat)));
+    assertPreserved(prior, model);
+    const mailbox = model.nodes.find(node => node !== after && node.platforms.includes('gmail'));
+    assert.ok(mailbox && !mailbox.sheetContactKey && mailbox.platforms.length === 1);
+    const separation = model.nameMatches?.guards?.get(variant.toLowerCase()) ?? [];
+    assert.ok(separation.length && separation.every(guard => guard.reason === 'conflicting-email' &&
+      guard.evidence.nodeIds.includes(mailbox.id)), `${variant}: the mailbox left apart cites its own conflict`);
+    assert.ok(separation.some(guard => guard.evidence.contactKeys.includes(contact.sourceKey)));
+    requireFieldCoverage(fieldCoverage(input({ bytes, snapshot, graphMuse: muse, ...mail }), model));
+  }
 });
 
 test('adding Gmail evidence preserves every prior Sheet binding and person unless a recorded conflict explains it', () => {
@@ -731,7 +741,8 @@ test('adding Gmail evidence preserves every prior Sheet binding and person unles
       peer('instagram', 'pine-native', 'Pine Fixture'), peer('messenger', 'pine-first', 'Pine Middle Fixture', 'pine-muse'),
       peer('messenger', 'pine-second', 'Pine Middle Fixture', 'pine-muse')] },
     namedMail([['saved@example.invalid', 'Pine Fixture']]),
-    namedMail([['saved@example.invalid', 'Pine Fixture'], ['new@example.invalid', 'Pine M Fixture']])],
+    namedMail([['saved@example.invalid', 'Pine Fixture'], ['new@example.invalid', 'Pine M Fixture'],
+      ['other@example.invalid', 'Pine Middle Fixture']])],
     ['exact name', { observations: null, contacts: oak.snapshot.contacts, timeZone: 'UTC', muse: [
       peer('instagram', 'oak-native', 'Oak Fixture'), peer('messenger', 'oak-muse', 'Oak Fixture')] },
     {}, namedMail([['saved@example.invalid', 'Oak Fixture'], ['other@example.invalid', 'Oak Fixture']])],
