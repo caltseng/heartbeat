@@ -13,7 +13,7 @@ jobs:
   windows-shards:
     name: Windows CI shard ${{ matrix.shard }}
     runs-on: windows-2022
-    timeout-minutes: 5
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -38,11 +38,31 @@ jobs:
       - name: Warm Windows PowerShell and CIM for browser teardown
         shell: cmd
         run: powershell.exe -NoProfile -NonInteractive -Command "$null = Get-CimInstance Win32_Process -Filter 'ProcessId=0' -OperationTimeoutSec 30"
-      - if: matrix.shard == '3/3'
+      - if: matrix.shard == '1/3'
         run: npm run check
-      - run: npm test -- "--shard=$env:TEST_SHARD"
+      - if: matrix.shard == '1/3'
+        run: npm test -- scripts "--test-name-pattern=slow but responsive"
+      - name: Probe repeated shard 2/3 runs with browser timing
+        shell: pwsh
         env:
-          TEST_SHARD: ${{ matrix.shard }}
+          HEARTBEAT_BROWSER_TIMING: ${{ runner.temp }}\browser-timing.log
+          HEARTBEAT_PROBE_DIR: ${{ runner.temp }}\probe
+        run: |
+          New-Item -ItemType Directory -Force $env:HEARTBEAT_PROBE_DIR | Out-Null
+          $failed = 0
+          for ($i = 1; $i -le 5; $i++) {
+            "=== probe iteration $i ===" | Add-Content $env:HEARTBEAT_BROWSER_TIMING
+            npm test -- "--shard=2/3" | Select-String -Pattern '^not ok|lifecycleEvent|duration_ms: \d{5}' | ForEach-Object { "[$i] $_" }
+            if ($LASTEXITCODE -ne 0) { $failed++ }
+          }
+          "failed iterations: $failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-timing-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}\browser-timing.log
+            ${{ runner.temp }}\probe
 
   windows:
     name: Windows full CI

@@ -228,12 +228,18 @@ export class Browser {
     // runner that took 1-6 s (up to 10+ s) while the same page reloads in 0.1 s. Fail when the page stops
     // answering between its own tasks, not on a fixed deadline that a slow but live load can exceed.
     const step = 'Page.lifecycleEvent (load)';
+    const started = Date.now();
+    let checks = 0;
+    const trace = (outcome: string) => { if (process.env.HEARTBEAT_BROWSER_TIMING) fs.appendFileSync(process.env.HEARTBEAT_BROWSER_TIMING,
+      `${new Date().toISOString()} ${process.pid} navload ${outcome} ${Date.now() - started}ms checks=${checks} ${new Error().stack?.split('\n').slice(3, 4).join('').trim()}\n`); };
     const load = this.wait(key, step, LOAD_LIMIT).then(() => true);
+    load.then(() => trace('load'), () => trace('fail'));
     for (;;) {
       let timer: NodeJS.Timeout;
       const pause = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), LOAD_PROGRESS_CHECK); });
       const loaded = await Promise.race([load, pause]).finally(() => clearTimeout(timer));
       if (loaded) return;
+      checks++;
       const alive = this.send('Runtime.evaluate', { expression: 'document.readyState', returnByValue: true }, sessionId)
         .then(() => false, (error: Error) => {
           // An error reply is still an answer, for example while the committed document replaces the old one.
