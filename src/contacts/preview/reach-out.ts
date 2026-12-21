@@ -318,8 +318,8 @@ function latestReachOutGroup(member: ReachOutMember, today: string, now = Infini
     .sort((a, b) => b.day.localeCompare(a.day) || b.at.localeCompare(a.at) || a.size - b.size)[0];
 }
 
-function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number, utcToday?: string) {
-  const direct = latestReachOut(member, today, utcToday, viewedAt);
+function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number) {
+  const direct = latestReachOut(member, today, undefined, viewedAt);
   const group = latestReachOutGroup(member, today, viewedAt);
   const useGroup = group && (!direct || group.day > direct.day ||
     group.day === direct.day && direct.at && Date.parse(group.at) > Date.parse(direct.at));
@@ -328,8 +328,7 @@ function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: numbe
   // Keep the actual date for display; smaller groups postpone reminders by up to two weeks.
   const delay = useGroup ? group.size <= 6 ? 14 : group.size <= 12 ? 7 : 0 : 0;
   const sortAt = Date.parse(latest.day) + delay * 86400000;
-  const todayForAge = !useGroup && direct?.utcFallback ? utcToday : today;
-  return { latest, sortAt, gap: (Date.parse(todayForAge) - sortAt) / 86400000 };
+  return { latest, sortAt, gap: (Date.parse(today) - sortAt) / 86400000 };
 }
 
 function reachOutMethodKey(method: ReachOutMember['methods'][number]): string {
@@ -365,14 +364,19 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const limit = typeof options === 'number' ? options : options.limit ?? 5;
   const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
   const utcToday = data.timeZone ? undefined : viewedAt === undefined ? today : new Date(viewedAt).toISOString().slice(0, 10);
+  // A recent UTC-only date can suppress a suggestion, but cannot establish a local calendar gap.
+  const recentUtcContact = (member: ReachOutMember) => {
+    const direct = utcToday && latestReachOut(member, today, utcToday, viewedAt);
+    return direct && direct.utcFallback && Date.parse(utcToday) - Date.parse(direct.day) < 30 * 86400000;
+  };
   const blockedMethods = reachOutBlockedMethods(data, excluded);
   const regular: (ReachOutRow & { last: number })[] = [], reconnect: (ReachOutRow & { last: number })[] = [];
   const directory: (ReachOutRow & { rank: number })[] = [];
   const week = Math.floor(Date.parse(today) / 604800000);
   const fallback = { add(candidate: ReachOutCandidate, members: ReachOutMember[], household?: ReachOutRow['household']) {
     if (!(members.some(member => member.methods.length) || household?.methods.length) || members.some(member => {
-      const recent = reachOutRecency(member, today, viewedAt, utcToday);
-      return recent && recent.gap < 30;
+      const recent = reachOutRecency(member, today, viewedAt);
+      return recentUtcContact(member) || recent && recent.gap < 30;
     })) return;
     let rank = 2166136261;
     for (const ch of `${candidate.id}:${week}`) rank = Math.imul(rank ^ ch.charCodeAt(0), 16777619);
@@ -400,7 +404,8 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (data.storeBacked) {
       const review = new Map<string, string>();
       const eligible = members.flatMap(member => {
-        const recent = reachOutRecency(member, today, viewedAt, utcToday);
+        if (recentUtcContact(member)) return [];
+        const recent = reachOutRecency(member, today, viewedAt);
         const gap = recent?.gap ?? null;
         const cadence = member.cadence;
         const usual = !!cadence && cadence.medianGap <= 30 && gap !== null && gap >= Math.max(14, cadence.medianGap * 2);
@@ -429,8 +434,9 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
         category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
       continue;
     }
+    if (members.some(recentUtcContact)) continue;
     const recent = members.flatMap(member => {
-      const activity = reachOutRecency(member, today, viewedAt, utcToday);
+      const activity = reachOutRecency(member, today, viewedAt);
       return activity ? [{ ...activity, name: member.name }] : [];
     }).sort((a, b) => b.sortAt - a.sortAt)[0];
     const last = recent?.latest.day ?? null, gap = recent?.gap ?? null;

@@ -370,7 +370,11 @@ test('explicit self phones and unknown source zones do not become reach-out cand
   f.observations.threads.push({ threadUiId: 'owner-slot', kind: 'direct', idKind: 'local',
     participants: [{ key: 'owner', phones: [people[0].addresses[1].value], isSelf: true }] });
   f.graph.timeZone = null;
-  assert.equal(reachOutQueue(f.prepare(), {}, today)[0].category, 'directory');
+  const unknown = f.prepare();
+  for (const storeBacked of [false, true]) {
+    const queue = { ...unknown, storeBacked };
+    assert.equal(reachOutQueue(queue, {}, today, {}, { viewedAt: Date.parse(now) })[0].category, 'directory');
+  }
   f.graph.timeZone = 'America/Los_Angeles';
   const rows = reachOutQueue(f.prepare(), {}, today);
   assert.equal(rows.length, 1); assert.equal(rows[0].members[0].id, people[1].sourceKey);

@@ -893,8 +893,10 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.deepEqual(remapped.graph[0].records[0].groupParticipation?.members, [[2, groupAt]]);
   assert.equal(remapped.graph[0].records[0].groupName, 'Fixture Book Club');
   assert.equal(remapped.graph[1].records.length, 0);
-  const idLessRoster = roster.map(({ name }) => ({ name, id: null }));
-  const savedMessenger = { ...savedGroup, groupName: null, reportedLatestSentAt: '2026-11-01T00:00:00.000Z' };
+  const idLessRoster = roster.map(({ name }): { name: string; id: null } => ({ name, id: null }));
+  const savedMessenger: MuseRecency['records'][number] = {
+    ...savedGroup, groupName: null, reportedLatestSentAt: '2026-11-01T00:00:00.000Z'
+  };
   const nativeMessenger = { ...groupInput.records[0], participants: idLessRoster, groupName: 'Fixture Book Club',
     groupPhoto: pictures[0].file, reportedLatestSentAt: groupAt };
   const unresolved = mergeNativeMeta([{ ...muse[0], source: 'messenger', records: [savedMessenger] }],
