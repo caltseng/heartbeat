@@ -56,10 +56,22 @@ valid; approve photo access separately.
 
 ### Gmail across run folders
 
-Continue with `npm run contacts:gmail-gwscli` for the same approved account/window
-and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
-Exit 2 gives progress counts and minimum further runs. Keep folders unchanged
-outside Git; pass their parent as `--gmail`.
+Run `npm run contacts:gmail-gwscli` for the approved account/window with
+`--sheet "<saved Sheet workbook>"` so contacts are searched, and repeatable
+`--saved-gmail "<saved Gmail copy or folder>"` so threads already saved are never
+read again. It searches only people mail (sent threads and Sheet contacts;
+promotions, social, updates, forums, spam and trash are excluded) and reads one
+newest thread per person; the [spec](../spec/contacts-sources.md#official-gwscli-metadata-retrieval)
+lists the exact queries and the known one-thread-stale limitation. An earlier
+date-only run folder can be the `--seed-from`: its saved reads are kept and its
+other found threads are not read.
+
+To continue, use the same flags with `--seed-from "<latest stopped folder>"
+--output "<empty sibling folder>"`. The closing report shows threads found per
+query type, contacts covered, reads saved versus the full people plan and versus
+reading every thread, and minimum further runs; exit 2 means searches or newest
+threads remain. Keep folders unchanged outside Git; pass their parent as
+`--gmail`.
 
 ## 2. Run or resume
 

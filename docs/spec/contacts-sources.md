@@ -122,27 +122,53 @@ no MBOX/content, broader scopes or browser reuse.
 
 Separately authorized:
 [`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
-1.0.6 has no `payload.headers` and rejects `--fields`. Newest
-month first, it runs `gmail search_threads --query "after:YYYY/MM/DD
-before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
-adds subjects/snippets), following cursors; each page's threads get `gmail
-get_thread --messageFormat METADATA_ONLY` (never `PLAIN_TEXT`) before the next
-search. Reruns read known unexpanded threads first, newest first, and report
-threads found/read/left and minimum further runs.
+1.0.6 has no `payload.headers` and rejects `--fields`. It searches people mail
+only, with `gmail search_threads --query "<query>" --pageSize 50 --view
+THREAD_VIEW_METADATA_ONLY` (participants and dates of up to five messages per
+thread; the default view adds subjects/snippets), following cursors. Every query
+spans the approved window and ends with the exclusions:
+
+- Sent: `{in:sent from:me} after:YYYY/MM/DD before:YYYY/MM/DD -category:promotions -category:social -category:updates -category:forums -in:spam -in:trash`
+- Contacts (from `--sheet`, businesses and the owner excluded): `{from:a to:a from:b to:b …} after:… before:… <same exclusions>`,
+  addresses batched so each query stays within 1000 characters. Contacts
+  added later get new batches; finished searches are never repeated.
+
+Contact searches run first, then the sent search. Results come newest first, so
+the first thread showing an address is that person's newest: only those threads
+get `gmail get_thread --messageFormat METADATA_ONLY` (never `PLAIN_TEXT`), one
+read per person. Contact searches resolve their own addresses and stop once all
+are seen; the sent search resolves everyone not on the Sheet and pages to the
+end. A summary of a longer thread can hide the address it matched for, so such a
+thread is read unless visible people already justify it, and its full
+participants are resolved from the read. Threads already read in the run chain
+or held by a `--saved-gmail` copy are never read again; their saved participants
+stand in for a read. Earlier date-only month ledgers keep their saved reads but
+are never searched again; their threads are read only if a people search plans
+them. Other found threads are skipped by design, not gaps.
+
+Known limitation: search orders threads by latest activity, so when a person's
+message in the first listed thread is older than their message in a later thread
+(the first thread has newer activity from others), the older thread is read and
+the later one is not; that person's latest date can be up to one thread stale.
 
 Subjects, snippets or bodies stop the run unsaved; other responses save verbatim.
-`gmail-gwscli-metadata.json` records account, window, cursors, threads and digests.
-Retry failed searches twice before older months; stop after two consecutive failed
-months. Reruns share their folder's call/time budget.
+`gmail-gwscli-metadata.json` records account, window, searches, cursors, threads
+and digests; provenance describes contact queries without copying addresses.
+Retry failed searches twice; stop after two consecutive failed searches. Reruns
+share their folder's call/time budget. The closing report gives threads found
+per query type (contacts, sent, earlier date-only), contacts covered and not
+found out of Sheet addresses, the full people plan (one read per people thread
+found) against newest threads read or already saved, reads saved versus that
+plan and versus reading every thread found, and minimum further runs.
 
 With separate approval, `--seed-from` continues a stopped run in an empty sibling
 folder for the same account/window. Keep earlier folders unchanged: continuations
 verify saved search/thread responses, link ledgers by digest and save only new
 discoveries and expansion changes. Merges reject missing or changed predecessors.
-Exit 2 lists complete/partial/missing months. Unreadable threads remain gaps;
-after two failures, continuations retry them after other discoveries and pending
-searches. A cursorless full page is capped; never retry `omittedContent`, including
-via MBOX, Muse, broader APIs or other accounts.
+Exit 2 lists unfinished searches and unread newest threads. Unreadable threads
+remain gaps; after two failures, continuations retry them after other planned
+reads and pending searches. A cursorless full page is capped; never retry
+`omittedContent`, including via MBOX, Muse, broader APIs or other accounts.
 
 Pass those files, or their parent folder, as repeatable `--gmail`: digests are
 verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
