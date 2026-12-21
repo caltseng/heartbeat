@@ -103,8 +103,11 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
 
 // Shorthand methods keep inferred function names without transform helpers in the serialized source.
 export function mountConnections(api: { mountNetwork: typeof mountNetwork }, host: HTMLElement, snapshot: Snapshot,
-  onSelection: (id: string | null, updated: boolean) => void, onMember: (groupId: string, memberId: string) => void,
-  onViewChange: () => void) {
+  handlers: {
+    onSelection: (id: string | null, updated: boolean) => void;
+    onMember: (groupId: string, memberId: string) => void;
+    onViewChange: () => void;
+  }) {
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
@@ -120,7 +123,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     focusPreview: 'stationary',
     stableCamera: true,
     centerEdges: 'focused',
-    onViewChange,
+    onViewChange: handlers.onViewChange,
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label : undefined;
     },
@@ -133,9 +136,9 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
     onSelectionChange({ selection, reason }) {
       const id = selection?.kind === 'node' ? selection.record.id : undefined;
-      onSelection(id && id !== 'you' ? id : null, reason === 'update');
+      handlers.onSelection(id && id !== 'you' ? id : null, reason === 'update');
     },
-    onMemberActivate({ group, member }) { onMember(group.id, member.id); }
+    onMemberActivate({ group, member }) { handlers.onMember(group.id, member.id); }
   });
   if (view.ok === false) throw new Error(`Connections graph could not mount: ${JSON.stringify(view.diagnostics)}`);
   return view.value;

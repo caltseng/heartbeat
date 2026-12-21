@@ -2203,10 +2203,12 @@ export async function main() {
       const compact = innerWidth === 390;
       const label = mark.querySelector('[data-group-initials]');
       const mosaic = mark.querySelector('[data-group-mosaic]');
-      if (label.checkVisibility() !== compact || mosaic.checkVisibility() === compact)
-        throw new Error('Unexpected group portrait at the default map scale');
+      const box = label.getBoundingClientRect();
+      const mosaicDisplayed = getComputedStyle(mosaic).display !== 'none';
+      if ((box.width > 0) !== compact || mosaicDisplayed === compact)
+        throw new Error('Unexpected group portrait at the default map scale: label width ' + box.width +
+          ', mosaic displayed ' + mosaicDisplayed);
       if (compact) {
-        const box = label.getBoundingClientRect();
         if (label.textContent !== 'RT' || box.height < 8)
           throw new Error('Group initials are too small at the mobile fit: ' + box.height);
         const { x, y, width, height } = label.getBBox();

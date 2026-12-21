@@ -603,16 +603,16 @@ const status=host.querySelector('.gn-status');
 if(status?.textContent==='Observation updated.')status.textContent='';
 else if(status?.textContent==='Selection cleared: record is not in the new observation.')
 status.textContent='Selected entry is no longer shown.';}
-else {graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
+else {graph=mount(GraphitiNetwork,host,next,{onSelection(id,updated){
 if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
 if(updated&&id===selection&&group&&member&&!groupMembers(chats.get(group)).some(n=>n.id===member)){
 member=null;graph.clearSelection();return;}
 if(id!==selection)openGroupDetails=false;
 if(!updated||id!==selection||!group)member=null;
-selection=id;paint();},(groupId,id)=>{
+selection=id;paint();},onMember(groupId,id){
 graph.select({kind:'node',id:groupId});member=id;paint();
-},updateGroupPortraitScale);
+},onViewChange:updateGroupPortraitScale});
 new ResizeObserver(updateGroupPortraitScale).observe(host.querySelector('.gn-map'));
 const controls=host.querySelector('.gn-controls');
 host.querySelector('.gn-info>.gn-chooser')?.remove();
