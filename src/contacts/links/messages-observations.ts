@@ -1149,6 +1149,24 @@ export function museTextActivityDay(at: string | null, cutoff: { day?: string; i
   return (at.length === 10 ? !cutoff.day || day <= cutoff.day : Date.parse(at) <= cutoff.instant) ? day : null;
 }
 
+// Reduce precise dates first; mixing a day into the instant ordering would make it order-dependent.
+export function newestMuseTextDate(dates: Iterable<string | null>): string | null {
+  let day: string | null = null, at: string | null = null, instant = -Infinity;
+  for (const date of dates) {
+    if (!date) continue;
+    if (date.length === 10) {
+      if (!day || date > day) day = date;
+    } else {
+      const time = Date.parse(date);
+      if (time > instant || time === instant && at && date > at) {
+        at = date;
+        instant = time;
+      }
+    }
+  }
+  return at && (!day || at.slice(0, 10) >= day) ? at : day;
+}
+
 // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
 // matched by the merge, so their messages may repeat and are kept apart; provider IDs share one scope and deduplicate.
 // Counts across lineages may overlap, so callers use the largest single-lineage count as a lower bound, never a sum.

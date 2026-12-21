@@ -2,7 +2,7 @@ import { hashJSON, requireValue } from '../core/lib.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
-import { museTextActivityDay, museTextServiceParticipant, threadActivityDays } from '../links/messages-observations.ts';
+import { museTextActivityDay, museTextServiceParticipant, newestMuseTextDate, threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
@@ -747,14 +747,19 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const saved = directory.get(name) ?? [];
     return saved.length <= 1 && (!peer.contact || !saved.length || saved[0] === peer.contact);
   });
-  const samePeer = (a: TextPeer, b: TextPeer) => {
-    if (a.contact && b.contact && a.contact !== b.contact) return false;
-    if (sharedPhone(a, b)) return true;
-    if (a.phones.length && b.phones.length) return false;
-    const otherNames = peerNames(b);
-    const name = peerNames(a).find(name => otherNames.includes(name));
+  const samePeer = (reported: TextPeer, saved: TextPeer, group: boolean) => {
+    if (reported.contact && saved.contact && reported.contact !== saved.contact) return false;
+    if (sharedPhone(reported, saved)) {
+      const phone = capturedPhoneKey(reported.phones[0]);
+      return saved.phones.every(other => capturedPhoneKey(other) === phone) ||
+        !!reported.contact && phoneContact(saved.phones) === reported.contact;
+    }
+    // Keep a name-only direct match in the identity layer; it must not join browser history to an exact number.
+    if (group ? reported.phones.length && saved.phones.length : reported.phones.length || saved.phones.length) return false;
+    const otherNames = peerNames(saved);
+    const name = peerNames(reported).find(name => otherNames.includes(name));
     if (!name) return false;
-    return [[a, b], [b, a]].every(([reported, saved]) => {
+    return [[reported, saved], [saved, reported]].every(([reported, saved]) => {
       const contact = saved.contact ?? directory.get(name)?.[0];
       if (!reported.phones.length || !contact) return true;
       const phones = contact.addresses.filter(address => address.type === 'phone').map(address => address.value);
@@ -797,8 +802,8 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
         phones.every(Boolean) && new Set(phones).size === peers.length &&
         row.participants.length === peers.length + row.participants.filter((_, position) => trace.self.has(`${ref}|${position}`)).length ?
         JSON.stringify([group, phones.sort(), ...(singleGroupPeer ? [title] : [])]) : null;
-      return { ref, sourceIndex, group, title, peers, roster, latest: museTextActivityDay(reported, cutoff), observedThrough,
-        at: datedWithOffset ? reported : null, chatName: row.chatName };
+      return { ref, sourceIndex, group, title, peers, roster, date: museTextActivityDay(reported, cutoff) ? reported : null,
+        observedThrough, chatName: row.chatName };
     });
   });
   type MuseTextRow = typeof rawRows[number];
@@ -820,9 +825,9 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     members.forEach(other => consumed.add(other));
     const titles = [...new Set(members.flatMap(other => other.title ? [other.title] : []))].sort();
     const title = titles[0] ?? null;
-    const latest = members.flatMap(other => other.latest ? [other.latest] : []).sort().at(-1) ?? null;
-    const at = members.flatMap(other => latest && other.latest === latest && other.at ? [other.at] : [])
-      .sort((a, b) => Date.parse(b) - Date.parse(a))[0];
+    const date = newestMuseTextDate(members.map(other => other.date));
+    const latest = date?.slice(0, 10) ?? null;
+    const at = date && date.length > 10 ? date : undefined;
     const observedThrough = members.flatMap(other => other.observedThrough ? [other.observedThrough] : []).sort().at(-1) ?? null;
     const chatName = members.flatMap(other => other.chatName ? [other.chatName] : []).sort()[0];
     const peers = row.peers.map(peer => {
@@ -834,7 +839,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const candidates = browser.flatMap(saved => {
       if (group !== (saved.chat.kind === 'group')) return [];
       const matchesPeer = (peer: typeof peers[number], other: TextPeer) =>
-        !peer.serviceId && samePeer(peer.ambiguousName ? { ...peer, name: null } : peer, other);
+        !peer.serviceId && samePeer(peer.ambiguousName ? { ...peer, name: null } : peer, other, group);
       const pairs = new Map<typeof peers[number], TextPeer>();
       for (const peer of peers) {
         const candidates = saved.peers.filter(other => matchesPeer(peer, other));
@@ -946,7 +951,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       for (const slot of peer.slots) trace.entries.set(slot, key);
     }
     // A complete report can fill anonymous Details slots without adding people to the known total.
-    const maxPeers = match?.saved.maxPeers;
+    const maxPeers = match?.saved.maxPeers ?? (match?.saved.completeRoster ? match.saved.peers.length : null);
     if (group && members[0].roster && typeof maxPeers === 'number' && (chat.unlinkedMembers ?? 0) > 0)
       chat.unlinkedMembers = Math.min(chat.unlinkedMembers, Math.max(0, maxPeers - represented.size));
     if (!chat.label) chat.label = chatName ?? peers[0]?.name ?? `Text conversation ${chats.length}`;

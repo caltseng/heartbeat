@@ -1110,6 +1110,38 @@ test('a name-only Muse direct report does not veto an exact phone match to a bro
   }
 });
 
+test('a Muse phone does not turn ambiguous or name-only browser history into exact direct activity', t => {
+  const asOf = '2026-12-07T18:00:00Z', phone = '+12025550100', name = 'Ada Fixture';
+  const snapshot = projectGoogleCSV(bytes(`Name,Phone 1 - Value\n${name},${phone}\nBea Fixture,+12025550101\n`),
+    'synthetic', asOf);
+  const file = path.join(tempFolder(t, 'muse-direct-attribution-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'direct', '2026-12-08', [{ name, id: phone }])
+  ])));
+  const muse = [readMuseRecency(file, 'synthetic')];
+  for (const phones of [[], [phone, '+12025550101']]) {
+    const input = incrementalBatch('fixture-direct-attribution', asOf, 1, [
+      { id: 'direct', phones, messages: ['m1'], extra: { conversationName: name } }
+    ]);
+    const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+    const options = { observations, contacts: snapshot.contacts, muse, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+    const activityGraph = connectionModel({ ...options, exactIdentitiesOnly: true });
+    const [thread] = observations.threads;
+    const browser = activityGraph.textThreadChats?.get(thread.threadUiId);
+    const reported = activityGraph.chats.find(chat => chat.includesMuseTexts);
+    assert.ok(browser && reported);
+    const [ada] = snapshot.contacts;
+    assert.notEqual(reported.id, browser);
+    assert.equal(activityGraph.exactContactKeysByChat?.has(browser), false);
+    assert.equal(activityGraph.exactContactKeysByChat?.get(reported.id), ada.sourceKey);
+    const activity = workspaceActivity({ ...options, snapshot, activityGraph, suggestions: [] });
+    assert.equal(activity.directIndex.contactsByChat.has(browser), false);
+    const person = activity.reachOut.candidates.flatMap(candidate => candidate.members).find(member => member.id === ada.sourceKey);
+    assert.deepEqual(person?.direct.map(row => row.day), ['2026-12-08']);
+    assert.deepEqual(person?.samples, []);
+  }
+});
+
 test('a Muse name that conflicts with its exact phone does not claim the named browser thread', t => {
   const asOf = '2026-12-07T18:00:00Z', phone = '+12025550100';
   const input = incrementalBatch('fixture-direct-conflict', asOf, 1, [
@@ -1367,6 +1399,30 @@ test('a same-title Muse group cannot exceed the browser Details participant coun
   }
 });
 
+test('a complete browser group without a Details total counts an anonymous slot only once', t => {
+  const asOf = '2026-12-07T18:00:00Z', title = 'Fixture Circle';
+  const phones = ['+12025550100', '+12025550101'];
+  const { contacts } = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phones[0]}\nBea Fixture,${phones[1]}\n`),
+    'synthetic', asOf);
+  const file = path.join(tempFolder(t, 'muse-anonymous-slot-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'group', '2026-12-08', phones.map(id => ({ id })), title)
+  ])));
+  const muse = [readMuseRecency(file, 'synthetic')];
+  for (const isSelf of [false, null]) {
+    const input = incrementalBatch('fixture-anonymous-slot', asOf, 1, [{ id: 'group', kind: 'group', messages: ['m1'], extra: {
+      groupName: title, participantMetadata: [
+        { participantIndex: 0, phone: phones[0], isSelf: false, selfRoleEvidence: 'Fixture peer', evidence: 'Details' },
+        { participantIndex: 1, isSelf, selfRoleEvidence: 'Fixture anonymous row', evidence: 'Details' }
+      ]
+    } }]);
+    const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+    const { chats } = connectionModel({ observations, contacts, muse, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' });
+    assert.equal(chats.length, 1);
+    assert.deepEqual([chats[0].members.length, chats[0].unlinkedMembers], [2, isSelf === false ? 0 : null]);
+  }
+});
+
 test('one numbered peer alone does not identify a Muse group across phones', t => {
   const folder = tempFolder(t, 'muse-single-peer-');
   const muse = ['Fixture Circle A', 'Fixture Circle B'].map((title, index) => {
@@ -1436,6 +1492,40 @@ test('a later Muse text report cannot hide eligible browser or phone group activ
     const dates = coverage.sources.find(source => source.source === 'muse-text-messages')?.fields.chatDate;
     assert.deepEqual([dates?.raw.present, dates?.chart.present, dates?.excludedAfterBuild, dates?.lost],
       latestAt ? [2, 1, 1, 0] : [2, 0, 2, 0]);
+  }
+});
+
+test('two phone reports order eligible instants before comparing a day-only report', t => {
+  const buildAt = '2026-12-09T00:00:00Z', phone = '+12025550100';
+  const snapshot = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phone}\n`), 'synthetic', buildAt);
+  const folder = tempFolder(t, 'muse-cross-offset-');
+  const newestInstant = '2026-12-07T22:30:00Z';
+  const reports = ['2026-12-08T00:15:00+02:00', newestInstant, '2026-12-08', '2026-12-09T00:05:00Z'].map((at, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...museTextFixture([
+      museTextRecord(null, 'direct', at, [{ id: phone }])
+    ]), retrievedAt: '2026-12-09T01:00:00Z' }));
+    return readMuseRecency(file, 'synthetic');
+  });
+  const [offset, precise, dayOnly, future] = reports;
+  for (const [muse, date] of [
+    [[offset, precise], newestInstant], [[precise, offset], newestInstant],
+    [[dayOnly, offset, precise, future], '2026-12-08'], [[future, precise, offset, dayOnly], '2026-12-08']
+  ] as const) {
+    const { graph, reachOut } = workspaceActivity({ snapshot, observations: null, muse: [...muse], timeZone: 'UTC',
+      buildAt, suggestions: [] });
+    const day = date.slice(0, 10);
+    assert.deepEqual(graph.chats.map(chat => [chat.latest, chat.latestMuseAt, chat.museTextDate]),
+      [[day, date.length > 10 ? date : undefined, date]]);
+    const person = reachOut.candidates.flatMap(candidate => candidate.members).find(member => member.id === snapshot.contacts[0].sourceKey);
+    assert.deepEqual(person?.direct.map(row => row.day), [day]);
+    const coverage = fieldCoverage({ snapshot, observations: null, graphMuse: muse, museCount: muse.length,
+      gmail: null, gmailNames: null, selfLinks: null }, graph);
+    assert.equal(coverage.latestActivity.status, 'passed');
+    const [chat] = graph.chats;
+    const stale = fieldCoverage({ snapshot, observations: null, graphMuse: muse, museCount: muse.length,
+      gmail: null, gmailNames: null, selfLinks: null }, { ...graph, chats: [{ ...chat, museTextDate: '2026-12-08T00:15:00+02:00' }] });
+    assert.equal(stale.latestActivity.status, 'failed');
   }
 });
 

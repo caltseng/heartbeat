@@ -156,9 +156,9 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
    an international phone number.
 3. Keep JSON outside Git. Repeat `--muse "<texts.json>"` in `npm run contacts:csv --`;
    keep `--observations`. Match complete phone rosters; one number also needs
-   the same title. Preserve members, decisions and dates. Connections shows name
-   conflicts without linking. Sources shows per-phone notes and shared read gaps
-   (unknown activity). Display source-local dates. Leave short codes unlinked.
+   the same title. Keep members and decisions. Compare instants; display their
+   local dates. Sources shows per-phone notes and shared gaps (unknown activity).
+   Show conflicting names without linking. Leave short codes unlinked.
 
 ### Google clients
 

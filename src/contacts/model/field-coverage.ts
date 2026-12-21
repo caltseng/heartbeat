@@ -1,8 +1,8 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
 import { hasNameMojibake } from '../core/meta-name.ts';
-import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, museTextServiceParticipant, observedActivityDay,
-  type Observations } from '../links/messages-observations.ts';
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, museTextServiceParticipant,
+  newestMuseTextDate, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
@@ -466,12 +466,25 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     }
     for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
   }
+  const textDates = new Map<GraphChat, string[]>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const id = recencyCoverageSource(source.source, sourceIndex < input.museCount);
-    source.records.forEach((record, recordIndex) =>
-      check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), source.source === 'text-messages' ?
-        museTextActivityDay(record.reportedLatestSentAt, cutoff) : record.reportedLatestSentAt));
+    source.records.forEach(({ reportedLatestSentAt: at }, recordIndex) => {
+      const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
+      if (source.source !== 'text-messages') return check(id, chat, at);
+      if (!chat || !at || !museTextActivityDay(at, cutoff)) return;
+      const dates = textDates.get(chat) ?? [];
+      dates.push(at);
+      textDates.set(chat, dates);
+    });
   });
+  for (const [chat, dates] of textDates) {
+    // Losing instants may report a later local day; audit the winning evidence before comparing with the browser day.
+    const expected = newestMuseTextDate(dates);
+    checked += dates.length;
+    if (chat.museTextDate !== expected || olderThan(chat.latest, expected?.slice(0, 10), zone))
+      stale.set('muse-text-messages', (stale.get('muse-text-messages') ?? 0) + 1);
+  }
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
     for (const thread of gmailPeople(input.gmail, owners).threads)
