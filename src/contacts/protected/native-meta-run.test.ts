@@ -893,11 +893,23 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.deepEqual(remapped.graph[0].records[0].groupParticipation?.members, [[2, groupAt]]);
   assert.equal(remapped.graph[0].records[0].groupName, 'Fixture Book Club');
   assert.equal(remapped.graph[1].records.length, 0);
-  const unresolved = mergeNativeMeta([{ ...muse[0], records: [{ ...savedGroup,
-    participants: [...savedGroup.participants.slice(0, 2), { ...roster[0], id: null }] }] }], [groupInput]);
-  assert.equal(unresolved.graph[0].records[0].groupParticipation, undefined);
-  assert.deepEqual(unresolved.graph[1].records[0].groupParticipation?.members, [[0, groupAt]]);
-  assert.equal(unresolved.graph[1].records[0].groupName, 'Fixture Book Club');
+  const idLessRoster = roster.map(({ name }) => ({ name, id: null }));
+  const savedMessenger = { ...savedGroup, groupName: null, reportedLatestSentAt: '2026-11-01T00:00:00.000Z' };
+  const nativeMessenger = { ...groupInput.records[0], participants: idLessRoster, groupName: 'Fixture Book Club',
+    groupPhoto: pictures[0].file, reportedLatestSentAt: groupAt };
+  const unresolved = mergeNativeMeta([{ ...muse[0], source: 'messenger', records: [savedMessenger] }],
+    [{ ...groupInput, source: 'messenger', profile: 'messenger-secure-storage-v1', records: [nativeMessenger],
+      photos: new Map([[pictures[0].file, pictures[0]]]) }]);
+  const [mergedGroup] = unresolved.graph[0].records;
+  assert.deepEqual(unresolved.overlap.get('messenger'), { exactChatId: 1, participantIds: 0, sameNames: 0, shown: 0 });
+  assert.equal(mergedGroup.groupParticipation, undefined);
+  assert.deepEqual(mergedGroup.unmatchedGroupParticipation, { participants: idLessRoster,
+    evidence: nativeMessenger.groupParticipation, snapshot: groupInput.retrievedAt });
+  assert.equal(mergedGroup.reportedLatestSentAt, groupAt);
+  assert.deepEqual(mergedGroup.participants, savedMessenger.participants);
+  const model = connectionModel({ observations: null, muse: unresolved.graph });
+  assert.deepEqual(model.chats.map(chat => [chat.label, chat.groupPhoto, chat.groupActivity]),
+    [['Fixture Book Club', pictures[0].file, undefined]]);
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
 

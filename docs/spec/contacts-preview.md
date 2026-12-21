@@ -149,7 +149,8 @@ The subtitle notes shared groups when available; **Activity** keeps its separate
 Home, People, Reach out and details show separate dates and the saved group name.
 Use the earlier of your and the other person's latest messages, never roster-only or third-party activity.
 A newer group date delays Reach out by 14 days for up to six members, seven for
-seven to twelve, otherwise zero. Direct cadence, Snooze and Reached out are unchanged.
+seven to twelve, otherwise zero. Direct cadence and snoozes still apply.
+Household suggestions and actions include only eligible people.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,

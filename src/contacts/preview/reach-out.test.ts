@@ -223,6 +223,43 @@ test('native direct history uses marked UTC fallback without a configured calend
     [['2026-11-03', true], ['2026-11-01', true]]);
 });
 
+test('a recent UTC direct timestamp prevents an older group chat from triggering Reach out', () => {
+  const person = contact('linked', ['Fixture friend']);
+  const f = fixture([person]);
+  f.graph.timeZone = undefined;
+  const direct = f.addChat(person, 'one-to-one', '2026-12-18T00:05:00Z', 'instagram');
+  direct.asOf = today;
+  const groupAt = '2026-10-01T12:00:00Z', group = f.addChat(person, 'group', groupAt, 'messenger');
+  delete group.memberDatesUnknown;
+  group.groupActivity = { size: 4, snapshot: today, members: [[group.members[0], groupAt]] };
+  const data = prepareReachOut({ snapshot: f.saved, graph: f.graph, observations: null });
+  const localDay = '2026-12-17';
+  assert.equal(data.candidates[0].members[0].direct[0].utcFallback, true);
+  for (const storeBacked of [false, true]) {
+    const queue = { ...data, storeBacked };
+    assert.equal(reachOutQueue(queue, {}, localDay, {}, { viewedAt: Date.parse('2026-12-18T00:04:00Z') }).length, 1);
+    assert.equal(reachOutQueue(queue, {}, localDay, {}, { viewedAt: Date.parse('2026-12-18T00:06:00Z') }).length, 0);
+  }
+});
+
+test('a SQLite household suggests and exposes methods only for eligible members', () => {
+  const [overdue, recent] = ['overdue', 'recent'].map(id => contact(id, ['Fixture friends'], 'home'));
+  const f = fixture([overdue, recent]);
+  const old = f.addChat(overdue, 'one-to-one', '2026-10-01', 'instagram');
+  const at = '2026-12-15T12:00:00Z', shared = f.addChat(recent, 'group', at, 'messenger');
+  delete shared.memberDatesUnknown;
+  shared.groupActivity = { size: 4, snapshot: today, members: [[shared.members[0], at]] };
+  const data = f.prepare(), [candidate] = data.candidates;
+  const membership = candidate.members.map(member => member.id).sort();
+  const household = { id: 'home', membership, methods: candidate.members[1].methods };
+  const [row] = reachOutQueue({ ...data, storeBacked: true, candidates: [{ ...candidate, household }] },
+    {}, today, {}, { viewedAt: Date.parse(now) });
+  assert.equal(row.label, overdue.displayName);
+  assert.deepEqual(row.members.map(member => [member.id, member.direct[0].day]), [[overdue.sourceKey, old.latest]]);
+  assert.deepEqual(row.review, { [overdue.sourceKey]: 'Reconnect idea' });
+  assert.deepEqual(row.household, { ...household, methods: [] });
+});
+
 test('reach-out uses exact chart classification before a directory name fallback', () => {
   const [linked, directory] = [contact('linked', ['Friends']), contact('directory', ['Friends'])];
   const f = fixture([linked, directory]), links: SelfLinks = new Map();

@@ -461,7 +461,7 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const members = [{ slot: 'owner', nativeId: '10', selfAccountId: 'gm', personId: 'b' },
     { slot: 'peer', nativeId: '20', personId: 'a' }];
   await importNativeMeta({ ...f.location, archive: f.save('groupme.zip', archive), archiveDigest: hash(archive),
-    accountId: 'gm', profile: 'groupme-export-v1', observedAt: time,
+    accountId: 'gm', profile: 'groupme-export-v1', retrievedAt: new Date(at * 1000).toISOString(),
     threads: [{ thread: '20_10', reviewDigest: hash('groupme'), historicalRecipients: { from: window.start, until: time },
       members }, ...['30', '31'].map(thread => ({ thread, reviewDigest: hash(thread), members }))] });
   const otherArchive = fixtureZip([
@@ -477,8 +477,8 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const projection = f.projection();
   assert.deepEqual(projection.direct.map(row => [row.personId, row.platform, row.days, row.latestDay]),
     [['a', 'groupme', 1, '2026-03-26']]);
-  assert.deepEqual(projection.groupDates?.map(row => [row.personId, row.platform, row.size, row.day]),
-    [['a', 'groupme', 3, '2026-03-28']]);
+  assert.deepEqual(projection.groupDates?.map(row => [row.personId, row.platform, row.size, row.day, row.snapshot]),
+    [['a', 'groupme', 3, '2026-03-28', '2026-03-29']]);
   const published = publishStoreDashboard(f.location, window, retention);
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');

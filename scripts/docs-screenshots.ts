@@ -1455,19 +1455,19 @@ function syntheticGroupConnections(dense = true) {
     muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
 }
 
-function syntheticSharedContact() {
+function syntheticSharedContact(month = '11') {
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
   snapshot.contacts = snapshot.contacts.filter(contact => contact.id === 'c-elena');
   const owner = { name: 'Example Owner', id: '100001' };
   const peer = { name: 'elena@example.com', id: '100002' };
-  const stamp = '2026-11-13T18:00:00.000Z';
+  const stamp = `2026-${month}-13T18:00:00.000Z`;
   const recency: GraphRecency[] = [
     { source: 'instagram', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
       chatType: 'one_to_one', reportedChatId: '100010', reportedLatestSentAt: '2021-12-04T18:00:00.000Z',
       nativeEvidenceVerified: false, participants: [owner, peer]
     }] },
     { source: 'messenger', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
-      chatType: 'group', reportedChatId: '100011', reportedLatestSentAt: '2026-11-15T18:00:00.000Z',
+      chatType: 'group', reportedChatId: '100011', reportedLatestSentAt: `2026-${month}-15T18:00:00.000Z`,
       nativeEvidenceVerified: false, participants: [owner, peer, { name: 'Owen Brooks', id: '100003' }],
       groupName: 'Riverside Book Club', groupParticipation: { size: 3, members: [[1, stamp]] }
     }] }
@@ -1521,6 +1521,7 @@ export async function main() {
       fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
       fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
       fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
+      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').connections);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -1556,9 +1557,9 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
-      const hasSharedDates = (selector: string) => `{
+      const hasSharedDates = (selector: string, month = 'Nov') => `{
         const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
-        if (lines.length !== 2 || !lines[0].startsWith('Last in a group chat Nov 13') ||
+        if (lines.length !== 2 || !lines[0].startsWith(${json(`Last in a group chat ${month} 13`)}) ||
           !lines[0].includes('Messenger · Riverside Book Club') || !lines[1].startsWith('Last one-to-one Dec 4') ||
           !lines[1].includes('Instagram')) throw new Error('Shared contact dates did not render: ' + lines.join(' / '));
       }`;
@@ -1571,6 +1572,25 @@ export async function main() {
           throw new Error('Shared contact details overflow the viewport');
         }
         ${hasSharedDates('.app-selection:not([hidden]) .app-last-talk .contact-date-line')}
+        if (innerWidth === 390) {
+          const footer = panel.querySelector('#selected-connection:not([hidden])');
+          await Promise.all(panel.getAnimations().map(animation => animation.finished));
+          footer.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          const bounds = panel.getBoundingClientRect(), action = footer.getBoundingClientRect();
+          if (action.top < bounds.top || action.bottom > Math.min(innerHeight, bounds.bottom) + 1) {
+            throw new Error('Shared contact details footer cannot be reached');
+          }
+          panel.scrollTop = 0;
+        }
+      `);
+      const sharedReachOut = interact(`
+        await window.heartbeatConnectionsReady;
+        const card = $('#reach-out-list .reach-out-item');
+        ${hasSharedDates('#reach-out-list .reach-out-age', 'Oct')}
+        card.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const lines = [...card.querySelectorAll('.reach-out-age')];
+        if (lines.some(line => line.scrollWidth > line.clientWidth + 1 || !line.checkVisibility()) ||
+          document.documentElement.scrollWidth > innerWidth) throw new Error('Shared contact Reach out dates are clipped');
       `);
       const sharedDirectory = interact(`
         ${hasSharedDates('.contact-last .contact-date-line')}
@@ -1681,6 +1701,7 @@ export async function main() {
           shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
           shot('shared-contact-people', 'shared-contact-directory', sharedDirectory),
           shot('shared-contact-connections', 'shared-contact-connections', `${checkConnections};${sharedConnection}`),
+          shot('shared-contact-reach-out', 'shared-contact-reach-out', sharedReachOut),
           ...(width === 390 ? [shot('dashboard', 'home-recent',
             `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
           shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),

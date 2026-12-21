@@ -16,6 +16,7 @@ export type NativePeerId = { position: number; id: string };
 export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
+    unmatchedGroupParticipation?: { participants: NativeChat['participants']; evidence: NativeGroupParticipation; snapshot: string };
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
   avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
@@ -225,20 +226,20 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
       const conflictingPeer = chat.chatType === 'one_to_one' && ids !== null && sameChat?.ids != null && ids !== sameChat.ids;
       const byId = conflictingPeer ? undefined : sameChat;
-      if (chat.groupParticipation) {
+      if (chat.groupParticipation && byId) {
         const positions = chat.participants.map(({ id }) => id === null ? -1 :
-          byId?.record.participants.findIndex(other => other.id === id) ?? -1);
-        if (byId && ids !== null && byId.ids === ids && new Set(positions).size === positions.length && !positions.includes(-1)) {
+          byId.record.participants.findIndex(other => other.id === id));
+        if (ids !== null && byId.ids === ids && new Set(positions).size === positions.length && !positions.includes(-1)) {
           byId.record.groupParticipation = { size: chat.groupParticipation.size,
             members: chat.groupParticipation.members.map(([position, at]) => [positions[position], at]) };
           byId.record.groupParticipationSnapshot = input.retrievedAt;
         } else {
-          counts.shown++;
-          // An exact thread ID may supply the display name, but cannot prove which slot authored a message.
-          return { ...chat, groupName: chat.groupName ?? byId?.record.groupName ?? undefined };
+          // Retain the evidence against its own roster; the thread ID does not identify Muse participant slots.
+          byId.record.unmatchedGroupParticipation = { participants: chat.participants,
+            evidence: chat.groupParticipation, snapshot: input.retrievedAt };
         }
       }
-      const byMembers = byId || chat.groupPhoto ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
+      const byMembers = byId || chat.groupPhoto || chat.groupParticipation ? undefined : unique(peers.filter(peer => ids !== null && peer.ids === ids &&
         sameKind(peer.record.chatType, chat.chatType)));
       const match = byId ?? byMembers;
       if (match) {
@@ -259,7 +260,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return null;
       }
-      if (!conflictingPeer && !chat.instagramUsernameKey && !chat.directEvents?.length && !chat.groupPhoto &&
+      if (!conflictingPeer && !chat.instagramUsernameKey && !chat.directEvents?.length && !chat.groupPhoto && !chat.groupParticipation &&
         unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType) &&
           (ids === null || peer.ids === ids)))) {
         counts.sameNames++;

@@ -472,7 +472,7 @@ shared?reachOutAge(shared.day,today).replace('Last contacted',sharedActivityLabe
 if(datedGroup&&(!latest||datedGroup.day>=latest.day)){
  const {latest:direct,group}=datedGroup;
  for(const line of contactDateLines(direct&&{...direct,source:direct.platform},group,today)){
-  const age=text('span',line,'reach-out-age');age.title=line;title.append(age);}
+  const age=text('span',line,'reach-out-age reach-out-shared-date');age.title=line;title.append(age);}
 }else{
  const age=text('span',compact?reason.replace(/^Last (?:contacted|one-to-one contact) /,'').replace(' via ',' · '):reason,'reach-out-age');
  age.title=reason;title.append(age);}
@@ -683,6 +683,7 @@ width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;b
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-card-title h3,.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
+.reach-out-age.reach-out-shared-date{white-space:normal;overflow-wrap:anywhere}
 .reach-out-contact-line{display:block;overflow-wrap:anywhere}
 .reach-out-panel :is(button,summary,select,.reach-out-people){min-height:var(--reach-button)}
 .reach-out-panel :is(button,.reach-out-people,.reach-out-method-links a,.reach-out-icon){

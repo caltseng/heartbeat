@@ -60,6 +60,7 @@ WHERE a.platform IN ('messenger','instagram','groupme') AND i.expires_at>? AND i
   AND (i.profile<>'${FACEBOOK_ACCOUNTS_CENTER_PROFILE}' OR o.classification='direct' AND o.direction=e.direction)
   AND e.time_precision='instant' AND e.occurred_at>=? AND e.occurred_at<?`;
 
+const GROUP_SNAPSHOT_AT = 'COALESCE(i.observed_at, i.exported_at, i.retrieved_at)';
 const GROUP_PARTICIPATION_SQL = `WITH ${ACTIVE_BINDINGS_SQL},
 authored AS (
   SELECT o.import_id, o.thread_id, o.sender_id, u.person_id, p.is_self, MAX(e.occurred_at) AS at
@@ -71,7 +72,7 @@ authored AS (
   WHERE a.platform IN ('messenger','instagram','groupme') AND i.expires_at>? AND i.status IN ('complete','partial')
     AND e.event_type='message' AND o.record_type='message' AND e.classification='group' AND o.classification='group'
     AND e.time_precision='instant' AND e.occurred_at=o.occurred_at
-    AND e.occurred_at>=? AND e.occurred_at<? AND e.occurred_at<=? AND e.occurred_at<=i.observed_at
+    AND e.occurred_at>=? AND e.occurred_at<? AND e.occurred_at<=? AND e.occurred_at<=${GROUP_SNAPSHOT_AT}
     AND EXISTS (SELECT 1 FROM thread_memberships m WHERE m.import_id=o.import_id AND m.thread_id=o.thread_id
       AND m.identity_id=o.sender_id AND (m.valid_from IS NULL OR m.valid_from<=e.occurred_at)
       AND (m.valid_until IS NULL OR e.occurred_at<m.valid_until))
@@ -85,7 +86,7 @@ authored AS (
   GROUP BY m.import_id,m.thread_id HAVING size BETWEEN 3 AND 1000
 )
 SELECT DISTINCT peer.person_id AS personId,peer.import_id AS importId,peer.thread_id AS threadId,r.size,
-  MIN(peer.at,owner.at) AS at, pb.scope_id AS peerScope, ob.scope_id AS ownerScope
+  MIN(peer.at,owner.at) AS at, ${GROUP_SNAPSHOT_AT} AS snapshotAt, pb.scope_id AS peerScope, ob.scope_id AS ownerScope
 FROM rosters r JOIN authored peer ON peer.import_id=r.import_id AND peer.thread_id=r.thread_id AND peer.is_self IS NOT 1
 JOIN authored owner ON owner.import_id=r.import_id AND owner.thread_id=r.thread_id AND owner.is_self=1
 JOIN active_bindings pb ON pb.identity_id=peer.sender_id AND pb.person_id=peer.person_id
@@ -107,17 +108,17 @@ export function nativeGroupDates(tx: StoreTransaction, window: ResolvedPeriod, {
   const byId = new Map(imports.map(source => [source.id, source]));
   const dates = new Map<string, NativeGroupDate>(), scopes = new Set<string>();
   const evidence = tx.prepare<[string, string, string, string, string],
-    Omit<NativeGroupDate, 'platform' | 'day' | 'snapshot'> & { importId: string; peerScope: string; ownerScope: string }>(
+    Omit<NativeGroupDate, 'platform' | 'day' | 'snapshot'> & { importId: string; snapshotAt: string; peerScope: string; ownerScope: string }>(
       GROUP_PARTICIPATION_SQL).iterate(builtAt, builtAt, window.start, window.end, builtAt);
-  for (const { personId, importId, threadId, at, size, peerScope, ownerScope } of evidence) {
+  for (const { personId, importId, threadId, at, size, snapshotAt, peerScope, ownerScope } of evidence) {
     if (!people.has(personId)) continue;
     const source = byId.get(importId), key = JSON.stringify([threadId, personId]);
-    requireValue(source?.observedAt, 'Group activity is missing its source snapshot.', 'store_integrity_failure');
+    requireValue(source && snapshotAt, 'Group activity is missing its source snapshot.', 'store_integrity_failure');
     scopes.add(source.scopeId);
     scopes.add(peerScope);
     scopes.add(ownerScope);
     if (!dates.has(key)) dates.set(key, { personId, threadId, at, size, platform: source.platform,
-      day: localDate(at, window.timeZone), snapshot: localDate(source.observedAt, window.timeZone) });
+      day: localDate(at, window.timeZone), snapshot: localDate(snapshotAt, window.timeZone) });
     requireValue(dates.size <= limit, 'Dashboard group activity exceeds its row budget.', 'dashboard_budget_exhausted');
   }
   return { dates: [...dates.values()], scopes };
