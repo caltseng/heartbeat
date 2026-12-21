@@ -4,6 +4,7 @@
 // profile (no browser chrome, no owner data). Usage:
 //   npm run docs:screenshots -- [--output docs/assets/screenshots]
 //   npm run docs:screenshots -- --connections-polish --output <directory>
+//   npm run docs:screenshots -- --workspace-polish --output <directory>
 //   npm run docs:screenshots -- --sources-review-polish --output <directory>
 //   npm run docs:screenshots -- --quick-tag-polish --output <directory>
 import fs from 'node:fs';
@@ -1851,13 +1852,14 @@ function syntheticSharedContact(month = '11') {
 
 export async function main() {
   const args = process.argv.slice(2);
-  const polish = args[0] === '--connections-polish';
+  const workspacePolish = args[0] === '--workspace-polish';
+  const polish = workspacePolish || args[0] === '--connections-polish';
   const sourcesReview = args[0] === '--sources-review-polish';
   const quickTag = args[0] === '--quick-tag-polish';
   const contactInfo = args[0] === '--contact-info-polish';
   const outputArgs = polish || sourcesReview || quickTag || contactInfo ? args.slice(1) : args;
   if ((polish || sourcesReview || quickTag || contactInfo || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish] --output <directory>');
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --workspace-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish] --output <directory>');
   }
   const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
   const output = path.resolve(outputArgs[1] ?? defaultOutput);
@@ -2111,7 +2113,7 @@ export async function main() {
           if (result.exceptionDetails) throw new Error(`Connections person focus: ${JSON.stringify(result.exceptionDetails)}`);
           return result.result.value;
         };
-        const { x, y, source, group } = await evaluate(interact(`
+        const point = await evaluate(interact(`
           const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
           const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
           const members = data.chats.find(chat => chat.id === group?.groupChat)?.members;
@@ -2127,6 +2129,14 @@ export async function main() {
           }
           return { x, y, source: person.id, group: group.id };
         `));
+        if (!point || typeof point !== 'object' ||
+          !('x' in point) || typeof point.x !== 'number' ||
+          !('y' in point) || typeof point.y !== 'number' ||
+          !('source' in point) || typeof point.source !== 'string' ||
+          !('group' in point) || typeof point.group !== 'string') {
+          throw new Error('Connections person focus did not return a pointer target');
+        }
+        const { x, y, source, group } = point;
         await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
         await evaluate(interact(`
           await nextFrame();
@@ -2157,14 +2167,18 @@ export async function main() {
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
-          shot('dashboard', 'home'),
-          shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
-          shot('shared-contact-people', 'shared-contact-directory', sharedDirectory),
+          ...(workspacePolish ? [
+            shot('dashboard', 'home'),
+            shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
+            shot('shared-contact-people', 'shared-contact-directory', sharedDirectory)
+          ] : []),
           shot('shared-contact-connections', 'shared-contact-connections', `${checkConnections};${sharedConnection}`),
           shot('shared-contact-reach-out', 'shared-contact-reach-out', sharedReachOut),
-          ...(width === 390 ? [shot('dashboard', 'home-recent',
-            `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
-          shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
+          ...(workspacePolish ? [
+            ...(width === 390 ? [shot('dashboard', 'home-recent',
+              `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
+            shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup)
+          ] : []),
           shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
@@ -2178,11 +2192,13 @@ export async function main() {
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
           ...(width === 390 ? [shot('connections', 'connections-group-fan', `${checkConnections};${mobileFan}`)] : []),
-          shot('people', 'people', `${CHECK_REVIEW_NOTICE_TARGET};${CHECK_SOURCE_FOOTER_TARGET}`),
-          shot('people', 'people-person', peoplePerson),
-          shot('triage', 'tag-all-details', inspect(tagPerson)),
-          shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
-          shot('triage', 'tag-group-details', tagGroup)
+          ...(workspacePolish ? [
+            shot('people', 'people', `${CHECK_REVIEW_NOTICE_TARGET};${CHECK_SOURCE_FOOTER_TARGET}`),
+            shot('people', 'people-person', peoplePerson),
+            shot('triage', 'tag-all-details', inspect(tagPerson)),
+            shot('triage', 'tag-all-editing', inspect(tagPerson, false, true)),
+            shot('triage', 'tag-group-details', tagGroup)
+          ] : [])
         ];
       });
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
@@ -2220,9 +2236,11 @@ export async function main() {
           document.activeElement?.blur();
         })()`
       })));
-      shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
+      if (workspacePolish) {
+        shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
+      }
       await capture(shots, output);
-      await capture(peopleActivityShots(preview), output);
+      if (workspacePolish) await capture(peopleActivityShots(preview), output);
       return;
     }
     // The README set: viewport captures at 2x so text stays sharp when GitHub scales them down.
