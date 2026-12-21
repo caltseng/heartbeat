@@ -471,23 +471,28 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     const suggestedIds = new Set(eligible.filter(row => row.weak === best.weak).map(row => row.member.id));
     const eligibleMembers = evidenceByMember.filter(({ member, recent, utc }) =>
       data.storeBacked ? suggestedIds.has(member.id) : recent || utc).map(({ member }) => member);
-    const id = !data.storeBacked && eligibleMembers.length === 1 && candidate.members.length > 1 ?
-      eligibleMembers[0].legacyPersonId ?? candidate.id : candidate.id;
-    const narrowed = household && household.membership.length !== eligibleMembers.length;
-    const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
-    const label = candidate.label && !narrowed && eligibleMembers.length === candidate.members.length ?
-      candidate.label : eligibleMembers.map(member => member.name).join(' & ');
-    const latest = eligibleMembers.flatMap(member => {
-      const recent = reachOutRecency(member, today, viewedAt, utcToday);
-      return recent ? [recent.latest] : [];
-    }).sort((a, b) => b.day.localeCompare(a.day) ||
-      (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
-    const evidence = !latest || latest.group === false && latest.utcFallback ? 'Local contact date unknown' :
-      formatReachOutDate(latest.group ? null : { ...latest, source: latest.platform }, latest.group ? latest : null, today, true)[0];
-    (best.usual ? regular : reconnect).push({ id, label, members: eligibleMembers, household: scopedHousehold,
-      category: best.usual ? 'regular' : 'reconnect', longLost: !best.usual && best.longLost,
-      reason: best.usual ? reachOutReason(best.median) : '', evidence, last: best.last, tie: best.tie,
-      overdue: best.overdue, weak: best.weak, ...(data.storeBacked && { review: Object.fromEntries(review) }) });
+    // Legacy decisions can pause a person or the entire household, not a subset of it.
+    const scopes = !data.storeBacked && eligibleMembers.length > 1 && eligibleMembers.length < candidate.members.length ?
+      eligible.map(ranked => ({ ranked, members: [ranked.member] })) : [{ ranked: best, members: eligibleMembers }];
+    for (const { ranked, members } of scopes) {
+      const id = !data.storeBacked && members.length === 1 && candidate.members.length > 1 ?
+        members[0].legacyPersonId ?? candidate.id : candidate.id;
+      const narrowed = household && household.membership.length !== members.length;
+      const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
+      const label = candidate.label && !narrowed && members.length === candidate.members.length ?
+        candidate.label : members.map(member => member.name).join(' & ');
+      const latest = members.flatMap(member => {
+        const recent = reachOutRecency(member, today, viewedAt, utcToday);
+        return recent ? [recent.latest] : [];
+      }).sort((a, b) => b.day.localeCompare(a.day) ||
+        (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
+      const evidence = !latest || latest.group === false && latest.utcFallback ? 'Local contact date unknown' :
+        formatReachOutDate(latest.group ? null : { ...latest, source: latest.platform }, latest.group ? latest : null, today, true)[0];
+      (ranked.usual ? regular : reconnect).push({ id, label, members, household: scopedHousehold,
+        category: ranked.usual ? 'regular' : 'reconnect', longLost: !ranked.usual && ranked.longLost,
+        reason: ranked.usual ? reachOutReason(ranked.median) : '', evidence, last: ranked.last, tie: ranked.tie,
+        overdue: ranked.overdue, weak: ranked.weak, ...(data.storeBacked && { review: Object.fromEntries(review) }) });
+    }
   }
   const order = {
     byTie(a: Ranked, b: Ranked) { return b.tie - a.tie || a.last - b.last || a.id.localeCompare(b.id); }

@@ -563,9 +563,12 @@ const pictured=entry.slot.row.members.slice(0,2).map(member=>member.id);
 const match=matches.find(row=>row.members.some(member=>pictured.includes(member.id)))??matches[0];
 if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 }
-for(const {slot,group,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
-if(!filled)place(slot,queue.find(row=>!used.has(row.id)&&(!group.category||row.category===group.category)),group);
+const vacant=empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row)).filter(entry=>!entry.filled);
+for(const entry of vacant){
+const match=queue.find(row=>!used.has(row.id)&&(!entry.group.category||row.category===entry.group.category));
+if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 }
+for(const {slot,group,filled} of vacant)if(!filled)place(slot,queue.find(row=>!used.has(row.id)),group);
 // Restore newly eligible contacts, but reveal surplus members of an existing household only on request.
 const existingRoots=new Set(slots.flatMap(slot=>slot.row?[candidateRoot(slot.row.id)]:[]));
 const more=queue.filter(row=>!used.has(row.id)&&(!expanded||reveal||!existingRoots.has(candidateRoot(row.id))))
@@ -760,7 +763,8 @@ font-size:var(--text-small);border-radius:var(--radius-button)}
 .home-reach .reach-out-item,.home-reach .reach-out-exiting{min-height:0}
 .home-reach .reach-out-card-title button{min-height:var(--control)}
 .home-reach .reach-out-heading{margin-bottom:var(--space-1)}
-.home-reach .reach-out-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
+.home-reach .reach-out-heading a{display:inline-flex;align-items:center;justify-content:center;
+min-inline-size:var(--control);min-height:var(--control)}
 }
 .home-reach .reach-out-item.reach-out-sized{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
 .home-reach .home-reach-household.reach-out-sized{grid-template-columns:minmax(0,1fr) auto}

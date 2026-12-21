@@ -444,6 +444,19 @@ test('an undated household member does not inherit a one-person snooze when new 
   assert.deepEqual(reachOutQueue(f.prepare(), { [data.candidates[0].id]: decision }, today), []);
 });
 
+test('a partially dated legacy household uses individual decisions for every shown member', () => {
+  const people = [...'abc'].map(id => contact(id, [], 'home')), f = fixture(people);
+  for (const person of people.slice(0, 2)) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
+  const data = f.prepare(), shown = reachOutQueue(data, {}, today);
+  assert.deepEqual(shown.flatMap(row => row.members.map(member => member.id)).sort(),
+    people.slice(0, 2).map(person => person.sourceKey).sort());
+  assert.ok(shown.every(row => row.members.length === 1 && row.id === row.members[0].legacyPersonId));
+  const decision = { kind: 'snoozed', on: today, until: '2027-01-18' } as const;
+  f.addChat(people[2], 'one-to-one', '2026-10-01', 'instagram');
+  const remaining = reachOutQueue(f.prepare(), Object.fromEntries(shown.map(row => [row.id, decision])), today);
+  assert.deepEqual(remaining.flatMap(row => row.members.map(member => member.id)), [people[2].sourceKey]);
+});
+
 test('legacy CSV direct links use exact participants, and saved graph rows do not turn one latest date into history', () => {
   const f = fixture([contact('a'), contact('b')]);
   f.saved.contacts.forEach(c => { delete c.sheet; });
@@ -1175,6 +1188,8 @@ const style=getComputedStyle(done);
 const primary=style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
 done.getBoundingClientRect().height>=(innerWidth<900?44:36)&&
 !!done.querySelector('svg[aria-hidden="true"]')&&done.textContent==='Mark reached out';
+const seeAll=document.getElementById('home-reach-all').getBoundingClientRect();
+const touchTarget=innerWidth>=900||seeAll.width>=44&&seeAll.height>=44;
 const noSaveBefore=!hasSave();
 done.click();
 const noSaveAfter=!hasSave();
@@ -1194,9 +1209,9 @@ const returned=rows().find(el=>el.dataset.reachOutId===old);
 const undoFocus=firstAction(returned)===document.activeElement&&status.textContent.startsWith('Undone');
 const undoAnimated=returned.classList.contains('reach-out-entering');
 await settle();
-return {primary,noSaveBefore,noSaveAfter,swappedInPlace,replacementFocused,announcement,animated,confined,overflowFree,cleaned,stationary,
+return {primary,touchTarget,noSaveBefore,noSaveAfter,swappedInPlace,replacementFocused,announcement,animated,confined,overflowFree,cleaned,stationary,
 undoFocus,undoAnimated,undoInPlace:rows()[1]===returned&&rect(returned)===bounds&&unchanged(peers),afterFits:fits()};
-})()`), { primary: true, noSaveBefore: true, noSaveAfter: true, swappedInPlace: true, replacementFocused: true,
+})()`), { primary: true, touchTarget: true, noSaveBefore: true, noSaveAfter: true, swappedInPlace: true, replacementFocused: true,
         announcement: true, animated: !reduced, confined: true, overflowFree: true, cleaned: true, stationary: true,
         undoFocus: true, undoAnimated: !reduced, undoInPlace: true, afterFits: true }, `${width}px`);
       if (reduced) continue;
@@ -1320,6 +1335,20 @@ const exhausted=final.length===41&&unique.size===41&&more.hidden&&
 return {firstPage,secondPage,revealFocus,appended,replaced,restored,exhausted,fit:fits()};
 })()`), { firstPage: true, secondPage: true, revealFocus: true, appended: true, replaced: true, restored: true,
       exhausted: true, fit: true }, 'curated pages append after stable slots and keep replacements and Undo in place');
+    const uneven = fixture([dated[0], ...dated.slice(21, 39)]);
+    uneven.addTexts(dated[0], ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+    for (const person of dated.slice(21, 39)) uneven.addChat(person, 'one-to-one', '2022-10-01', 'instagram');
+    await browser.navigate(page('reach-out-uneven.html', undefined, uneven), sessionId);
+    assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows()[0],id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
+const more=document.getElementById('reach-out-show-more');
+snooze(card);await settle();
+const replacement=rows()[0];
+const filled=rows().length===18&&replacement.dataset.reachOutId!==id&&rect(replacement)===bounds&&
+  firstAction(replacement)===document.activeElement&&unchanged(peers)&&more.hidden;
+undo.click();await settle();
+return {filled,restored:rows().length===18&&rows()[0].dataset.reachOutId===id&&rect(rows()[0])===bounds&&unchanged(peers)&&!more.hidden};
+})()`), { filled: true, restored: true }, 'a suggestion from the other category replaces the last regular in its slot');
     await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock.identifier }, sessionId);
     const aliases = ['u', 'v', 'w', 'x'].map(id => contact(id));
     for (const person of aliases.slice(0, 2)) person.addresses.push({ type: 'email', value: 'shared@example.invalid' });

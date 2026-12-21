@@ -303,7 +303,7 @@ groups, tags, and households outrank large-group-only ties, used as fallback.
 Other suggestions need ≥30 days since saved contact; a tag or method alone
 doesn't qualify. Undated contacts stay in People.
 Skip self, hidden, business, excluded and paused people. Show eligible household
-members only; shared methods require everyone.
+members only; shared methods require everyone. Partial legacy households use individual cards.
 
 Cards show cadence and [last contact](#chat-recency-groups-and-the-connections-map)
 without match details. Groups count toward recency, not cadence, delaying suggestions
