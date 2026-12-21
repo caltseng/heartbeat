@@ -331,41 +331,37 @@ ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
 Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first.
-It scans all readable rows in pinned archives without writes or photo fetches,
-reporting source/field/rule counts only. Exits: 0 permits repairs, 2 blocks,
-1 means request/access failure. Archive limits apply. Omit `--check` to import.
-Noncanonical, network and Git paths fail; sync/access/encryption observations are
-informational. Failed canaries write `run-failure.json`; purge recorded `.staging-*` residue.
+This reads pinned archives within limits without writes or photo fetches, reporting
+only source/field/rule counts. Exits: 0 permits repair, 2 blocks, 1 means request/access
+failure. Omit `--check` to import. Noncanonical, network and Git paths fail;
+sync/access/encryption observations are informational. Failed canaries write
+`run-failure.json`; purge recorded `.staging-*` residue.
 
 `<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
-Instagram/Messenger DMs require two distinct participants, one owner (ID or
-exact name) and no group signal. Instagram checks titles; Messenger ignores them
-and compares approved participant/sender names after NFC and trimming. Three
-distinct participants or a group marker means shared-only; otherwise unknown.
-GroupMe DMs require owner/peer IDs. Direct evidence keeps verified times/direction,
-not content, sender identities or titles. IDs are native or hashed; coverage is partial.
+Instagram/Messenger DMs require two distinct participants, owner ID or exact name,
+and no group signal. Instagram checks titles; Messenger ignores them and compares
+approved names after NFC and trimming. Three distinct participants or a group
+marker means shared-only; otherwise unknown. GroupMe DMs require owner/peer IDs.
+Direct evidence retains verified times/direction, not content, sender identities
+or titles. IDs are native or hashed; coverage is partial.
 Group projections add optional dates per authored roster slot, not sender logs or
 new Messenger/Instagram group titles. Display only [mutual participation](contacts-preview.md#connections-presentation-parity).
-Display repair collapses whitespace, strips other C0/DEL controls and truncates
-to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
-slim reports and receipts count changed fields once.
-
-Meta display names encoded as UTF-8 bytes in Latin-1 are repaired only when the
-complete value decodes cleanly. Existing native dashboard inputs and Muse
-recency snapshots (including group names) can be reopened without fetching
-anything again. The critical-field gate reports remaining garbled name counts
-without including the names in diagnostics.
+Display repair collapses whitespace, strips other C0/DEL controls, caps names at
+256 with an ellipsis, and maps unusable names to null. Attribution is unchanged;
+reports and receipts count each changed field once. Saved Meta and Muse inputs
+repair recognizable Latin-1-escaped UTF-8 names without refetching. Coverage
+reports remaining garble by count, never by name.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
 activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
-Owner-approved `allowedFields: profile_photos` caches same-thread images, not message
-media, plus bounded GroupMe CDN photos without credentials or redirects. Originals
-stay unchanged. Receipts count saved/missing and `photoAttempts` outcomes; previews list missing
-portraits. Instagram DM `thread_path` isn't a partner-photo route. Messenger secure
-storage may omit group images and has no member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
-need separate approval; no scraping or bypass.
+Owner-approved `allowedFields: profile_photos` caches same-thread images and bounded
+GroupMe CDN photos without credentials or redirects, never message media. Originals
+stay unchanged. Receipts count saved/missing and `photoAttempts`; previews list missing
+portraits. Instagram `thread_path` isn't a partner-photo route. Messenger secure storage
+may omit group images and lacks member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
+require separate approval; no scraping or bypass.
 
 ## GroupMe (candidate)
 
