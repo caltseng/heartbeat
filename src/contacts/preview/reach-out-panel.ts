@@ -77,8 +77,9 @@ const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 let readError='';
 function status(message){if(panel)$('reach-out-status').textContent=message;else readError=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
-const byConnection=new Map(),byPerson=new Map();
+const byConnection=new Map(),byPerson=new Map(),candidateRoots=new Map();
 for(const candidate of data.candidates)for(const member of candidate.members){
+if(member.legacyPersonId)candidateRoots.set(member.legacyPersonId,candidate.id);
 byPerson.set(member.id,byPerson.has(member.id)?null:{candidate,member});
 if(member.connectionId)byConnection.set(member.connectionId,
 member.connectionActions&&!byConnection.has(member.connectionId)?{candidate,member}:null);}
@@ -212,53 +213,57 @@ a.setAttribute('aria-label',name+(visible&&!name.includes(visible)?' '+visible:'
 a.title=name;
 if(!shared)a.dataset.reachOutMethod='';
 group.append(a);}}
-let effects=[];
 function animate(el,frames,duration,clean){
 const animation=el.animate(frames,{duration,easing:'ease-out'});
-effects.push(animation);
-const finish=()=>{effects=effects.filter(effect=>effect!==animation);clean?.();};
-animation.finished.then(finish,finish);
+if(clean)animation.finished.then(clean,clean);
+return animation;
 }
-function decisionRender(card,celebrate,message,restoring=false,report=status){
-if(!panel){render();report(message);return;}
-for(const effect of effects)effect.cancel();
-panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.remove());
-if(report!==status){render();report(message);return;}
-const old=[...list.querySelectorAll('.reach-out-item')],before=new Map(old.map(el=>[el.dataset.reachOutId,el.getBoundingClientRect()]));
-const oldBox=list.getBoundingClientRect(),acted=card&&old.find(el=>el.dataset.reachOutId===card);
-const actedIndex=old.indexOf(acted);
-render();
-const current=[...list.querySelectorAll('.reach-out-item')],keys=new Set(current.map(el=>el.dataset.reachOutId));
-const replacement=current.find(el=>!before.has(el.dataset.reachOutId));
-const target=(restoring&&current.find(el=>el.dataset.reachOutId===card))||replacement||current[actedIndex]||current.at(-1)||$('reach-out-heading');
-target.focus({preventScroll:true});
-target.scrollIntoView({block:'nearest',inline:'nearest'});
+let groups=[],gridMode,listAnimation,eligibleIds=new Set();
+const gridSlots=()=>groups.flatMap(group=>group.slots);
+const candidateRoot=id=>candidateRoots.get(id)??id;
+function firstAction(card){return card?.querySelector('a[href],button:not(:disabled),summary');}
+function focusSlot(slot){
+const slots=gridSlots(),index=slots.indexOf(slot);
+const nearest=slot?.row?slot:slots.slice(index+1).find(item=>item.row)??slots.slice(0,index).findLast(item=>item.row);
+(firstAction(nearest?.node)??$('reach-out-heading')).focus({preventScroll:true});
+}
+function fadeCard(slot,old,prior,celebrate){
+slot.fadeOut?.cancel();slot.fadeOut=null;
+const next=slot.node;
 if(!motion.matches&&typeof list.animate==='function'){
-const box=list.getBoundingClientRect();
-for(const el of current){
-const prior=before.get(el.dataset.reachOutId);
-if(!prior){el.classList.add('reach-out-entering');
-animate(el,[{opacity:0,transform:'translateY(8px)'},{opacity:1,transform:'none'}],240,()=>el.classList.remove('reach-out-entering'));continue;}
-const next=el.getBoundingClientRect(),x=prior.left-oldBox.left-next.left+box.left,y=prior.top-oldBox.top-next.top+box.top;
-if(x||y)animate(el,[{transform:'translate('+x+'px,'+y+'px)'},{transform:'none'}],220);
-}
-if(acted&&(!keys.has(card)||celebrate)){
-const prior=before.get(card),ghost=acted.cloneNode(true),panelBox=panel.getBoundingClientRect();
-ghost.className='reach-out-exiting';ghost.inert=true;ghost.setAttribute('aria-hidden','true');delete ghost.dataset.reachOutId;
+if(old&&prior?.width){
+const ghost=old.cloneNode(true),panelBox=panel.getBoundingClientRect();
+ghost.classList.remove('reach-out-item','reach-out-entering');ghost.classList.add('reach-out-exiting');
+ghost.inert=true;ghost.setAttribute('aria-hidden','true');delete ghost.dataset.reachOutId;
 for(const menu of ghost.querySelectorAll('.reach-out-menu')){menu.open=false;menu.removeAttribute('name');}
-for(const el of ghost.querySelectorAll('[data-reach-out-done],[data-reach-out-snooze],[data-reach-out-exclude],[data-reach-out-method],[data-reach-out-business]')){
+for(const el of ghost.querySelectorAll('*')){
 for(const attr of [...el.attributes])if(attr.name.startsWith('data-reach-out-'))el.removeAttribute(attr.name);}
-Object.assign(ghost.style,{top:(box.top-panelBox.top+prior.top-oldBox.top)+'px',left:(prior.left-oldBox.left+box.left-panelBox.left)+'px',
+Object.assign(ghost.style,{top:(prior.top-panelBox.top-panel.clientTop)+'px',left:(prior.left-panelBox.left-panel.clientLeft)+'px',
 width:prior.width+'px',height:prior.height+'px'});
 if(celebrate){const burst=text('span','*','reach-out-sparks');burst.textContent='\\u2726 \\u2713 \\u2726';ghost.append(burst);}
 panel.append(ghost);
-animate(ghost,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-8px) scale(.98)'}],celebrate?380:180,()=>ghost.remove());}
-const height=list.getBoundingClientRect().height;
-if(oldBox.height!==height)animate(list,[{height:oldBox.height+'px'},{height:height+'px'}],240);
+const fadeOut=animate(ghost,[{opacity:1},{opacity:0}],celebrate?240:180,()=>{
+ghost.remove();
+if(slot.fadeOut===fadeOut)slot.fadeOut=null;
+});
+slot.fadeOut=fadeOut;
 }
+if(slot.row){next.classList.add('reach-out-entering');
+animate(next,[{opacity:0},{opacity:1}],180,()=>next.classList.remove('reach-out-entering'));}
+}}
+function decisionRender(card,celebrate,message,restoring=false,report=status,restoreSlot){
+const acted=restoring?restoreSlot:gridSlots().find(slot=>slot.row?.id===card);
+const previous=acted?.row;
+const focused=document.activeElement;
+if(!restoring&&acted)undo.slot=acted;
+const changed=render({celebrate:celebrate?acted:null,restore:restoring&&acted?{slot:acted,id:card}:null});
+if(!panel||report!==status){report(message);return;}
+if(acted&&changed.includes(acted))focusSlot(acted);
+else if(focused&&(!focused.isConnected||focused===$('reach-out-undo')&&focused.hidden))focusSlot(changed[0]);
+const replacement=!restoring&&acted&&previous?.id!==acted.row?.id?acted.row:null;
 status((celebrate?'Nice work! ':'')+message+
-(replacement&&acted?' Next suggestion: '+replacement.getAttribute('aria-label')+'.':'')+
-(!current.length?' No eligible suggestions remain.':''));
+(replacement?' Next suggestion: '+replacement.label+'.':'')+
+(!gridSlots().some(slot=>slot.row)?' No eligible suggestions remain.':''));
 }
 function savedMethods(parent,methods){
 const list=text('ul','','reach-out-saved-methods');
@@ -376,37 +381,8 @@ catch(e){decisionExclusionsReadable=false;status('Reach-out suggestions are unav
 excludedIds=new Set(heads.map(op=>op.target[1]));
 blockedMethods=reachOutBlockedMethods(data,excludedIds);
 return heads;}
-function render(){
-const exclusionHeads=readDecisionExclusions(),excluded=excludedIds,reachReadable=exclusionsReadable&&decisionExclusionsReadable;
-if(!panel){refreshConnectionActions?.();return;}
-const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
-byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
-const active=(transfer?transfer.all():[]).filter(op=>['person','household'].includes(op.target[0])&&op.value!==null)
-.map(op=>({target:op.target,zone:op.zone,state:JSON.parse(op.value)}));
-const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
-const paused=new Set([...untrackedPeople,...active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
-.flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3])]);
-const expanded=!compact&&location.hash==='#reach-out-heading';
-const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),
-...(compact||expanded?{limit:Infinity}:{})}):[];
-const sections=expanded?[
- ['People you usually contact',queue.filter(row=>row.category==='regular')],
- ['Long-lost contacts',queue.filter(row=>row.longLost)],
- ['Other people to reach out to',queue.filter(row=>row.category!=='regular'&&!row.longLost)]
-]:[['',compact?queue.slice(0,3):queue]];
-list.replaceChildren();
-if(seeAll){
-  const moveFocus=!queue.length&&document.activeElement===seeAll;
-  seeAll.textContent='See all'+(queue.length>3?' '+queue.length:'');
-  seeAll.hidden=!queue.length;
-  if(moveFocus)$('reach-out-heading').focus();
-}
-for(const [section,rows] of sections){
-if(section&&rows.length){
- const heading=text('li','','reach-out-section');heading.setAttribute('role','presentation');
- heading.append(text('h3',section));list.append(heading);
-}
-for(const row of rows){const li=document.createElement('li');li.className='reach-out-item';li.dataset.reachOutId=row.id;li.tabIndex=-1;
+function makeCard(row,activity,today,expanded){
+const li=text('li','','reach-out-item');li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
 if(compact&&household)li.classList.add('home-reach-household');
 li.setAttribute('aria-label',row.label);
@@ -430,8 +406,8 @@ const datesToggle=text('summary','Contact dates');
 datesToggle.setAttribute('aria-label','Contact dates and why for '+row.label);
 evidence.append(datesToggle);
 let utcOnly=false;
-for(const member of row.members){
-const {latest,shared,group}=reachOutActivity(member,data,today,utcToday,viewedAt.getTime());
+for(const [i,member] of row.members.entries()){
+const {latest,shared,group}=activity[i];
 utcOnly ||= !!latest?.utcFallback;
 evidence.append(correspondence(member,latest,shared,household,group));}
 const reason=row.category==='directory'?row.reason:[row.reason,
@@ -514,7 +490,135 @@ li.append(tools,done);
 }else{
 const controls=text('div','','reach-out-controls');controls.append(done,snooze.details,more.details);
 li.append(methods,controls);}
-list.append(li);}}
+return li;}
+function trimGrid(){
+const slots=gridSlots(),last=slots.findLast(slot=>slot.row),lastTop=compact?last?.node.offsetTop:null;
+let trailing=true;
+for(const group of [...groups].reverse()){
+const live=group.slots.some(slot=>slot.row);
+for(const slot of [...group.slots].reverse()){
+if(slot.row)trailing=false;
+else slot.node.hidden=trailing&&(!compact||!last||slot.node.hidden||slot.node.offsetTop!==lastTop);
+}
+if(group.heading){
+group.heading.hidden=trailing||!group.slots.length;
+group.heading.classList.toggle('reach-out-empty-section',!live);
+}}
+}
+function updateGrid(queue,today,utcToday,now,expanded,{celebrate,restore}){
+const sections=expanded?[
+ ['People you usually contact',queue.filter(row=>row.category==='regular')],
+ ['Long-lost contacts',queue.filter(row=>row.longLost)],
+ ['Other people to reach out to',queue.filter(row=>row.category!=='regular'&&!row.longLost)]
+]:[['',queue]];
+const limit=compact?3:expanded?Infinity:5;
+const initial=gridMode!==expanded;
+if(initial){
+listAnimation?.cancel();
+for(const slot of gridSlots())slot.fadeOut?.cancel();
+gridMode=expanded;list.replaceChildren();
+groups=sections.map(([label])=>{
+const heading=label&&text('li','','reach-out-section');
+if(heading){heading.setAttribute('role','presentation');heading.append(text('h3',label));heading.hidden=true;list.append(heading);}
+return {heading,slots:[]};
+});}
+const all=new Map(queue.map(row=>[row.id,row])),used=new Set(),changes=[],empty=[];
+const slots=gridSlots(),reserved=new Map();
+function reserve(slot,id){
+const row=all.get(id);
+if(!row||reserved.has(slot)||used.has(id))return;
+reserved.set(slot,row);used.add(id);
+}
+if(restore&&slots.includes(restore.slot))reserve(restore.slot,restore.id);
+// Review links can hide and restore a suggestion from another tab.
+for(const slot of slots){
+const tracked=slot.trackingRow;
+if(tracked&&!tracked.members.some(member=>untrackedPeople.has(member.id))){
+reserve(slot,tracked.id);slot.trackingRow=null;
+}}
+if(!reserved.size&&slots.length===limit&&slots.every(slot=>slot.row&&all.has(slot.row.id))){
+const visible=new Set(slots.map(slot=>slot.row.id)),top=queue.slice(0,limit),topIds=new Set(top.map(row=>row.id));
+const seats=slots.filter(slot=>!topIds.has(slot.row.id)).reverse();
+for(const row of top)if(!eligibleIds.has(row.id)&&!visible.has(row.id)&&seats.length)reserve(seats.shift(),row.id);
+}
+eligibleIds=new Set(all.keys());
+function place(slot,row,group){
+if(row)used.add(row.id);
+const activity=row?.members.map(member=>reachOutActivity(member,data,today,utcToday,now));
+// The page's saved person data is immutable. Eligibility can change membership and safe methods.
+const key=row&&JSON.stringify([row.id,row.label,row.reason,row.evidence,row.category,today,activity,
+row.members.map(member=>[member.id,member.methods]),row.household?.methods]);
+if(slot.key!==key||!slot.node)changes.push({slot,row,group,activity,key});
+}
+for(const [i,group] of groups.entries())for(const slot of group.slots){
+if(reserved.has(slot))place(slot,reserved.get(slot),group);
+else if(slot.row&&all.has(slot.row.id)&&!used.has(slot.row.id))place(slot,all.get(slot.row.id),group);
+else empty.push({slot,group,rows:sections[i][1]});
+}
+// Give a changed household and then the newly vacated slots first pick of eligible rows.
+for(const entry of empty)if(entry.slot.row){
+const match=entry.rows.find(row=>!used.has(row.id)&&candidateRoot(row.id)===candidateRoot(entry.slot.row.id));
+if(match){entry.filled=true;place(entry.slot,match,entry.group);}
+}
+for(const {slot,group,rows,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
+if(!filled)place(slot,rows.find(row=>!used.has(row.id)),group);
+}
+for(const [i,group] of groups.entries())for(const row of sections[i][1]){
+if(used.size>=limit)break;
+if(used.has(row.id))continue;
+const slot={};group.slots.push(slot);place(slot,row,group);
+}
+if(!changes.length)return [];
+const canAnimate=!initial&&!motion.matches&&typeof list.animate==='function';
+const oldHeight=canAnimate?list.getBoundingClientRect().height:0;
+listAnimation?.cancel();
+const bounds=changes.map(({slot})=>slot.row?slot.node.getBoundingClientRect():null);
+const focused=document.activeElement;
+let displaced;
+for(const [i,{slot,row,group,activity,key}] of changes.entries()){
+const old=slot.node,oldRow=slot.row,prior=bounds[i];
+if(oldRow&&old.contains(focused))displaced=slot;
+if(!slot.trackingRow&&oldRow?.members.some(member=>untrackedPeople.has(member.id)))slot.trackingRow=oldRow;
+const node=row?makeCard(row,activity,today,expanded):text('li','','reach-out-vacancy');
+if(!row)node.setAttribute('aria-hidden','true');
+if(prior?.height)slot.height=prior.height;
+if(slot.height){node.style.height=slot.height+'px';if(row)node.classList.add('reach-out-sized');}
+if(old)old.replaceWith(node);
+else{
+const next=groups.slice(groups.indexOf(group)+1).find(other=>other.heading)?.heading;
+if(next)list.insertBefore(node,next);else list.append(node);
+}
+Object.assign(slot,{node,row,key});
+if(!initial)fadeCard(slot,oldRow?old:null,prior,slot===celebrate);
+}
+if(!initial||expanded)trimGrid();
+if(displaced)focusSlot(displaced);
+if(canAnimate){
+const height=list.getBoundingClientRect().height;
+if(height<oldHeight)listAnimation=animate(list,[{height:oldHeight+'px'},{height:height+'px'}],180);
+}
+return changes.map(change=>change.slot);
+}
+function render(options={}){
+const exclusionHeads=readDecisionExclusions(),excluded=excludedIds,reachReadable=exclusionsReadable&&decisionExclusionsReadable;
+if(!panel){refreshConnectionActions?.();return;}
+const viewedAt=new Date(),today=day(zone,viewedAt),utcToday=data.timeZone?undefined:day('UTC',viewedAt),
+byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.id,c]));
+const active=(transfer?transfer.all():[]).filter(op=>['person','household'].includes(op.target[0])&&op.value!==null)
+.map(op=>({target:op.target,zone:op.zone,state:JSON.parse(op.value)}));
+const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
+const paused=new Set([...untrackedPeople,...active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
+.flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3])]);
+const expanded=!compact&&location.hash==='#reach-out-heading';
+const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),limit:Infinity}):[];
+const changes=updateGrid(queue,today,utcToday,viewedAt.getTime(),expanded,options);
+if(seeAll){
+const moveFocus=!queue.length&&document.activeElement===seeAll;
+const label='See all'+(queue.length>3?' '+queue.length:'');
+if(seeAll.textContent!==label)seeAll.textContent=label;
+seeAll.hidden=!queue.length;
+if(moveFocus)$('reach-out-heading').focus({preventScroll:true});
+}
 $('reach-out-empty').hidden=queue.length!==0||!reachReadable;$('reach-out-undo').hidden=undo===null;
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
 const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
@@ -541,7 +645,7 @@ const li=document.createElement('li');li.append(text('span',label+': '+(decision
 const clear=button('Return to queue',()=>change(candidate.id,null,'Choice cleared.'));
 clear.setAttribute('aria-label','Undo decision for '+label);li.append(clear);decisions.append(li);}
 $('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';
-refreshConnectionActions?.();}
+refreshConnectionActions?.();return changes;}
 function closeOtherMenu(event){
 const open=list.querySelector('.reach-out-menu[open]');
 if(open&&!open.contains(event.target))open.open=false;}
@@ -559,12 +663,27 @@ readExclusions();
 }else{
 if(previous.bridge?!previous.after||!previous.bridge.save(previous.target,'undo',previous.before,day(),previous.before?previous.beforeZone:null,previous.after):!store(previous.id,previous.before)){
 if(previous.bridge)status('Could not undo this choice.');return;}}
-undo=null;decisionRender(previous.card,false,'Undone.',true);});
+undo=null;decisionRender(previous.card,false,'Undone.',true,status,previous.slot);});
+if(window.ResizeObserver){
+let width=list.clientWidth;
+new ResizeObserver(()=>{
+if(list.clientWidth===width)return;
+width=list.clientWidth;listAnimation?.cancel();
+for(const slot of gridSlots()){
+if(slot.row){
+if(!slot.height)continue;
+slot.height=0;slot.node.style.height='';slot.node.classList.remove('reach-out-sized');
+}else slot.node.hidden=false;
+}
+trimGrid();
+}).observe(list);
+}
 }
 function refresh(){readError='';load();readExclusions();render();}
 refresh();
 document.addEventListener('heartbeat-chart-identities',()=>{if(readExclusions())render();});
-window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||event.key.startsWith('heartbeat.decisionOps.v2:'))refresh();
+window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||
+event.key.startsWith('heartbeat.decisionOps.v2:')||data.trackingScope&&event.key.startsWith(data.trackingScope))refresh();
 else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
 window.addEventListener('focus',refresh);
 if(panel&&!compact)window.addEventListener('hashchange',render);
@@ -575,9 +694,10 @@ const REACH_OUT_SCRIPT = reachOutScript(false), STORE_REACH_OUT_SCRIPT = reachOu
 
 const HOME_REACH_STYLE = `
 .home-reach{margin-bottom:0;padding:0;overflow-wrap:anywhere}
-.home-reach .reach-out-heading{justify-content:flex-start;flex-wrap:wrap;gap:var(--space-2);min-height:0;margin-bottom:var(--space-3)}
-.home-reach .reach-out-caption{margin:0}.home-reach .reach-out-heading a{margin-inline-start:auto;white-space:nowrap}
-.home-reach .reach-out-heading-actions:not(:has(button:not([hidden]))){display:none}
+.home-reach .reach-out-heading{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:var(--space-2);
+min-height:0;margin-bottom:var(--space-3)}
+.home-reach .reach-out-caption{margin:0}.home-reach .reach-out-heading a{white-space:nowrap}
+.home-reach .reach-out-heading a[hidden]{display:block!important;visibility:hidden}
 .home-reach .reach-out-list{grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch}
 .home-reach .reach-out-item,.home-reach .reach-out-exiting{display:flex;flex-direction:column;gap:var(--space-3);min-height:192px}
 .home-reach .reach-out-card-heading{gap:var(--space-3)}.home-reach-portrait .ui-avatar{--avatar-size:44px}
@@ -609,6 +729,10 @@ font-size:var(--text-small);border-radius:var(--radius-button)}
 .home-reach .reach-out-heading{margin-bottom:var(--space-1)}
 .home-reach .reach-out-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
 }
+.home-reach .reach-out-item.reach-out-sized{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+.home-reach .home-reach-household.reach-out-sized{grid-template-rows:auto minmax(0,1fr) auto auto}
+.home-reach .reach-out-sized .home-reach-tools{min-height:0}
+.home-reach .reach-out-sized .reach-out-methods{max-height:100%;align-content:start}
 `;
 
 const REACH_OUT_STYLE = `.reach-out-panel{--reach-surface:var(--surface);--reach-line:var(--line);--reach-muted:var(--muted);
@@ -617,13 +741,17 @@ position:relative;margin-bottom:var(--space-section);overflow-wrap:anywhere}
 .reach-out-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
 .reach-out-heading h2{margin:0;font-size:16px}
 .reach-out-heading-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.reach-out-heading-actions button[hidden]{display:block!important;visibility:hidden}
 .reach-out-caption{margin:4px 0 12px;color:var(--reach-muted)}
-.reach-out-list{display:grid;align-content:start;align-items:start;gap:var(--space-grid);margin:0;padding:0;list-style:none;
+.reach-out-list{display:grid;align-content:start;align-items:start;gap:var(--space-grid);margin:0;padding:0;list-style:none;overflow-anchor:none;
 grid-template-columns:repeat(auto-fill,minmax(min(100%,max(14rem,calc((100% - 2 * var(--space-grid)) / 3))),1fr))}
 .reach-out-item,.reach-out-exiting{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;padding:var(--space-card);
 border:1px solid var(--reach-line);border-radius:var(--radius-panel);background:var(--reach-surface);color:var(--text);
 box-shadow:var(--shadow-card)}
 .reach-out-item{position:relative}
+.reach-out-item.reach-out-sized{grid-template-rows:auto minmax(0,1fr) auto}
+.reach-out-sized .reach-out-methods{min-height:0;overflow:auto;overflow-wrap:anywhere;
+padding:4px;margin:-4px;outline-offset:-2px}
 .reach-out-item:has(.reach-out-menu[open]){z-index:2}
 .reach-out-exiting{position:absolute;pointer-events:none;overflow:hidden;z-index:1}
 .reach-out-sparks{position:absolute;inset:36% 0 auto;text-align:center;color:#244634;font-size:2rem;font-weight:800;
@@ -640,6 +768,7 @@ width:40px;height:40px;border:2px solid var(--reach-surface);border-radius:50%;b
 .reach-out-portrait img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .reach-out-card-title :is(h3,h4),.reach-out-age,.reach-out-method-row strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reach-out-section{grid-column:1/-1}
+.reach-out-empty-section{visibility:hidden}
 .reach-out-section h3{margin:0;font:inherit;font-weight:600}
 .reach-out-age{display:block;margin-top:2px;font-size:12.5px;color:var(--reach-muted);line-height:1.3}
 .reach-out-age.reach-out-shared-date{white-space:normal;overflow-wrap:anywhere}

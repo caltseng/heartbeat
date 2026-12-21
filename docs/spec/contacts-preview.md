@@ -295,6 +295,12 @@ Home (three cards) starts with a due regular, then a long-lost tie when availabl
 **See all** groups regulars, long-lost ties, and other suggestions; Connections
 otherwise shows five.
 
+Removing a suggestion leaves the other cards in place. The next eligible
+suggestion fills the vacated slot and receives keyboard focus on its first
+action. If none is available, unused space collapses at the end of the grid;
+Undo restores the removed suggestion in its original slot. The transition
+respects reduced motion and does not scroll to the replacement.
+
 Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
 days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
 groups, tags, and households outrank large-group-only ties, used as fallback.
