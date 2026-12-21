@@ -1324,7 +1324,8 @@ return {firstPage,secondPage,revealFocus,appended,replaced,restored,exhausted,fi
     const aliases = ['u', 'v', 'w', 'x'].map(id => contact(id));
     for (const person of aliases.slice(0, 2)) person.addresses.push({ type: 'email', value: 'shared@example.invalid' });
     const shared = fixture(aliases);
-    for (const person of aliases) shared.addChat(person, 'one-to-one', '2024-10-01', 'instagram');
+    for (const person of aliases)
+      shared.addChat(person, 'one-to-one', person.id === 'x' ? '2024-10-02' : '2024-10-01', 'instagram');
     await browser.navigate(page('shared-methods.html', undefined, shared), sessionId);
     assert.deepEqual(await evaluate(`(async()=>{${setup}
 const card=rows().find(el=>el.getAttribute('aria-label')==='u Fixture');

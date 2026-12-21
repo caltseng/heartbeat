@@ -564,8 +564,9 @@ if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 for(const {slot,group,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
 if(!filled)place(slot,queue.find(row=>!used.has(row.id)&&(!group.category||row.category===group.category)),group);
 }
-// Append each batch at the end; neither a split household nor Show more inserts above existing cards.
-const more=queue.filter(row=>!used.has(row.id)).slice(0,Math.max(0,limit-slots.length));
+// A split household can refill its slot, but only Show more appends to a populated tab.
+const more=!expanded||reveal||!slots.length
+  ?queue.filter(row=>!used.has(row.id)).slice(0,Math.max(0,limit-slots.length)):[];
 let firstAdded;
 for(const [category,label] of sections){
 const rows=category?more.filter(row=>row.category===category):more;
