@@ -1492,7 +1492,8 @@ async function captureHelper(output: string) {
         button.click();`);
     const reachOutShot = (width: number, height: number, confirmation = false) =>
       shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
-        const done=await wait('#reach-out-list [data-reach-out-done]');
+        const done=await wait(${json(confirmation ? '#reach-out-list .reach-out-item:last-child [data-reach-out-done]' :
+          '#reach-out-list [data-reach-out-done]')});
         const label=await wait('#workspace-save-label');
         done.click();
         const panel=$('.reach-out-panel'),message=$('#reach-out-status');
@@ -1503,7 +1504,7 @@ async function captureHelper(output: string) {
         await Promise.allSettled(panel.getAnimations({subtree:true}).map(animation=>animation.finished));
         const narrow=matchMedia('(max-width: 899px)').matches;
         const sidebar=$('.app-sidebar');
-        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus')" : 'heading'};
+        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus-within')" : 'heading'};
         if(narrow)window.scrollBy({top:frame.getBoundingClientRect().top-sidebar.getBoundingClientRect().bottom-12,behavior:'instant'});
         const visible=(node,top=0)=>{
           const rect=node.getBoundingClientRect();

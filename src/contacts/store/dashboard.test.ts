@@ -803,7 +803,7 @@ frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 await Promise.all([win.heartbeatConnectionsReady,reachReady]);
 const reachDoc=reachFrame.contentDocument, reachWin=reachFrame.contentWindow;
 const sync=()=>reachWin.dispatchEvent(new reachWin.Event('focus'));
-const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>reachDoc.querySelectorAll('.reach-out-item').length;
+const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>reachDoc.querySelectorAll('#reach-out-list .reach-out-item').length;
 const line=doc.querySelector('[data-line-filter][value="direct"]');
 const status=doc.getElementById('decision-transfer-status');
 const initial=!mark()&&!line.checked&&rows()===0&&!status;
