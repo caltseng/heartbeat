@@ -56,7 +56,7 @@ const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMem
 const icons=${jsonForHtml(sourceIcons)};
 const bands=${jsonForHtml(RINGS.map(({ id }) => ({
   id, label: { today: 'Most recent day', week: '1–6 days', fortnight: '7–13 days', month: '14–29 days',
-    older: '30+ days', unknown: 'No date' }[id]
+    older: '30+ days', unknown: 'Age unknown' }[id]
 })))};
 const ringAges=${jsonForHtml(RINGS.slice(0, -2).map(({ maxAge }) => maxAge))}.concat(Infinity);
 const NS='http://www.w3.org/2000/svg';
@@ -262,17 +262,24 @@ const nameMatches=new Set(n.nameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
 return {...date,chat,day:chat.memberDatesUnknown&&!n.groupChat?null:date.day,nameMatched:nameMatches.has(id)};});
-const dates=rows.filter(row=>row.day&&row.chat.asOf&&(row.dayOnly||model.timeZone)&&
-  (!model.storeBacked||n.groupChat||row.chat.kind!=='group')&&(!model.storeBacked||row.day<=row.chat.asOf))
-.map(({day,chat})=>({day,chat,asOf:chat.asOf,at:null}));
-if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,asOf] of groupDates.get(id)??[]){
-if(!asOf||!(Date.parse(at)<=Date.now()))continue;
+const dates=[],verifiedChats=new Set();
+if(model.timeZone&&!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,asOf] of groupDates.get(id)??[]){
+if(!(Date.parse(at)<=Date.now()))continue;
 const p=Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(part=>[part.type,part.value]));
 const day=p.year+'-'+p.month+'-'+p.day;
-if(day<=asOf)dates.push({day,chat:chats.get(chatId),asOf,at});}
+if(!asOf||day<=asOf){dates.push({day,chat:chats.get(chatId),asOf,at});verifiedChats.add(chatId);}}
 const direct=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
-personContacts.set(n,dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(direct(b))-Number(direct(a))||
-  Number(!!a.at)-Number(!!b.at)||(b.at??'').localeCompare(a.at??'')));
+let projected;
+for(const row of rows){
+const {day,dayOnly,chat}=row,asOf=chat.asOf;
+if(!day||(!dayOnly&&!model.timeZone))continue;
+// The legacy projection keeps the first chat on its winning day, except for a direct tie.
+if(verifiedChats.size&&asOf&&day===n.lastActivity&&(!projected||direct(row)&&!direct(projected)))projected=row;
+if(verifiedChats.has(chat.id)||model.storeBacked&&(!n.groupChat&&chat.kind==='group'||asOf&&day>asOf))continue;
+dates.push({day,chat,asOf,at:null});}
+dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(direct(b))-Number(direct(a))||
+  Number(!!a.at)-Number(!!b.at)||(b.at??'').localeCompare(a.at??''));
+personContacts.set(n,{dates,replacedProjection:projected&&verifiedChats.has(projected.chat.id)});
 personHistory.set(n,rows.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank));}
 function historyFor(n){
 const rows=personHistory.get(n);
@@ -280,19 +287,20 @@ return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):
 }
 const allNodeSources=n=>!selectedSources||n.platforms.every(p=>selectedSources.has(p));
 function lastContact(n){
-const dates=personContacts.get(n)??[];
+const {dates,replacedProjection}=personContacts.get(n);
 const shown=row=>!selectedSources||selectedSources.has(row.chat.platform);
-if(model.storeBacked||!allNodeSources(n))return dates.find(shown);
-// Preserve the projected day and band unless verified participation supplies a newer contact.
-const match=dates.find(row=>shown(row)&&(row.day===n.lastActivity||(row.at&&(!n.lastActivity||row.day>n.lastActivity))));
-if(match?.at&&match.day!==n.lastActivity)return match;
-return n.lastActivity?{day:n.lastActivity,chat:match?.chat,asOf:null}:null;
+if(model.storeBacked||!allNodeSources(n)||replacedProjection)return dates.find(shown);
+// Preserve a projected band unless corrected evidence or a newer unprojected date supersedes it.
+const match=dates.find(row=>shown(row)&&(row.day===n.lastActivity||
+  ((row.at||!row.asOf)&&(!n.lastActivity||row.day>n.lastActivity))));
+if(match&&match.day!==n.lastActivity)return match;
+return n.lastActivity?{day:n.lastActivity,chat:match?.chat,projected:true}:null;
 }
 function sourceView(n){
 const dated=lastContact(n);
 const allSources=allNodeSources(n);
-if(!model.storeBacked&&allSources&&!dated?.asOf)return n;
-const age=dated?Math.max(0,(Date.parse(dated.asOf)-Date.parse(dated.day))/86400000):NaN;
+if(!model.storeBacked&&allSources&&(!dated||dated.projected))return n;
+const age=dated?.asOf?Math.max(0,(Date.parse(dated.asOf)-Date.parse(dated.day))/86400000):NaN;
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const recency={ring:ring.id,ringLabel:ring.label,lastActivity:dated?.day??null};
 if(allSources)return {...n,...recency};

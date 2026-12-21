@@ -726,7 +726,7 @@ test('Fit paints plain activity labels without collisions on sparse and dense Co
   const folder = tempFolder(t, 'connections-band-labels-synthetic-');
   const owner = { name: 'Owner Fixture', id: '100001' };
   const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
-  const labels = ['Most recent day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'No date'];
+  const labels = ['Most recent day', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'Age unknown'];
   const failures: string[] = [];
   const placements = new Set<string>();
   await withBrowser(async browser => {
@@ -1413,6 +1413,48 @@ test('correspondence history orders exact instants, preserves inferred days and 
   ], 'UTC');
   assert.deepEqual(mixed.map(row => row.chat.id), ['c2', 'c1', 'c4']);
   assert.match(mixed[2].note, /Within-day ordering unknown/);
+});
+
+test('browser uses verified group contact instead of a newer room date', t => {
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const folder = tempFolder(t, 'verified-contact-synthetic-'), file = path.join(folder, 'connections.html');
+  const base = muse(['100001']), [direct, group] = base.records;
+  const person = { id: '200001', name: 'Reader Fixture' };
+  const participants = [direct.participants[0], person];
+  const source: GraphRecency = { ...base, records: [
+    { ...direct, participants, reportedLatestSentAt: '2026-11-03T12:00:00Z' },
+    { ...group, groupName: 'Fixture Book Circle', reportedLatestSentAt: '2026-11-25T12:00:00Z',
+      participants: [...participants, { id: '200002', name: 'Neighbor Fixture' }],
+      groupParticipation: { size: 3, members: [[1, '2026-11-10T12:00:00Z']] } }
+  ] };
+  const graph = connectionModel({ observations: null, muse: [source, {
+    source: 'instagram', retrievedAt: now, gaps: [], records: [{ ...direct, chatType: 'direct',
+      participants: [{ id: 'ig-fixture', name: person.name }], reportedLatestSentAt: '2026-11-04T12:00:00Z' }]
+  }], timeZone: 'UTC' });
+  const peer = graph.nodes.find(node => node.label === person.name && node.platforms.includes('messenger'));
+  assert.ok(peer?.platforms.includes('instagram'));
+  assert.equal(peer.lastActivity, '2026-11-25');
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nSynthetic,\n'), 'synthetic', now);
+  fs.writeFileSync(file, renderWorkspace({ snapshot, observations: null, suggestions: [], graph }).connections);
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
+const chart=JSON.parse(doc.getElementById('connections-data').textContent);
+const peer=${JSON.stringify(peer.id)},group=chart.groups.find(n=>n.label==='Fixture Book Circle');
+const mark=id=>doc.querySelector('[data-network-node="'+id+'"]'),title=id=>mark(id).querySelector('title').textContent;
+const select=()=>mark(peer).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const correct=()=>title(peer).includes('Contacted Nov 10')&&
+  /^Last contacted Nov 10(?:, 2026)? in Fixture Book Circle$/.test(doc.getElementById('connection-summary').textContent)&&
+  [...doc.querySelectorAll('[data-network-band-label]')].some(el=>el.textContent==='14–29 days');
+select();
+const unfiltered=correct(),roomUnchanged=title(group.id).includes('Contacted Nov 25');
+doc.querySelector('[data-platform-filter][value="instagram"]').click();
+select();
+finishBrowserCheck({unfiltered,roomUnchanged,messengerOnly:correct()&&!title(peer).includes('Instagram')});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
 test('browser shows compact person details across combine, hide and business choices', async t => {
@@ -2319,7 +2361,7 @@ return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
       assert.ok(initial.fitsPage);
       assert.equal(initial.count, 3);
       assert.equal(initial.checked || initial.centerLine, false);
-      assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
+      assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('Age unknown'), `painted bands at ${width}px`);
       const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
       assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
       const picked = await measure(`search.value=[...search.list.options].find(o=>o.dataset.nodeId===id).value;

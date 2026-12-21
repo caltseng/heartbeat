@@ -440,6 +440,30 @@ frame.src=${JSON.stringify(pathToFileURL(connections).href)};document.body.appen
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
 
+test('browser keeps a known WhatsApp contact day when the source age is unknown', t => {
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const f = fixture(t), file = path.join(f.location.root, 'unknown-age.html');
+  const pages = renderStoreDashboard('synthetic', { ...f.projection(), whatsapp: [{
+    id: 'synthetic-wa', kind: 'text', latest: '2026-03-25T19:00:00.000Z', retrievedAt: null
+  }] });
+  fs.writeFileSync(file, pages['connections.html']);
+  runChecks(path.join(f.location.root, 'unknown-age-browser.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow;
+await win.heartbeatConnectionsReady;
+for(const filter of doc.querySelectorAll('[data-platform-filter]:checked'))if(filter.value!=='whatsapp')filter.click();
+const older=doc.getElementById('older-filter');if(!older.checked)older.click();
+const mark=doc.querySelector('[data-network-node="thread-synthetic-wa"]');
+mark.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const bands=[...doc.querySelectorAll('[data-network-band-label]')].map(el=>el.textContent);
+finishBrowserCheck({tooltip:mark.querySelector('title').textContent.includes('Contacted Mar 25'),
+  summary:/^Last contacted Mar 25(?:, 2026)? on WhatsApp$/.test(doc.getElementById('connection-summary').textContent),
+  unknownAge:bands.join(',')==='Age unknown'});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+});
+
 test('reviewed GroupMe participation reaches the dashboard but not direct cadence', async t => {
   const f = fixture(t), marker = 'SYNTHETIC-GROUPME-BODY-NOT-CHART-EVIDENCE';
   f.refreshMembership(true);
