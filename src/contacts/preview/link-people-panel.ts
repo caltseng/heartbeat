@@ -82,16 +82,20 @@ margin-top:var(--space-3);border-top:1px solid var(--line-soft)}
 #link-linked{margin-bottom:var(--space-grid)}
 .link-linked-list{list-style:none;padding:0;margin:0}
 .link-linked-list>li+li{border-top:1px solid var(--line-soft)}
-.link-linked-row{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap;padding:var(--space-3) 0}
-.link-linked-person{flex:1 1 190px;min-width:0}
+.link-linked-row{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;align-items:center;
+gap:var(--space-3);padding:var(--space-3) 0}
+.link-linked-person{min-width:0}
+.link-linked-person .link-meta{display:block;color:var(--text-2)}
 .link-linked-arrow{color:var(--muted)}
+.link-linked-actions{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2)}
 .link-status-chip{display:inline-flex;align-items:center;gap:var(--space-1);border-radius:999px;background:var(--accent-soft);
 color:var(--accent);font-size:var(--text-small);font-weight:600;padding:var(--space-1) var(--space-2);white-space:nowrap}
 .link-status-chip:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent)}
-.link-linked-row .link-result{flex:1 1 100%;margin:0}
-.link-unlink{background:transparent;border-color:transparent;color:var(--muted)}
-.link-unlink:hover,.link-unlink:active{background:var(--sunken);color:var(--text)}
+.link-linked-row .link-result{grid-column:1/-1;margin:0}
+.ui-button.link-unlink{background:transparent;border-color:transparent;color:var(--accent)}
+.ui-button.link-unlink:not(:disabled):hover,.ui-button.link-unlink:not(:disabled):active{background:var(--sunken);color:var(--text)}
 @media(max-width:899px){.link-comparison,.link-loading{grid-template-columns:minmax(0,1fr);gap:var(--space-2)}}
+@media(max-width:899px){.link-linked-row{grid-template-columns:minmax(0,1fr)}.link-linked-arrow{display:none}}
 `;
 
 const LINK_PEOPLE_SCRIPT = `(()=>{
@@ -265,13 +269,18 @@ function option(row,i){
 }
 function linkedItem(row){
  const contact=data.contacts[row.inferredTarget],item=el('li');
+ const contactId=nameCounts.get(nameKey(contact.name))>1?'Contact ID: '+contact.id:'';
+ const contactLabel=contact.name+(contactId?' ('+contactId+')':'');
  item.className='link-linked-row';item.id=row.id;item.tabIndex=-1;
- item.setAttribute('aria-label','Linked '+row.label+' to '+contact.name);
+ item.setAttribute('aria-label','Linked '+row.label+' to '+contactLabel);
  const conversation=personHeading(row.label,'From conversations',row.initials,row.photo);
  conversation.className='link-linked-person';
  const arrow=el('span','to');arrow.className='link-linked-arrow';
  const target=personHeading(contact.name,'Saved in Google Sheets',contact.initials,contact.photo);
  target.className='link-linked-person';
+ for(const detail of [contact.addresses.join(' · '),contactId].filter(Boolean)){
+   const meta=el('small',detail);meta.className='link-meta';target.append(meta);
+ }
  const chip=el('span','Linked');chip.className='link-status-chip';
  chip.setAttribute('aria-label','Status: Linked');
  const unlink=decisions.find(d=>d.kind==='rejected'&&same(d,row,contact));
@@ -286,8 +295,9 @@ function linkedItem(row){
      'Unlink draft saved. Export and rebuild to apply.',row.id);
  });
  action.className='ui-button link-unlink';action.disabled=!canSave;
- action.setAttribute('aria-label',(unlink?'Undo unlink for ':'Unlink ')+row.label+' from '+contact.name);
- item.append(conversation,arrow,target,chip,note,action);
+ action.setAttribute('aria-label',(unlink?'Undo unlink for ':'Unlink ')+row.label+' from '+contactLabel);
+ const actions=el('div');actions.className='link-linked-actions';actions.append(chip,action);
+ item.append(conversation,arrow,target,actions,note);
  return item;
 }
 function lastDecisionKey(){

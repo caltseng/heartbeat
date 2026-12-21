@@ -1059,6 +1059,9 @@ test('confirmed links appear in a collapsed Linked section with reversible unlin
   importContactCSV({ ...f.options, peopleLinksFile, output });
   const linkedData = f.review(output), linkedRow = linkedData.rows.find(row => row.confirmedMatch === 'review');
   assert.ok(linkedRow);
+  const linkedContact = linkedData.contacts.find(contact => contact.key === target);
+  assert.ok(linkedContact);
+  const contactId = `Contact ID: ${linkedContact.id}`;
   const reviewURL = await serveHelper(t, path.join(output, 'preview'), f.options.sheetFile);
   const result = JSON.parse(read(path.join(output, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
@@ -1077,6 +1080,9 @@ frame.onload=()=>{
     'linked record has an explicit Linked status');
   check(item().querySelector('.link-question')===null&&item().querySelector('button').textContent==='Unlink',
     'linked record does not ask an unlinked question and offers Unlink');
+  check(item().textContent.includes(${JSON.stringify(contactId)})&&
+    item().querySelector('.link-unlink').getAttribute('aria-label').includes(${JSON.stringify(contactId)}),
+    'the linked Sheet namesake is identified visually and in the Unlink label');
   check(!item().querySelector('.link-warning')&&!item().textContent.includes('could not be linked automatically'),
     'confirmed status is not accompanied by contradictory warnings');
   item().querySelector('.link-unlink').click();
