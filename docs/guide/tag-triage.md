@@ -22,6 +22,7 @@ Order: recent direct contacts, shared chats, then no known activity.
 
 Pick a **Round**. Search with **Find a tag**. Checkmarks show choices; sparkles explain suggestions.
 Choose chips or copy your last tags with **Repeat last (R)** without advancing.
+**Contact**: email, text, call or copy saved emails/phones; postal under **Address**.
 **Accept suggestions and Done (A)** saves shown suggestions and any implied Christian default, then advances. **Undo** reverses both. Review new suggestions before accepting again.
 
 Chat count opens names; **?** opens shortcuts. Review household offers and Christian defaults before saving.
