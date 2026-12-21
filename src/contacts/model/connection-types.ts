@@ -137,7 +137,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   // Small avatar thumbnails by saved photo file; photos without one are shown from the original.
   photoThumbnails?: ReadonlyMap<string, { small: { file: string; bytes: Buffer }; large: { file: string; bytes: Buffer } }>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number; duplicatePortraitFiles: number;
-    missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
+    missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number };
+    byRing: { id: Ring; label: string; people: number; withPhoto: number }[] };
   latestSnapshotDays?: Map<string, string>;
   namedGroupChats?: ReadonlySet<string>;
   groupContactKeys?: ReadonlyMap<string, string>;

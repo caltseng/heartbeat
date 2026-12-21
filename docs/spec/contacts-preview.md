@@ -226,6 +226,9 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 Portrait priority: exact Google account, GroupMe member, then Facebook account
 or confirmed pairing. Names, households and group photos don't assign portraits.
+An obvious identity join retains portraits already tied to a joined source
+account, unless the joined accounts have different portraits. The private
+`contact-import.json` manifest reports person and portrait counts by activity ring.
 A Gmail name match can add mail to an existing person without replacing their
 source-backed portrait, including one tied to the same verified contact.
 The new mailbox cannot supply a portrait, but can still make a Google photo
