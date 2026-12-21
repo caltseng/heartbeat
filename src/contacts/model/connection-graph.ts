@@ -71,7 +71,9 @@ type Profile = 'reported' | 'confirmed' | 'address' | 'contact' | 'phone' | 'mem
 interface RootNameGuard { reason: NameSeparation; roots: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
   evidenceRoots: string[]; evidenceContacts: string[]; scope: NameGuard['scope'] }
 
-function createConnectionContext(options: ConnectionOptions) {
+type ConnectionProjectionOptions = ConnectionOptions & { sheetAliases?: ReturnType<typeof sheetModelAliases> };
+
+function createConnectionContext(options: ConnectionProjectionOptions) {
   const { observations, muse = [], photos = null, timeZone: zone = null, photoLinks = null, selfLinks = null,
     gmail = null, peopleLinks = null, contacts = null, googlePhotos = null, gmailNames = null, memberLinks = null, separateRosterSlots, sheetAliases,
     participantIdentities = null, collectLinkEvidence = false, mailboxReviewRefs = new Set<string>() } = options;
@@ -120,7 +122,7 @@ function createConnectionContext(options: ConnectionOptions) {
     if (name) names.add(name);
     sheetAliasNames.set(contact, names);
   }
-  const mergedOwner = sheetAliasOwner(contacts ?? [], sheetAliases, selfLinks?.ownerName);
+  const mergedOwner = sheetAliasOwner(contacts ?? [], sheetAliases?.values(), selfLinks?.ownerName);
   const hiddenNames = new Set(selfLinks?.hiddenNames ?? []);
   const gmailHidden: number | null = null;
   const contactEmailKey = contacts?.some(contact => contact.sheet) ? mailboxKey : emailKey;
@@ -2060,7 +2062,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     ...(aliases.size ? { sameAsUnjoined } : {}) };
 }
 
-function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts): ConnectionModel {
+function connectionModel(options: ConnectionProjectionOptions, conflicts?: ReviewConflicts): ConnectionModel {
   const context = createConnectionContext(options);
   collectMuseEntries(context);
   collectTextEntries(context);
@@ -2096,7 +2098,7 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
 }
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
-  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts' | 'sheetAliases'> & {
+  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts'> & {
     snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>;
   }, conflicts?: ReviewConflicts) {
   const aliases = snapshot.sheet?.aliases;

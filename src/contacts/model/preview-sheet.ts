@@ -202,7 +202,7 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     formerlyShared.set(key, targets);
   }
   const owner = messagesOwner(modelContacts, selfLinks, observations?.threads, phone,
-    sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts), selfLinks?.ownerName));
+    sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts)?.values(), selfLinks?.ownerName));
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));
   const held = new Set<MessagesMemberBinding>();
   const bindingCounts = new Map<string, number>();

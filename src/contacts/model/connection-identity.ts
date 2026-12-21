@@ -73,10 +73,11 @@ const messagesPersonName = (name: unknown): name is string => typeof name === 's
 const messagesRosterKey = (scope: string | undefined, thread: string, slot: string) =>
   `messages|roster|${hashJSON([scope ?? null, thread, slot])}`;
 const messagesPhoneKey = (phone: string) => capturedPhoneKey(phone) ?? phone.replace(/\D/g, '');
-export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: ConnectionOptions['sheetAliases'], ownerName?: string) {
-  if (!aliases?.size || !ownerName) return null;
+export function sheetAliasOwner(contacts: readonly SavedContact[], aliases: Iterable<{ contact: SavedContact; name: string | null }>,
+  ownerName?: string) {
+  if (!aliases || !ownerName) return null;
   const targets = new Set<SavedContact>();
-  for (const { contact, name } of aliases.values()) if (comparableName(name) === ownerName) targets.add(contact);
+  for (const { contact, name } of aliases) if (comparableName(name) === ownerName) targets.add(contact);
   if (!targets.size) return null;
   for (const contact of contacts) if (comparableName(contact.displayName) === ownerName) targets.add(contact);
   return targets.size === 1 ? [...targets][0] : null;
