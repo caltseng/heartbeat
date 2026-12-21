@@ -1086,7 +1086,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[],{unskip=false,onWriteFailure=()=>{}}={}){
+function saveDone(id,add=[],{confirmDefault=false,unskip=false,onWriteFailure=()=>{}}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1094,7 +1094,7 @@ if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
 if(add.length&&(business||unsaved.has(id))){
 status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
-if(add.length&&defaultForAdditions(id,explicit(id),add)){
+if(add.length&&!confirmDefault&&defaultForAdditions(id,explicit(id),add)){
 if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
 return undo.at(-1);}
@@ -1105,22 +1105,22 @@ if(add.length){
 const result=editCard(id,{add},true);
 if(result!=='saved'){
 if(result==='blocked')status('Too many tags for this contact. Choose individual tags instead.');
+if(result==='failed')onWriteFailure();
 return null;}
 suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }
 const restoreBusiness=business?businessChoice(id).change(true):null;
 if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');onWriteFailure();return null;}
 const restoreSkipped=unskip?changeReviewSkip(id,false):null;
-if(unskip&&!restoreSkipped){
-if(restoreBusiness&&!restoreBusiness())status('Could not restore the business choice. Reload triage before retrying.');
-onWriteFailure();return null;}
-if(!persistReview(id,'done')){
+if((unskip&&!restoreSkipped)||!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
 if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
 if(suggestionEdit){
 const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
-else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
+else{
+status(failure+' The suggested tags could not be undone. Retry to restore your previous choices.');
+onWriteFailure(suggestionEdit);return null;}
 }
 onWriteFailure();return null;}
 if(suggestionEdit)undo.pop();

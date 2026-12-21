@@ -92,10 +92,8 @@ connections, not CSV. Bind only unique exact emails or international phones.
 Never bind Messages IDs or group titles.
 
 **Link people** ranks direct activity, then observed days; GroupMe uses saved IDs.
-[Draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review).
-Revert batches with **Undo all exact matches**. Export privately and rebuild
-with `contacts:csv --people-links <file>`. Reject stale evidence. Preserve
-decisions; never write Sheets.
+See [draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
+and [saved choices and the v3 upgrade](contacts-identity-review.md#saved-review-links-decisions).
 
 `candidate-links.json` proposes unmatched sent-to addresses for review:
 
@@ -103,7 +101,7 @@ decisions; never write Sheets.
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-Approvals pin source bytes; distinguish zero observations from absent sources.
+CLI candidate approvals pin source bytes; distinguish zero observations from absent sources.
 `--google-photos`: [bundle rules](contacts-sources.md#saved-google-photo-display)
 and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 

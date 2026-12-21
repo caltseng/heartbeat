@@ -252,6 +252,8 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     .map(({ sourceKey, displayName }) => [sourceKey, displayName]));
   const priorNames = names(before), currentNames = names(after);
   const aliasKeys = new Set([...(before.sheet.aliases ?? []), ...(after.sheet.aliases ?? [])].map(alias => alias.sourceKey));
+  const splitTargets = new Set((before.sheet.aliases ?? []).filter(alias =>
+    current.get(alias.sourceKey)?.sourceKey === alias.sourceKey).map(alias => alias.targetId));
   const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
   const oldLiteralOwners = exactAddressOwners(before.contacts), newLiteralOwners = exactAddressOwners(after.contacts);
   const row = (entry: PreviewContact) => {
@@ -271,24 +273,28 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     const owners = newOwners.get(address);
     return owners?.size === 1 && owners.has(current.get(sourceKey)?.sourceKey);
   };
-  const retainsMemberAddress = (sourceKey: string, value: string | null) => {
+  const retainsMemberAddress = (sourceKey: string, value: string | null, matchName = true) => {
     const address = observedAddress(value, mailboxKey);
+    const previous = prior.get(sourceKey), next = current.get(sourceKey), priorKey = previous?.sourceKey;
     const before = oldOwners.get(address), after = newOwners.get(address);
-    if (before?.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);
-    if (before?.has(sourceKey)) {
+    if (before?.size === 1 && before.has(priorKey)) return supportsAddress(sourceKey, address);
+    if (before?.has(priorKey)) {
       const literal = observedAddress(value), prior = oldLiteralOwners.get(literal);
-      if (prior?.size === 1 && prior.has(sourceKey) && !supportsAddress(sourceKey, address)) {
+      if (prior?.size === 1 && prior.has(priorKey) && !supportsAddress(sourceKey, address)) {
         const owners = newLiteralOwners.get(literal);
-        if (owners?.size !== 1 || !owners.has(current.get(sourceKey)?.sourceKey)) return false;
+        if (owners?.size !== 1 || !owners.has(next?.sourceKey)) return false;
       }
-      if (after && before.size === after.size && [...before].every(key => after.has(key))) return true;
+      if (after && after.has(next?.sourceKey) && before.size === after.size && [...before].every(key => after.has(key))) return true;
     }
-    return (!after || after.size === 1 && after.has(current.get(sourceKey)?.sourceKey)) && supportsContact(sourceKey);
+    if (after && (after.size !== 1 || !after.has(next?.sourceKey))) return false;
+    // Undo can un-union unrelated addresses without invalidating a stable account's own evidence.
+    if (!matchName && next && splitTargets.has(previous?.id)) return true;
+    return supportsContact(sourceKey, false, matchName);
   };
-  function supportsContact(sourceKey: string, alias = false) {
+  function supportsContact(sourceKey: string, alias = false, matchName = true) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
-    let supported = priorNames.get(sourceKey) === currentNames.get(sourceKey);
+    let supported = !matchName || priorNames.get(sourceKey) === currentNames.get(sourceKey);
     for (const { type, value } of previous.addresses) {
       const key = observedAddress(value, mailboxKey);
       if (!key?.startsWith(`${type}:`)) continue;

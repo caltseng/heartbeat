@@ -1,40 +1,50 @@
 # Heartbeat identity review: CONTACTS-022
 
-[`contacts-identity-review`](../../.agents/skills/contacts-identity-review/SKILL.md)
-handles synthetic canonical overlays, not acquisition, aggregation or rendering.
-[CONTACTS-027](contacts-curated-records.md) owns notes.
+Synthetic canonical overlays: [skill](../../.agents/skills/contacts-identity-review/SKILL.md)
+and [notes](contacts-curated-records.md). No live acquisition, aggregation,
+rendering or note editing.
 
 ## Separate offline preview candidate review
 
-[Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
-links conversations without changing Sheet or canonical identities.
+[Review links](contacts-preview.md#saved-people-identity-source-and-per-build-review)
+doesn't edit Sheet or canonical identities. Unique mailboxes bind; only
+Gmail/Googlemail fold case, dots and plus suffixes. Refresh rechecks shared
+mailboxes, contradictions and owner aliases.
 
-Unique Sheet mailboxes bind. Gmail/Googlemail keys ignore case, dots and `+`
-suffixes without rewriting addresses. Refresh rechecks shared-mailbox transfers
-and excludes contradicted approvals and owner aliases.
+Full names fold case, accents, punctuation and parentheticals, even without IDs
+or across Muse/native copies. Distinct profiles, shared chats, competing Sheet
+IDs, address/household conflicts, rejections and owner exceptions block joins.
+Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
-Name keys ignore case, accents, punctuation and parentheticals, including ID-less
-and Muse/native entries. Profiles, shared chats, competing IDs, address/household
-conflicts and exceptions can block joins. Exact overlaps retain IDs; Instagram
-folder usernames are hashed.
+**Unlink**, export and rebuild to reverse an approval without undoing exact
+address matches. Inferred matches say “matched by name”; nicknames and prefixes
+only suggest. Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
+dates; Wrapped and tags are unchanged.
 
-Confirmed names join one Sheet contact unless addresses or rejections conflict.
-**Unlink**, export and rebuild to reverse name links, not exact links.
-Inferences say “matched by name.” Gmail Triage uses owner-sent dates, not thread
-recency. Wrapped and tags are unchanged.
+The private gate checks joins, separations, Reach out gaps (including Messages
+rosters) and nicknames. Missing eligible name activity fails.
+`identityReview.gainedActivity` counts newly dated Sheet contacts.
 
-The private gate checks joins, separations, nicknames and Reach out gaps
-(including Messages rosters). Missing eligible name activity fails;
-`identityReview.gainedActivity` counts newly dated contacts.
+### Saved Review links decisions
 
-**Same person as** prefills search. Nicknames, first names and short prefixes
-require confirmation; bulk confirmation rechecks exact drafts.
+V4 pairs source accounts or saved chat and participant evidence (never just
+names) with Sheet Contact IDs. Refreshes and renames preserve decisions.
+**Saved links to check** lists missing, split,
+unverified or conflicting pairs. Jointly confirmed accounts stay together;
+independent decisions still apply.
+
+Rebuild v3 against its original inputs with `--people-links "<old-file>"`.
+Heartbeat verifies the binding, keeps the original and writes
+`preview\people-links.json` for reuse without reapproval. Unplaceable choices
+stay saved, not applied. Keep both files private and out of Git. CLI candidate
+approvals still pin inputs. V4 shares rejection evidence (16 MiB; older files 1 MiB).
 
 ### Merging duplicate Sheet rows
 
 The helper unions details, sources, tags and households, preserves business
-classification and verifies writes. Aliases preserve rejections and hold
-colliding roster links for review. Undo guards written cells and aliases.
+classification and verifies writes. Saved links keep their original Contact IDs;
+active decisions follow aliases. Conflicting roster links need review. Undo
+guards written cells and aliases.
 
 ## Request and workflow
 
@@ -209,79 +219,74 @@ Exit 2 covers partial/unavailable coverage (the mapping can still commit),
 
 ## Friendship tags
 
-Tag keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, synthetic `person_id`.
-Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
-[`friendship-tag-data.ts`](../../src/contacts/model/friendship-tag-data.ts);
-[examples](../../src/contacts/sheet/friendship-tags.test.ts) and [privacy rules](../privacy.md).
+Keys: [Sheet](contacts-preview.md#selected-sheet-identity-source) `Contact ID`, synthetic `person_id`.
+[Sheet schema](../../src/contacts/sheet/friendship-tags.ts),
+[tag data](../../src/contacts/model/friendship-tag-data.ts),
+[examples](../../src/contacts/sheet/friendship-tags.test.ts), [privacy](../privacy.md), [Tag guide](../guide/tag-triage.md).
 
-- Tags never affect joins or fingerprints. Missing columns work; malformed cells fail.
-- **Christian** (C) drafts `christian_status` separately from older editors. Legacy `christian` maps to checked;
-  otherwise **Not marked Christian**. Identity, households, catalogues and proposals stay independent.
-- **Business** (B) drafts by contact; Done shares with Connections and reach-out.
-  [Businesses](contacts-preview.md#businesses) cannot sync tags or status without **Not a business**.
+- Tags never affect joins/fingerprints. Missing columns work; malformed cells fail.
+- **Christian** (C) drafts `christian_status` separately from older editors. Legacy `christian` is checked;
+  otherwise **Not marked Christian**. Identity, households, catalogues and proposals are independent.
+- **Business** (B): Done shares contact drafts with Connections and reach-out.
+  [Businesses](contacts-preview.md#businesses) need **Not a business** to sync tags or status.
 - Chips and number keys follow catalogue order, alphabetized Sheet tags, then new labels.
-  Suggestions highlight without reordering; **Find a tag** searches the catalogue.
-- **Tag several at once**: checkboxes or page-local Shift-click. Apply tags, Christian or Business
+  Suggestions highlight without reordering; **Find a tag** searches.
+- **Tag several at once**: checkboxes or page-local Shift-click; apply tags, Christian or Business
   with one Undo. Clear or leave to deselect.
-- **Tag household too** (H) offers one undoable batch, listing already-tagged and Done members.
-- Group editors skip you, businesses, unidentified members, effective tags and unfinished reviews.
-  Connections tags Sheet-linked members with one Undo; resolve missing links in **Link people**.
-  Triage also handles chart-only tags, Christian defaults and newcomer reviews.
-- **Done** (All tags: D; Quick tag: Enter/Space) finalizes; **Skip** defers. Undo restores the card, not Sheet cells.
-- Quick tag advances the round on Done or Skip. **Previous** (Left arrow or swipe right)
-  opens earlier cards, including Done and Skipped, with current choices. **Next** returns
-  forward without saving; **Done** finalizes edits. Choices scroll inside a steady card
-  without moving the page. Save failures show recovery actions.
-- **Repeat last (R)** copies tags without advancing. Review Christian defaults before Done.
-  Rounds group by household, chat or tags. Recap shows changes and Sheet actions.
-- Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
-  Highlights never select. **A** accepts confidence ≥75/100 in one undoable step without advancing
-  in Quick tag; in All tags it also finishes the review. Area codes alone
-  cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
-  then recency. Rounds exclude businesses and contacts without a name or usable address.
+- **Tag household too** (H) lists already-tagged and Done members in one undoable batch.
+- Group editors skip self, businesses, unidentified members, effective tags and unfinished reviews.
+  Connections tags Sheet-linked members with one Undo; resolve gaps in **Link people**.
+  Triage handles chart-only tags, Christian defaults and newcomer reviews.
+- **Done** (All tags: D; Quick tag: Enter/Space) saves choices; **Skip** defers. Both advance Quick tag.
+  Undo restores cards, not cells.
+- **Previous** (Left arrow or swipe right) revisits finished or skipped cards with current choices.
+  **Next** advances without saving. Choices scroll; failures offer recovery.
+- **Accept suggestions and Done (A)** saves shown suggestions and any implied Christian default, then advances with one Undo.
+  Only visible with suggestions; Done stays put. Choosing chips or **Repeat last (R)** stays.
+  Recap shows changes and Sheet actions.
+- Suggestions explain chats, peers' tags, households, exact email domains and North American area codes.
+  Highlights never select. All tags' **A** accepts ≥75/100, finishing unless a Christian default needs review.
+  Area codes alone cannot qualify; parents stay implicit; dismissals persist by tab/contact.
+  **Easiest first** sorts by suggestions, then recency. Rounds group by household, chat or likely tags,
+  excluding businesses and contacts without a name or usable address.
 - **Suggestion keywords** adds catalogue aliases, domains and area codes
-  ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).
-  Save scoped to browser and Sheet tab, never Git.
+  ([schema](tag-suggestion-keywords.schema.json), [example](tag-suggestion-keywords.synthetic.example.json)).
+  Save per browser and Sheet tab, never Git.
 - Triage sorts exact/reviewed activity by saved direct date, distinct direct days in 12 months,
   name and ID; then shared and unknown, named first.
-- Done queues drafts for approved helper writes or **Prepare Sheet changes**;
-  Done and Business write no cells. Handoffs retain `completedContactIds` and reopens, excluding conflicts and orphans.
-  `groupTagging` preserves chart drafts and absent group rules. New matching reads clear drafts;
+- Done queues drafts for approved helper writes or **Prepare Sheet changes**. Done and Business never write cells.
+  Handoffs retain `completedContactIds` and reopens, excluding conflicts/orphans.
+  `groupTagging` keeps chart drafts and absent group rules. New matching reads clear drafts;
   legacy status cannot confirm booleans.
-- `contacts:csv --friendship-tag-catalogue` or refresh's
-  `friendshipTagCatalogueFile` accepts private JSON (64 KiB):
+- Private catalogue JSON (64 KiB; `contacts:csv --friendship-tag-catalogue` or refresh's `friendshipTagCatalogueFile`):
   `{"schemaVersion":1,"dataClass":"private","kind":"friendship-tag-catalogue","tags":[...]}`.
-  [Sheet limits](../../src/contacts/model/sheet-tables.ts) apply. Labels create no
-  drafts or identity changes. Original: `friendship-tag-catalogue.original.json`.
-- Optional `"relationships":[{"child","parent"}]` (500 max) use known labels,
-  case/NFKC-insensitive with catalogue spelling. Self-links, repeats, extra fields
-  and cycles fail (`invalid_friendship_tag_catalogue`).
-- Cells, drafts and `before`/`after` store explicit tags. Inherited chips show
-  fill, dashed borders and sources; `aria-pressed` means explicit. Click to
-  keep an ancestor; removing children unlights unsupported implicit ancestors.
-  Derive unique transitive tags for cards, search, progress and limits without writes.
-  `inheritedAfter` is informational, disjoint from `after`, never in `value`.
-- Owner proposals (`contacts:csv --friendship-tag-proposals` or `friendshipTagProposalsFile`)
-  are optional private prompts, not classification (1 MiB limit):
+  [Sheet limits](../../src/contacts/model/sheet-tables.ts) apply. No drafts or identity changes.
+  Original: `friendship-tag-catalogue.original.json`.
+- Optional `"relationships":[{"child","parent"}]` (max 500) match known labels ignoring case/NFKC,
+  retaining catalogue spelling. Self-links, duplicates, extra fields and cycles fail (`invalid_friendship_tag_catalogue`).
+- Cells, drafts and `before`/`after` store explicit tags only. Inherited chips show fill, dashes and sources;
+  `aria-pressed` means explicit. Click to keep a parent; removing children clears unsupported ancestors.
+  Cards, search, progress and limits derive unique transitive tags without writes.
+  `inheritedAfter` informs only: disjoint from `after`, never in `value`.
+- Optional private proposals (`contacts:csv --friendship-tag-proposals` or `friendshipTagProposalsFile`)
+  prompt review, not classification (1 MiB):
   `{"schemaVersion":1,"dataClass","kind":"friendship-tag-proposals",
   "spreadsheetId","selectedTab","idColumn":"Contact ID","sheetIdentityFingerprint",
   "proposals":[{"contactId","currentTags","proposedTags","reason"}]}`.
-  Sheet/fingerprint mismatch fails (`friendship_tag_proposals_stale`); omit
-  stale `currentTags`. Require up to 5000 unique known IDs and a new valid label
-  within limits. Labels and trimmed 1–280-character reasons forbid controls,
+  Reject Sheet/fingerprint mismatch (`friendship_tag_proposals_stale`); omit stale `currentTags`.
+  Allow up to 5000 unique known IDs and require a new valid label within limits.
+  Labels and trimmed 1–280-character reasons forbid controls,
   zero-width and bidi characters (`invalid_friendship_tag_proposals`).
-  Original: `friendship-tag-proposals.original.json`. Proposals are separate
-  and hidden over drafts; accepting stages tags without leaving Proposals until Done or Skip.
-- `contacts:friendship-tags` plans by stable Contact ID. Validate Sheet, tab,
-  ID column and data class (`friendship_tags_stale`), then edited baselines
-  (`friendship_tags_conflict`). Pin digest, headers and exact cells. Private
-  status handoffs (v3) pin status header, cells and booleans in `christianStatus`.
-  Tags alone use v1; v2 remains readable. Legacy unmarked-to-unmarked is not written.
-- Check approved headers, IDs and exact expected cells before writing; re-plan
-  on mismatch. `--readback` compares parsed tag arrays by Contact ID: `after`
-  is applied, `before` pending, otherwise conflict. Status needs a strictly newer
-  dated snapshot, then planned exact cells mean applied, expected cells pending,
-  otherwise conflict. Exit **0** if all applied, else **2**.
+  Original: `friendship-tag-proposals.original.json`. Drafts hide proposals.
+  Accept stages tags; Done or Skip leaves Proposals.
+- `contacts:friendship-tags` plans by stable Contact ID. Validate Sheet, tab, ID column and data class
+  (`friendship_tags_stale`), then edited baselines (`friendship_tags_conflict`). Pin digest, headers, exact cells.
+  Private v3 pins status header, cells and booleans in `christianStatus`; tags-only uses v1; reads v2.
+  Skip legacy unmarked-to-unmarked writes.
+- Verify approved headers, IDs and exact cells before writing; re-plan on mismatch.
+  `--readback` compares tag arrays by Contact ID: `after` applied, `before` pending, otherwise conflict.
+  Status needs a strictly newer dated snapshot: planned cells applied, expected cells pending, otherwise conflict.
+  Exit **0** if all applied, else **2**.
 
 ### Sheet helper
 
