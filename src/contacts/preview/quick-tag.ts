@@ -78,6 +78,7 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 .quick-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);
 max-inline-size:min(28rem,calc(100% - 24px));box-shadow:var(--shadow-card)}
 .quick-notice button{margin:0;min-block-size:var(--control)}
+@media(min-width:1360px){.quick-notice{max-inline-size:20rem}}
 @media(max-width:899px){
 body[data-workspace-page="triage"]:has(#quick-tag:not([hidden])) .app-main-head{display:none}
 body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
@@ -164,6 +165,7 @@ const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.st
 let quickMessage='',retrying=false;
 const quickFailures=new Map(),draftFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
 const quickName=id=>byId.get(id)?.name||'Unnamed contact';
+let staticSaveLabel;
 function quickFailure(id,retry,text=statusMessage,failedDraft=false){
 (failedDraft?draftFailures:quickFailures).set(id,{text,retry});
 window.heartbeatSaving?.changed();drawQuickNotice();
@@ -173,6 +175,14 @@ const state=syncState(id);
 return ['retry','not-sent','conflict','unverified'].includes(state?.state)?state:null;
 }
 function drawQuickNotice(){
+const label=$('workspace-save-label');
+if(label&&!label.closest('[data-save-status]')){
+const count=new Set([...quickFailures.keys(),...draftFailures.keys(),...[...quickEdited].filter(sheetFailure)]).size;
+if(count){
+staticSaveLabel??=label.textContent;
+label.textContent=count+(count===1?' change':' changes')+' not saved';
+}else if(staticSaveLabel!==undefined){label.textContent=staticSaveLabel;staticSaveLabel=undefined;}
+}
 const failureKey=failure=>failure.retry?failure:JSON.stringify([failure.state,failure.marker,failure.key,failure.message]);
 let id,failure;
 for(const contact of new Set([...quickFailures.keys(),...draftFailures.keys(),...quickEdited])){

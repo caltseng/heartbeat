@@ -554,7 +554,8 @@ function tagPolishShots(page: string): Shot[] {
       };
       $('quick-done').click();
       Storage.prototype.setItem = store;
-      if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden) {
+      if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
+          $('workspace-save-label').textContent !== '1 change not saved') {
         throw new Error('Missing fictional save failure actions.');
       }
     `],

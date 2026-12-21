@@ -768,6 +768,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(failed);
       assert.equal(failed.name, previous.name);
       assert.ok(failed.visible && failed.notice.includes(failed.name));
+      assert.equal(await evaluate(`document.getElementById('workspace-save-label').textContent`), '1 change not saved');
       assert.equal(await evaluate(`['quick-retry','quick-open'].every(id=>!document.getElementById(id).hidden) &&
         getComputedStyle(document.getElementById('quick-notice')).position==='fixed'`), true);
       await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
@@ -775,6 +776,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       stable(retried);
       assert.notEqual(retried.name, failed.name);
       assert.equal(retried.visible, false);
+      assert.equal(await evaluate(`document.getElementById('workspace-save-label').textContent.includes('not saved')`), false);
       const failEdit = () => evaluate(`(()=>{
         const chip=document.querySelector('#quick-chips [aria-pressed="false"]');
         window.clickedQuickTag=chip.dataset.quickTag;
