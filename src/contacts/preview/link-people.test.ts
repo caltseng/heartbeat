@@ -874,8 +874,10 @@ frame.onload=()=>{
   }
   const card=id=>d.getElementById(id);
   const control=(id,kind,contact)=>card(id).querySelector('[data-'+kind+'="'+contact+'"]');
-  const search=(id,text)=>{const details=card(id).querySelector('details');details.open=true;
-    const input=details.querySelector('input');input.value=text;input.dispatchEvent(new w.Event('input'));return details;};
+  const search=(id,text)=>{const row=card(id),input=row.querySelector('input'),panel=input.closest('.link-other');
+    if(panel.tagName==='DETAILS')panel.open=true;
+    else if(panel.hidden)row.querySelector('[aria-controls="'+panel.id+'"]').click();
+    input.value=text;input.dispatchEvent(new w.Event('input'));return panel;};
   const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
   if(phase===1){
     phase++;
@@ -944,10 +946,37 @@ frame.onload=()=>{
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'one undo restores both candidates');
     const noMatch=card(${JSON.stringify(native.id)});
-    check(noMatch.querySelector('[data-none]')&&noMatch.querySelector('input[type=search]'),'no-match card offers search and none');
-    noMatch.querySelector('[data-none]').click();
-    check(d.getElementById('link-export').disabled,'a local no-match choice does not export a made-up rejection');
+    const buttons=[...noMatch.querySelectorAll('.link-unmatched-actions :is(a,button)')];
+    const unmatched=noMatch.closest('.link-unmatched');
+    check(unmatched===d.getElementById('link-rows').lastElementChild&&
+      unmatched.querySelector('h2').textContent==='No suggested matches ('+unmatched.querySelectorAll('.link-row').length+')'&&
+      !unmatched.contains(card(directId)),'unmatched people follow suggested people with a count');
+    check(noMatch.querySelector('h2').textContent.endsWith('is in your chats but not in your Sheet.')&&
+      !noMatch.querySelector('[data-none],.link-comparison')&&
+      buttons.map(b=>b.textContent).join('|')==='Add to Sheet|Find in Sheet|Not someone I track|Later'&&
+      buttons[0].classList.contains('ui-primary')&&buttons[0].href.includes('/spreadsheets/d/synthetic-review-sheet/'),
+      'unmatched card has three choices and a quiet Later, without fake suggestions');
+    const input=noMatch.querySelector('input[type=search]');
+    check(input.closest('.link-other').hidden,'inline search starts closed');
+    buttons[1].click();
+    check(!input.closest('.link-other').hidden&&d.activeElement===input,'Find opens and focuses search');
+    buttons[2].click();
+    check(!card(noMatch.id)&&d.activeElement?.textContent==='Undo'&&d.getElementById('link-export').disabled,
+      'not tracking hides the person, focuses Undo and does not export a rejection');
+    w.location.reload();
+    return;
+  }
+  if(phase===4){
+    phase++;
+    const directId=${JSON.stringify(direct.id)},storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
+    const nativeId=${JSON.stringify(native.id)};
+    check(!card(nativeId)&&!d.getElementById('link-not-tracking').hidden,'the helper preserves the choice across reload');
+    d.getElementById('undo-tracking-'+nativeId).click();
+    check(d.activeElement===card(nativeId)&&d.getElementById('link-not-tracking').hidden,'Undo restores the person and focus');
+    card(nativeId).querySelector('[data-skip]').click();
+    check(!card(nativeId)&&!d.getElementById('link-skipped').hidden,'Later defers this person');
     d.getElementById('link-undo').click();
+    check(card(nativeId)&&d.getElementById('link-skipped').hidden,'Later can be undone without a saved choice');
     const searched=search(directId,'Group Fixture');
     check(searched.open&&searched.querySelector('[data-confirm="group"]'),'a manual search result is visible');
     card(directId).querySelector('[data-none]').click();
@@ -1024,6 +1053,10 @@ document.body.append(frame);`, served('activity.html')));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
+  const { trackingScope } = f.data<{ trackingScope: string }>(f.first, 'link-people.html', 'link-people-data');
+  const reachPeople = f.data<ReachOutData>(next, 'dashboard.html', 'reach-out-data').candidates.flatMap(row => row.members);
+  assert.ok(native.trackingKey && reachPeople.find(member => member.exclusionId === 'native')?.trackingKeys
+    ?.includes(trackingScope + native.trackingKey), 'reach-out carries the same tracking choice even after linking and rebuilding');
   const people = f.data<{ contacts: { id: string }[] }>(next, 'people.html', 'preview-data');
   const personIndex = (id: string) => people.contacts.findIndex(contact => contact.id === id);
   const peopleURL = pathToFileURL(path.join(next, 'preview', 'people.html')).href;

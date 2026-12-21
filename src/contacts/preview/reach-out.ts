@@ -8,6 +8,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
+import { trackingPersonKey, trackingScope } from './tracking-choice.ts';
 
 interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
 interface ReachOutObservation {
@@ -25,6 +26,7 @@ interface ReachOutMember {
   legacyPersonId?: string;
   connectionId?: string;
   connectionActions?: true;
+  trackingKeys?: string[];
   name: string;
   photo?: string;
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
@@ -148,6 +150,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     (thread.participants ?? []).filter(person => person.isSelf === true)
       .map(person => phones(person.phones)?.sourceKey).filter(Boolean)));
   const groups = new Map<string, ReachOutCandidate>();
+  const trackingPrefix = trackingScope(snapshot);
   for (const contact of snapshot.contacts) {
     const name = comparableName(contact.displayName);
     if (!contact.displayName || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
@@ -194,7 +197,12 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
+    const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
+      const key = trackingPersonKey(graph.linkEvidence?.get(node.id)?.members ?? []);
+      return key ? [trackingPrefix + key] : [];
+    }))];
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
+      ...(trackingKeys.length && { trackingKeys }),
       exclusionId: contact.sheet ? contact.id : contact.personId,
       ...(panelConnection && (panelConnection.sheetContactKey === contact.sourceKey ||
         !panelConnection.sheetContactKey && panelChats.length > 0 &&

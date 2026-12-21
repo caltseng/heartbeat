@@ -1,7 +1,8 @@
 # Review links
 
 Open **Review links** (`link-people.html`) to match conversations to Sheet
-contacts. Recent one-to-one activity comes first.
+contacts. Review suggested matches first. People without suggestions are grouped
+below; recent one-to-one activity comes first within each group.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
@@ -9,11 +10,14 @@ contacts. Recent one-to-one activity comes first.
   Shared group chats can explain a suggestion but never create one.
 - Choose **Same person** or **None of these**. The latter rejects the shown
   suggestions and visible Sheet search results together; **Undo** restores them
-  together. With no displayed contacts,
-  it records a no-match choice only.
-- Use **Add to Sheet as new contact** to open the Sheet and add a row yourself
-  if you have edit access. **Skip** defers the question until you reload; find
-  skipped rows under **Skipped for now**.
+  together.
+- With no suggestion, use **Add to Sheet** to open the Sheet and add a row
+  yourself, or **Find in Sheet** to search for someone saved under another name.
+  **Not someone I track** hides that person from Review links and reach-out
+  suggestions. Heartbeat saves the choice across rebuilds; use **Undo** under
+  **People you don't track** to restore them.
+- **Later** (or **Skip** on a suggested match) defers the question until you
+  reload. Find deferred people under **For later**.
 - **Preview exact matches** shows which links can be confirmed together.
   **Undo all exact matches** reverses the batch.
 - **Export reviewed links** downloads `people-links.json`. Save it privately
