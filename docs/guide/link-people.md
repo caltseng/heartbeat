@@ -28,6 +28,10 @@ not every conversation you can search for.
 ## Same person or not
 
 Full names match unless there's a namesake, saved exception or conflicting
-evidence. Nicknames only suggest links; Gmail ignores dots and `+` suffixes.
+evidence. Review links can suggest a contact when the last names match and the
+chat's first name is a known nickname or starts the saved first name with at
+least three letters. These suggestions rank below matching email addresses,
+phone numbers and photos, and never link without your confirmation.
+Gmail ignores dots and `+` suffixes.
 For chart-only choices, see [Connections](connections.md#same-person-choices).
 For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).
