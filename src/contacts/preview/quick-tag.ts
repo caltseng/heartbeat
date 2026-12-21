@@ -81,8 +81,6 @@ body[data-workspace-page="triage"]:has(#quick-tag:not([hidden])) .app-main-head{
 body:has(#quick-tag:not([hidden])) main .notice:has(.review-links-action){padding:0 var(--space-3)}
 body:has(#quick-tag:not([hidden])) main .review-links-action{display:inline-flex;align-items:center;min-height:var(--control)}
 body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
- .app-sheet-status:not([data-save-status],[hidden]){display:flex;padding:0 var(--space-2);min-height:32px}
-body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status[data-save-status] > :is(button,p){display:none}
 #quick-tag{--quick-banner-space:0px}
 main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}

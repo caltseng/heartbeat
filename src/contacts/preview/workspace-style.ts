@@ -9,7 +9,6 @@ export const WORKSPACE_STYLE = `
 --shadow-card:0 1px 2px #55401d0d,0 2px 8px #55401d0a;--shadow-side:-4px 0 24px #55401d0a;
 --sidebar-width:228px;--side-width:clamp(288px,25vw,360px);--control:36px;--icon-button:34px;--workspace-top:0px;--motion:120ms}
 *{box-sizing:border-box}
-@media(min-width:900px){html{scrollbar-gutter:stable}}
 body{margin:0;background:var(--bg);color:var(--text);font:var(--text-body)/var(--leading-body) var(--font);
 display:grid;grid-template-columns:var(--sidebar-width) minmax(0,1fr);min-height:100vh}
 main{min-width:0;padding:var(--space-section) var(--space-edge)}

@@ -473,7 +473,7 @@ test('browser reach-out cards display linked shared activity without changing th
   assert.deepEqual(reachOutQueue(f.prepare(), {}, today), before);
   const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
   const pages = renderWorkspace({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] });
-  assert.match(pages.people, /Latest known one-to-one activity: 2026-11-14[^"]+Instagram/);
+  assert.match(pages.people, /Latest known one-to-one activity: Nov 14, 2026[^"]+Instagram/);
   assert.match(pages.people, /Shared activity \(not one-to-one\): 2026-11-13[^"]+Gmail/);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
   fs.writeFileSync(file, pages.connections.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)

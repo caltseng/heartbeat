@@ -1897,8 +1897,12 @@ win.localStorage.clear();
 win.Date.now=()=>Date.parse('2026-12-02T11:59:00.000Z');
 checks.banner=!$('tag-sync-banner').hidden&&$('tag-sync-banner').dataset.state==='token'&&
   $('tag-sync-start').querySelector('a')?.textContent==='Sheet setup guide';
-checks.sheetStatusMatchesSidebar=doc.querySelector('[data-tag-sheet-mode]').textContent==='Using saved Sheet'&&
-  doc.querySelector('.app-sheet-status span').textContent===doc.querySelector('[data-tag-sheet-mode]').textContent;
+const hasOneSheetNotice=()=>doc.querySelector('[data-tag-sheet-mode]').textContent==='Using saved Sheet'&&
+  doc.body.innerText.split('Using saved Sheet').length===2;
+checks.singleSheetNotice=hasOneSheetNotice();
+const menu=doc.querySelector('.app-menu');menu.click();
+checks.singleSheetNoticeWithNavOpen=menu.getAttribute('aria-expanded')==='true'&&hasOneSheetNotice();
+menu.click();
 checks.tagged=$('tag-progress-text').textContent.includes('1 tagged in the Sheet');
 $('tag-new').value='Work';$('tag-add').click();
 const next=bridge.pending(10);

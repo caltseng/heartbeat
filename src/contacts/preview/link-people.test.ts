@@ -740,7 +740,7 @@ test('default full-name matching joins across saved sources without confusing na
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
   assert.match(person, /data-contact-day="2026-11-24"/);
-  assert.match(person, /Latest known one-to-one activity: 2026-11-24 · Messenger · matched by name/);
+  assert.match(person, /Latest known one-to-one activity: Nov 24, 2026 · Messenger · matched by name/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
   const contact = f.target('mailbox');
@@ -1032,6 +1032,9 @@ frame.onload=()=>{
     check(d.activeElement===input,'chart deep link focuses the selected person search, not '+d.activeElement?.tagName);
     check(row.textContent.includes('Observed and saved email or phone differ')&&!row.querySelector('[data-confirm="nongmail"]').disabled,
       'a cautioned suggestion is shown for individual review');
+    const date=row.querySelector('.link-meta time');
+    check(date?.dateTime===${JSON.stringify(cautioned.day)}&&date.textContent===${JSON.stringify(new Date(cautioned.day).toLocaleDateString('en-US', { timeZone: 'UTC', dateStyle: 'medium' }))}&&
+      !row.innerText.includes(date.dateTime),'Review links shows a readable date and keeps the ISO day in the date attribute');
     check(fits(797),'797px layout fits');
     frame.src=${JSON.stringify(groupReviewURL)};
     return;
@@ -1228,12 +1231,14 @@ frame.onload=()=>{
   const inspect=button=>{button.click();return d.getElementById('selected-activity').textContent;};
   const direct=person(${personIndex('same-b')}),shared=person(${personIndex('group')});
   finishBrowserCheck({day:direct.querySelector('time').dataset.contactDay,direct:inspect(direct),shared:inspect(shared),
+    sharedTooltip:shared.querySelector('[data-shared-day]').parentElement.title,
     sharedHasContactDate:!!shared.querySelector('time'),unknown:inspect(person(${personIndex('same-a')}))});
 };
 frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   assert.deepEqual(selected, {
-    day: '2026-11-24', direct: 'Latest known one-to-one activity: 2026-11-24 · Gmail',
-    shared: 'Shared activity (not one-to-one): 2026-11-24 · Messenger', sharedHasContactDate: false,
+    day: '2026-11-24', direct: 'Latest known one-to-one activity: Nov 24, 2026 · Gmail',
+    shared: 'Shared activity (not one-to-one): Nov 24, 2026 · Messenger',
+    sharedTooltip: 'Shared activity (not one-to-one): Nov 24, 2026 · Messenger', sharedHasContactDate: false,
     unknown: 'No known activity date.'
   });
   assert.deepEqual(f.review(next).rejections, result.file.rejections);

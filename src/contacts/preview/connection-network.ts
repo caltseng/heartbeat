@@ -204,7 +204,8 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
     (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.id.localeCompare(b.id, 'en')).slice(0, 4);
   if (tiles.length === 1) tiles.push(null);
   if (!tiles.length) {
-    const initials = svg('text', { x: 32, y: 36, 'text-anchor': 'middle', 'font-size': 20, fill: '#fff' });
+    const initials = svg('text', { x: 32, y: 32, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+      'font-size': Math.min(20, 36 / Math.max(1, Array.from(group.initials).length)), fill: '#fff' });
     initials.textContent = group.initials;
     fallback.append(svg('rect', { width: 64, height: 64, fill: '#605477' }), initials);
   }
@@ -214,8 +215,11 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
     const x = wide ? 0 : i % 2 * 32, y = i < 2 ? 0 : 32, width = wide ? 64 : 32, height = i < 2 ? top : 32;
     const tile = svg('svg', { x, y, width, height, 'data-portrait-tile': '' });
     tile.append(svg('rect', { width, height, fill: i % 2 ? '#46617b' : '#605477' }));
-    const text = svg('text', { x: width / 2, y: height / 2 + 4, 'text-anchor': 'middle', 'font-size': 12, fill: '#fff' });
-    text.textContent = member?.initials ?? group.initials;
+    const value = member?.initials ?? group.initials;
+    // Keep the letters away from the circle's corners and the source badge at the upper right.
+    const text = svg('text', { x: wide ? 32 : i % 2 === 0 ? 18 : 14, y: height === 64 ? 32 : i < 2 ? 24 : 10,
+      'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.min(12, 24 / Math.max(1, Array.from(value).length)), fill: '#fff' });
+    text.textContent = value;
     tile.append(text);
     const uri = member?.photo && photos.get(member.photo);
     if (uri) {

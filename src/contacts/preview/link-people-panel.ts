@@ -5,6 +5,7 @@ import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeop
   rejectionMatches, unpackLinkPeopleData } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
+import { formatDay } from './source-freshness.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
 import { readTrackingChoices } from './tracking-choice.ts';
 
@@ -128,6 +129,7 @@ const linkPeopleQueueRows=${linkPeopleQueueRows.toString()};
 const memberRef=${memberRef.toString()};
 const exportOptions={ref:memberRef,pack:${packReviewRejections.toString()},maxBytes:${MAX_STABLE_PEOPLE_LINK_BYTES}};
 const profileBadge=${profileBadge.toString()};
+const formatDay=${formatDay.toString()};
 const avatarTone=${avatarTone.toString()};
 const readTrackingChoices=${readTrackingChoices.toString()};
 const data=(${unpackLinkPeopleData.toString()})(JSON.parse(document.getElementById('link-people-data').textContent));
@@ -201,6 +203,7 @@ const shownBatch=(edits,hidden)=>exactBatch(edits).filter(d=>{
   return inScope(row)&&!skipped.has(d.person)&&!isHidden(row,hidden);
 });
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
+function activityDate(day){const time=el('time',formatDay(day));time.dateTime=day;return time;}
 function button(text,action,primary=false){
  const node=el('button',text);node.type='button';node.className=primary?'ui-button ui-primary':'ui-button';node.onclick=action;return node;
 }
@@ -484,7 +487,8 @@ function render(edits=readChoices()){
       const observed=el('div');comparison.className='link-comparison';observed.className='link-side';
       observed.append(personHeading(row.label,'From conversations',row.initials,row.photo,row.portraitKey),el('small',row.sources.join(', ')));
       if(row.nameMissing)observed.append(el('small','No name yet'));
-      const activity=el('p',row.day+' · '+row.activity+' · '+row.samples+' saved '+(row.samples===1?'day':'days'));
+      const activity=el('p');
+      activity.append(activityDate(row.day),' · '+row.activity+' · '+row.samples+' saved '+(row.samples===1?'day':'days'));
       activity.className='link-meta muted';observed.append(activity);
       for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';observed.append(warning);}
       comparison.append(observed,list);card.append(comparison);rows.append(card);
@@ -549,7 +553,9 @@ function render(edits=readChoices()){
       actions.className='link-actions link-unmatched-actions';
       card.classList.add('link-unmatched-card');
       if(row.warnings.length||row.nameMissing){
-        const detail=el('p',[...row.sources,row.day,row.activity].join(' \u00b7 '));
+        const detail=el('p');
+        if(row.sources.length)detail.append(row.sources.join(' · ')+' · ');
+        detail.append(activityDate(row.day),' · '+row.activity);
         detail.className='link-meta muted';card.append(detail);
       }
       const find=button('Find in Sheet',()=>{
