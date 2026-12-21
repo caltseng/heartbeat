@@ -169,10 +169,13 @@ localStorage.getItem(keyOf(SKIP,id))!==null;
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
-function setSkipped(id,on){
-if(!persistSkip(id,on))return false;
+function rememberSkipped(id,on){
 if(on){if(!state.skipped.includes(id))state.skipped.push(id);}
 else state.skipped=state.skipped.filter(x=>x!==id);
+}
+function setSkipped(id,on){
+if(!persistSkip(id,on))return false;
+rememberSkipped(id,on);
 return true;}
 const reviewOf=id=>reviews.get(id)?.value??null,reviewRevision=id=>reviews.get(id)?.revision??null,done=id=>reviewOf(id)==='done';
 const awaitingDone=id=>reviewOf(id)==='pending'||reviewOf(id)==='business';
@@ -193,6 +196,15 @@ if(revision===null)localStorage.removeItem(key);else localStorage.setItem(key,re
 if(revision===null)reviews.delete(id);else reviews.set(id,{value:next,revision});
 return true;
 }catch{status('This browser could not save the review. Check storage or reload triage if another page changed it.');return false;}}
+function changeReviewSkip(id,on){
+// Validate the persisted review before changing its separate skip marker.
+if(!persistReview(id,reviewOf(id)))return null;
+let before;
+try{before=storedSkip(id);}
+catch{status('Could not check whether this contact was skipped.');return null;}
+if(before===on){rememberSkipped(id,on);return ()=>true;}
+if(!setSkipped(id,on))return null;
+return ()=>setSkipped(id,before);}
 function restoreDraftReview(id,value,previousDone){
 if(!persistReview(id,value))return false;
 // The restored Done has a new revision; only rebind the completion this edit replaced.
@@ -1089,12 +1101,13 @@ suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }
 const restoreBusiness=business?businessChoice(id).change(true):null;
 if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');return null;}
-if(unskip&&!setSkipped(id,false)){
+const restoreSkipped=unskip?changeReviewSkip(id,false):null;
+if(unskip&&!restoreSkipped){
 if(restoreBusiness&&!restoreBusiness())status('Could not restore the business choice. Reload triage before retrying.');
 return null;}
 if(!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
-if(unskip&&!setSkipped(id,true))status('Could not restore the skipped contact. Reload triage before retrying.');
+if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
 if(suggestionEdit){
 const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
@@ -1183,12 +1196,13 @@ status('This contact’s review changed and was not undone.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 if(u.draftEdit&&(!canEdit(u.id)||!draftRestorePath(u.draftEdit,syncState(u.id))))return false;
 if(!resumed){
-if(u.unskip&&!setSkipped(u.id,true))return false;
+const restoreSkipped=u.unskip?changeReviewSkip(u.id,true):null;
+if(u.unskip&&!restoreSkipped)return false;
 if(!persistReview(u.id,u.reviewBefore)){
-if(u.unskip&&!setSkipped(u.id,false))status('Could not restore the skipped contact. Reload triage before retrying.');
+if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
 return false;}
 if(u.restoreBusiness&&!u.restoreBusiness()){
-persistReview(u.id,'done');if(u.unskip)setSkipped(u.id,false);
+persistReview(u.id,'done');if(restoreSkipped)restoreSkipped();
 status('Business could not be undone. Reload triage to check this contact.');return false;}
 if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 }

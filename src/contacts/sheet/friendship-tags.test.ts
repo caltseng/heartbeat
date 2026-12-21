@@ -1134,6 +1134,31 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};document.body.append(frame);`);
 });
 
+test('Quick tag leaves a newer skip intact when Undo of Done is rejected', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-skip-undo-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '', '', '']), []));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const win=frame.contentWindow,doc=win.document,$=id=>doc.getElementById(id),storage=win.localStorage;
+ const scope=JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-a']);
+ const review='heartbeat.friendshipTagReview.v1:'+scope,skip='heartbeat.friendshipTagSkip.v1:'+scope;
+ $('quick-skip').click();$('quick-previous').click();
+ $('quick-chips').querySelector('[data-quick-tag="westside"]').click();$('quick-done').click();
+ const next=$('quick-name').textContent;
+ const completed=storage.getItem(review)?.startsWith('done:')&&storage.getItem(skip)===null&&next==='Ben Fixture';
+ // Another page reopened and skipped the same contact without touching its draft.
+ storage.setItem(review,'reopened');storage.setItem(skip,'1');
+ $('quick-undo').click();
+ finishBrowserCheck({completed,preservesNewerChoices:storage.getItem(review)==='reopened'&&storage.getItem(skip)==='1',
+   preservesPosition:$('quick-name').textContent===next});
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};document.body.append(frame);`);
+});
+
 test('Quick tag waits for review of Christian defaults when picking or repeating tags', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
