@@ -118,8 +118,8 @@ edits=next;
 if(identitiesChanged){replayCombines();queueMicrotask(notifyIdentities);}
 personLine.checked=edits.lines.direct;
 saved=JSON.stringify(edits);return true;}
-catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
-note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
+catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='Could not save chart changes.';return false;}
+note.textContent='Chart changes not saved.';return true;}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
 const platformLabel=new Map(icons.map(({platform,label})=>[platform,label]));
@@ -213,7 +213,7 @@ try{
 const current=readEdits(),snapshot=JSON.stringify(current);
 if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();personLine.checked=edits.lines.direct;filter();if(notify)notifyIdentities();}
 return true;
-}catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
+}catch(e){note.textContent='Could not check chart choices. Business choice unchanged.';return false;}}
 function uniqueChartPerson(tags){
 const matches=tags.flatMap(t=>named(t));
 return matches.length===1?matches[0]:null;}
@@ -344,11 +344,11 @@ summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.
 'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')'+
 (latest.nameMatched?' · matched by name on '+platformLabel.get(latest.chat.platform):'');
 if(changed){lastPerson=active;about.open=false;
-about.firstElementChild.textContent=n.groupChat?'About this group’s data':'About this person’s data';}
+about.firstElementChild.textContent=n.groupChat?'Group details':'Contact details';}
 const dataNote=document.getElementById('connection-data-note');
 dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
-'Dates use UTC when no local time zone was saved. ':'Dates come from saved activity. ')+(history.some(row=>row.chat.memberDatesUnknown)&&!n.groupChat?
-'A saved group roster does not tell us who was there on earlier dates.':'Group activity does not count as direct contact.');
+'Dates in UTC. ':'')+(history.some(row=>row.chat.memberDatesUnknown)?
+'Past group membership unknown.':'Group activity is not one-to-one contact.');
 detail.hidden=false;empty.hidden=true;
 window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.activeElement)||document.activeElement===search);
 const actions=document.getElementById('connection-reach-actions');
@@ -419,13 +419,13 @@ const undo=document.getElementById('connection-undo');
 const cameraIcons=${jsonForHtml(CAMERA_ICONS)};
 function readOlder(){
 try{olderEnabled=localStorage.getItem(OLDER_KEY)==='true';}
-catch(e){note.textContent='This browser could not read the older contacts choice.';}
+catch(e){note.textContent='Could not read the older contacts setting.';}
 showOlder.checked=olderEnabled;}
 readOlder();
 showOlder.addEventListener('change',()=>{
 focusId=null;olderEnabled=showOlder.checked;
 try{localStorage.setItem(OLDER_KEY,String(olderEnabled));}
-catch(e){note.textContent='This browser could not save the older contacts choice; it lasts until you close this page.';}
+catch(e){note.textContent='Older contacts setting not saved.';}
 filter();});
 const message=document.getElementById('connections-error');
 const personLine=document.querySelector('[data-line-filter][value="direct"]');
@@ -638,7 +638,7 @@ if(!node||!refreshChartEdits())return;
 const current=byId.get(node.id);
 if(current&&businessTag(current)===businessTag(node)&&bizNow(current)!==on){
 if(preferences.directoryChoice(businessTag(current),sourceBasis(current)).change(on))notifyIdentities();
-else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
+else note.textContent='Could not save the business choice.';}}
 for(const c of checks)c.addEventListener('change',()=>filter(true));
 showBiz.addEventListener('change',()=>filter());
 search.addEventListener('input',()=>{focusId=null;filter(true);});
@@ -942,7 +942,7 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <section class="app-members" id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
 <h3 id="connection-members-heading">Members</h3>
 <p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
-<details id="connection-about"><summary>Link details</summary><p id="connection-data-note"></p></details></div>
+<details id="connection-about"><summary>Contact details</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
 <button type="button" id="connection-business" class="connection-quiet" hidden>Mark as business</button>

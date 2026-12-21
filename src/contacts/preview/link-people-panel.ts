@@ -446,7 +446,7 @@ download.onclick=()=>{
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     const omitted=linkDrafts(stored).length-working.length;
     status.textContent='Download requested.'+
-      (omitted?' '+omitted+' '+(omitted===1?'hidden draft was':'hidden drafts were')+' left out.':'');
+      (omitted?' '+omitted+' '+(omitted===1?'hidden choice was':'hidden choices were')+' left out.':'');
   }catch(error){status.textContent='Could not download reviewed links.';}
 };
 function refresh(){

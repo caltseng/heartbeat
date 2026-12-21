@@ -392,8 +392,9 @@ frame.onload=()=>{
   }
   if(phase===1){
     checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&
-      $('link-status').textContent==='2 saved decisions.'&&!hidden.hidden&&hidden.textContent.startsWith('1 draft is hidden');
-    checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&$('link-group-scope').textContent.includes('Show all people to undo');
+      $('link-status').textContent==='2 saved decisions.'&&!hidden.hidden&&hidden.textContent.startsWith('1 choice hidden');
+    checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&
+      $('link-group-scope').querySelector('a').textContent==='Show all people';
     undo.click();undoBulk.click();
     checks.scopedBatchIntact=w.localStorage.getItem(storage)===batch;
     $(shared).querySelector('[data-skip]').click();
@@ -444,8 +445,8 @@ frame.onload=()=>{
   w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);exported=JSON.parse(parts[0]);}};
   w.HTMLAnchorElement.prototype.click=function(){};
   $('link-export').click();
-  checks.excludedManualDraftStaysSaved=!hidden.hidden&&hidden.textContent.startsWith('1 draft is hidden')&&
-    $('link-status').textContent.includes('1 hidden draft was left out.')&&
+  checks.excludedManualDraftStaysSaved=!hidden.hidden&&hidden.textContent.startsWith('1 choice hidden')&&
+    $('link-status').textContent.includes('1 hidden choice was left out.')&&
     exported.people.length===1&&exported.people[0].displayName==='Group Fixture'&&
     w.localStorage.getItem(storage)===all;
   changeOther(false);
@@ -1041,7 +1042,7 @@ frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   assert.deepEqual(selected, {
     day: '2026-11-24', direct: 'Latest known one-to-one activity: 2026-11-24 · Gmail',
     shared: 'Shared activity (not one-to-one): 2026-11-24 · Messenger', sharedHasContactDate: false,
-    unknown: 'No linked dated activity in this snapshot.'
+    unknown: 'No known activity date.'
   });
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });

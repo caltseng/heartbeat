@@ -290,7 +290,8 @@ const matchesAfter=(p,d)=>(!tagChange(d)||data.column&&same(p.tags,d.tags))&&
 const applied=!transfer?Object.keys(state.drafts).filter(id=>{const d=state.drafts[id];return byId.has(id)&&!awaitingDone(id)&&matchesAfter(byId.get(id),d)&&
 isNewer(d)&&!verifying(id);}):[];
 for(const id of applied)delete state.drafts[id];
-if(applied.length&&applied.map(id=>persistDraft(id)).every(Boolean))status(applied.length+' changes confirmed in the Sheet.');
+if(applied.length&&applied.map(id=>persistDraft(id)).every(Boolean))
+status(applied.length+(applied.length===1?' change':' changes')+' confirmed in the Sheet.');
 function rememberTag(tag){const key=tagKey(tag);
 if(tagChoices.has(key)||retired.has(key))return false;
 tagChoices.set(key,tag);return true;}
@@ -1368,7 +1369,7 @@ let groupResult='';
 if(v.groupTagging){try{groupResult=groupTags.importGroupTagging(v.groupTagging);}
 catch{groupResult='; could not save the chart tags or remembered groups';}}
 if(current!==null&&!matches(byId.get(current),businessIds())){current=null;advance(1);}
-render();status('Restored '+loaded+' changes'+(completed?'; '+completed+' reviews restored':'')+
+render();status('Restored '+loaded+(loaded===1?' change':' changes')+(completed?'; '+completed+(completed===1?' review':' reviews')+' restored':'')+
 (applied?'; '+applied+' already in the Sheet':'')+
 (kept?'; kept '+kept+' different existing draft(s)':'')+(ignored?'; ignored '+ignored+' unknown or invalid row(s)':'')+
 (failed?'; could not save '+failed+' draft(s); check storage or reload triage if another page has saved changes':'')+groupResult+'.');}

@@ -407,7 +407,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.match(sheetCard, /<summary>Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
   assert.match(sources, /Instagram native exports/);
   assert.match(sources, /WhatsApp saved exports/);
-  assert.match(activity, /WhatsApp thread activity/);
+  assert.match(activity, /<summary>WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
   assert.doesNotMatch(html + activity + sources, new RegExp(marker));
   const runChecks = runBrowserChecks(t);
   runChecks?.(path.join(folder, 'export-filter-browser.html'), `
@@ -425,8 +425,9 @@ toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
   doc.getElementById('connection-summary').textContent.includes(' on Instagram (');
-checks.plainDetails=[doc.getElementById('connection-summary'),doc.getElementById('connection-data-note')]
-  .every(el=>!/\\b(?:snapshot|export|import|rebuild)\\b/i.test(el.textContent));
+checks.plainDetails=doc.querySelector('#connection-about summary').textContent==='Contact details'&&
+  doc.getElementById('connection-data-note').textContent==='Group activity is not one-to-one contact.'&&
+  !/\\b(?:snapshot|export|import|rebuild)\\b/i.test(doc.getElementById('connection-summary').textContent);
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);

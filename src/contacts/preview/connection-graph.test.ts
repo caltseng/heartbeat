@@ -1664,7 +1664,7 @@ click(node(group.id));
 checks.click=JSON.stringify(revealed())===JSON.stringify(expected);
 checks.groupDetails=!doc.getElementById('connection-member-section').hidden&&
 doc.querySelector('#connection-member-section h3').textContent==='Members'&&
-doc.querySelector('#connection-about summary').textContent==='About this group’s data';
+doc.querySelector('#connection-about summary').textContent==='Group details';
 checks.detail=[...doc.querySelectorAll('#connection-members button')].map(b=>b.textContent).sort().join('|')===
 expected.map(id=>model.nodes.find(n=>n.id===id).label).sort().join('|');
 checks.count=doc.getElementById('connection-member-count').textContent==='3 members';

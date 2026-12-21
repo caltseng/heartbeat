@@ -927,7 +927,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not exclude a fictional draft");
     document.dispatchEvent(new Event('heartbeat-chart-identities'));
     const hidden=document.getElementById('link-hidden-drafts');
-    if(hidden.hidden||!hidden.textContent.startsWith('1 draft is hidden'))throw Error("Missing hidden manual draft");`;
+    if(hidden.hidden||!hidden.textContent.startsWith('1 choice hidden'))throw Error("Missing hidden choice notice");`;
   const js = (body: string) => `(()=>{${body}})()`;
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
@@ -943,8 +943,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||
           banner.querySelector('p')?.textContent!==${json('Read-only. 1 change that isn’t in Heartbeat yet.')}||
           banner.querySelector('button')?.textContent!=='Move to Heartbeat'||
-          banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)}||!document.getElementById('saved-edits'))
-          throw Error("Read-only draft recovery or saving guidance is missing");` },
+          banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)})
+          throw Error("Read-only recovery controls are missing");` },
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
       if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
@@ -982,7 +982,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       other.click();
       HTMLAnchorElement.prototype.click=function(){};
       document.getElementById('link-export').click();
-      if(!document.getElementById('link-status').textContent.includes('1 hidden draft was left out.'))throw Error("Missing export disclosure");
+      if(!document.getElementById('link-status').textContent.includes('1 hidden choice was left out.'))throw Error("Missing download disclosure");
       window.scrollTo(0,0);` },
     { page: review, name: 'review-none-of-these', script: choose + 'row.querySelector("[data-none]").click();' +
       'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +

@@ -514,7 +514,7 @@ if(!businesses){notice.textContent=statusMessage;return;}
 if(helperReady()){
 if(!ids.length){notice.textContent='There are no eligible drafts to save.';return;}
 const saved=ids.map(id=>saveCard(id)).every(Boolean);
-notice.textContent=saved?'Saving to your Sheet. Check read-back below.':statusMessage;
+notice.textContent=saved?'Saving to the Sheet.':statusMessage;
 render();
 }else{download(true,new Set([...ids,...roundDone()]));notice.textContent=statusMessage;}});
 if(syncBanner)new MutationObserver(()=>{if(!quick.hidden&&!$('quick-recap').hidden)quickSyncStatus(businessIds(true));})
