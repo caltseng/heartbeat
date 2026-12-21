@@ -437,8 +437,9 @@ frame.src=${JSON.stringify(pathToFileURL(connections).href)};document.body.appen
   assert.deepEqual(f.projection().whatsapp?.map(row => [row.kind, row.latest]), [['group', '2026-03-21T19:00:00.000Z']]);
 });
 
-test('reviewed GroupMe DMs chart as their own platform while group activity stays out of direct evidence', async t => {
+test('reviewed GroupMe participation reaches the dashboard but not direct cadence', async t => {
   const f = fixture(t), marker = 'SYNTHETIC-GROUPME-BODY-NOT-CHART-EVIDENCE';
+  f.refreshMembership(true);
   writeInteractionStore(f.location, tx => {
     addScope(tx, 'groupme-account-scope', 'account');
     tx.prepare(`INSERT INTO source_accounts VALUES('gm','groupme-account-scope','groupme','fixture')`).run();
@@ -446,22 +447,46 @@ test('reviewed GroupMe DMs chart as their own platform while group activity stay
   const at = Date.UTC(2026, 2, 29, 12) / 1000;
   const archive = fixtureZip([
     { name: '20_10/message.json', data: JSON.stringify([
-      { id: '1', created_at: at, sender_type: 'user', sender_id: '20', recipient_id: '10', text: marker, name: marker }]) },
+      { id: '1', created_at: at - 3 * 86400, sender_type: 'user', sender_id: '20', recipient_id: '10', text: marker, name: marker }]) },
     { name: '30/conversation.json', data: JSON.stringify({ id: '30', name: marker,
       members: [{ user_id: '10' }, { user_id: '20', nickname: marker }, { user_id: '40' }] }) },
-    { name: '30/message.json', data: JSON.stringify([{ id: '2', created_at: at, sender_type: 'user', sender_id: '40', text: marker }]) }
+    { name: '30/message.json', data: JSON.stringify([
+      { id: '2', created_at: at, sender_type: 'user', sender_id: '40', text: marker },
+      { id: '3', created_at: at - 86400, sender_type: 'user', sender_id: '10', text: marker },
+      { id: '4', created_at: at, sender_type: 'user', sender_id: '20', text: marker }]) },
+    { name: '31/conversation.json', data: JSON.stringify({ id: '31',
+      members: [{ user_id: '10' }, { user_id: '20' }, { user_id: '40' }] }) },
+    { name: '31/message.json', data: JSON.stringify([{ id: '5', created_at: at, sender_type: 'user', sender_id: '20', text: marker }]) }
   ]);
+  const members = [{ slot: 'owner', nativeId: '10', selfAccountId: 'gm', personId: 'b' },
+    { slot: 'peer', nativeId: '20', personId: 'a' }];
   await importNativeMeta({ ...f.location, archive: f.save('groupme.zip', archive), archiveDigest: hash(archive),
     accountId: 'gm', profile: 'groupme-export-v1', observedAt: time,
     threads: [{ thread: '20_10', reviewDigest: hash('groupme'), historicalRecipients: { from: window.start, until: time },
-      members: [{ slot: 'owner', nativeId: '10', selfAccountId: 'gm' }, { slot: 'peer', nativeId: '20', personId: 'a' }] }] });
-  assert.deepEqual(f.projection().direct.map(row => [row.personId, row.platform, row.days]), [['a', 'groupme', 1]]);
+      members }, ...['30', '31'].map(thread => ({ thread, reviewDigest: hash(thread), members }))] });
+  const otherArchive = fixtureZip([
+    { name: '32/conversation.json', data: JSON.stringify({ id: '32',
+      members: [{ user_id: '10' }, { user_id: '20' }, { user_id: '40' }] }) },
+    { name: '32/message.json', data: JSON.stringify([
+      { id: '6', created_at: at, sender_type: 'user', sender_id: '10' },
+      { id: '7', created_at: at, sender_type: 'user', sender_id: '20' }]) }
+  ]);
+  await importNativeMeta({ ...f.location, archive: f.save('groupme-unreviewed-owner.zip', otherArchive), archiveDigest: hash(otherArchive),
+    accountId: 'gm', profile: 'groupme-export-v1', observedAt: time,
+    threads: [{ thread: '32', reviewDigest: hash('32'), members: [members[1]] }] });
+  const projection = f.projection();
+  assert.deepEqual(projection.direct.map(row => [row.personId, row.platform, row.days, row.latestDay]),
+    [['a', 'groupme', 1, '2026-03-26']]);
+  assert.deepEqual(projection.groupDates?.map(row => [row.personId, row.platform, row.size, row.day]),
+    [['a', 'groupme', 3, '2026-03-28']]);
   const published = publishStoreDashboard(f.location, window, retention);
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
+  const people = fs.readFileSync(path.join(path.dirname(published.entry), 'people.html'), 'utf8');
   assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
-  assert.doesNotMatch(html + sources, new RegExp(marker));
+  assert.match(people, /Last in a group chat Mar 28(?:, 2026)? · GroupMe[^]*?Last one-to-one Mar 26(?:, 2026)? · GroupMe/);
+  assert.doesNotMatch(html + sources + people, new RegExp(marker));
 });
 
 test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bounded file payload', t => {

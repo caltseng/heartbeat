@@ -13,6 +13,7 @@ import { chartTag } from '../model/decision-keys.ts';
 import { contactName } from './contact-name.ts';
 import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
+import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
 
 // "Last contacted 3 weeks ago" reads as "3 weeks ago" in a column headed Last contact.
 // Takes reachOutAge output; it is serialized into the page, so it must not call imports.
@@ -23,9 +24,10 @@ function shortAge(age: string): string {
 }
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames }: {
+  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames, groupDates }: {
     triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>;
-    photoFor?: (key: string) => string | undefined; addressNames?: ReadonlyMap<string, string>
+    photoFor?: (key: string) => string | undefined; addressNames?: ReadonlyMap<string, string>;
+    groupDates?: ReadonlyMap<string, readonly GroupContactDate[]>;
   } = {}): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
@@ -38,10 +40,13 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const today = localDate(snapshot.importedAt, zone);
   const rows = snapshot.contacts.map((contact, index) => {
     const activities = indexed.get(contact.sourceKey) ?? [], latest = activities[0];
+    const group = groupDates?.get(contact.sourceKey)?.[0];
+    const lastDay = group && (!latest || group.day > latest.day) ? group.day : latest?.day;
     const triage = triageActivityByContact?.get(contact.id), shared = triage?.group ? triage : undefined;
     const matchNote = (row: ActivityRow | TriageActivity) => row.nameMatched ? ' · matched by name' : '';
     const sharedDetail = shared ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}${matchNote(shared)}` : null;
-    const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
+    const activityDetail = group ? contactDateLines(latest && { ...latest, source: PLATFORMS[latest.platform] }, group, today).join(' / ') :
+      latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
       sharedDetail ?? 'No linked dated activity in this snapshot.';
     const resolved = contactName(contact, addressNames);
     const named = !resolved.nameMissing && displayNaming(resolved.name) === 'named' && resolved.name !== contact.id &&
@@ -49,21 +54,24 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const name = resolved.name ?? contact.addresses[0]?.value ?? (contact.sheet ? contact.id : 'Unnamed contact');
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const sources = [...new Set([directory, ...nodes.flatMap(node => node.platformLabels),
-      ...activities.map(row => PLATFORMS[row.platform])])];
+      ...activities.map(row => PLATFORMS[row.platform]), ...groupDates?.get(contact.sourceKey)?.map(row => row.source) ?? []])];
     const household = snapshot.sheet?.households[contact.sheet?.householdId ?? '']?.label;
-    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, shared, sharedDetail, activityDetail, sources, household,
+    return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, group, lastDay, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
       photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [],
       methods: contact.addresses.map(address => address.value).join(' · ') || 'No saved phone or email' };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
-    (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : Number(!!b.latest) - Number(!!a.latest)) ||
+    (b.lastDay ?? '').localeCompare(a.lastDay ?? '') ||
+    (a.latest && b.latest ? latestActivityOrder(a.latest, b.latest) : 0) ||
     (b.shared?.day ?? '').localeCompare(a.shared?.day ?? '') ||
     a.name.localeCompare(b.name));
   const filter = (id: string, label: string, empty: string, options: string[]) =>
     `<label class="people-select" for="${id}"><span class="ui-sr">${label}</span><select id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
       .map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('')}</select></label>`;
   const tagOptions = rows.flatMap(row => row.tags);
-  const lastContact = (row: typeof rows[number]) => row.latest ?
+  const lastContact = (row: typeof rows[number]) => row.group ?
+    contactDateLines(row.latest && { ...row.latest, source: PLATFORMS[row.latest.platform] }, row.group, today)
+      .map(line => `<span class="contact-date-line" title="${escape(line)}">${escape(line)}</span>`).join('') : row.latest ?
     `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
       formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
     row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${

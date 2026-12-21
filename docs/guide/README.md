@@ -25,7 +25,8 @@ contacts. Home and the sidebar count saved tags, not drafts.
 | [Activity](activity.md) | `activity.html` | Saved one-to-one contact by month and source |
 | [Sources](data-sources.md) | `sources.html` | When each source was last updated and how to import it |
 
-**Recently in touch** shows up to five saved people from one-to-one chats.
+**Recently in touch** shows up to five saved people, newest contact first. It includes one-to-one chats
+and group chats you both took part in, with separate dates for each.
 The subtitle uses the latest saved activity date, and **Activity** opens the full timeline.
 
 ## Common tasks

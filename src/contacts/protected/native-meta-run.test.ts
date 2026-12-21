@@ -475,6 +475,30 @@ test('secure storage matches approved names after normalization but never guesse
   assert.ok(messenger.limitations.includes('self_unidentified'));
 });
 
+test('secure storage records a shared date only for the owner and unambiguous group authors', windows, async t => {
+  const record = (threadId: string, messages: [string, number][]) => ({
+    participants: ['Owner', 'Friend  Peer', 'Silent Member'], threadId, threadName: 'DO-NOT-KEEP-TITLE',
+    threadType: 'RegularGroup', messages: messages.map(([senderName, day]) =>
+      ({ senderName, timestamp: millis(day), type: 'text', text: 'DO-NOT-KEEP-BODY' }))
+  });
+  const bytes = fixtureZip([
+    { name: 'Group_1.json', data: JSON.stringify(record('paired', [['Owner', 6], ['Not On Roster', 10]])) },
+    { name: 'Group_2.json', data: JSON.stringify(record('paired', [['Friend  Peer', 8], ['Friend Peer', 9]])) },
+    { name: 'NoOwner_1.json', data: JSON.stringify(record('no-owner-message', [['Friend  Peer', 8]])) },
+    { name: 'OldOwner_1.json', data: JSON.stringify(record('earlier-shared-date', [['Owner', 2], ['Friend  Peer', 8]])) }
+  ]);
+  const fixture = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes, self: { names: ['Owner'] } }]);
+  await fixture.run();
+  const file = path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json');
+  const native = readNativeMetaInput(file, 'synthetic', NOW);
+  const projected = new Map(native.records.map(row => [row.reportedChatId, row]));
+  assert.deepEqual(projected.get('paired').groupParticipation, { size: 3, members: [[0, new Date(millis(6)).toISOString()]] });
+  assert.deepEqual(projected.get('earlier-shared-date').groupParticipation, { size: 3, members: [[0, new Date(millis(2)).toISOString()]] });
+  assert.equal(projected.get('no-owner-message').groupParticipation, undefined);
+  assert.equal(projected.get('paired').directEvents, undefined);
+  assert.doesNotMatch(fixture.everything(), /DO-NOT-KEEP-TITLE|DO-NOT-KEEP-BODY|Not On Roster/);
+});
+
 test('secure storage repairs display names without merging distinct attribution names', windows, async t => {
   const bytes = fixtureZip([{ name: 'Direct_1.json', data: JSON.stringify({
     participants: ['Lee Ann', 'Friend  Peer'], threadName: 'Fixture',
@@ -860,6 +884,20 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
     })) }]);
   assert.deepEqual(groups.graph.flatMap(source => source.records.map(chat => [chat.reportedChatId, chat.groupPhoto?.file])),
     [['muse-group', pictures[0].file], ['other-group', pictures[1].file]]);
+  const groupAt = '2026-11-21T00:00:00.000Z';
+  const groupInput: NativeMetaInput = { ...native, records: [{ ...native.records[1], reportedChatId: 'muse-group',
+    participants: roster, groupParticipation: { size: 3, members: [[0, groupAt]] } }] };
+  const savedGroup = { ...muse[0].records[1], groupName: 'Fixture Book Club',
+    participants: [muse[0].records[0].participants[1], roster[1], roster[0]] };
+  const remapped = mergeNativeMeta([{ ...muse[0], records: [savedGroup] }], [groupInput]);
+  assert.deepEqual(remapped.graph[0].records[0].groupParticipation?.members, [[2, groupAt]]);
+  assert.equal(remapped.graph[0].records[0].groupName, 'Fixture Book Club');
+  assert.equal(remapped.graph[1].records.length, 0);
+  const unresolved = mergeNativeMeta([{ ...muse[0], records: [{ ...savedGroup,
+    participants: [...savedGroup.participants.slice(0, 2), { ...roster[0], id: null }] }] }], [groupInput]);
+  assert.equal(unresolved.graph[0].records[0].groupParticipation, undefined);
+  assert.deepEqual(unresolved.graph[1].records[0].groupParticipation?.members, [[0, groupAt]]);
+  assert.equal(unresolved.graph[1].records[0].groupName, 'Fixture Book Club');
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
 

@@ -9,6 +9,7 @@ import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from '.
 import { GROUP_TAG_CHART_SOURCE, groupTagEditor } from './group-tag-panel.ts';
 import { avatarTone, icon, selectionPanel } from './workspace-ui.ts';
 import { connectionTagEditor } from './connection-tag-editor.ts';
+import { contactDateLines } from './contact-dates.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -31,6 +32,7 @@ ${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
+const contactDateLines=${contactDateLines.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
@@ -340,7 +342,18 @@ if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+ro
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
-summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.groupChat?'Last active ':'Last seen in a group chat '):
+const ids=new Set(n.connectionIds??[n.id]);
+const shared=n.groupChat?null:history.flatMap(({chat,nameMatched})=>
+ (chat.groupActivity?.members??[]).filter(([id,at])=>ids.has(id)&&Date.parse(at)<=Date.now()).map(([,at])=>({at,chat,nameMatched})))
+ .sort((a,b)=>b.at.localeCompare(a.at)||a.chat.groupActivity.size-b.chat.groupActivity.size)[0];
+if(shared){
+ const local=Object.fromEntries(todayFormat.formatToParts(new Date(shared.at)).map(p=>[p.type,p.value]));
+ const groupDate={day:local.year+'-'+local.month+'-'+local.day,at:shared.at,source:platformLabel.get(shared.chat.platform),
+ groupName:namedGroupChats.has(shared.chat.id)?shared.chat.label:null,nameMatched:shared.nameMatched};
+ const other=direct&&{...direct,at:direct.dayOnly?null:direct.chat.latest,source:platformLabel.get(direct.chat.platform)};
+ summary.replaceChildren(...contactDateLines(other,groupDate,today).map(line=>{
+  const span=document.createElement('span');span.className='contact-date-line';span.textContent=line;return span;}));
+}else summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.groupChat?'Last active ':'Last seen in a group chat '):
 'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')'+
 (latest.nameMatched?' · matched by name on '+platformLabel.get(latest.chat.platform):'');
 if(changed){lastPerson=active;about.open=false;

@@ -91,10 +91,10 @@ function createConnectionContext(options: ConnectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string }[] = [];
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string) =>
-    entries.push({ key, label, platform, chat, profile, photo, member, name, ...(contactName ? { contactName } : {}),
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string) =>
+    entries.push({ key, label, platform, chat, profile, photo, member, name, groupAt, ...(contactName ? { contactName } : {}),
       ...(gmailName ? { gmailName } : {}) });
   const parent = new Map<string, string>();
   const businessKeys = new Map<string, string>();
@@ -181,6 +181,9 @@ function collectMuseEntries(context: ConnectionContext) {
       }
       const latestSnapshotDay = row.latestSnapshotAt && dayOf(row.latestSnapshotAt);
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
+      const groupDates = new Map(row.groupParticipation?.members);
+      if (row.groupParticipation) chat.groupActivity = { size: row.groupParticipation.size,
+        snapshot: row.groupParticipationSnapshot ? dayOf(row.groupParticipationSnapshot) : sourceDay, members: [] };
       const memberNames: (string | null)[] = [];
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
@@ -234,7 +237,7 @@ function collectMuseEntries(context: ConnectionContext) {
         add(entryKey,
           contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
-          member, participant.name, contact?.displayName ?? undefined);
+          member, participant.name, contact?.displayName ?? undefined, undefined, groupDates.get(position));
       });
       if (kind === 'group') {
         chat.label = groupChatLabel(row.groupName, memberNames);
@@ -1364,6 +1367,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       keys.push(exactContactForEntry(context, entry)?.sourceKey);
       musePeers.set(entry.chat.id, keys);
     }
+    if (entry.groupAt) entry.chat.groupActivity?.members.push([node.id, entry.groupAt]);
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
@@ -1645,6 +1649,14 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     const source = group.platforms[0];
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
+  const groupContactKeys = new Map<string, string>();
+  if (context.contacts?.some(contact => !contact.sheet) && chats.some(chat => chat.groupActivity?.members.length)) {
+    const groupMembers = new Set(chats.flatMap(chat => chat.groupActivity?.members.map(([id]) => id) ?? []));
+    for (const [root, contacts] of contactsByConnectionRoot(context)) {
+      const node = nodes.get(root);
+      if (node && groupMembers.has(node.id) && contacts.size === 1) groupContactKeys.set(node.id, [...contacts][0].sourceKey);
+    }
+  }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, photoCoverage, addressNames: context.addressNames,
     groupReviewMembers: context.groupReviewMembers,
@@ -1660,6 +1672,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
+    ...(groupContactKeys.size && { groupContactKeys }),
     fieldTrace: { nodes: context.fieldTrace.entries, self: context.fieldTrace.self, chats: context.fieldTrace.chats,
       savedNamed: context.fieldTrace.savedNamed },
     ...(context.groupMembers.groups || context.memberLinks ? { messagesGroupMembers: context.groupMembers } : {}),

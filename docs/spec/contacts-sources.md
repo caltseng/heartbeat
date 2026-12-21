@@ -346,6 +346,10 @@ and compares approved participant/sender names after NFC and trimming. Three
 distinct participants or a group marker means shared-only; otherwise unknown.
 GroupMe DMs require owner/peer IDs. Direct evidence keeps verified times/direction,
 not content, sender identities or titles. IDs are native or hashed; coverage is partial.
+Group participation keeps a date per existing participant slot only when both that
+person and the owner sent saved messages in the same group. The date is the earlier
+of their two latest messages. It does not retain a sender log or add group titles
+to Messenger or Instagram exports. Older projections without these dates still load.
 Display repair collapses whitespace, strips other C0/DEL controls and truncates
 to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
 slim reports and receipts count changed fields once.

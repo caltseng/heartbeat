@@ -155,11 +155,18 @@ contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-Home's **Recently in touch** shows up to five saved people, newest one-to-one
-chat first, with one row per person. The muted subtitle reads “One-to-one chats,
-as of [date]” using the newest saved activity date, or “One-to-one chats” when
-no date is known. Keep the **Activity** link. An empty list reads “No one-to-one
-chats with saved people yet.”
+Home's **Recently in touch** shows up to five saved people, ordered by the newer
+of their saved one-to-one and shared group dates. The subtitle includes shared group
+activity when it is available. Home, People, Reach out and person details keep the two
+dates separate and show a group name when saved. A group date uses the earlier of the
+two latest messages authored by you and the other person in that chat. A roster or
+someone else's message alone cannot set this date. The **Activity** link still opens
+the separate day-by-day history.
+
+For Reach out, a newer group date postpones the reminder by 14 days in groups of up to
+six (including you), seven days in groups of seven to twelve, and no extra days in
+larger groups. Group messages don't change the usual one-to-one cadence or any saved
+Snooze or Reached out choice.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. Person
 details show a portrait, last contact, actions, tags and chats. Groups show
