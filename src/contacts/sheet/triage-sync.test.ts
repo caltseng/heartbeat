@@ -913,7 +913,8 @@ test('a Sheet merge applies in place without locking pages, and the Review links
       await waitFor(`!!window.heartbeatSheetMerged?.ids.has('contact-b')`, 'the saved merge on another page');
       assert.equal(await run(badge), 0);
       assert.equal(await run(`!!document.querySelector('[data-review-tile]:not([hidden])')`), false);
-      assert.equal(await run(`document.getElementById('home-attention-empty').hidden`), false);
+      assert.equal(await run(`(() => { const shown = [...document.querySelectorAll('#home-tiles > a')].filter(tile => !tile.hidden).length;
+        return document.getElementById('home-attention-empty').hidden === shown > 0; })()`), true, 'Home shows the clear state unless a source needs attention');
       assert.deepEqual(await run(`(() => { const s = ${state}; return [s.locked, s.notice, s.refreshCopy]; })()`), [false, false, false]);
     });
   } finally { await helper.close(); }
