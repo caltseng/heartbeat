@@ -704,6 +704,7 @@ min-height:0;margin-bottom:var(--space-3)}
 .home-reach .reach-out-card-title{flex:1}.home-reach .reach-out-card-title h3{font-size:var(--text-body)}
 .home-reach .reach-out-card-title button{display:block;width:100%;padding:0;background:transparent;border:0;min-height:20px;
 font-weight:700;color:var(--text);font-size:inherit;text-align:left;line-height:1.3}
+.home-reach .reach-out-card-title h3:focus-within{overflow:visible}
 .home-reach .reach-out-card-title button:hover{text-decoration:underline}
 .home-reach .reach-out-age{white-space:normal;color:var(--muted)}
 .home-reach .reach-out-decisions,.home-reach p:empty{display:none}
