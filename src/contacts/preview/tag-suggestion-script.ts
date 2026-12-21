@@ -93,9 +93,9 @@ try{dismissed=dismissedTags(id);}catch{return null;}
 const mine=new Set(effective(id).map(tagKey));
 return rows.filter(row=>!mine.has(tagKey(row.tag))&&!dismissed.has(tagKey(row.tag)));
 }
-function suggestionChoices(id,businesses=businessIds(true)){
+function suggestionChoices(id,businesses=businessIds(true),minConfidence=ACCEPT_CONFIDENCE){
 indexSuggestions(businesses);
-const choices=(suggestionsFor(id)??[]).filter(row=>row.confidence>=ACCEPT_CONFIDENCE).map(row=>row.tag);
+const choices=(suggestionsFor(id)??[]).filter(row=>row.confidence>=minConfidence).map(row=>row.tag);
 const inherited=new Set(choices.flatMap(tag=>resolve([tag]).inherited.map(parent=>tagKey(parent.tag))));
 return choices.filter(tag=>!inherited.has(tagKey(tag)));
 }
