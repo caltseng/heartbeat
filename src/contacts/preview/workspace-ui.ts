@@ -103,7 +103,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
-      taggable: !!contact.sheet && !untaggableIds?.has(contact.id), business: chartTag('', key), connection: connectionsByContact?.get(key),
+      taggable: !!contact.sheet && !untaggableIds?.has(contact.id), unsaved: !contact.sheet, business: chartTag('', key), connection: connectionsByContact?.get(key),
       groupDate: groupDates?.get(key)?.[0], contact: packContactInfo(contact),
       chats: (direct.get(key) ?? []).map(row => ({ day: row.day, at: row.at, source: PLATFORMS[row.platform], nameMatched: row.nameMatched })) };
   }) };
@@ -220,12 +220,12 @@ ${editor || '<section class="app-tags" hidden></section>'}
 export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
   // Keep the offline search index compact; it travels with every standalone page.
-  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats, groupDate, contact }) => {
+  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, unsaved, business, connection, chats, groupDate, contact }) => {
     const saved = contact && (contact[0].length || contact[1].length) ? contact : null;
     return [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
       chats.map(({ day, source, nameMatched, at }) => groupDate?.day === day && at ? [day, source, nameMatched ?? null, at] :
         nameMatched ? [day, source, nameMatched] : [day, source]), connection ?? null, photo ?? null,
-      ...(groupDate || saved ? [groupDate ?? null] : []), ...(saved ? [saved] : [])];
+      ...(groupDate || saved || unsaved ? [groupDate ?? null] : []), ...(saved || unsaved ? [saved] : []), ...(unsaved ? [1] : [])];
   });
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, review: chrome.reviewItems, timeZone, legacyConnectionAnchors,
@@ -257,8 +257,8 @@ function personTags(person){
  return confirmedSheetTags(saved,retrieved)??person.tags;
 }
 const dashboardChartKey=${dashboardChartKey.toString()};
-const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,groupDate,contact])=>
- ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source,nameMatched,at])=>({day,source,nameMatched,at})),connection,photo,groupDate:groupDate??undefined,
+const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,groupDate,contact,unsaved])=>
+ ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,unsaved,chats:chats.map(([day,source,nameMatched,at])=>({day,source,nameMatched,at})),connection,photo,groupDate:groupDate??undefined,
   contact:window.heartbeatContactInfo?.unpack(contact)??null}));
 const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
@@ -406,8 +406,13 @@ function showSelection(item,from,extra=null,returning=false){
   const chips=tagRow.querySelector('.app-tags');
   chips.replaceChildren(...(group?[]:item.tags.map(tag=>{const chip=el('span',tag,'ui-chip');chip.title=tag;return chip;})));
   if(!chips.childElementCount)chips.textContent='No tags yet';
+  const methods=item.contact?.methods??[];
+  const one=type=>{const found=methods.filter(method=>method.type===type&&method.links.length);return found.length===1?found[0].value:undefined;};
+  const email=one('email'),phone=one('phone');
+  const candidate=!group&&item.unsaved&&(email||phone)?{key:item.key,name:item.name,email,phone,connection:item.connection}:null;
   window.heartbeatShowConnectionTags?.(group?null:item.id,group?null:
-    document.body.dataset.workspacePage==='triage'?item.id:item.key,!group&&item.taggable);
+    document.body.dataset.workspacePage==='triage'?item.id:item.key,!group&&(item.taggable||!!candidate),
+    null,[],false,null,null,null,candidate);
  }else drawTags(detail.querySelector('.app-tags'),group?null:item);
  const history=group?[item]:[...item.chats,...[...groupChats.get(item.key)??[]].map(id=>groups.get(id))]
   .sort((a,b)=>(b.day??'').localeCompare(a.day??''));
@@ -518,7 +523,18 @@ if(loadingPeople||!readable)visiblePeople=[];
 else{
  edits=pref?.read();const blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
  const merged=window.heartbeatSheetMerged?.ids;
- visiblePeople=people.filter(person=>!blocked(person.business)&&!merged?.has(person.id))
+const added=(window.heartbeatCreatedContacts?.()??[]).filter(row=>!people.some(person=>person.id===row.id));
+const matched=new Set();
+const current=people.map(person=>{
+ const row=person.unsaved&&added.find(row=>!matched.has(row.id)&&(row.candidateKey===person.key||
+   row.connection&&row.connection===person.connection&&people.filter(other=>other.connection===row.connection).length===1));
+ if(!row)return person;
+ matched.add(row.id);
+ return {...person,id:row.id,tags:row.tags,taggable:true,unsaved:false};
+});
+for(const row of added)if(!matched.has(row.id))current.push({id:row.id,key:row.key,name:row.name,tags:row.tags,taggable:true,
+ chats:[],connection:row.connection,initials:row.name.split(/\\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()});
+visiblePeople=current.filter(person=>!blocked(person.business)&&!merged?.has(person.id))
   .map(person=>sheetCache?{...person,tags:personTags(person)}:person);
 }
 }catch{visiblePeople=[];readable=false;}
@@ -561,6 +577,7 @@ refresh();document.addEventListener('heartbeat-chart-identities',refresh);
 const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',refresh);
+document.addEventListener('heartbeat-created-contacts',refresh);
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
 document.addEventListener('heartbeat-portraits',()=>{if(selection)window.heartbeatPortrait.action(detail,selection.members?null:selection.key,selection.photo);});
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');

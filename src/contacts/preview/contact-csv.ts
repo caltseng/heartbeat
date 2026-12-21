@@ -44,7 +44,8 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
   const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
-  const graph = contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
+  const graph = contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet,
+    collectCreationMethods: !!snapshot.sheet });
   graph.photoThumbnails = photoThumbnails(graph.linkedPhotos);
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);

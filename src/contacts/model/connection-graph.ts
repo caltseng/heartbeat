@@ -1989,7 +1989,8 @@ function joinSheetAliasRoots(context: ConnectionContext, projectedParents?: Map<
   }
 }
 
-function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnType<typeof groupReviewEvidence>) {
+function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnType<typeof groupReviewEvidence>,
+  creationMethods?: Map<string, { email?: string; phone?: string }>) {
   const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, contactFor, linkEvidence } = context;
   const sheetKeys = sheetKeysByRoot(context);
   const reviewedRoots = new Map([...context.reviewedSheetRoots].map(([root, contact]) => [find(root), contact]));
@@ -2122,6 +2123,23 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     if (rejectedBy.has(key)) node.rejectedSheetLinks = [...rejectedBy.get(key)];
     const observed = addressDigests(held.flatMap(entry => entryAddressKeys(context, entry)));
     if (observed.length) node.addressKeys = observed;
+    if (creationMethods && !node.isOwner && !node.sheetContactKey) {
+      const emails = new Map<string, string>(), phones = new Map<string, string>();
+      for (const entry of held) {
+        if (entry.platform === 'groupme') continue;
+        const value = entry.member?.source === 'gmail' ? entry.member.address : entry.name;
+        const address = observedAddress(value, mailboxKey, capturedPhoneKey);
+        if (value && address?.startsWith('email:')) emails.set(address, value);
+        if (value && address?.startsWith('phone:')) phones.set(address, value);
+        for (const phone of context.textNamePhones.get(entry.key) ?? []) {
+          const key = capturedPhoneKey(phone);
+          if (key) phones.set(`phone:${key}`, phone);
+        }
+      }
+      const email = emails.size === 1 ? emails.values().next().value : undefined;
+      const phone = phones.size === 1 ? phones.values().next().value : undefined;
+      if (email || phone) creationMethods.set(node.id, { email, phone });
+    }
     const saved = node.sheetContactKey ? addressDigests(savedAddressKeys(savedBy.get(node.sheetContactKey))) : [];
     if (saved.length) node.sheetAddressKeys = saved;
     // Two Sheet contacts share this name, so the browser must not join unpicked namesakes.
@@ -2595,9 +2613,11 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     if (context.find(root) !== root) context.nameJoinReasons.delete(root);
     else context.nameMatches.byReason[reason] = (context.nameMatches.byReason[reason] ?? 0) + 1;
   }
-  buildConnectionNodes(context, groupEvidence);
+  const creationMethods = options.collectCreationMethods ? new Map<string, { email?: string; phone?: string }>() : undefined;
+  buildConnectionNodes(context, groupEvidence, creationMethods);
   const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts),
     buildAt);
+  if (creationMethods?.size) model.creationMethods = creationMethods;
   if (model.linkEvidence) {
     if (messagesTitleNameJoins?.length) model.messagesTitleNameJoins = messagesTitleNameJoins;
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
@@ -2607,7 +2627,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
 }
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, buildAt, photoLinks, selfLinks, gmail, peopleLinks,
-  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts'> & {
+  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, collectCreationMethods, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts'> & {
     snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>;
   }, conflicts?: ReviewConflicts) {
   const aliases = snapshot.sheet?.aliases;
@@ -2670,7 +2690,7 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
     }
   }
   return connectionModel({ observations, muse, photos, timeZone, buildAt, photoLinks, selfLinks, gmail, peopleLinks,
-    contacts: modelContacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, mailboxReviewRefs,
+    contacts: modelContacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, collectCreationMethods, mailboxReviewRefs,
     exactIdentitiesOnly, separateRosterSlots, sheetAliases, originalMemberKeys, originalPeople }, conflicts);
 }
 
