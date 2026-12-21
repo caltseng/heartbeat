@@ -23,9 +23,8 @@ flowchart LR
 
 1. **Sheet and sources.** The Sheet owns people, households and tags. Other
    sources add dated metadata, never message text ([import guide](import-data.md)).
-2. **Private imports.** Exports, Sheet files and metadata stay unchanged in private
-   folders. `contacts:retrieve-save`, `contacts:gmail-gwscli` and
-   `contacts:native-meta-run` save approved runs.
+2. **Private imports.** Keep exports, Sheet files and metadata unchanged in
+   private folders. See [commands](#commands) for approved routes.
 3. **Build.** `contacts:csv` builds once; `contacts:refresh` validates end to end.
    Both match activity to Sheet contacts by exact address or reviewed links
    and write pages and `contact-import.json`.
@@ -79,6 +78,7 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `contacts:people-links` | `links/people-links.ts` | Confirms cross-source people ([people](spec/contacts-preview.md#people-across-chats-and-sources)) |
 | `contacts:messages-members` | `links/messages-members.ts` | Confirms Messages group members ([members](spec/contacts-preview.md#reviewed-messages-group-members)) |
 | `contacts:gmail-gwscli` | `sources/gmail-gwscli.ts` | Retrieves Gmail metadata with `gwscli` ([Gmail](spec/contacts-sources.md#official-gwscli-metadata-retrieval)) |
+| `contacts:gmail-takeout` | `sources/gmail-takeout.ts` | Imports local Takeout mail headers ([Gmail](import-data.md#google-takeout-no-gmail-api-calls)) |
 | `contacts:native-meta-run` | `protected/native-meta-run.ts` | Protected Instagram, Messenger and GroupMe extraction ([run](spec/contacts-sources.md#protected-native-meta-run)) |
 | `contacts:email` | `sources/email.ts` | Email metadata pages ([email](spec/contacts-sources.md#email-metadata-013014)) |
 | `contacts:google` | `sources/google.ts` | Mock Google People import ([Google](spec/contacts-sources.md#google-identities-011012)) |

@@ -227,8 +227,10 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   Connections tags Sheet-linked members with one Undo; resolve missing links in **Link people**.
   Triage also handles chart-only tags, Christian defaults and newcomer reviews.
 - **Done** (All tags: D; Quick tag: Enter/Space) finalizes; **Skip** defers. Undo restores the card, not Sheet cells.
-- Quick tag advances only on Done or Skip. The footer stays put, choices scroll inside the card,
-  and name focus doesn't scroll the page. Success stays in the sidebar; failures have an overlay with recovery actions.
+- Quick tag advances the round on Done or Skip. **Previous** (Left arrow or swipe right)
+  opens earlier cards, including Done and Skipped, with current choices. **Next** returns
+  forward without saving; **Done** finalizes edits. Choices scroll inside a steady card
+  without moving the page. Save failures show recovery actions.
 - **Repeat last (R)** copies tags without advancing. Review Christian defaults before Done.
   Rounds group by household, chat or tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.

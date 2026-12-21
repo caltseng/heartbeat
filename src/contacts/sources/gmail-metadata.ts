@@ -14,7 +14,7 @@ interface GmailNativeProvenance {
   exclusions: GmailNativeExclusion[];
   duplicateProviderIdsCollapsed: number;
   gaps: string[];
-  // gwscli runs only: the saving connector and where display names came from.
+  // The saving connector and, for gwscli, where display names came from.
   connector?: string;
   nameProvenance?: string;
 }
@@ -46,6 +46,78 @@ interface GmailNames {
   gaps?: string[];
   originalBytes: Buffer;
   inputDigest: string;
+}
+
+export const GMAIL_TAKEOUT_CONNECTOR = 'gmail-takeout-mbox-v1';
+export const GMAIL_TAKEOUT_MAX_BYTES = 64 * 1024 * 1024;
+export const GMAIL_TAKEOUT_MAX_MESSAGES = 250000;
+export const GMAIL_TAKEOUT_MAX_HEADER = 64 * 1024;
+
+function mergeTakeoutGmailRows(older: GmailRow, newer: GmailRow): GmailRow {
+  requireValue(!older.providerThreadId || !newer.providerThreadId || older.providerThreadId === newer.providerThreadId,
+    'Matching Gmail message IDs disagree on their thread; check the saved Takeout and Gmail copies.', 'snapshot_conflict');
+  const union = (a: string[] = [], b: string[] = []) => [...new Set([...a, ...b])];
+  const names = new Map((older.headerNames ?? [])
+    .map(name => [`${name.address}\0${name.name}`, name]));
+  for (const name of newer.headerNames ?? []) {
+    const key = `${name.address}\0${name.name}`;
+    names.delete(key);
+    names.set(key, name);
+  }
+  const headers = new Map([...(older.nativeHeaders ?? []), ...(newer.nativeHeaders ?? [])]
+    .map(header => [`${header.name.toLowerCase()}\0${header.value}`, header]));
+  const labels = union(older.labelIds, newer.labelIds);
+  return { ...older, ...newer, timestamp: newer.timestamp ?? older.timestamp,
+    direction: labels.some(label => /^sent$/i.test(label)) ? 'sent' :
+      newer.direction === 'unknown' ? older.direction : newer.direction,
+    from: newer.from ?? older.from, to: union(older.to, newer.to), cc: union(older.cc, newer.cc),
+    ...(older.bcc || newer.bcc ? { bcc: union(older.bcc, newer.bcc) } : {}),
+    ...(older.labelIds || newer.labelIds ? { labelIds: labels } : {}),
+    ...(older.directionEvidence || newer.directionEvidence ?
+      { directionEvidence: union(older.directionEvidence, newer.directionEvidence) } : {}),
+    ...(older.nativeHeaders || newer.nativeHeaders ? { nativeHeaders: [...headers.values()] } : {}),
+    ...(names.size ? { headerNames: [...names.values()] } : {}),
+    ...(older.internalDate !== undefined ? { internalDate: newer.internalDate ?? older.internalDate } : {}),
+    ...(older.providerHistoryId !== undefined ? { providerHistoryId: newer.providerHistoryId ?? older.providerHistoryId } : {}) };
+}
+
+function parseGmailMailboxes(value: string, malformed?: () => void): { address: string; name: string | null }[] {
+  requireValue(!/[\r\n\x00]/.test(value), 'Gmail header values must not contain control characters.');
+  const addresses: { address: string; name: string | null }[] = [];
+  let part = '', quoted = false, escaped = false, angle = false, comment = 0;
+  const bad = () => {
+    if (malformed) malformed(); else requireValue(false, 'Malformed Gmail mailbox header.');
+  };
+  const emit = () => {
+    const item = part.trim();
+    part = '';
+    if (!item) return;
+    const match = /^(?:("(?:[^"\\]|\\.)*")|([^"<>:;]+))?\s*<([^<>]+)>$/.exec(item);
+    const address = emailKey(match ? match[3].trim() : item);
+    const phrase = match?.[1] ? match[1].slice(1, -1).replace(/\\(.)/g, '$1') : match?.[2] ?? null;
+    if (address !== null) addresses.push({ address, name: phrase }); else malformed?.();
+  };
+  for (const char of value) {
+    if (escaped) { if (!comment) part += char; escaped = false; continue; }
+    if ((quoted || comment) && char === '\\') { if (!comment) part += char; escaped = true; continue; }
+    if (malformed && !quoted && !angle && (char === '(' || comment)) {
+      if (char === '(') { if (!comment) part += ' '; comment++; }
+      if (char === ')') comment--;
+      continue;
+    }
+    if (char === '"') quoted = !quoted;
+    if (!quoted) {
+      if (char === '<') { if (angle) bad(); angle = true; }
+      if (char === '>') { if (!angle) bad(); angle = false; }
+      if (!angle) {
+        if (char === ',' || malformed && char === ';') { emit(); continue; }
+        if (malformed && char === ':') { part = ''; continue; }
+      }
+    }
+    part += char;
+  }
+  if (quoted || escaped || angle || comment) bad(); else emit();
+  return addresses;
 }
 
 const NAME_SOURCES = ['contacts', 'other-contacts'] as const;
@@ -175,8 +247,9 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   dataClass: string): GmailSource {
   object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'connector', 'account', 'accountEvidence', 'selectedFields',
     'retrieval', 'coverage', 'messages', 'excludedCandidates'], 'native Gmail metadata');
+  const takeout = value.connector === GMAIL_TAKEOUT_CONNECTOR;
   requireValue(value.schemaVersion === 2 && value.dataClass === dataClass && value.kind === 'gmail-native-metadata-evidence' &&
-    value.source === 'email' && value.connector === 'gmail-metadata-native-v2',
+    value.source === 'email' && (value.connector === 'gmail-metadata-native-v2' || takeout),
   'Invalid versioned native Gmail metadata.');
   const accountEvidence = value.accountEvidence;
   requireValue(accountEvidence === 'owner-confirmed' || accountEvidence === 'provider-reported' || accountEvidence === 'unknown',
@@ -221,47 +294,19 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   requireValue(gaps.length <= 100 && gaps.every(gap => typeof gap === 'string' && gap.length <= 500),
     'Gmail coverage gaps exceed their bounds.');
   const messages = array(value.messages, 'native Gmail messages');
-  requireValue(messages.length <= 5000, 'Native Gmail metadata exceeds its bounded run.');
+  requireValue(messages.length <= (takeout ? GMAIL_TAKEOUT_MAX_MESSAGES : 5000), 'Native Gmail metadata exceeds its bounded run.');
   const observations = new Map<string, GmailRow>();
   let duplicateProviderIdsCollapsed = 0;
   const hasValue = (field: unknown) =>
     field !== undefined && field !== null && (!Array.isArray(field) || field.length > 0);
   const parseMailboxes = (headerValue: string): string[] =>
-    [...new Set(parseMailboxEntries(headerValue).map(entry => entry.address))];
-  const parseMailboxEntries = (headerValue: string): { address: string; name: string | null }[] => {
-    requireValue(!/[\r\n\x00]/.test(headerValue), 'Gmail header values must not contain control characters.');
-    const addresses: { address: string; name: string | null }[] = [];
-    let part = '', quoted = false, escaped = false, angle = false;
-    const emit = () => {
-      const item = part.trim();
-      part = '';
-      if (!item) return;
-      const match = /^(?:("(?:[^"\\]|\\.)*")|([^"<>:;]+))?\s*<([^<>]+)>$/.exec(item);
-      const address = emailKey(match ? match[3].trim() : item);
-      const phrase = match?.[1] ? match[1].slice(1, -1).replace(/\\(.)/g, '$1') : match?.[2] ?? null;
-      if (address !== null) addresses.push({ address, name: phrase });
-    };
-    for (const char of headerValue) {
-      if (escaped) { part += char; escaped = false; continue; }
-      if (quoted && char === '\\') { part += char; escaped = true; continue; }
-      if (char === '"') quoted = !quoted;
-      if (!quoted) {
-        if (char === '<') { requireValue(!angle, 'Malformed Gmail mailbox header.'); angle = true; }
-        if (char === '>') { requireValue(angle, 'Malformed Gmail mailbox header.'); angle = false; }
-        if (!angle && char === ',') { emit(); continue; }
-      }
-      part += char;
-    }
-    requireValue(!quoted && !escaped && !angle, 'Malformed Gmail mailbox header.');
-    emit();
-    return addresses;
-  };
+    [...new Set(parseGmailMailboxes(headerValue).map(entry => entry.address))];
   // Every display name the From/To/Cc headers give an address, kept with that address in the saved evidence.
   const mailboxNames = (headers: GmailNativeHeader[]) => {
     const found = new Map<string, { address: string; name: string }>();
     for (const header of headers) {
       if (!['from', 'to', 'cc'].includes(header.name.toLowerCase())) continue;
-      for (const { address, name } of parseMailboxEntries(header.value)) {
+      for (const { address, name } of parseGmailMailboxes(header.value)) {
         const label = name?.trim();
         if (label) found.set(`${address}\0${label}`, { address, name: label });
       }
@@ -272,8 +317,8 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
     object(candidate, ['message', 'direction', 'directionEvidence'], 'native Gmail message candidate');
     object(candidate.message, ['id', 'threadId', 'labelIds', 'historyId', 'internalDate', 'payload'], 'native Gmail message');
     const id = text(candidate.message.id, 'Gmail provider message ID');
-    const threadId = text(candidate.message.threadId, 'Gmail provider thread ID');
-    requireValue(id.length <= 200 && threadId.length <= 200, 'Gmail provider IDs exceed their bounds.');
+    const threadId = takeout && candidate.message.threadId === null ? null : text(candidate.message.threadId, 'Gmail provider thread ID');
+    requireValue(id.length <= 200 && (threadId === null || threadId.length <= 200), 'Gmail provider IDs exceed their bounds.');
     requireValue(selected.has('labelIds') || !hasValue(candidate.message.labelIds),
       'Gmail label IDs were returned but not selected.');
     requireValue(selected.has('historyId') || !hasValue(candidate.message.historyId),
@@ -311,8 +356,10 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       object(header, ['name', 'value'], 'native Gmail header');
       const name = text(header.name, 'Gmail header name');
       const value = text(header.value, 'Gmail header value');
-      requireValue(NATIVE_HEADERS.some(allowed => allowed.toLowerCase() === name.toLowerCase()) &&
-        value.length <= 2000 && !/[\r\n\x00]/.test(value), 'Unsupported or invalid Gmail header.');
+      requireValue((takeout ? NATIVE_HEADERS.slice(0, 3).concat('Date') : NATIVE_HEADERS)
+        .some(allowed => allowed.toLowerCase() === name.toLowerCase()) &&
+        value.length <= (takeout ? GMAIL_TAKEOUT_MAX_HEADER : 2000) && !/[\r\n\x00]/.test(value),
+      'Unsupported or invalid Gmail header.');
       return { name, value };
     });
     const headerValues = (name: string) => nativeHeaders.filter(header => header.name.toLowerCase() === name.toLowerCase())
@@ -338,7 +385,8 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       'Known Gmail direction needs its captured evidence.');
     requireValue(direction === 'unknown' || selected.has('labelIds') || selected.has('payload.headers'),
       'Known Gmail direction needs selected evidence fields.');
-    const row: GmailRow = { timestamp, direction, from, to, cc, providerMessageId: id, providerThreadId: threadId,
+    const row: GmailRow = { timestamp, direction, from, to, cc, providerMessageId: id,
+      ...(threadId !== null ? { providerThreadId: threadId } : {}),
       ...(selected.has('historyId') ? { providerHistoryId: historyId } : {}),
       ...(selected.has('internalDate') ? { internalDate } : {}),
       ...(selected.has('labelIds') ? { labelIds } : {}),
@@ -346,6 +394,11 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
       directionEvidence: directionEvidence === null ? [] : [directionEvidence] };
     const previous = observations.get(id);
     if (!previous) { observations.set(id, row); continue; }
+    if (takeout) {
+      duplicateProviderIdsCollapsed++;
+      observations.set(id, mergeTakeoutGmailRows(previous, row));
+      continue;
+    }
     requireValue(previous.providerThreadId === threadId &&
       (previous.providerHistoryId === null || historyId === null || previous.providerHistoryId === historyId) &&
       (previous.internalDate === null || internalDate === null || previous.internalDate === internalDate) &&
@@ -408,14 +461,18 @@ function readNativeGmailMetadata(value: Record<string, unknown>, originalBytes: 
   const nativeProvenance: GmailNativeProvenance = { schemaVersion: 2, account: rawAccount, accountEvidence,
     selectedFields: selectedFields as string[], retrieval: { retrievedAt, asOf, route, query,
       pages: value.retrieval.pages as number, cursorComplete: value.retrieval.cursorComplete as boolean | null,
-      cursors: cursors as string[] }, exclusions, duplicateProviderIdsCollapsed, gaps: gaps.map(gap => text(gap, 'Gmail coverage gap')) };
+      cursors: cursors as string[] }, exclusions, duplicateProviderIdsCollapsed, gaps: gaps.map(gap => text(gap, 'Gmail coverage gap')),
+      ...(takeout ? { connector: GMAIL_TAKEOUT_CONNECTOR } : {}) };
   return { account: sourceAccount, accountEvidence, retrievedAt, asOf,
     coverage: { start, end, completeness, basis }, observations: [...observations.values()], nativeProvenance, originalBytes, inputDigest };
 }
 
 // Saved Gmail header metadata (addresses, direction, time) only; subjects, bodies, snippets and attachments are rejected.
 function readGmailMetadata(file: string, dataClass: string): GmailSource {
-  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass);
+  const { value, originalBytes, inputDigest } = readPrivateJSON(file, dataClass, 'Saved Gmail metadata', GMAIL_TAKEOUT_MAX_BYTES);
+  requireValue(originalBytes.length <= 10 * 1024 * 1024 ||
+    value?.kind === 'gmail-native-metadata-evidence' && value.connector === GMAIL_TAKEOUT_CONNECTOR,
+  'Saved Gmail metadata exceeds its bounded run.');
   if (value !== null && typeof value === 'object' && !Array.isArray(value) &&
     (value as Record<string, unknown>).schemaVersion === 2) {
     if ((value as Record<string, unknown>).kind === GWSCLI_GMAIL_KIND)
@@ -461,5 +518,5 @@ function readGmailMetadata(file: string, dataClass: string): GmailSource {
   return { account, accountEvidence: 'owner-confirmed', retrievedAt, asOf, coverage, observations, originalBytes, inputDigest };
 }
 
-export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName };
+export { readGmailMetadata, readGmailNames, gmailAddressNames, humanName, parseGmailMailboxes, mergeTakeoutGmailRows };
 export type { AddressNameSource, GmailSource, GmailRow, GmailNames, GmailNativeProvenance, GmailNativeHeader, GmailNativeExclusion };

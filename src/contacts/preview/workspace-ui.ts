@@ -35,6 +35,7 @@ const ICONS = {
   edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 6.5 3 3"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
+  previous: '<path d="M19 12H5m7-7-7 7 7 7"/>',
   bolt: '<path d="M13 2.5 4.5 13.5H12L11 21.5l8.5-11H12z"/>',
   skip: '<path d="M5 4l12 8L5 20zM19 4v16"/>',
   undo: '<path d="m9 5-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-3"/>',

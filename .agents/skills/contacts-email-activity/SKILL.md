@@ -20,4 +20,4 @@ Required: [shared operating rules and source workflow](../../../docs/spec/contac
 4. Keep multi-recipient/broadcast/group/unknown threads distinct. The handoff
    cursor is not a Gmail history token; bounded enumeration remains partial.
 
-Native mailbox exports require a separate converter.
+Approve the exact export before [offline Takeout header import](../../../docs/import-data.md#google-takeout-no-gmail-api-calls).

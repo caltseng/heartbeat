@@ -1,12 +1,10 @@
 # Private dashboard refresh
 
-Use an owner-operated Windows terminal with Node/npm, Chromium (`HEARTBEAT_BROWSER`),
-official `gwscli` for approved Sheet reads and native sign-ins/pairing elsewhere.
-Approve each run's source, window, fields, budget and destinations
-([per-source approvals](../spec/contacts-manual-retrieval.md#per-source-routes)).
-Preserve originals and hashes; keep run files outside Git, sync/sharing,
-agent-app storage, development, CI and review
-([storage policy](../privacy.md#owner-authorized-manual-v0-retrieval)).
+Use owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), official
+`gwscli` for approved Sheet reads, and native sign-ins/pairing. Approve source,
+window, fields, budget and destinations [per run](../spec/contacts-manual-retrieval.md#per-source-routes).
+Preserve originals/hashes in [private storage](../privacy.md#owner-authorized-manual-v0-retrieval),
+outside Git, sync/sharing, agent apps, development, CI and review.
 
 ### Restore Graphiti without the npm registry
 
@@ -17,20 +15,16 @@ to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
 
-Before each import or refresh source run, state:
-
-- Minimum feature fields and window.
-- Cheapest sufficient source: bulk exports, list/search responses or contact lists over per-item reads.
-- Source filters (people-only mail; no promotions or notifications).
-- Estimated calls (including pagination) versus remaining quota.
-- Resume plan: reuse saved items; never refetch.
-
-Brute-force pulls require an explicit owner reason.
+Before each source import or refresh, state minimum fields/window, cheapest
+sufficient source (bulk exports, lists/searches or contacts over per-item reads),
+source filters (people-only mail, no promotions/notifications), estimated calls
+including pagination versus remaining quota, and how to resume without refetching.
+Brute-force pulls need an explicit owner reason.
 
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | [Continue across folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
+| Gmail | [Import from Takeout](#gmail-from-takeout) or [continue across gwscli folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
@@ -61,9 +55,21 @@ photo access separately.
 
 ### Gmail across run folders
 
-Reuse unchanged saved folders outside Git (`--gmail` takes their parent).
-The date-only collector cannot filter noise. Continue unfiltered only with
-an explicit owner reason and [separate approval for the same account/window](../spec/contacts-sources.md#official-gwscli-metadata-retrieval).
+Keep unchanged folders outside Git; pass their parent as `--gmail`. Date-only
+continuation cannot filter noise: require an explicit owner reason and
+[separate approval for the same account/window](../spec/contacts-sources.md#official-gwscli-metadata-retrieval).
+
+### Gmail from Takeout
+
+[Export only approved Mail labels](../import-data.md#google-takeout-no-gmail-api-calls).
+Save the ZIP unchanged outside Git. Import headers (zero Gmail API calls):
+
+```powershell
+npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<Gmail address>" --output "<empty private folder>"
+```
+
+Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
+`recipe.args`. Gains: private `contact-import.json`.
 
 ## 2. Run or resume
 
@@ -84,15 +90,13 @@ npm run contacts:refresh -- --config "<private refresh.json>"
 Conversion never overwrites. Review `--output`, `--native-meta` and legacy
 Sheet directory/baseline replacements before typing the displayed approval phrase.
 
-In order: pin originals; verify Sheet schema/ranges and save the snapshot;
-validate handoffs; slim GroupMe; run protected extraction and bind its receipt;
-build once. Require a passing critical-field gate and verified manifest (CSV
-or saved People alone is exempt). Build and publish verify Graphiti against the
-locked archive. Refresh verifies `connections.html` before Chromium (**797 px**,
-**320 px**) and again before publication. `rendererDigest` records the inline
-script's SHA-256 (LF line endings). Publish prepares recoveries, backs up and
-removes obsolete optional pages, then copies verified photos and pages with
-`dashboard.html` (Home) last. Never publish exports or manifests.
+Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim
+GroupMe; bind extraction receipt; build once. Require a passing
+critical-field gate and verified manifest (CSV or saved People alone is exempt).
+Build and publish verify locked Graphiti. Refresh checks `connections.html`
+before Chromium (**797 px**, **320 px**) and publication. `rendererDigest` is
+SHA-256 of its LF inline script. Publish prepares recoveries, backs up and removes
+obsolete pages, then copies verified photos/pages with Home last. Never publish exports or manifests.
 
 Old chart bookmarks redirect to `connections.html`. The sidebar shows
 "Using saved Sheet" until the helper confirms a matching sync. Store group tags
