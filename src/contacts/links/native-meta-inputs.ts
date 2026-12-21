@@ -16,13 +16,14 @@ export type NativePeerId = { position: number; id: string };
 export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
-    unmatchedGroupParticipation?: { participants: NativeChat['participants']; evidence: NativeGroupParticipation; snapshot: string };
+    unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
   avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
 export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'outgoing'];
 export type NativeGroupParticipation = { size: number; members: [position: number, at: string][] };
+export type NativeGroupRosterParticipation = { participants: NativeChat['participants']; evidence: NativeGroupParticipation; snapshot: string };
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;

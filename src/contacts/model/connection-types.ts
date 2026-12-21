@@ -3,7 +3,7 @@ import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
-import type { NativeDirectEvent, NativeGroupParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
+import type { NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp' | 'groupme';
@@ -23,6 +23,7 @@ interface MuseSource {
     participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
+    unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
