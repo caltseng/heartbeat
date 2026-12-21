@@ -1,33 +1,32 @@
 # Review links
 
-Open **Review links** (`link-people.html`) to match conversations to Sheet
-contacts. Recent one-to-one activity comes first.
+**Review links** (`link-people.html`) lists suggested Sheet matches first, then
+people without suggestions. Recent one-to-one chats come first in each group.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
-- Read the question, compare the suggested contacts, or **Search your Sheet**.
-  Shared group chats can explain a suggestion but never create one.
-- Choose **Same person** or **None of these**. The latter rejects the shown
-  suggestions and visible Sheet search results together; **Undo** restores them
-  together. With no displayed contacts,
-  it records a no-match choice only.
-- Use **Add to Sheet as new contact** to open the Sheet and add a row yourself
-  if you have edit access. **Skip** defers the question until you reload; find
-  skipped rows under **Skipped for now**.
+- **Same person** confirms a match. **None of these** rejects suggestions and
+  visible search results; **Undo** restores them together.
+- No suggestion? **Add to Sheet** opens the Sheet. **Find in Sheet** searches
+  for someone saved under another name. **Not someone I track** hides them here
+  and from reach-out suggestions. Restore them under **People you don't track**.
+  Snapshot-only identities aren't carried to new snapshots.
+- **Later** (or **Skip** for suggested matches) defers a person until reload.
+  Reopen from **For later**.
 - **Preview exact matches** shows which links can be confirmed together.
   **Undo all exact matches** reverses the batch.
-- **Export reviewed links** downloads `people-links.json`. Save it privately
-  and rebuild with `--people-links "<that file>"`.
+- **Export reviewed links** downloads `people-links.json` for a private rebuild:
+  `--people-links "<that file>"`.
 
-Drafts never edit the Sheet. Use **Show all people**
-to undo saved decisions. Restore excluded people or contacts before undoing a batch.
-Drafts hidden by an exclusion are left out of the export.
-The Review links count includes only possible matches or links that need a decision,
-not every conversation you can search for.
+Drafts don't edit the Sheet. Use **Show all people** to undo drafts. Excluded
+drafts aren't exported; restore exclusions before undoing a batch.
+The Review links count includes possible matches and links that need a decision.
 
 ## Same person or not
 
-Full names match unless there's a namesake, saved exception or conflicting
-evidence. Nicknames only suggest links; Gmail ignores dots and `+` suffixes.
+Namesakes, exceptions and conflicts prevent full-name matches. With the same
+surname, nicknames and first-name prefixes of at least three letters suggest
+links. Email, phone and photo rank higher; shared groups never suggest links
+on their own. Gmail ignores dots and `+` suffixes.
 For chart-only choices, see [Connections](connections.md#same-person-choices).
 For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).

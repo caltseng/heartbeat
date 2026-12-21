@@ -81,14 +81,15 @@ Owner-run retrieval needs separate account, address/photo fields, budget and
 external-output approval and doesn't enable 012.
 
 - Validate sibling `google-photo-<sha256>` rasters for containment, digest,
-  size and signature, not authenticity. Ignore defaults. Ambiguous preferred
-  photos don't fall back within Google.
+  size and signature, not authenticity. Ignore defaults and address-book
+  `CONTACT` photos; only a single account `PROFILE` photo is eligible.
 - A saver may use only observed HTTPS `*.googleusercontent.com` URLs without
   cookies/credentials, with bounded time/size and allowlisted redirects. Each
   new retrieval saves `retrievedAt`; omitted values stay unknown, never inferred.
-- Unique exact email/phone from the same connection only; CONTACT beats PROFILE.
-  No name, image, face, country-code or Gmail alias inference. Shared/conflicting
-  targets and anonymous text threads stay unattached; photos never merge people.
+- Match unique exact email/phone only when both fields preserve Google's
+  `metadata.source` as matching `sourceType: PROFILE` and `sourceId`.
+  Legacy bundles lack proof. No name, image, country-code or alias inference;
+  conflicting targets stay unattached and photos never merge people.
 - Manifests, metadata and images stay private, outside Git, PRs, CI and
   [agent-app artifact stores](../privacy.md#agent-app-artifact-stores).
 
@@ -124,7 +125,7 @@ Separately authorized:
 [`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
 1.0.6 lacks `payload.headers` and `--fields`. It searches people mail only,
 with `gmail search_threads --pageSize 50 --view
-THREAD_VIEW_METADATA_ONLY` (participants and dates of up to five messages):
+THREAD_VIEW_METADATA_ONLY` (up to five messages' metadata):
 
 - Sent: `{in:sent from:me} after:YYYY/MM/DD before:YYYY/MM/DD -category:promotions -category:social -category:updates -category:forums -in:spam -in:trash`
 - `--sheet` addresses (not businesses or the owner), batched within 1000 characters: `{from:a to:a from:b to:b} <same window and exclusions>`
@@ -132,9 +133,9 @@ THREAD_VIEW_METADATA_ONLY` (participants and dates of up to five messages):
 Results come newest first, so only the first thread showing each address gets
 `gmail get_thread --messageFormat METADATA_ONLY` (never `PLAIN_TEXT`): one read
 per person. Contact batches stop once all are seen.
-Long threads that may hide a matched address are read. Threads read in the run
+Long threads hiding a matched address are read. Threads read in the run
 chain, or saved by `--saved-gmail` unless search shows a newer message, are not
-read again; date-only ledgers are never searched again. Skips are not gaps. Ordering
+read again; date-only ledgers are never searched again. Ordering
 by latest activity can leave a latest date one thread stale.
 
 Content fields stop the run unsaved; responses save verbatim with digests in
@@ -144,7 +145,7 @@ covered, reads saved versus the full people plan and the old plan, and further
 runs. With separate approval, `--seed-from` continues in an empty sibling folder,
 verifying earlier unchanged folders by digest. Exit 2 lists
 unfinished work; unreadable threads are retried last.
-Never retry `omittedContent` by any route or account.
+Never retry `omittedContent` by any route.
 
 Pass those files, or their parent folder, as repeatable `--gmail`: digests are
 verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
