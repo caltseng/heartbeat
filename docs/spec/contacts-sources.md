@@ -350,6 +350,12 @@ Display repair collapses whitespace, strips other C0/DEL controls and truncates
 to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
 slim reports and receipts count changed fields once.
 
+Meta display names encoded as UTF-8 bytes in Latin-1 are repaired only when the
+complete value decodes cleanly. Existing native dashboard inputs and Muse
+recency snapshots (including group names) can be reopened without fetching
+anything again. The critical-field gate reports remaining garbled name counts
+without including the names in diagnostics.
+
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
 activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.

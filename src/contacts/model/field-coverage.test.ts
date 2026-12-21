@@ -36,6 +36,20 @@ const groupme: GraphRecency = { source: 'groupme', selfIds: ['11'], retrievedAt:
       participants: [{ id: '11', name: 'Owner Fixture' }, { id: '12', name: 'Ada Fixture' }] }
   ] };
 
+test('remaining Meta name mojibake fails coverage even when no fields were dropped', () => {
+  const graphMuse: GraphRecency[] = [{ ...groupme, source: 'messenger', avatarPhotos: undefined,
+    records: [{ ...groupme.records[0], groupName: 'Mixed \u6d4b\u8bd5 \u00e2\u009d\u00a4',
+      participants: [{ id: '12', name: 'Fixture Caf\u00c3\u00a9' }] }] }];
+  const model = connectionModel({ observations: null, contacts: [], muse: graphMuse, timeZone: 'UTC' });
+  const report = fieldCoverage(input({ graphMuse, museCount: 1 }), model);
+  assert.deepEqual(dropped(report), []);
+  assert.equal(report.status, 'failed');
+  assert.deepEqual(report.nameMojibake[0], { source: 'Messenger via Muse', participantNames: 1, groupNames: 1 });
+  assert.throws(() => requireFieldCoverage(report), (error: Error & { code?: string }) =>
+    error.code === 'critical_name_mojibake' && error.message.includes('Messenger via Muse: 1 person/participant name(s), 1 group name(s)') &&
+    !error.message.includes('Fixture'));
+});
+
 test('GroupMe names, group names, dates and participants reach the chart; a lossy projection is refused by source and field', () => {
   const model = connectionModel({ observations: null, timeZone: 'UTC', contacts: [], muse: [groupme] });
   const source = input({ graphMuse: [groupme] });

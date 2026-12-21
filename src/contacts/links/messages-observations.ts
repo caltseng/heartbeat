@@ -7,6 +7,7 @@ import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
 import { validateGroupName } from '../model/connection-identity.ts';
 import { comparableName, normalized } from '../core/identity.ts';
+import { repairMetaName } from '../core/meta-name.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
 interface Observation {
@@ -1022,7 +1023,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
     if (ownerSentAt !== null) instant(ownerSentAt, 'Muse owner-sent time');
     if (lastActivityAt !== null) instant(lastActivityAt, 'Muse last-activity time');
     const chatType = chatTypeValue as MuseRecency['records'][number]['chatType'];
-    return { record: { chatType, reportedChatId, ...(groupName !== undefined ? { groupName } : {}),
+    return { record: { chatType, reportedChatId, ...(groupName !== undefined ? { groupName: repairMetaName(groupName) } : {}),
         participants: [] as MuseRecency['records'][number]['participants'],
         reportedLatestSentAt: ownerSentAt, nativeEvidenceVerified: false as const },
       evidence: { nativeChatId, reportedChatId, chatType, ...(groupName !== undefined ? { groupName } : {}),
@@ -1081,7 +1082,11 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
   selfIds?.forEach(id => text(id, 'self ID'));
   return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
-    ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
+    ...(selfIds ? { selfIds } : {}), records: rows.map(row => ({
+      ...row,
+      ...(row.groupName !== undefined && { groupName: repairMetaName(row.groupName) }),
+      participants: row.participants.map(participant => ({ ...participant, name: repairMetaName(participant.name) }))
+    })), gaps, ...input };
 }
 
 // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never
