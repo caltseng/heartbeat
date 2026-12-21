@@ -43,6 +43,8 @@ Heartbeat verifies the old binding, preserves the original and writes
 remain saved for review, not applied to the whole contact. Keep both files
 private and out of Git. Separate CLI candidate approvals still pin exact inputs.
 Older v4 chat links without account keys stay saved but need review.
+Version 4 allows up to 16 MiB for account keys and review labels; older files
+remain limited to 1 MiB.
 
 ## Request and workflow
 

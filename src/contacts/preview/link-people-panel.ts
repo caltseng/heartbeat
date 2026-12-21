@@ -1,5 +1,6 @@
 import { escape, jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
+import { MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, rejectionMatches } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
@@ -99,6 +100,7 @@ margin-top:var(--space-3);border-top:1px solid var(--line-soft)}
 
 const LINK_PEOPLE_SCRIPT = `(()=>{
 const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
+const maxPeopleLinkBytes=${MAX_STABLE_PEOPLE_LINK_BYTES};
 const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBatch.toString()};
 const rejectionMatches=${rejectionMatches.toString()};
 const memberRef=${memberRef.toString()};
@@ -533,7 +535,7 @@ bulk.onclick=()=>{
   catch(error){render(edits);return;}
   if(!batch.length)return;
   const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
-  try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),memberRef);}
+  try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),memberRef,maxPeopleLinkBytes);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
   append(added,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
 };
@@ -565,7 +567,7 @@ download.onclick=()=>{
   const edits=readChoices(),working=exportable(edits);
   if(!canSave||!working.length){render();return;}
   try{
-    const file=linkPeopleFile(data,working,new Date().toISOString(),memberRef);
+    const file=linkPeopleFile(data,working,new Date().toISOString(),memberRef,maxPeopleLinkBytes);
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);

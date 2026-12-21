@@ -7,7 +7,8 @@ import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
-import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks } from '../links/link-files.ts';
+import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
+  validatePeopleLinks, MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
 import { readMessagesMemberLinks } from '../links/messages-member-links.ts';
 import { readParticipantIdentities, correlateParticipantIdentities, directParticipantSlot } from '../links/messages-participant-identities.ts';
 import { projectGooglePeople } from './preview-identities.ts';
@@ -427,7 +428,7 @@ function loadContactImport(options: ContactImportOptions) {
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
       const after = contactSnapshotGraph(options, { onMailboxConflict: () => {} });
       const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs);
-      requireValue(Buffer.byteLength(JSON.stringify(migrated, null, 2) + '\n') <= 1024 * 1024,
+      requireValue(Buffer.byteLength(JSON.stringify(migrated, null, 2) + '\n') <= MAX_STABLE_PEOPLE_LINK_BYTES,
         'The upgraded link file exceeds the local people-links limit.');
       validatePeopleLinks(migrated, 'private');
       imported.migratedPeopleLinks = migrated;

@@ -3,6 +3,7 @@ import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
+import { MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
 import { reviewPersonKey, withReviewIdentity } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
@@ -342,7 +343,8 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 }
 
 // Same export path in the offline page and the round-trip tests; no implicit approvals.
-function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
+function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef,
+  maxBytes = MAX_STABLE_PEOPLE_LINK_BYTES) {
   const people = [...data.savedPeople];
   const anchors = people.map(p => p.members.find(m => m.source === 'google-contacts')?.sourceKey);
   const rejections = [...data.rejections];
@@ -425,7 +427,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     confirmedAt, people: people.filter((_, i) => !absorbed.has(i)), rejections,
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
   if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
-      new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024)
+      new TextEncoder().encode(JSON.stringify(result)).length > maxBytes)
     throw new Error('This export exceeds the local people-links limit.');
   return result;
 }

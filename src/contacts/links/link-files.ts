@@ -4,6 +4,9 @@ import { isGroupMeUserId, memberGroupKey, memberRef, profileKey } from '../model
 import type { Photo, PhotoSet, PhotoLinks, SelfLinks, PersonMember, PeopleLinks } from '../model/connection-types.ts';
 import { comparableName, emailKey } from '../core/identity.ts';
 
+const MAX_LEGACY_PEOPLE_LINK_BYTES = 1024 * 1024;
+const MAX_STABLE_PEOPLE_LINK_BYTES = 16 * 1024 * 1024;
+
 // Readers for the saved owner-confirmed link files and profile photo manifests that feed the connection graph.
 function readProfilePhotos(file: string, dataClass: string): PhotoSet & { retrievedAt: string; observedAt: string | null } {
   const manifest = path.resolve(file), folder = path.dirname(manifest);
@@ -129,8 +132,9 @@ function readSelfLinks(file: string, dataClass: string): SelfLinks {
 
 // Each person is one explicit owner decision; nothing here joins entries by name, address or contact match.
 function readPeopleLinks(file: string, dataClass: string): PeopleLinks {
-  const { value, ...input } = readPrivateJSON(file, dataClass, 'People links', 1024 * 1024,
-    'Choose a bounded, non-redirected people links file.');
+  const message = 'Choose a bounded, non-redirected people links file.';
+  const { value, ...input } = readPrivateJSON(file, dataClass, 'People links', MAX_STABLE_PEOPLE_LINK_BYTES, message);
+  requireValue(value?.schemaVersion === 4 || input.originalBytes.length <= MAX_LEGACY_PEOPLE_LINK_BYTES, message);
   return { ...validatePeopleLinks(value, dataClass), ...input };
 }
 
@@ -276,4 +280,4 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     ...(anchored ? { contactsInputDigest, gmailInputDigest, ...(sheetIdentityFingerprint ? { sheetIdentityFingerprint } : {}) } : {}) };
 }
 
-export { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks };
+export { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks, validatePeopleLinks, MAX_STABLE_PEOPLE_LINK_BYTES };

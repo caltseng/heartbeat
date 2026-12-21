@@ -18,6 +18,7 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { memberRef } from '../model/connection-identity.ts';
+import { readPeopleLinks } from '../links/link-files.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import { withReviewIdentity } from '../model/people-review.ts';
 import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
@@ -1257,6 +1258,37 @@ test('v3 review migration requires the original evidence and preserves both deci
   assert.deepEqual(f.review(reopened.output).reviewAttention, []);
   assert.deepEqual(f.review(reopened.output).rejections, upgradedFile.rejections);
   assert.ok(f.graph(reopened.output).nodes.some(node => node.sheetContactKey === directTarget && node.confirmed));
+});
+
+test('a nearly full v3 export upgrades and re-exports without dropping decisions', t => {
+  const f = fixture(t), review = f.review(), legacyLimit = 1024 * 1024;
+  const row = review.rows.find(row => row.label === 'Group Fixture');
+  const contact = f.target('group');
+  const file = { ...v3Review(review), rejections: [{ person: row.key, contact }] };
+  for (let index = 0, bytes = Buffer.byteLength(JSON.stringify(file)); bytes < legacyLimit - 512; index++) {
+    const rejection = { person: row.key, contact: contact.replace('"group"]', `"saved-${index}"]`) };
+    file.rejections.push(rejection);
+    bytes += Buffer.byteLength(JSON.stringify(rejection)) + 1;
+  }
+  const saved = f.save('large-v3.json', file), original = fs.readFileSync(saved), output = f.output('large-upgrade');
+  assert.ok(original.length > legacyLimit - 512 && original.length <= legacyLimit);
+  importContactCSV({ ...f.options, peopleLinksFile: saved, output });
+  const upgraded = path.join(output, 'preview', 'people-links.json');
+  assert.ok(fs.statSync(upgraded).size > legacyLimit);
+  assert.deepEqual(fs.readFileSync(path.join(output, 'preview', 'people-links.original.json')), original);
+  const expected = file.rejections.map(({ contact }) => ({ ...row.identity, contact, label: row.label }));
+  assert.deepEqual(readPeopleLinks(upgraded, 'private').rejections, expected);
+  const reexported = linkPeopleFile(f.review(output), [], now);
+  assert.deepEqual(reexported.rejections, expected);
+  assert.ok(Buffer.byteLength(JSON.stringify(reexported)) > legacyLimit);
+  const reopened = loadContactImport({ ...f.options, output: f.output('large-reopened'),
+    peopleLinksFile: f.save('large-v4.json', reexported) });
+  assert.deepEqual(reopened.savedRejections, expected);
+  assert.deepEqual(reopened.peopleLinks.rejections, [expected[0]]);
+
+  const oversizedLegacy = path.join(f.folder, 'oversized-v3.json');
+  fs.writeFileSync(oversizedLegacy, Buffer.concat([original, Buffer.alloc(513, ' ')]));
+  assert.throws(() => readPeopleLinks(oversizedLegacy, 'private'), /bounded, non-redirected people links file/);
 });
 
 test('an independent group in a migrated v3 confirmation survives another group disappearing or conflicting', t => {
