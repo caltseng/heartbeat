@@ -14,6 +14,7 @@ import { readParticipantIdentities, correlateParticipantIdentities, directPartic
 import { projectGooglePeople } from './preview-identities.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
+import { mergeGooglePortraitFill, readClosePortraitAssets } from '../sources/close-portrait-assets.ts';
 import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPreviousGmailCoverage, requireGmailKept,
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
 import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetContactsBy, sheetMemberBindings, sheetModelContacts,
@@ -47,6 +48,7 @@ interface ContactImportOptions {
   gmailRemovals?: GmailRemoval[];
   peopleLinksFile?: string;
   googlePhotosFile?: string;
+  closePortraitFolders?: string[];
   contactsExportedAt?: string;
   googlePeopleFile?: string;
   gmailNamesFile?: string;
@@ -66,9 +68,9 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
-    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', ...extraFlags],
+    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', ...extraFlags],
   { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links',
-    '--exclude-critical-field', '--gmail', '--gmail-remove'],
+    '--exclude-critical-field', '--gmail', '--gmail-remove', '--portrait-fill'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
   const budgetFlags = ['--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget']
@@ -95,6 +97,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     gmailPreviousFile: flags.get('--gmail-previous'), gmailRemovals: lists.get('--gmail-remove').map(parseGmailRemoval),
     peopleLinksFile: flags.get('--people-links'),
     googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
+    closePortraitFolders: lists.get('--portrait-fill'),
     googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
     sheetAliasesFile: flags.get('--sheet-aliases'), reviewedSheetFile: flags.get('--reviewed-sheet'),
     messagesMemberLinksFile: flags.get('--messages-member-links'),
@@ -267,7 +270,7 @@ function readContactImport(options: ContactImportOptions) {
       peopleLinks.gmailInputDigest === (gmail?.inputDigest ?? (peopleLinks.reviewEvidenceDigest ? null : undefined)),
       'Confirmed contact candidates were reviewed against different contact or Gmail input bytes.');
   }
-  const googlePhotos = googlePhotosFile === undefined ? null : readGooglePhotos(googlePhotosFile, 'private');
+  let googlePhotos = googlePhotosFile === undefined ? null : readGooglePhotos(googlePhotosFile, 'private');
   requireValue(friendshipTagCatalogueFile === undefined || snapshot.sheet !== undefined,
     'A friendship tag catalogue needs a selected Sheet with the friendship tag view.');
   const tagCatalogue = friendshipTagCatalogueFile === undefined ? null : readFriendshipTagCatalogue(friendshipTagCatalogueFile, 'private');
@@ -354,6 +357,17 @@ function readContactImport(options: ContactImportOptions) {
         contactsInputDigest: changedSheetReview || translatedLegacy ? snapshot.inputDigest : originalPeopleLinks.contactsInputDigest,
         gmailInputDigest: peopleLinks.gmailInputDigest, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint
       } : undefined, ...(workspace ? { rejections: peopleLinks.rejections } : {}) };
+  }
+  for (const folder of options.closePortraitFolders ?? []) {
+    const fill = readClosePortraitAssets(folder);
+    if (fill.google) googlePhotos = mergeGooglePortraitFill(googlePhotos, fill.google);
+    if (fill.groupme.size) {
+      const captures = graphMuse.filter(source => source.source === 'groupme');
+      const primary = captures.find(source => source.avatarPhotos) ?? captures[0];
+      requireValue(primary, 'A GroupMe portrait fill needs a saved GroupMe source.');
+      const additions = [...fill.groupme].filter(([id]) => captures.every(source => !source.avatarPhotos?.has(id)));
+      primary.avatarPhotos = new Map([...primary.avatarPhotos ?? [], ...additions]);
+    }
   }
   const sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });

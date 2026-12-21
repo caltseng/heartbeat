@@ -26,6 +26,7 @@ const store=window.heartbeatEditStore,target=JSON.parse(document.getElementById(
 if(!store)return;
 const $=id=>document.getElementById(id),label=$('workspace-save-label'),retry=$('workspace-save-retry'),approve=$('workspace-save-approve');
 const notice=$('workspace-save-warning'),ack=$('workspace-save-ack');
+const sheetDetails=$('tag-sheet-saving');
 const summary=${sheetDraftContacts.toString()};
 const householdPrefix=${JSON.stringify(TRIAGE_SYNC_KEY + '.household.')}+JSON.stringify(target&&[target.id,target.tab])+'.';
 const reviewedHouseholds=householdPrefix+'reviewed';
@@ -60,7 +61,7 @@ function render(){
     paused?'Saving paused':store.problem()?'Saving needs attention':
     !target||target.storeBacked?'Saved in Heartbeat':reviewed?'No changes waiting':'All changes saved';
   const help=[
-    phase==='unverified'?phaseMessage:paused&&outstanding?'Paused':!paused&&!needsColumn&&count?
+    phase==='unverified'?(sheetDetails?.open?null:phaseMessage):paused&&outstanding?'Paused':!paused&&!needsColumn&&count?
       phase==='waiting-for-approval'?'Saving to Sheet':warning:null,
     activeHousehold&&outstanding?'Saving household to Sheet':null,
     awaitingHouseholds.length&&!householdProblem?'Household save not confirmed yet.':null,
@@ -146,6 +147,7 @@ approve.addEventListener('click',()=>{
   (window.heartbeatApproveColumn??frame?.contentWindow?.heartbeatApproveColumn)?.();
 });
 window.addEventListener('heartbeat-edit-store',render);
+sheetDetails?.addEventListener('toggle',render);
 window.addEventListener('storage',render);
 window.addEventListener('focus',render);
 if(resuming&&phase)window.parent.heartbeatSaving?.sheetState(phase,window,$('tag-sync-message')?.textContent);

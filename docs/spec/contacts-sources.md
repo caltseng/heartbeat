@@ -85,6 +85,35 @@ external-output approval and doesn't enable 012.
 - Manifests, metadata and images stay private, outside Git, PRs, CI and
   [agent-app artifact stores](../privacy.md#agent-app-artifact-stores).
 
+### Adopter-only close portrait fill
+
+Run `npm run contacts:portrait-fill --` with the same saved dashboard inputs
+(`--sheet`, saved chats and existing photo inputs), but an empty local
+`--output` directory outside Git. Provide `--people-index` with a saved
+`google-people-connections` metadata snapshot and/or `--groupme-list` with a
+locally saved GroupMe group response (`response.members` with `user_id` and
+`image_url`). Only a unique native GroupMe ID or an exact Sheet email/phone
+match to a unique People resource is eligible. The command prefers a usable
+GroupMe reference and does not list groups or fetch People metadata afresh.
+
+The default is a dry run: it prints counts and the maximum request cost for
+the four closest rings (Today through Last 30 days). Review the estimate
+against quota and obtain separate source and budget approval before adding
+`--execute yes`. The request cap defaults to 24 and is at most 60; it includes
+People batches (up to 20 contacts per request) and image downloads. Supply the
+approved read-only People token via `HEARTBEAT_PEOPLE_ACCESS_TOKEN` only for the
+authorized execution. No credentials go to image hosts. Images are bounded,
+with no redirects or retries. GroupMe and People run closest-ring first.
+
+Then rebuild with the original inputs plus `--portrait-fill "<output>"`.
+The overlay adds assets without replacing existing saved accounts, files, or
+identity review inputs. Pass successive overlays in their original order and
+use a fresh output for each run. Only source-owned non-default Google profiles
+with exact profile-address evidence are attached. No result is not a reason to
+try a name. Exit 2 means some selected candidates yielded no usable photo;
+inspect the printed counts. Only share `photoCoverage.byRing` from the resulting
+`contact-import.json`, not the private manifest or assets.
+
 ## Email metadata (013/014)
 
 [`email.ts`](../../src/contacts/sources/email.ts): Gmail only, `gmail.metadata`

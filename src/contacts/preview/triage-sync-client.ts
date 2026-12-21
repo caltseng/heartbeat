@@ -3,7 +3,8 @@ import { QUICK_TAG_HASH, TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_
   TRIAGE_SYNC_DEBOUNCE_MS } from '../model/triage-sync-protocol.ts';
 
 type SyncResult = { contactId: string; state: string; message: string; current?: unknown; requiresReview?: true;
-  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string };
+  observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
+  christianDefaultWritten?: true };
 type SyncPause = 'not-sent' | 'unverified' | 'reconnect' | null;
 interface SyncEnvironment {
   fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string }) =>
@@ -295,14 +296,12 @@ const create=${createTriageSyncController.toString()};
 const $=id=>document.getElementById(id);
 const panel=$('tag-sync-banner');
 const mode=document.querySelector('[data-tag-sheet-mode]');
-const sidebar=mode&&document.querySelector('.app-sheet-status > span');
 const summaryLabels={ready:'Sheet saving on','read-only':'Sheet saving off','waiting-for-approval':'Saving to Sheet',
 'column-approval':'Column approval needed','not-sent':'Sheet saving paused',unverified:'Sheet saving paused',reconnect:'Sheet saving paused'};
 function banner(kind,message){
 panel.hidden=false;panel.dataset.state=kind;$('tag-sync-message').textContent=message;
 const label=summaryLabels[kind]||'Using saved Sheet';
 if(mode&&mode.textContent!==label)mode.textContent=label;
-if(sidebar&&!window.heartbeatSaving&&sidebar.textContent!==label)sidebar.textContent=label;
 window.heartbeatSaving?.sheetState(kind,null,message);
 $('tag-sync-approve').hidden=kind!=='column-approval'||!!window.heartbeatSaving;
 const setup=!Object.hasOwn(summaryLabels,kind),retry=$('tag-sync-retry'),focused=document.activeElement;

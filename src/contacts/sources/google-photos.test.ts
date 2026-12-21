@@ -286,7 +286,7 @@ test('adding Gmail by name keeps only an unambiguous portrait from the existing 
   };
   const broaderJoin = connectionModel({ observations: null, muse: [groupme, otherSource], googlePhotos, ...mail });
   assert.deepEqual(broaderJoin.nodes.map(node => node.platforms), [['groupme', 'instagram', 'gmail']]);
-  assert.equal(broaderJoin.nodes[0].photo, null, 'a join of additional sources is not just a Gmail addition');
+  assert.equal(broaderJoin.nodes[0].photo, avatar.file, 'the exact GroupMe account keeps its portrait across obvious joins');
 });
 
 test('Gmail name joins preserve exact Messenger portraits without adding Google photo evidence', t => {
@@ -308,6 +308,15 @@ test('Gmail name joins preserve exact Messenger portraits without adding Google 
       ['sheet-fixture', 'Ada Fixture', [], emailAddresses, [{ label: 'Home', value: '+12025550100' }], [], [], '']] }] })),
     'synthetic', now);
   const snapshot = snapshotFor();
+  const exactGoogle: Parameters<typeof contactSnapshotGraph>[0] = { ...options, snapshot, gmail: undefined, photos: undefined };
+  const exact = contactSnapshotGraph(exactGoogle);
+  assert.equal(exact.nodes[0].photoSource, 'contacts');
+  const socialJoin = contactSnapshotGraph({ ...exactGoogle, muse: [...options.muse, {
+    source: 'instagram', records: [{ chatType: 'one_to_one', reportedChatId: 'instagram-fixture',
+      participants: [{ id: null, name: 'Ada Fixture' }], reportedLatestSentAt: now }]
+  }] });
+  assert.deepEqual(socialJoin.nodes.map(node => [[...node.platforms].sort(), node.photo]),
+    [[['instagram', 'messenger'], exact.nodes[0].photo]]);
   for (const saved of [false, true]) {
     const build = (input: ConnectionOptions) =>
       saved ? contactSnapshotGraph({ ...input, snapshot }) : connectionModel(input);

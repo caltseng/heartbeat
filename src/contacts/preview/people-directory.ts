@@ -43,9 +43,9 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const lastDay = group && (!latest || group.day > latest.day) ? group.day : latest?.day;
     const triage = triageActivityByContact?.get(contact.id), shared = triage?.group ? triage : undefined;
     const matchNote = (row: ActivityRow | TriageActivity) => row.nameMatched ? ' · matched by name' : '';
-    const sharedDetail = shared ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}${matchNote(shared)}` : null;
+    const sharedDetail = shared ? `${SHARED_ACTIVITY_LABEL}: ${formatDay(shared.day)} · ${shared.source}${matchNote(shared)}` : null;
     const activityDetail = group ? contactDateLines(latest && { ...latest, source: PLATFORMS[latest.platform] }, group, today).join(' / ') :
-      latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
+      latest ? `Last contacted: ${formatDay(latest.day)} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
       sharedDetail ?? 'No known activity date.';
     const resolved = contactName(contact, addressNames);
     const named = !resolved.nameMissing && displayNaming(resolved.name) === 'named' && resolved.name !== contact.id &&

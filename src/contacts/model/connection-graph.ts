@@ -5,7 +5,7 @@ import { directParticipantSlot } from '../links/messages-participant-identities.
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate } from './connection-types.ts';
-import { memberRef, memberGroupKey, memberChatActivity, memberChatLatest, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, memberGroupKey, memberChatActivity, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -46,10 +46,9 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
         hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(new Date(chat.latest));
     const relative = age === null ? 'Age unknown' : age === 0 ? `Same day as ${chat.asOf}` :
       `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'} ${chat.asOf}`;
-    const note = chat.kind === 'group' ? 'Group activity, not necessarily correspondence with this person.' +
-      (chat.memberDatesUnknown ? ' Past membership unknown.' : '') :
-      chat.kind === 'shared-email' ? 'Email with several recipients, not one-to-one correspondence with this person.' :
-      chat.kind === 'unknown' ? 'Chat type unknown; not necessarily correspondence with this person.' :
+    const note = chat.kind === 'group' ? 'Group chat.' :
+      chat.kind === 'shared-email' ? 'Group email.' :
+      chat.kind === 'unknown' ? 'Chat.' :
         chat.kind === 'text' ? 'Observed conversation; participants unlinked, not attributed to a person.' : 'One-to-one correspondence.';
     return { chat, day, dayOnly, date, relative,
       note: note + (dayOnly ? ' Within-day ordering unknown.' : '') };
@@ -58,7 +57,8 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
 
 const PLATFORMS: Record<Platform, string> = { messenger: 'Messenger', instagram: 'Instagram', messages: 'Google Messages', gmail: 'Gmail', whatsapp: 'WhatsApp',
   groupme: 'GroupMe' };
-// Rings are calendar-day age of the latest shared-chat activity, relative to that chat's own source snapshot day.
+// Rings are calendar-day age of the latest contact in any shared chat. Pages measure it from their build day
+// (`applyRingDay`); a bare model falls back to each chat's own source snapshot day.
 const RINGS: { id: Ring; label: string; base: number; maxAge: number }[] = [
   { id: 'today', label: 'Today', base: 140, maxAge: 0 },
   { id: 'week', label: 'This week', base: 230, maxAge: 6 },
@@ -2035,7 +2035,10 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
   const preservesPortrait = (root: string) => gmailAdditions.has(root) && !otherAdditions.has(root);
-  const blocksPortrait = (root: string) => inferredRoots.has(root) && !preservesPortrait(root);
+  const retainedContact = (root: string, person: Person) => 'addresses' in person &&
+    exactContacts?.ownerByRoot.get(exactRoot(root)) === person;
+  const blocksGoogle = (root: string, person: Person) =>
+    inferredRoots.has(root) && !preservesPortrait(root) && !retainedContact(root, person);
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
     .map(context.contactEmailKey).filter(Boolean));
   const owner = context.ownerContacts, ownerPhones = new Set<string>();
@@ -2054,11 +2057,17 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   const ownerRoots = new Set<string>();
   const boundWithoutAliasEvidence = new Set<SavedContact>();
+  const googleBlocked = new Set<Person>();
+  const priorPortraitOwners = new Map<Person, string>();
   for (const [root, node] of nodes) {
     const person = personFor(root);
-    const anchors = preservesPortrait(root) ? exactContacts?.anchoredContacts : anchoredContacts;
+    const anchors = inferredRoots.has(root) ? exactContacts?.anchoredContacts : anchoredContacts;
     if ('addresses' in person && !anchors?.has(person)) boundWithoutAliasEvidence.add(person);
-    if (inferredRoots.has(root)) continue;
+    if (inferredRoots.has(root)) {
+      if (blocksGoogle(root, person)) googleBlocked.add(person);
+      priorPortraitOwners.set(person, exactRoot(root));
+      continue;
+    }
     for (const value of node.mail)
       indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), person);
   }
@@ -2066,7 +2075,6 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
     if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
-    if (blocksPortrait(root)) continue;
     const original = exactRoot(entry.key);
     // An added mailbox still counts as a separate owner for ambiguity, but cannot supply a portrait.
     const photoOwner = inferredRoots.has(root) && original !== exactRoot(root) ? original : person;
@@ -2086,34 +2094,34 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   type Source = NonNullable<GraphNode['photoSource']>;
   const priority: Record<Source, number> = { contacts: 0, groupme: 1, facebook: 2 };
-  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string; inferred: boolean };
+  type Claimant = Person | string;
+  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string; owner: Claimant };
   const claims: Claim[] = [];
   const accountKey = (source: Source, account: string) => hashJSON(['portrait-account', source, account]);
-  const offer = (person: Person, source: Source, photo: Photo, account: string, inferred = false, confirmed = false) => {
-    claims.push({ person, source, photo, account: accountKey(source, account), inferred, confirmed });
+  const priorOwner = (root: string) => `exact:${root}`;
+  const offer = (person: Person, source: Source, photo: Photo, account: string, owner: Claimant, confirmed = false) => {
+    claims.push({ person, source, photo, account: accountKey(source, account), owner, confirmed });
   };
-  const matchedGoogle = new Map<string, Person>();
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
-    (key, person) => typeof person !== 'string' && !blockedAliases.get(key)?.has(person))) {
+    (key, person) => typeof person !== 'string' && !googleBlocked.has(person) && !blockedAliases.get(key)?.has(person))) {
     if (typeof person === 'string') continue;
     const sourceId = photo.profileSourceId ?? photo.key;
-    matchedGoogle.set(sourceId, person);
-    offer(person, 'contacts', photo, sourceId);
+    const original = priorPortraitOwners.get(person);
+    offer(person, 'contacts', photo, sourceId, original === undefined ? person : priorOwner(original));
   }
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
-    const inferred = blocksPortrait(root);
     const person = personFor(root);
-    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, inferred, entry.profile === 'confirmed');
+    // An inferred identity join cannot make an asset on two previously separate accounts unambiguous.
+    const owner = inferredRoots.has(root) ? priorOwner(exactRoot(entry.key)) : person;
+    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, owner, entry.profile === 'confirmed');
     if (entry.member?.source === 'groupme') {
       const photo = avatars?.get(entry.member.userId);
-      if (photo) offer(person, 'groupme', photo, entry.member.userId, inferred);
+      if (photo) offer(person, 'groupme', photo, entry.member.userId, owner);
     }
   }
   const groupAssets = new Set([...linked.values()].flatMap(photo => [photo.file, photo.digest]));
-  type Claimant = Person | string;
-  const claimant = (claim: Claim): Claimant => claim.inferred ? claim.account : claim.person;
   const byAsset = new Map<string, Map<Claimant, boolean>>();
   const assetFiles = new Map<string, Set<string>>();
   const indexClaim = (photo: Photo, identity: Claimant, confirmed = false) => {
@@ -2128,9 +2136,8 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   };
   const matchedAccounts = new Map<string, Claimant>();
   for (const claim of claims) {
-    const identity = claimant(claim);
-    matchedAccounts.set(claim.account, identity);
-    indexClaim(claim.photo, identity, claim.confirmed && !claim.inferred);
+    matchedAccounts.set(claim.account, claim.owner);
+    indexClaim(claim.photo, claim.owner, claim.confirmed);
   }
   const indexAccount = (source: Source, id: string, photo: Photo) => {
     const key = accountKey(source, id);
@@ -2142,7 +2149,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   for (const row of googlePhotos?.connections ?? []) {
     for (const photo of row.profilePhotos ?? (row.photo ? [row.photo] : []))
-      if (photo.profileSourceId) indexClaim(photo, matchedGoogle.get(photo.profileSourceId) ?? accountKey('contacts', photo.profileSourceId));
+      if (photo.profileSourceId) indexAccount('contacts', photo.profileSourceId, photo);
   }
   // Without a unique confirmed pairing, the same asset on competing accounts has no provable owner.
   const ambiguous = new Map<string, Claimant | null>();
@@ -2152,11 +2159,20 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     ambiguous.set(key, confirmed.length === 1 ? confirmed[0][0] : null);
     for (const file of assetFiles.get(key) ?? []) duplicateFiles.add(file);
   }
+  const joinedPeople = new Set([...priorPortraitOwners.keys(), ...[...context.mergedPhotoConflicts].map(personFor)]);
+  const joinedDigests = new Map<Person, Set<string>>();
+  for (const { person, photo } of claims) {
+    if (!joinedPeople.has(person)) continue;
+    const digests = joinedDigests.get(person) ?? new Set<string>();
+    digests.add(photo.digest);
+    joinedDigests.set(person, digests);
+  }
   const preferred = new Map<Person, Claim>();
   for (const claim of claims) {
     const { person, source, photo } = claim;
     const keys = [photo.file, photo.digest];
-    if (claim.inferred || keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
+    if ((joinedDigests.get(person)?.size ?? 0) > 1 ||
+        keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== claim.owner)) continue;
     const current = preferred.get(person);
     if (!current || priority[source] < priority[current.source] ||
         source === current.source && photo.file < current.photo.file) preferred.set(person, claim);
@@ -2183,7 +2199,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
       continue;
     }
     if ('addresses' in person && person.business) continue;
-    const selected = blocksPortrait(root) ? undefined : preferred.get(person);
+    const selected = preferred.get(person);
     if (!selected) continue;
     const { source, file } = use(selected);
     node.photo = file;
@@ -2229,6 +2245,18 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   };
   const appliedNames = new Set<string>();
   const chatsById = new Map(chats.map(chat => [chat.id, chat]));
+  // A member's own group date when the chat records one, otherwise the chat's latest date, as in `savedGroupDates`.
+  const ownGroupAt = new Map<string, Map<string, string>>();
+  for (const chat of chats) if (chat.groupActivity) ownGroupAt.set(chat.id, new Map(chat.groupActivity.members));
+  for (const [chatId, { authors }] of context.nativeGroupAuthors) ownGroupAt.set(chatId, new Map([...authors].flatMap(
+    ([contact, at]): [string, string][] => contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : [])));
+  // A Facebook group shared with a peer source dates only the members on the roster that supplied each date.
+  const contactActivity = (chat: GraphChat, node: { id: string; sheetContactKey?: string | null }) => {
+    const snapshot = context.latestSnapshotDays.get(chat.id) ?? chat.asOf;
+    const own = ownGroupAt.get(chat.id)?.get(context.nativeGroupAuthors.has(chat.id) ? node.sheetContactKey ?? '' : node.id);
+    if (own) return { at: own, snapshot };
+    return chat.memberDatesUnknown ? { at: chat.latest, snapshot } : memberChatActivity(chat, node.id, snapshot);
+  };
   const result = [...nodes].map(([root, { kinds, profile, reported, mail, named, ...node }]) => {
     const business = businessOf(root, node, mail, named);
     const address = mail.size === 1 ? [...mail][0] : null;
@@ -2239,10 +2267,10 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const kind: Kind = kinds.has('one-to-one') ? 'direct' : kinds.has('text') ? 'text' :
       kinds.has('group') || kinds.has('shared-email') ? 'group' : 'unknown';
     let last: { day: string; age: number; chat: GraphChat } | null = null;
-    // Observed group membership is current only, so a Messages group's activity is never dated to any of its members.
-    const dated = node.chats.map(id => chatsById.get(id)).filter(chat => !chat.memberDatesUnknown);
+    // Every shared chat counts, including groups known only by their latest date.
+    const dated = node.chats.map(id => chatsById.get(id));
     for (const chat of dated) {
-      const activity = memberChatActivity(chat, node.id, context.latestSnapshotDays.get(chat.id) ?? chat.asOf);
+      const activity = contactActivity(chat, node);
       const day = dayOf(activity?.at);
       if (day === null || !activity?.snapshot) continue;
       const age = Math.max(0, (Date.parse(`${activity.snapshot}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
@@ -2255,14 +2283,12 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       naming: displayNaming(headerName), editLabel: address,
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
-      lastNote: last === null ? (!timeZone && dated.some(chat => memberChatLatest(chat, node.id) !== null) ?
-        'No time zone supplied, so the activity day is unknown.' : dated.length < node.chats.length ?
-          'Observed as a current Messages group member only; group activity is not dated to them, so their activity day is unknown.' :
-          'No activity date returned for any shared chat.') :
+      lastNote: last === null ? (!timeZone && dated.some(chat => contactActivity(chat, node)?.at) ?
+        'No time zone supplied, so the activity day is unknown.' : 'No activity date returned for any shared chat.') :
         `${last.day} · ${
-          last.chat.kind === 'group' ? 'latest group-chat activity, not necessarily with them' :
-            last.chat.kind === 'shared-email' ? 'latest email with several recipients, not one-to-one with them' :
-            last.chat.kind === 'unknown' ? 'latest activity in a chat of unknown type, not necessarily with them' :
+          last.chat.kind === 'group' ? `contacted in ${last.chat.label}` :
+            last.chat.kind === 'shared-email' ? 'contacted in a group email' :
+            last.chat.kind === 'unknown' ? `contacted on ${PLATFORMS[last.chat.platform]}` :
               last.chat.kind === 'text' ? 'latest observed message (inferred day)' :
                 last.chat.platform === 'gmail' ? 'latest email with only them' :
                 last.chat.platform === 'messages' && last.chat.latestFromList ?
@@ -2275,9 +2301,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         kind === 'text' ? 'Participants were not captured; not linked to any contact.' :
         profile === 'address' ? 'An email address you wrote to; joined with other sources only where you confirmed it.' :
         profile === 'phone' ? 'One-to-one texts whose captured participant number matches exactly one saved contact.' :
-        profile === 'memberPhone' ? 'Observed Messages group member whose captured number matches exactly one saved contact; never linked by name. Group membership is not a direct interaction.' :
-        profile === 'roster' ? 'Name seen in a Messages group roster. Group membership is not a direct interaction.' :
-        profile === 'reviewed' ? 'You reviewed this observed Messages group member as this saved contact. Group membership is not a direct interaction.' :
+        profile === 'memberPhone' ? 'Observed Messages group member whose captured number matches exactly one saved contact; never linked by name.' :
+        profile === 'roster' ? 'Name seen in a Messages group roster.' :
+        profile === 'reviewed' ? 'You reviewed this observed Messages group member as this saved contact.' :
         profile === 'reviewedDirect' ? 'You reviewed the one participant of this direct Messages conversation, shown by name without a number, as this saved contact; Details names never link automatically.' :
         profile === 'contact' ? 'An email address you wrote to, named by the one contact it is saved under; addresses on that one contact show together.' :
         profile === 'confirmed' ? 'You confirmed this person matches a saved friend photo; joined only where you confirmed it.' :
@@ -2297,21 +2323,27 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       Math.max(0, (Date.parse(`${snapshot}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
     const ring = age === null ? RINGS.at(-1) : RINGS.find(r => age <= r.maxAge);
     return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
-      ring: ring.id, ringLabel: ring.label, lastActivity: age === null ? null : day,
-      lastNote: age === null ? 'Group activity date unknown; no dated interaction with any member is inferred.' :
-        `${day} · Latest group activity, not one-to-one contact.`,
+      ring: ring.id, ringLabel: ring.label, lastActivity: day,
+      lastNote: day === null ? 'Group activity date unknown.' : `${day} · Latest message in this group.`,
       platforms: [chat.platform], platformLabels: [PLATFORMS[chat.platform]], chats: [chat.id], photo: chat.groupPhoto ?? null,
-      identityNote: chat.membersKnown === false ? 'Observed group; its members are unknown. No direct interaction is inferred.' :
+      identityNote: chat.membersKnown === false ? 'Observed group; its members are unknown.' :
         chat.unlinkedMembers !== undefined ? `Observed current members; ${
-          chat.unlinkedMembers === null ? 'total unknown' : `${chat.unlinkedMembers} unnamed`}. Past membership unknown; group activity is not one-to-one contact.` :
-        'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
+          chat.unlinkedMembers === null ? 'total unknown' : `${chat.unlinkedMembers} unnamed`}. Past membership unknown.` :
+        'Members retain their own identity and hide/combine choices.' };
   });
   const photoCoverage: NonNullable<ConnectionModel['photoCoverage']> = { contacts: 0, groupme: 0, facebook: 0, missing: [], duplicatePortraitFiles,
-    groups: { instagram: 0, messenger: 0 } };
+    groups: { instagram: 0, messenger: 0 },
+    byRing: RINGS.map(({ id, label }) => ({ id, label, people: 0, withPhoto: 0 })) };
+  const coverageByRing = new Map(photoCoverage.byRing.map(ring => [ring.id, ring]));
   const classifiedBusinesses = new Set<SavedContact>();
   for (const node of result) {
     const contact = context.contactForNode.get(node.id);
     if (contact && node.business) classifiedBusinesses.add(contact);
+    if (!node.isOwner && !node.business) {
+      const ring = coverageByRing.get(node.ring);
+      ring.people++;
+      if (node.photo) ring.withPhoto++;
+    }
     if (node.isOwner || node.business || node.kind === 'text' || (contact && contact.sourceKey)) continue;
     if (node.photoSource) photoCoverage[node.photoSource]++;
     else photoCoverage.missing.push({ name: node.label, id: node.id });
@@ -2332,8 +2364,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : []) }]));
   const groupContactKeys = new Map<string, string>();
   if (context.contacts?.some(contact => !contact.sheet)) {
-    const groupMembers = new Set(chats.flatMap(chat =>
-      [...(chat.sharedGroupActivity?.members ?? []), ...(chat.groupActivity?.members.map(([id]) => id) ?? [])]));
+    const groupMembers = new Set(chats.flatMap(chat => [
+      ...(chat.kind === 'group' || chat.kind === 'shared-email') && !chat.unresolved ? chat.members : [],
+      ...chat.sharedGroupActivity?.members ?? [], ...chat.groupActivity?.members.map(([id]) => id) ?? []]));
     const exactAuthors = new Set([...exactGroupActivityByChat.values()].flatMap(group => group.members.map(([key]) => key)));
     if (groupMembers.size || exactAuthors.size) for (const [root, contacts] of contactsByConnectionRoot(context)) {
       const node = nodes.get(root);
@@ -2390,21 +2423,19 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   const exactRoots = new Map<string, string>();
   let exactContacts: ReturnType<typeof portraitContactOwners> | undefined;
   if (!options.exactIdentitiesOnly) {
-    if (context.gmail) {
-      // Sheet row merges are exact identity evidence even when the chart applies them after name joins.
-      const aliasParents = new Map<string, string>();
-      joinSheetAliasRoots(context, aliasParents);
-      const findExact = (key: string) => {
-        let root = context.find(key);
-        while (aliasParents.has(root)) root = aliasParents.get(root);
-        return root;
-      };
-      exactContacts = portraitContactOwners(context, findExact);
-      for (const { key } of context.entries) if (!exactRoots.has(key)) {
-        const root = findExact(key);
-        exactRoots.set(key, root);
-        exactRoots.set(context.find(key), root);
-      }
+    // Sheet row merges are exact identity evidence even when the chart applies them after name joins.
+    const aliasParents = new Map<string, string>();
+    joinSheetAliasRoots(context, aliasParents);
+    const findExact = (key: string) => {
+      let root = context.find(key);
+      while (aliasParents.has(root)) root = aliasParents.get(root);
+      return root;
+    };
+    exactContacts = portraitContactOwners(context, findExact);
+    for (const { key } of context.entries) if (!exactRoots.has(key)) {
+      const root = findExact(key);
+      exactRoots.set(key, root);
+      exactRoots.set(context.find(key), root);
     }
     joinUniqueFullNames(context);
     joinExplicitNames(context);
@@ -2493,4 +2524,17 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
     exactIdentitiesOnly, separateRosterSlots, sheetAliases, originalMemberKeys, originalPeople }, conflicts);
 }
 
-export { connectionModel, contactSnapshotGraph, chatChronology, correspondenceHistory, PLATFORMS, RINGS };
+// Measures every person's and group's ring from one day, the page's build day, so rings show time since last contact.
+function applyRingDay(model: ConnectionModel, day: string): ConnectionModel {
+  model.ringDay = day;
+  for (const node of [...model.nodes, ...model.groups]) {
+    if (node.lastActivity === null) continue;
+    const age = Math.max(0, (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${node.lastActivity.slice(0, 10)}T00:00:00Z`)) / 86400000);
+    const ring = RINGS.find(r => age <= r.maxAge) ?? RINGS.at(-1);
+    node.ring = ring.id;
+    node.ringLabel = ring.label;
+  }
+  return model;
+}
+
+export { connectionModel, contactSnapshotGraph, chatChronology, correspondenceHistory, applyRingDay, PLATFORMS, RINGS };

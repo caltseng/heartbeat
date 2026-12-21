@@ -19,6 +19,7 @@
     "contacts:refresh": "node --import tsx src/contacts/preview/refresh-dashboard.ts",
     "contacts:sheet": "node --import tsx src/contacts/sheet/sheet.ts",
     "contacts:photos": "node --import tsx src/contacts/links/profile-photos.ts",
+    "contacts:portrait-fill": "node --import tsx src/contacts/preview/close-portraits.ts",
     "contacts:photo-links": "node --import tsx src/contacts/links/photo-links.ts",
     "contacts:self-links": "node --import tsx src/contacts/links/self-links.ts",
     "contacts:people-links": "node --import tsx src/contacts/links/people-links.ts",

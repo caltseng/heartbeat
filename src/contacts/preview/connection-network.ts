@@ -103,7 +103,11 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
 
 // Shorthand methods keep inferred function names without transform helpers in the serialized source.
 export function mountConnections(api: { mountNetwork: typeof mountNetwork }, host: HTMLElement, snapshot: Snapshot,
-  onSelection: (id: string | null, updated: boolean) => void, onMember: (groupId: string, memberId: string) => void) {
+  handlers: {
+    onSelection: (id: string | null, updated: boolean) => void;
+    onMember: (groupId: string, memberId: string) => void;
+    onViewChange: () => void;
+  }) {
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
@@ -119,6 +123,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     focusPreview: 'stationary',
     stableCamera: true,
     centerEdges: 'focused',
+    onViewChange: handlers.onViewChange,
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label : undefined;
     },
@@ -131,9 +136,9 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
     onSelectionChange({ selection, reason }) {
       const id = selection?.kind === 'node' ? selection.record.id : undefined;
-      onSelection(id && id !== 'you' ? id : null, reason === 'update');
+      handlers.onSelection(id && id !== 'you' ? id : null, reason === 'update');
     },
-    onMemberActivate({ group, member }) { onMember(group.id, member.id); }
+    onMemberActivate({ group, member }) { handlers.onMember(group.id, member.id); }
   });
   if (view.ok === false) throw new Error(`Connections graph could not mount: ${JSON.stringify(view.diagnostics)}`);
   return view.value;
@@ -178,7 +183,9 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   const exactGroupDates = exactGroupDatesForChart(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.ringDay && { ringDay: model.ringDay }),
     ...(exactGroupDates.length ? { exactGroupDates } : {}),
+    ...(model.exactGroupActivityByChat?.size ? { exactChats: [...model.exactGroupActivityByChat.keys()] } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 
@@ -203,19 +210,26 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
     Number(!!photos.get(b.photo ?? '')) - Number(!!photos.get(a.photo ?? '')) ||
     (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.id.localeCompare(b.id, 'en')).slice(0, 4);
   if (tiles.length === 1) tiles.push(null);
-  if (!tiles.length) {
-    const initials = svg('text', { x: 32, y: 36, 'text-anchor': 'middle', 'font-size': 20, fill: '#fff' });
-    initials.textContent = group.initials;
-    fallback.append(svg('rect', { width: 64, height: 64, fill: '#605477' }), initials);
-  }
+  const initials = svg('text', { x: 32, y: 29, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+    'font-size': Math.min(32, 60 / Math.max(1, Array.from(group.initials).length)),
+    'font-weight': 700, fill: '#fff', 'data-group-initials': '', ...(tiles.length ? { display: 'none' } : {}) });
+  initials.textContent = group.initials;
+  fallback.append(svg('rect', { width: 64, height: 64, fill: '#605477' }), initials);
+  const mosaic = svg('g', { 'data-group-mosaic': '' });
+  if (tiles.length) fallback.append(mosaic);
   const top = tiles.length > 2 ? 32 : 64;
   tiles.forEach((member, i) => {
     const wide = tiles.length === 3 && i === 2;
     const x = wide ? 0 : i % 2 * 32, y = i < 2 ? 0 : 32, width = wide ? 64 : 32, height = i < 2 ? top : 32;
     const tile = svg('svg', { x, y, width, height, 'data-portrait-tile': '' });
     tile.append(svg('rect', { width, height, fill: i % 2 ? '#46617b' : '#605477' }));
-    const text = svg('text', { x: width / 2, y: height / 2 + 4, 'text-anchor': 'middle', 'font-size': 12, fill: '#fff' });
-    text.textContent = member?.initials ?? group.initials;
+    const value = member?.initials ?? group.initials;
+    // Keep the letters away from the circle's corners and the source badge at the upper right.
+    const size = height === 64 ? 12 : wide ? 11 : 10;
+    const text = svg('text', { x: wide ? 32 : i % 2 === 0 ? 18.5 : 13.5,
+      y: height === 64 ? 32 : wide ? 11 : i < 2 ? 23 : 9, 'text-anchor': 'middle',
+      'dominant-baseline': 'central', 'font-size': Math.min(size, 2 * size / Math.max(1, Array.from(value).length)), fill: '#fff' });
+    text.textContent = value;
     tile.append(text);
     const uri = member?.photo && photos.get(member.photo);
     if (uri) {
@@ -223,7 +237,7 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
       image.addEventListener('error', () => image.remove(), { once: true });
       tile.append(image);
     }
-    fallback.append(tile);
+    mosaic.append(tile);
   });
   // Different groups can have identical visible tiles (including initials); keep a unique badge even then.
   const number = group.groupChat?.slice(1) ?? '';

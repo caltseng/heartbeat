@@ -21,7 +21,7 @@ interface ReachOutObservation {
   nameMatched?: true;
   coverage?: 'partial' | 'unknown';
 }
-export type ReachOutGroup = GroupContactDate & { size: number; at: string; snapshot: string | null };
+export type ReachOutGroup = GroupContactDate & { size: number; at: string | null; snapshot: string | null };
 interface ReachOutMember {
   id: string;
   exclusionId?: string;
@@ -315,16 +315,16 @@ function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, toda
 }
 
 function latestReachOutGroup(member: ReachOutMember, today: string, now = Infinity): ReachOutGroup | undefined {
-  return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today && isReachOutInstant(row.at) &&
-    Date.parse(row.at) <= now && (!row.snapshot || row.day <= row.snapshot))
-    .sort((a, b) => b.day.localeCompare(a.day) || b.at.localeCompare(a.at) || a.size - b.size)[0];
+  return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today &&
+    (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now) && (!row.snapshot || row.day <= row.snapshot))
+    .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size)[0];
 }
 
 function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number) {
   const direct = latestReachOut(member, today, undefined, viewedAt);
   const group = latestReachOutGroup(member, today, viewedAt);
   const useGroup = group && (!direct || group.day > direct.day ||
-    group.day === direct.day && direct.at && Date.parse(group.at) > Date.parse(direct.at));
+    group.day === direct.day && direct.at && group.at && Date.parse(group.at) > Date.parse(direct.at));
   const latest = useGroup ? { ...group, platform: group.source, group: true } : direct && { ...direct, group: false };
   if (!latest) return;
   // Keep the actual date for display; smaller groups postpone reminders by up to two weeks.
@@ -431,8 +431,8 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       const reason = best.usual && cadence ? `${best.member.name}: Usually every ${cadence.medianGap} days on ${cadence.platform}.` :
         best.latest ? 'It has been a while.' : 'Suggested from your tags.';
       const evidence = best.latest ?
-        `Last known ${best.latest.group ? 'shared group chat' : 'one-to-one contact'} with ${best.member.name}: ${best.latest.day}.` :
-        'No known one-to-one date.';
+        `Last contacted ${best.member.name}: ${best.latest.day}.` :
+        'No known contact date.';
       (best.usual ? regular : reconnect).push({ id: candidate.id, label, members: eligibleMembers, household: scopedHousehold,
         category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
       continue;
@@ -460,10 +460,10 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     const reason = usual ? `${sample.name}: Usually every ${median} days by text.` :
       tags.length ? `Shared tags: ${tags.join(', ')}.` : 'It has been a while.';
     const evidence = recent ?
-      `Last known ${recent.latest.group ? 'shared group chat' : 'one-to-one contact'} with ${recent.name}: ${recent.latest.day}.` :
+      `Last contacted ${recent.name}: ${recent.latest.day}.` :
       members.some(member => member.direct.some(row => row.utcFallback)) ?
         'Local date unknown.' :
-        'No known one-to-one date.';
+        'No known contact date.';
     const row = { id: candidate.id, label, members, category: usual ? 'regular' as const : 'reconnect' as const,
       reason, evidence, last: recent?.sortAt ?? Infinity };
     (usual ? regular : reconnect).push(row);

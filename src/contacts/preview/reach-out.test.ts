@@ -68,7 +68,7 @@ function fixture(contacts = [contact('a'), contact('b', ['Old friends']), contac
     prepareReachOut({ snapshot: saved, graph, observations, selfLinks }) };
 }
 
-test('directory backfill follows cadence and reconnects without borrowing group or shared-mail evidence', () => {
+test('directory backfill follows cadence and counts group chats and group emails as contact', () => {
   const people = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => contact(id));
   const f = fixture(people);
   f.addTexts(people[0], ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22', '2026-10-22']);
@@ -79,13 +79,14 @@ test('directory backfill follows cadence and reconnects without borrowing group 
   f.addChat(people[5], 'one-to-one', '2027-01-01', 'messenger');
   const before = JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]);
   const queue = reachOutQueue(f.prepare(), {}, today);
-  assert.deepEqual(queue.slice(0, 2).map(row => [row.members[0].id, row.category]), [
-    [people[0].sourceKey, 'regular'], [people[1].sourceKey, 'reconnect']
-  ]);
-  assert.equal(queue.length, 5);
-  assert.ok(queue.slice(2).every(row => row.category === 'directory' && row.reason === 'No recent contact found in saved sources.'));
+  assert.deepEqual(queue.map(row => row.category), ['regular', 'reconnect', 'reconnect', 'reconnect', 'directory']);
+  assert.equal(queue[0].members[0].id, people[0].sourceKey);
+  assert.deepEqual(new Set(queue.slice(1, 3).map(row => row.members[0].id)), new Set([people[2].sourceKey, people[3].sourceKey]));
+  assert.equal(queue[3].members[0].id, people[1].sourceKey);
+  assert.ok(queue.slice(1, 3).every(row => /Last contacted .*: 2026-10-01\./.test(row.evidence)));
+  assert.equal(queue[4].reason, 'No recent contact found in saved sources.');
   assert.match(queue[0].reason, /Usually every 7 days by text/);
-  assert.match(queue[0].evidence, /Last known one-to-one contact.*2026-10-22/);
+  assert.match(queue[0].evidence, /Last contacted .*2026-10-22/);
   assert.doesNotMatch(JSON.stringify(queue), /overdue|neglect|meaningful|2026-12-18/);
   assert.equal(JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]), before);
 });
@@ -101,7 +102,7 @@ test('Reach out groups one inherited Sheet household without repeating multi-hou
   assert.deepEqual(candidates.find(row => row.label === null).members.map(member => member.id), [ambiguous.sourceKey]);
 });
 
-test('Reach out uses participation dates without counting group messages as one-to-one cadence', () => {
+test('Reach out uses group chat dates without counting group messages as one-to-one cadence', () => {
   const people = [...'abcdef'].map(id => contact(id, ['Fixture friends']));
   const [small, large, recent, groupOnly, rosterOnly, newerDirect] = people;
   const f = fixture(people);
@@ -117,23 +118,23 @@ test('Reach out uses participation dates without counting group messages as one-
   group(recent, '2026-12-10', 45);
   group(groupOnly, '2026-10-01', 5);
   group(groupOnly, '2026-12-18', 5);
-  f.addChat(rosterOnly, 'group', '2026-12-17');
+  f.addChat(rosterOnly, 'group', '2026-12-17').asOf = today;
   f.addChat(newerDirect, 'one-to-one', '2026-12-10T19:00:00.000Z', 'instagram').asOf = today;
   group(newerDirect, '2026-10-01', 4);
   const data = f.prepare();
   for (const storeBacked of [false, true]) {
     const queue = reachOutQueue({ ...data, storeBacked }, {}, today, {}, { limit: 10, viewedAt: Date.parse(now) });
-    assert.deepEqual(queue.map(row => row.members[0].id), [groupOnly, large, rosterOnly].map(person => person.sourceKey));
-    assert.match(queue[0].evidence, /group chat.*2026-10-01/);
-    assert.match(queue[1].evidence, /group chat.*2026-11-13/);
+    assert.deepEqual(queue.map(row => row.members[0].id), [groupOnly, large].map(person => person.sourceKey));
+    assert.match(queue[0].evidence, /Last contacted .*: 2026-10-01\./);
+    assert.match(queue[1].evidence, /Last contacted .*: 2026-11-13\./);
     assert.equal(queue[1].members[0].direct[0].day, '2021-12-01');
-    assert.doesNotMatch(queue[2].evidence, /2026-12-17/);
+    assert.ok(!queue.some(row => row.members[0].id === rosterOnly.sourceKey), 'a recent group chat without member dates counts');
     const decisions = { [queue[1].id]: { kind: 'snoozed' as const, on: '2026-12-08', until: '2026-12-22' } };
     assert.ok(!reachOutQueue({ ...data, storeBacked }, decisions, today).some(row => row.id === queue[1].id));
   }
 });
 
-test('workspace lists and inspector keep a recent named group and older one-to-one date separate', t => {
+test('workspace lists and inspector show one unhedged line for a recent named group over an older one-to-one date', t => {
   const [friend, groupOnly] = ['friend', 'peer'].map(id => contact(id));
   const f = fixture([friend, groupOnly]);
   const direct = f.addChat(friend, 'one-to-one', '2021-12-04T18:00:00.000Z', 'instagram');
@@ -147,8 +148,9 @@ test('workspace lists and inspector keep a recent named group and older one-to-o
   f.graph.namedGroupChats = new Set([chat.id]);
   f.graph.nodes.find(node => node.id === direct.members[0]).platforms = ['instagram', 'messenger'];
   const pages = renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [], timeZone: 'UTC' });
-  assert.match(pages.dashboard, /One-to-one and shared group activity/);
-  assert.match(pages.people, /Last in a group chat Nov 13 · Messenger · Fixture Book Club[^]*?Last one-to-one Dec 4, 2021 · Instagram/);
+  assert.match(pages.dashboard, /One-to-one and group chats/);
+  assert.match(pages.people, /Contacted Nov 13 in Fixture Book Club/);
+  assert.doesNotMatch(pages.people, /not necessarily|not one-to-one|Last one-to-one/);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'heartbeat-group-contact-'), file = path.join(folder, 'dashboard.html');
@@ -159,9 +161,9 @@ frame.onload=()=>{
 const doc=frame.contentDocument,rows=[...doc.querySelectorAll('#home-recent button')];
 rows[0].click();
 const details=[...doc.querySelectorAll('.app-last-talk .contact-date-line')].map(line=>line.textContent);
-finishBrowserCheck({home:rows.length===2&&rows[0].textContent.includes('Fixture Book Club')&&
-  rows[1].textContent.includes('Last in a group chat')&&!rows[1].textContent.includes('Last one-to-one'),
-  inspector:details.length===2&&details[0].startsWith('Last in a group chat')&&details[1].startsWith('Last one-to-one')});
+finishBrowserCheck({home:rows.length===2&&rows[0].textContent.includes('Contacted Nov 13 in Fixture Book Club')&&
+  rows[1].textContent.includes('Contacted Oct 1 in a Messenger group'),
+  inspector:details.length===1&&details[0]==='Contacted Nov 13 in Fixture Book Club'});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -191,7 +193,7 @@ test('sparse/separate samples never create cadence; unknown dates need owner tag
   const data = f.prepare(), rows = reachOutQueue(data, {}, today);
   assert.equal(rows.length, 5);
   assert.ok(rows.every(row => row.category === 'reconnect'));
-  assert.ok(rows.some(row => row.evidence === 'No known one-to-one date.'));
+  assert.ok(rows.some(row => row.evidence === 'No known contact date.'));
   assert.deepEqual(rows, reachOutQueue({ ...data, candidates: [...data.candidates].reverse() }, {}, today),
     'queue order must not depend on source row ordering');
   assert.notDeepEqual(rows.map(row => row.id), reachOutQueue(data, {}, '2026-12-25').map(row => row.id));
@@ -313,7 +315,7 @@ test('a legacy household exclusion ignores the excluded member and any duplicate
   people[1].addresses.push({ type: 'email', value: 'fixturefamily@googlemail.com' });
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-11-25');
-  f.addChat(people[1], 'group', '2026-11-25');
+  f.addChat(people[1], 'group', '2026-09-01');
   const data = f.prepare();
   assert.equal(reachOutQueue(data, {}, today).length, 0, 'recent direct evidence still affects the unmodified household');
   const excluded = new Set(['a']);
@@ -448,33 +450,37 @@ test('last contact does not use an invalid or not-yet-observed timestamp', () =>
   }
 });
 
-test('browser reach-out cards display linked shared activity without changing the selected queue', t => {
-  const runChecks = runBrowserChecks(t); if (!runChecks) return;
-  const [a, b, c, d, e, g] = [contact('a', [], 'home'), contact('b', [], 'home'), ...[...'cdeg'].map(id => contact(id))];
-  const f = fixture([a, b, c, d, e, g]);
+test('browser reach-out cards count group chats and group emails without per-member dates', t => {
+  const [a, b, c, d, e, g, h] = [contact('a', [], 'home'), contact('b', [], 'home'), ...[...'cdegh'].map(id => contact(id))];
+  const f = fixture([a, b, c, d, e, g, h]);
   f.addChat(a, 'one-to-one', '2026-11-06', 'gmail');
-  f.addChat(c, 'one-to-one', '2026-11-06', 'messenger');
-  const olderGroup = f.addChat(b, 'group', null, 'messenger');
+  for (const person of [c, d, g]) f.addChat(person, 'one-to-one', '2021-11-06', 'instagram');
+  const olderGroup = f.addChat(b, 'group', '2026-09-02', 'messenger');
   delete olderGroup.memberDatesUnknown;
-  const sharedEmail = f.addChat(b, 'shared-email', null, 'gmail');
-  const newerShared = f.addChat(c, 'shared-email', null, 'gmail');
-  const unknownRoster = f.addChat(d, 'group', null, 'messenger');
-  const knownGroup = f.addChat(g, 'group', null, 'messenger');
+  f.addChat(b, 'shared-email', '2026-10-13', 'gmail');
+  // A recent group email, a Messages group with unknown member dates and a latest-only Messenger group.
+  f.addChat(c, 'shared-email', '2026-11-26', 'gmail');
+  f.addChat(d, 'group', '2026-11-26');
+  const recentMessenger = f.addChat(h, 'group', '2026-11-26T18:00:00Z', 'messenger');
+  delete recentMessenger.memberDatesUnknown;
+  const knownGroup = f.addChat(g, 'group', '2026-10-01T18:00:00Z', 'messenger');
   delete knownGroup.memberDatesUnknown;
   f.addChat(e, 'one-to-one', '2026-11-14T13:00:00Z', 'messenger');
   const imported = f.addChat(e, 'one-to-one', '2026-11-14T17:00:00Z', 'instagram');
   imported.asOf = '2026-11-08';
-  const before = reachOutQueue(f.prepare(), {}, today);
-  olderGroup.latest = '2026-10-02';
-  sharedEmail.latest = '2026-11-13';
-  newerShared.latest = unknownRoster.latest = '2026-11-26';
-  knownGroup.latest = '2026-11-13';
   f.graph.latestSnapshotDays = new Map([[imported.id, '2026-11-15']]);
-  assert.deepEqual(reachOutQueue(f.prepare(), {}, today), before);
-  const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
+  const queue = reachOutQueue(f.prepare(), {}, today, {}, { limit: 10, viewedAt: Date.parse(now) });
+  assert.deepEqual(new Set(queue.map(row => row.members[0].id)), new Set([a, e, g].map(person => person.sourceKey)));
+  assert.match(queue.find(row => row.members[0].id === g.sourceKey).evidence, /Last contacted g Fixture: 2026-10-01\./);
   const pages = renderWorkspace({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] });
-  assert.match(pages.people, /Latest known one-to-one activity: 2026-11-14[^"]+Instagram/);
-  assert.match(pages.people, /Shared activity \(not one-to-one\): 2026-11-13[^"]+Gmail/);
+  assert.match(pages.people, /Last contacted: Nov 14, 2026[^"]+Instagram/);
+  assert.match(pages.people, /Contacted Oct 13 in a group email/);
+  assert.match(pages.people, /Contacted Nov 26 in a group email/);
+  assert.match(pages.people, /Contacted Nov 26 in a Google Messages group/);
+  assert.match(pages.people, /Contacted Nov 26 in a Messenger group/);
+  assert.doesNotMatch(pages.people, /not one-to-one|not necessarily|5 years ago/);
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
   fs.writeFileSync(file, pages.connections.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
     .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
@@ -487,16 +493,13 @@ const ages=id=>[...card(id).querySelectorAll('.reach-out-age')].map(el=>el.textC
 const details=card('b').querySelector('.reach-out-evidence');
 const shared=details.querySelectorAll('.reach-out-date')[1];
 finishBrowserCheck({
-  selection: JSON.stringify(rows.map(row=>row.dataset.reachOutId))===${JSON.stringify(JSON.stringify(before.map(row => row.id)))},
-  household: ages('a')==='Last one-to-one contact 6 weeks ago via Gmail',
+  recentGroupsLeave: ['c','d','h'].every(id=>!card(id)),
+  household: ages('a')==='Last contacted 6 weeks ago via Gmail',
   details: details.querySelector('summary').textContent==='Contact dates'&&
-    shared.textContent==='b Fixture: Last in a group chat: Nov 13, 2026 via Gmail'&&
-    shared.querySelector('time').dateTime==='2026-11-13',
-  groupOnly: ages('g')==='Last in a group chat 5 weeks ago via Messenger',
-  directWins: ages('c')==='Last contacted 6 weeks ago via Messenger'&&!card('c').querySelector('.reach-out-evidence').textContent.includes('Gmail'),
+    shared.textContent==='b Fixture: Contacted Oct 13 in a group email',
+  groupOnly: ages('g')==='Contacted Oct 1 in a Messenger group',
   nativeImport: ages('e')==='Last contacted 4 weeks ago via Instagram'&&
-    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14T17:00:00Z',
-  unknown: ages('d')==='No saved messages found'&&!card('d').querySelector('.reach-out-evidence time')
+    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14T17:00:00Z'
 });};
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
@@ -510,7 +513,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   f.addChat(people[0], 'one-to-one', '2026-10-01');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:06Z', 'messenger');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:00Z', 'gmail');
-  f.addChat(people[2], 'group', '2026-11-26');
+  f.addChat(people[2], 'group', null);
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}static now(){return NativeDate.parse(${JSON.stringify(now)});}};`;
   const writePage = (file: string, input = f) => {
     const html = renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] });
@@ -729,7 +732,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     const url = pathToFileURL(file).href;
     await browser.navigate(url, sessionId);
     const ages = () => evaluate<string[]>(`[...document.querySelector(${householdSelector}).querySelectorAll('.reach-out-age')].map(el=>el.textContent)`);
-    assert.deepEqual(await ages(), ['Last one-to-one contact 5 weeks ago via Google Messages']);
+    assert.deepEqual(await ages(), ['Last contacted 5 weeks ago via Google Messages']);
     assert.deepEqual(await evaluate(`(async () => {
       const card=document.querySelector(${householdSelector});
       const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
@@ -867,7 +870,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
       `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-12-24T12:00:00Z']));}};` }, sessionId);
     await browser.navigate(url, sessionId);
-    assert.deepEqual(await ages(), ['Last one-to-one contact 6 weeks ago via Google Messages']);
+    assert.deepEqual(await ages(), ['Last contacted 6 weeks ago via Google Messages']);
     assert.equal(await evaluate(`(() => {
       const card=()=>document.querySelector(${householdSelector});
       card().querySelector('.reach-out-more summary').click();
