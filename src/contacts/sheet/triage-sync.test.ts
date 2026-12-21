@@ -863,6 +863,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC', linkPeopleCount: 1, linkPeopleItems: review });
   for (const page of ['dashboard', 'connections', 'people'] as const) fs.writeFileSync(path.join(folder, `${page}.html`), pages[page]);
   fs.writeFileSync(path.join(folder, 'triage.html'), renderTriagePage({ snapshot, observations: null, timeZone: 'UTC' }));
+  helper.check();
   const port = await helper.listen();
   try {
     const origin = `http://127.0.0.1:${port}`;
