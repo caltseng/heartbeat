@@ -37,7 +37,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
   edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
-  formula?: { row: number; column: number; value: string } } = {}) {
+  formula?: { row: number; column: number; value: string }; port?: number } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
   let gridWidth = options.gridWidth ?? (options.missingStatusColumn ? STATUS : 12);
@@ -125,7 +125,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
   const start = () => createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
-    mode: options.mode ?? 'single-writer', port: 0, session: options.session, ...(options.edits ? { edits: options.edits } : {}),
+    mode: options.mode ?? 'single-writer', port: options.port ?? 0, session: options.session, ...(options.edits ? { edits: options.edits } : {}),
     ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
   return { helper: start(), start, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; },
@@ -851,7 +851,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
   const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
-    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+    session: createHelperSession(SECRETS, () => Date.parse(NOW)), port: Number(new URL(TRIAGE_SYNC_ORIGIN).port) });
   values[1][2] = '[{"givenName":"Ada"}]';
   values[1][4] = '[{"label":"Home","value":"+12025550110"}]';
   values[2][4] = '[{"label":"Mobile","value":"+12025550110"}]';
@@ -864,7 +864,9 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   for (const page of ['dashboard', 'connections', 'people'] as const) fs.writeFileSync(path.join(folder, `${page}.html`), pages[page]);
   fs.writeFileSync(path.join(folder, 'triage.html'), renderTriagePage({ snapshot, observations: null, timeZone: 'UTC' }));
   helper.check();
-  const port = await helper.listen();
+  // Helper pages enable Sheet actions only at the helper's real address.
+  const port = await helper.listen().catch((error: unknown) => errorCode(error) === 'EADDRINUSE' ? null : Promise.reject(error));
+  if (port === null) { t.skip('the Sheet helper port is in use'); return; }
   try {
     const origin = `http://127.0.0.1:${port}`;
     await withBrowser(async browser => {
