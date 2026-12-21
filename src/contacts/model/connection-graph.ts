@@ -1483,8 +1483,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
     // The variant reason replaces any same-name reason, so the owner sees why the names differ.
     recordReason(root, reason);
     // Not the same separates only the chat entries this join added, so earlier joins to the contact stay.
-    context.nameJoinVariants.set(root, { label, refs: [...added].flatMap(key => entriesByRoot.get(key) ?? [])
-      .flatMap(entry => entry.member ? [memberRef(entry.member)] : []) });
+    const joined = [...added].flatMap(key => entriesByRoot.get(key) ?? []);
+    context.nameJoinVariants.set(root, { label: joined.find(entry => comparableName(entry.label) === label)?.label ?? label,
+      refs: joined.flatMap(entry => entry.member ? [memberRef(entry.member)] : []) });
   }
   // Sheet rows that are obviously one person are flagged for the owner; the Sheet itself is never changed.
   function findSheetDuplicates(sheetNames: Map<string, SavedContact[]>, byToken: Map<string, Set<string>>,

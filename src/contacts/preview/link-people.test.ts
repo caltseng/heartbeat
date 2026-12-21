@@ -671,7 +671,9 @@ test('default full-name matching joins across saved sources without confusing na
   assert.ok(inferred);
   assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
   assert.equal(inferred.bulkTarget, null);
-  assert.match(f.page(output, 'connections.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
+  // Obvious same-name joins are listed under Joined automatically, not queued for review.
+  assert.equal(inferred.autoJoin?.reason, 'same-name');
+  assert.doesNotMatch(f.page(output, 'connections.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
   assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)

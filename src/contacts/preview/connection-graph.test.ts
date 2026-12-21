@@ -2978,7 +2978,7 @@ test('an obvious Sheet nickname joins every source automatically without turning
     return readPeopleLinks(file, 'synthetic');
   };
   const draft = review(before, base), row = draft.rows.find(row => row.label === full);
-  assert.deepEqual(row.autoJoin, { reason: 'nickname', text: 'Will is a nickname for William, same last name' });
+  assert.deepEqual(row.autoJoin, { reason: 'nickname', name: 'Will Alder', text: 'Will is a nickname for William, same last name' });
   assert.ok(row.choices.some(choice => !choice.blocked), 'the automatic join has a separation choice');
   assert.equal(pendingLinkSuggestions(draft).suggested, 0, 'an automatic join is listed but is not pending');
   const pages = renderWorkspace({ snapshot, graph: before, observations: null, suggestions: [],
