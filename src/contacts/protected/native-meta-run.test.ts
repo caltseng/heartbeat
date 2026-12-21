@@ -10,6 +10,7 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { fieldCoverage } from '../model/field-coverage.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { activityRows } from '../preview/activity-summary.ts';
 import { connectionData } from '../preview/connection-network.ts';
@@ -367,6 +368,13 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const club = model.chats.find(chat => chat.label === title)!;
   assert.deepEqual([...model.activityDatesByChat!.get(club.id)!], [-4, 16, 20].map(day => at(day).slice(0, 10)));
   assert.ok(activityRows(model, new Map(), 'UTC', null).some(row => row.group && !row.direct && row.at === at(20)));
+  const nativeOnly = mergeNativeMeta([], [facebook]).graph;
+  const nativeModel = connectionModel({ observations: null, muse: nativeOnly, contacts, timeZone: 'UTC' });
+  const coverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
+    graphMuse: nativeOnly, museCount: 0, gmail: null, gmailNames: null, selfLinks: null }, nativeModel);
+  const facebookCoverage = coverage.sources.find(row => row.card === 'native-meta-facebook-accounts-center');
+  assert.equal(facebookCoverage?.fields.groupName.chart.present, 1);
+  assert.equal(facebookCoverage?.fields.chatDate.chart.present, 2);
   const incompatible = { ...museGroup, groupName: 'Different group' };
   assert.equal(mergeNativeMeta([{ ...muse, records: [incompatible] }], [facebook]).graph.flatMap(source => source.records).length, 3);
   const secondGroup = { ...group, reportedChatId: 'local-other-club', threadTitle: 'Different group' };

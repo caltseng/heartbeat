@@ -4,7 +4,9 @@ import { hasNameMojibake } from '../core/meta-name.ts';
 import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
+import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { gmailPeople, messagesOwner, messagesPersonName, messagesRosterKey } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
@@ -21,9 +23,11 @@ type CoverageField = typeof FIELDS[number];
 const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
 const FIELD_LABELS: Record<CoverageField, string> = { personName: 'person name', groupName: 'group chat name',
   chatDate: 'chat date', chatParticipants: 'chat participants', personPhoto: 'person photo' };
-const SOURCES = ['groupme', 'instagram', 'messenger', 'muse-instagram', 'muse-messenger', 'google-messages', 'gmail', 'sheet'] as const;
+const SOURCES = ['groupme', 'instagram', 'messenger', 'facebook-accounts-center', 'muse-instagram', 'muse-messenger',
+  'google-messages', 'gmail', 'sheet'] as const;
 type CoverageSource = typeof SOURCES[number];
 const SOURCE_LABELS: Record<CoverageSource, string> = { groupme: 'GroupMe', instagram: 'Instagram', messenger: 'Messenger',
+  'facebook-accounts-center': 'Messenger via Facebook Accounts Center',
   'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse', 'google-messages': 'Google Messages',
   gmail: 'Gmail', sheet: 'Selected Sheet' };
 // Lost items allowed per critical field: half a percent of the raw items carrying it, rounded down, so small sources allow none.
@@ -78,13 +82,20 @@ function note(row: Tally, raw: boolean, chart: boolean | null) {
   if (raw && !chart) row.lost++;
 }
 
+function chatCoverageSource(source: GraphRecency, muse: boolean): CoverageSource {
+  if (source.nativeProfile === FACEBOOK_ACCOUNTS_CENTER_PROFILE) return 'facebook-accounts-center';
+  return muse && source.source !== 'groupme' ? `muse-${source.source}` : source.source;
+}
+
 function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const trace = model.fieldTrace;
   const bySource = new Map<CoverageSource, { card: string; rows: Tallies }>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const muse = sourceIndex < input.museCount;
-    const id = (muse ? `muse-${source.source}` : source.source) as CoverageSource;
-    const entry = bySource.get(id) ?? { card: muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
+    const id = chatCoverageSource(source, muse);
+    const card = source.nativeProfile ? nativeProjectionName(source.nativeProfile).slice(0, -'.json'.length) :
+      muse ? source.source : `native-meta-${source.source}`;
+    const entry = bySource.get(id) ?? { card, rows: tallies() };
     bySource.set(id, entry);
     const people = new Map<string, { name: boolean; photo: boolean; nodes: Set<string> }>();
     source.records.forEach((record, recordIndex) => {
@@ -393,7 +404,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
   }
   input.graphMuse.forEach((source, sourceIndex) => {
-    const id = (sourceIndex < input.museCount ? `muse-${source.source}` : source.source) as CoverageSource;
+    const id = chatCoverageSource(source, sourceIndex < input.museCount);
     source.records.forEach((record, recordIndex) =>
       check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), record.reportedLatestSentAt));
   });
@@ -437,7 +448,7 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
   const nameMojibake: FieldCoverageReport['nameMojibake'] = [];
   for (const [index, source] of input.graphMuse.entries()) {
     if (source.source === 'groupme') continue;
-    const id = index < input.museCount ? `muse-${source.source}` as const : source.source;
+    const id = chatCoverageSource(source, index < input.museCount);
     let participantNames = 0, groupNames = 0;
     for (const record of source.records) {
       participantNames += record.participants.filter(member => hasNameMojibake(member.name)).length;

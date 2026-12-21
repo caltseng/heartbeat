@@ -21,7 +21,7 @@ export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: P
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; sharedGroupAt?: string;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
-  avatarPhotos?: ReadonlyMap<string, NativePhoto> };
+  nativeProfile?: NativeMetaInput['profile']; avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
   instagram: 'Instagram native export', groupme: 'GroupMe native export' };
 export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'outgoing'];
@@ -384,7 +384,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       return chat;
     }).filter(chat => chat !== null);
     overlap.set(input.profile, counts);
-    sources.push({ source: input.source, retrievedAt: input.retrievedAt, coverage: 'partial',
+    sources.push({ source: input.source, nativeProfile: input.profile, retrievedAt: input.retrievedAt, coverage: 'partial',
       ...(input.limitations.includes('self_unidentified') ? {} : { selfOmitted: true as const }),
       records: records.map(chat => ({ chatType: chat.chatType, reportedChatId: graphChatId(chat.reportedChatId),
         participants: chat.participants.map(member => ({ ...member })), reportedLatestSentAt: chat.reportedLatestSentAt,
