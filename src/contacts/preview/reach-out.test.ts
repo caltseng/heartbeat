@@ -1220,15 +1220,20 @@ return outcomes;
     const mixedHome = page('mixed.html', undefined, mixed);
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.navigate(mixedHome, sessionId);
-    assert.equal(await evaluate(`(async()=>{${setup}
+    assert.deepEqual(await evaluate(`(()=>{${setup}
 const card=rows()[1],bounds=rect(card),peers=snapshot(card);
 card.querySelector('[data-reach-out-done]').click();
 const household=rows()[1],box=household.getBoundingClientRect();
-const tools=[...household.querySelectorAll('.home-reach-tools summary,[data-reach-out-done]')];
-return household.classList.contains('home-reach-household')&&rect(household)===bounds&&unchanged(peers)&&
-  tools.length===3&&tools.every(el=>{const r=el.getBoundingClientRect();
-    return r.top>=box.top&&r.bottom<=box.bottom&&r.left>=box.left&&r.right<=box.right;});
-})()`), true, 'mobile: a larger household fits the former single-person slot');
+const tools=[...household.querySelectorAll('.home-reach-tools > details > summary,[data-reach-out-done]')];
+return {
+  replacement:household.classList.contains('home-reach-household'),
+  sameBounds:rect(household)===bounds,
+  stationary:unchanged(peers),
+  toolsFit:tools.length===3&&tools.every(el=>{const r=el.getBoundingClientRect();
+    return r.top>=box.top&&r.bottom<=box.bottom&&r.left>=box.left&&r.right<=box.right;})
+};
+})()`), { replacement: true, sameBounds: true, stationary: true, toolsFit: true },
+    'mobile: a larger household fits the former single-person slot');
     const all = page('connections.html') + '#reach-out-heading';
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
