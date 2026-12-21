@@ -1000,7 +1000,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         throw Error("Namesakes should show only the duplicate-name warning");
       if(matches[0].textContent.replace('Contact ID: '+ids[0],'')!==matches[1].textContent.replace('Contact ID: '+ids[1],'')||
         Array.from(matches).some(match=>match.querySelector('[data-confirm]:disabled')||
-          match.querySelector('.link-evidence').textContent!=='The names match, ignoring case and punctuation.'))
+          match.querySelector('.link-evidence').textContent!=='Matching names'))
         throw Error("Namesake matches should differ only by contact ID");` +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
     { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
@@ -1606,11 +1606,14 @@ export async function main() {
       const query = document.getElementById('app-query'); query.value = ${json(name)};
       query.dispatchEvent(new Event('input', { bubbles: true }));
       ${pick('#app-results .ui-row', name)}`;
-    const copyReview: Shot[] = includeReview ? Object.entries(workspacePages).flatMap(([name, page]) =>
+    const copyReview: Shot[] = includeReview ? Object.entries({ ...workspacePages, 'quick-tag': workspacePages.tag }).flatMap(([name, page]) =>
       ([[1440, 900], [390, 844]] as const).map(([width, height]) => ({
         page: preview(page), width, height, offline: true, clips: [{ file: `workspace-${name}-${width}x${height}.png` }],
-        script: `if (!document.querySelector('main h1') || document.documentElement.scrollWidth > innerWidth)
-          throw new Error('Missing page heading or viewport overflow');`
+        script: `(async () => {
+          ${name === 'quick-tag' ? `await ${QUICK_TAG_SCREENSHOT};` : ''}
+          if (!document.querySelector('main h1') || document.documentElement.scrollWidth > innerWidth)
+            throw new Error('Missing page heading or viewport overflow');
+        })()`
       }))) : [];
     await capture([
       readme('dashboard.html', 'home.png', pick('#home-recent .ui-row', 'Priya Natarajan')),

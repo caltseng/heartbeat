@@ -5,7 +5,7 @@ import { openPage, withBrowser, withFictionalPreview, workspacePages } from './d
 import { findBrowser } from './fixtures.ts';
 
 const checkCopy = String.raw`(() => {
-  const banned = /\b(?:in this browser|rebuild(?:s|ing)?|import(?:s|ed|ing)?|export(?:s|ed|ing)?|decision files?|snapshots?|draft scope|local copy)\b/i;
+  const banned = /\b(?:in this browser|rebuild(?:s|ing)?|import(?:s|ed|ing)?|export(?:s|ed|ing)?|decision files?|snapshots?|draft scope|local copy|saved locally|choose Done to finalize|marking a reach-out updates)\b/i;
   const problems = new Set();
   if (document.body.dataset.workspacePage === 'sources') return [];
   function check(value) {
@@ -65,6 +65,12 @@ test('workspace copy stays plain across pages and after editing actions', async 
           return !document.getElementById('quick-tag').hidden;
         })()`), true, 'Quick tag did not open');
         await check('quick tag');
+        assert.equal(await evaluate(`(() => {
+          const chip = () => document.querySelector('#quick-chips [data-quick-tag="climbing gym"]');
+          chip()?.click();
+          return chip()?.getAttribute('aria-pressed') === 'true';
+        })()`), true, 'Quick tag did not keep the fictional tag choice');
+        await check('quick tag choice');
       } else if (name === 'review-links') {
         assert.equal(await evaluate(`(() => {
           const button = document.querySelector('[data-confirm]:not(:disabled)');

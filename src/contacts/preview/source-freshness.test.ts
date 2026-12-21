@@ -220,6 +220,8 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.match(dashboard, /class="connections-heading"/);
   assert.doesNotMatch(dashboard, /class="source-summary"/);
   assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
+  assert.match(pages.sources, /<summary>About this data<\/summary>[^]*Synthetic capture gap/);
+  assert.doesNotMatch(pages.activity, /Synthetic capture gap/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
   }
@@ -231,6 +233,7 @@ test('the graph is the Connections hero; capture counts, sources and people live
     assert.ok(!nav.includes('triage.html'), 'no triage link without a selected Sheet');
     assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
     assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, ['dashboard', 'connections'].includes(name) ? 0 : 1, name);
+    if (name === 'people' || name === 'activity') assert.match(html, /class="source-summary"><a href="sources\.html">Sources<\/a><\/p>/);
     const hasFooter = !['dashboard', 'sources'].includes(name);
     assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, hasFooter ? 1 : 0, name);
     if (hasFooter) assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);

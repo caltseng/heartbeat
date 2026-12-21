@@ -188,7 +188,7 @@ graph: ConnectionModel, localPhotos = false) {
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
     if (inferredTarget !== undefined) warnings.push(node.reviewableSheetLink ?
       'This link was previously confirmed.' :
-      'Connections linked these records by name alone.');
+      'Name match only.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
     const exactTargets = exact.map(owners => [...owners].map(key => contactIndex.get(key)).filter(index => index !== undefined));

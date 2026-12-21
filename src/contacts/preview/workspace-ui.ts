@@ -164,8 +164,7 @@ ${editor || '<section class="app-tags" hidden></section>'}
 <section class="app-members" hidden></section>
 <div class="app-selection-extra" hidden><p id="selected-addresses"></p><p id="selected-household" hidden></p>
 <p id="selected-activity" hidden></p><details><summary>Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
-<a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>
-<p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p>`
+<a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>`
   })}</div>`;
 
 export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
@@ -319,8 +318,7 @@ function showSelection(item,from,extra=null,returning=false){
   group?'No saved activity date':'No saved contact date';
  const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
  methods.replaceChildren();actionStatus.textContent='';
- const hasActions=!group&&window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
- reveal(detail.querySelector('.app-selection-note'),!!hasActions);
+ if(!group)window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
  const link=$('#selected-connection');reveal(link,!!item.connection);
  if(item.connection)link.href='connections.html#connection='+encodeURIComponent(item.connection);
  const saved=detail.querySelector('.app-selection-extra');saved.querySelector('details').open=false;reveal(saved,!!extra);

@@ -133,7 +133,8 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
     ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
     ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
-  const sourceStatus = connections || home ? '' : freshnessSummary(sources, snapshot.importedAt, page === 'sources' ? '#data-sources' : undefined);
+  const sourceStatus = page === 'sources' ? freshnessSummary(sources, snapshot.importedAt, '#data-sources') :
+    connections || home ? '' : '<p class="source-summary"><a href="sources.html">Sources</a></p>';
   const updated = `<p class="footer">Last updated <time datetime="${escape(snapshot.importedAt)}">${escape(formatDay(snapshot.importedAt, zone))}</time></p>`;
   const intro = page === 'sources' ? 'See what needs a refresh.' : '';
   const heading = home ? `<div class="home-heading"><h1 id="home-greeting">Welcome</h1><p id="home-date" class="muted"></p></div>` :
@@ -302,7 +303,6 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
       photos: [...photoURLs] })}</script>` : '') });
 
   const people = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''), reachActions: reachOut,
-    heading: pageHeading('People', 'Everyone you keep in touch with, newest contact first.'),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, PEOPLE_SCRIPT, ...inlineScripts],
     data: inspectorDecisions + businessData + selectionTagData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: withoutChristianStatus(snapshot.contacts) })}</script>`,
     about: '<p>Last contact means the latest known one-to-one conversation.</p>',
@@ -327,7 +327,6 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
 <small>Latest sent as returned: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
   }));
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reachOut,
-    heading: pageHeading('Activity', 'Saved contact with people, day by day.'),
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ACTIVITY_SCRIPT],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({
       observations: observations ? { period: observations.period, messages: observations.messages } : null, days })}</script>`,

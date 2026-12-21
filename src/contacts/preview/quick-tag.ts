@@ -433,9 +433,9 @@ if(!add.length){drawQuick();message(keywordError||evidenceError||'No strong sugg
 change={add};
 }else return;
 const previous=undo.length,result=editCard(id,change,bundle);
-if(result==='blocked'){message('Resolve the draft in triage or check the tag limit.');return;}
+if(result==='blocked'){message('Check the tag limit or resolve the conflict in All tags.');return;}
 if(result==='failed'||result==='waiting'){message(statusMessage);drawQuick();return;}
-if(result==='unchanged'){message('No new choices. Choose Done when ready.');return;}
+if(result==='unchanged'){message('No new choices.');return;}
 edited.add(id);
 const u=undo.length>previous?undo.at(-1):null;
 if(u)historyQuick.push({u,restore:()=>undoEdit(u)});
@@ -448,8 +448,8 @@ if(!reduceQuickMotion())chip?.animate([{transform:'scale(.91)'},{transform:'scal
 }
 if(state.drafts[id]?.faith?.onlyIfBlank){
 message('Review Christian status, then choose Done.');return;}
-message((kind==='tag'?tag+(adding?' added.':' removed.'):
-kind==='repeat'?'Tags repeated.':kind==='accept'?'Suggestions added.':'Choice saved locally.')+' Choose Done when ready.');}
+message(kind==='tag'?tag+(adding?' added.':' removed.'):
+kind==='repeat'?'Tags repeated.':kind==='accept'?'Suggestions added.':'Choice updated.');}
 function quickHousehold(){
 if(quickCard.hidden)return;
 for(const id of householdPlan()?.todo??[])rememberTags(id);

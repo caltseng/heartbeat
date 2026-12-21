@@ -135,7 +135,7 @@ function personHeading(name,kind,initials,photo){
  return heading;
 }
 function evidenceCopy(reason){
- if(reason==='Same normalized name')return 'The names match, ignoring case and punctuation.';
+ if(reason==='Same normalized name')return 'Matching names';
  if(reason==='Same saved photo pairing')return 'The same saved photo is linked to both.';
  if(reason==='Email local-part words match')return 'The email address contains the same name.';
  return reason;
@@ -323,7 +323,7 @@ function render(edits=readChoices()){
     const question=el('h2','Who is '+row.label+'?');
     const context=el('p',current?'You chose a contact for this conversation.':
       row.confirmedMatch?'This conversation is linked to a contact in your Sheet.':
-      row.inferredTarget!==undefined?'Connections linked this conversation by name. Is it the same person?':
+      row.inferredTarget!==undefined?'Possible match by name.':
       (row.platform?'This '+row.platform+' chat':'This conversation')+' is not linked to anyone in your Sheet.');
     question.className='link-question';context.className='link-context muted';card.append(question,context);
     comparison.className='link-comparison';observed.className='link-side';list.className='link-choices';

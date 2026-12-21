@@ -1423,12 +1423,15 @@ test('dashboard and import report retain every source pull separately from as-of
       const page = fs.readFileSync(path.join(preview, file), 'utf8');
       const summary = page.match(/<p class="source-summary">[^]*?<\/p>/g);
       assert.equal(summary?.length ?? 0, ['dashboard.html', 'connections.html'].includes(file) ? 0 : 1, file);
-      if (summary) {
+      if (file === 'sources.html') {
+        assert.ok(summary, file);
         assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
-        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Sources<\/a>/);
+        assert.match(summary[0], /<a href="#data-sources">Sources<\/a>/);
+      } else if (summary) {
+        assert.deepEqual(summary, ['<p class="source-summary"><a href="sources.html">Sources</a></p>']);
       }
-      assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
-        ['dashboard.html', 'link-people.html'].includes(file) ? 0 : 1, file);
+      if (file !== 'sources.html') assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
+        ['connections.html', 'people.html', 'activity.html'].includes(file) ? 1 : 0, file);
     }
     return report;
   };

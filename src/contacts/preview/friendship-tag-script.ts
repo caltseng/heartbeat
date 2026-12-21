@@ -405,7 +405,7 @@ return currentDraft(id);}
 const syncText=id=>syncState(id)?.message??(state.drafts[id]&&verifying(id)?'Waiting for Sheet read-back':'');
 const stateText=id=>{const s=draftState(id),synced=syncText(id);return unsaved.has(id)?'Not saved':synced?synced:
 s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
-needsDone(id)?'choose Done to finalize':state.drafts[id].exportedAt?'downloaded, pending in the Sheet':'saved locally';};
+needsDone(id)?'Not finished':'Not yet in the Sheet';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
 const {day,asOf,source,group,nameMatched}=p.activity,age=(Date.parse(asOf)-Date.parse(day))/86400000;
 return (group?'Group activity (not direct)':'Last direct contact')+' on '+source+': '+
@@ -581,9 +581,9 @@ const actions=undo.splice(start);
 if(actions.length){
 const action={kind:'batch',id:actions[0].id,actions};undo.push(action);
 leave();clearBatch();kept.clear();queue='drafts';page=0;current=action.id;
-$('tag-search').value='';showUndo(saved+' contact draft(s) prepared.',action);}
-status((saved?saved+' contact draft(s) prepared. Review the drafts and choose Done to finalize.':'No contact drafts prepared.')+
-(blocked?' '+blocked+' not drafted. Resolve conflicts or check browser storage before retrying.':'')+
+$('tag-search').value='';showUndo(saved+' changes ready to review.',action);}
+status((saved?saved+' changes ready to review.':'No changes to review.')+
+(blocked?' '+blocked+' changes could not be saved.':'')+
 (markerFailed?' Could not mark the review complete.':''));
 render();}
 function applyBusiness(id,ids,value){
@@ -598,8 +598,8 @@ const restore=choice.change(value);
 if(restore)changes.push({id:target,restore});else failed++;
 }
 if(changes.length)undo.push({kind:'business',id,changes});
-if(changes.length||failed||waiting)status((changes.length?changes.length+' business choice(s) saved locally. ':'')+
-(failed?failed+' could not be saved. Check browser storage or reload triage. ':'')+
+if(changes.length||failed||waiting)status((changes.length?changes.length+' business choice(s) updated. ':'')+
+(failed?failed+' could not be saved. ':'')+
 (waiting?'Wait for Sheet read-back before changing '+waiting+' business choice(s).':''));
 finishBusiness(id,before,changes.map(c=>c.id));
 }
@@ -739,7 +739,7 @@ const actions=row('Draft actions');
 if(unsaved.has(id)||restoringAction(id))button(actions,'retry','Retry save',()=>{
 const action=restoringAction(id);
 if(action){undoContact(id,action);return;}
-if(!canEdit(id))return;hold(id);if(saveCard(id))status('Draft saved locally.');render();restoreAnchor();refocus(id,'undo');});
+if(!canEdit(id))return;hold(id);if(saveCard(id))status('Choice updated.');render();restoreAnchor();refocus(id,'undo');});
 if(!done(id)&&undo.some(u=>undoIncludes(u,id)))styleTagAction(button(actions,'undo','Undo',()=>undoContact(id)),'undo','Undo');
 if(draftState(id)==='conflict')button(actions,'conflict','Review conflict',()=>{
 current=id;render();$('tag-details').open=true;$('tag-contact').focus();});
