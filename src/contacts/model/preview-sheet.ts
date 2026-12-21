@@ -152,7 +152,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
     const owners = newOwners.get(address);
     return owners?.size === 1 && owners.has(sourceKey);
   };
-  const retainsMemberAddress = (sourceKey: string, value: string | null) => {
+  const retainsMemberAddress = (sourceKey: string, value: string | null, matchName = true) => {
     const address = observedAddress(value, mailboxKey);
     const before = oldOwners.get(address), after = newOwners.get(address);
     if (before?.size === 1 && before.has(sourceKey)) return supportsAddress(sourceKey, address);
@@ -164,12 +164,12 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
       }
       if (after && before.size === after.size && [...before].every(key => after.has(key))) return true;
     }
-    return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey);
+    return (!after || after.size === 1 && after.has(sourceKey)) && supportsContact(sourceKey, false, matchName);
   };
-  function supportsContact(sourceKey: string, alias = false) {
+  function supportsContact(sourceKey: string, alias = false, matchName = true) {
     const previous = prior.get(sourceKey), next = current.get(sourceKey);
     if (!previous || !next) return false;
-    let supported = previous.displayName === next.displayName;
+    let supported = !matchName || previous.displayName === next.displayName;
     for (const { type, value } of previous.addresses) {
       const key = observedAddress(value, mailboxKey);
       if (!key?.startsWith(`${type}:`)) continue;

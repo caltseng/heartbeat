@@ -92,10 +92,8 @@ connections, not CSV. Bind only unique exact emails or international phones.
 Never bind Messages IDs or group titles.
 
 **Link people** ranks direct activity, then observed days; GroupMe uses saved IDs.
-[Draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review).
-Revert batches with **Undo all exact matches**. Export privately and rebuild
-with `contacts:csv --people-links <file>`. Reject stale evidence. Preserve
-decisions; never write Sheets.
+See [draft rules](contacts-identity-review.md#separate-offline-preview-candidate-review)
+and [saved choices and the v3 upgrade](contacts-identity-review.md#saved-review-links-decisions).
 
 `candidate-links.json` proposes unmatched sent-to addresses for review:
 
@@ -103,7 +101,7 @@ decisions; never write Sheets.
 npm run contacts:people-links -- --candidates "<preview>\candidate-links.json" --approve "1,3" --output "<new-people-links.json>"
 ```
 
-Approvals pin source bytes; distinguish zero observations from absent sources.
+CLI candidate approvals pin source bytes; distinguish zero observations from absent sources.
 `--google-photos`: [bundle rules](contacts-sources.md#saved-google-photo-display)
 and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundary).
 
@@ -254,9 +252,8 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 
 Name rules and exported confirmations link across sources unless email, phone
 or rejections conflict. Chats and dates follow; groups stay shared.
-Confirmed links leave the review queue and counts. Under **Linked**, choose
-**Unlink** to mark a link **Unlink pending**. Download reviewed links and rebuild
-to apply it, or choose **Undo unlink** to leave the link in place.
+Confirmed links leave the queue and counts. Under **Linked**, **Unlink** marks a
+link pending. Download reviewed links and rebuild to apply it; **Undo unlink** cancels.
 Remove rules with `--not-same`.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
@@ -294,9 +291,9 @@ Undo restores focus. Respect reduced motion.
 The helper autosaves owner choices, including Undo and Return to queue.
 Home and Connections share save status; private copies outside the helper are read-only.
 
-For a standalone synthetic preview, use **Sources → Reach-out backup → Download backup**.
-Keep the file outside the checkout and pass `--reach-out-decisions <file>` to `contacts:csv`
-to recover choices. Download again after Undo or Return to queue to update the backup.
+Standalone synthetic previews: **Sources → Reach-out backup → Download backup**.
+Keep backups outside Git; restore with `contacts:csv --reach-out-decisions <file>`.
+Download again after Undo or Return to queue.
 
 ### Reach-out Details and business triage
 

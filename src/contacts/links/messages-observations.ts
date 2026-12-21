@@ -7,6 +7,7 @@ import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
 import { validateGroupName } from '../model/connection-identity.ts';
 import { comparableName, normalized } from '../core/identity.ts';
+import { repairMetaName } from '../core/meta-name.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
 interface Observation {
@@ -1022,7 +1023,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
     if (ownerSentAt !== null) instant(ownerSentAt, 'Muse owner-sent time');
     if (lastActivityAt !== null) instant(lastActivityAt, 'Muse last-activity time');
     const chatType = chatTypeValue as MuseRecency['records'][number]['chatType'];
-    return { record: { chatType, reportedChatId, ...(groupName !== undefined ? { groupName } : {}),
+    return { record: { chatType, reportedChatId, ...(groupName !== undefined ? { groupName: repairMetaName(groupName) } : {}),
         participants: [] as MuseRecency['records'][number]['participants'],
         reportedLatestSentAt: ownerSentAt, nativeEvidenceVerified: false as const },
       evidence: { nativeChatId, reportedChatId, chatType, ...(groupName !== undefined ? { groupName } : {}),
@@ -1055,6 +1056,7 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
   requireValue(rows.length <= 100, 'Muse snapshot exceeds its approved source budget.');
   const ids = new Set<string>();
+  const records: MuseRecency['records'] = [];
   for (const row of rows) {
     object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified'], 'chat recency record');
     requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', 'unknown'].includes(row.chatType) &&
@@ -1068,12 +1070,14 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
       requireValue(!ids.has(row.reportedChatId), 'Duplicate reported chat ID.'); ids.add(row.reportedChatId);
     }
     if (row.reportedLatestSentAt !== null) instant(row.reportedLatestSentAt, 'reported latest sent timestamp');
-    for (const participant of array(row.participants, 'reported participants')) {
+    const participants = array(row.participants, 'reported participants').map(participant => {
       object(participant, ['name', 'id'], 'reported participant');
       if (participant.name !== null) text(participant.name, 'participant name');
       if (participant.id !== null) text(participant.id, 'participant ID');
       requireValue(participant.name !== null || participant.id !== null, 'Participant evidence is missing.');
-    }
+      return { name: repairMetaName(participant.name), id: participant.id };
+    });
+    records.push({ ...row, ...(row.groupName !== undefined && { groupName: repairMetaName(row.groupName) }), participants });
   }
   const gaps = array(value.gaps, 'Muse gaps');
   requireValue(gaps.length > 0, 'Partial Muse snapshots need explicit gaps.');
@@ -1081,7 +1085,7 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
   selfIds?.forEach(id => text(id, 'self ID'));
   return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
-    ...(selfIds ? { selfIds } : {}), records: rows, gaps, ...input };
+    ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
 }
 
 // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never

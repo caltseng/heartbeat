@@ -2,7 +2,7 @@ import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import type { ConnectionOptions, GroupThreadMetadata, PersonMember, Platform, TextObservations } from './connection-types.ts';
+import type { ChartMember, ConnectionOptions, GroupThreadMetadata, PersonMember, Platform, TextObservations } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
@@ -11,6 +11,14 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
+
+function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?: string) {
+  if (member.source === 'gmail') return hashJSON(['gmail', 'address', member.address]);
+  if (member.source === 'groupme') return hashJSON(['groupme', 'account', member.userId]);
+  if (reported) return hashJSON([member.source, 'account', reported]);
+  return hashJSON([member.source, 'slot', member.reportedChatId ?? anonymousChat ?? memberRef(member),
+    member.participantIndex, member.participantName]);
+}
 
 function observedAddress(name: string | null, keyOfEmail = emailKey, keyOfPhone = (value: string) => normalized('phone', value)): string | null {
   if (!name) return null;
@@ -183,5 +191,6 @@ function gmailPeople(gmail: GmailSource, ownerAddresses: readonly string[] = [])
 }
 
 export { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupChatLabel,
+  reviewAccountKey,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner,
   groupInitials, smsGroupPresentation, validateGroupName, profileKey, participantKey, initials, gmailPeople };

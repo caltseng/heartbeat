@@ -28,7 +28,8 @@ import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRI
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
-import { exactLinkBatch, pendingLinkSuggestions, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { exactLinkBatch, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
+  type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
@@ -593,6 +594,7 @@ function tagPolishShots(page: string): Shot[] {
       }
       if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
           !isAvailable($('quick-retry')) || !isAvailable($('quick-open')) ||
+          !$('quick-message').textContent.endsWith('Could not save the review.') ||
           $('workspace-save-label').textContent !== '1 change not saved') {
         throw new Error('Missing fictional save failure actions.');
       }
@@ -846,14 +848,23 @@ function quickTagStateShots(folder: string): Shot[] {
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });
-        if (${width === 390 && file === 'no-tags'}) {
-          const chip = card.querySelector('#quick-chips button');
-          const {left, top, width, height, bottom} = chip.getBoundingClientRect();
-          const bodyBottom = $('quick-card-body').getBoundingClientRect().bottom;
-          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-          if (bottom > bodyBottom || hit?.closest('button') !== chip) {
-            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile: ' +
-              JSON.stringify({top, bottom, bodyBottom, hit: hit?.tagName, hitId: hit?.id}));
+        if (${width === 390 && (file === 'no-tags' || file === 'chosen-and-suggested')}) {
+          const chips = [...card.querySelectorAll(${json(suggested ? '#quick-chips button.suggested' : '#quick-chips button')})];
+          if (!chips.length) throw new Error('Missing Quick tag choices in ${file}.');
+          const rowTop = chips[0].getBoundingClientRect().top;
+          const body = $('quick-card-body').getBoundingClientRect();
+          const reachable = (button, {left, top, width, height} = button.getBoundingClientRect()) =>
+            document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') === button;
+          for (const chip of chips) {
+            const bounds = chip.getBoundingClientRect();
+            if (bounds.top !== rowTop) break;
+            if (bounds.top < body.top || bounds.bottom > body.bottom || !reachable(chip, bounds)) {
+              throw new Error('The first Quick tag row is clipped or unreachable in ${file}: ' +
+                JSON.stringify({top: bounds.top, bottom: bounds.bottom, bodyTop: body.top, bodyBottom: body.bottom}));
+            }
+          }
+          if (!reachable($('quick-done')) || (${suggested} && !reachable($('quick-accept')))) {
+            throw new Error('Quick tag completion controls are not reachable in ${file}.');
           }
         }
         const { top, bottom } = card.getBoundingClientRect();
@@ -891,9 +902,17 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
       friendshipTagProposalsFile: file('example-proposals.json', fixtureProposals), timeZone: 'UTC', output: build });
     // The import format uses the private class; the fixture pages are synthetic and can exercise edits offline.
     const syntheticClass = 'synthetic';
-    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
-      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } });
+    const synthetic = { ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
+      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } } as const;
+    const { pageFiles } = prepareContactPreview(synthetic);
     for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
+    if (reviewFixture) {
+      const held = prepareContactPreview({ ...synthetic, reviewAttention: [
+        { kind: 'Confirmation', label: 'Elena', reason: 'missing-contact' },
+        { kind: 'Rejection', label: 'Chidi Okafor', reason: 'split-person' }
+      ] });
+      fs.writeFileSync(path.join(build, 'review-saved-links.html'), held.pageFiles.find(([name]) => name === 'link-people.html')[1]);
+    }
     await use(name => path.join(build, name));
   } catch (error) {
     failures.push(error);
@@ -905,24 +924,25 @@ const reviewData = /(<script id="link-people-data" type="application\/json">)(.*
 
 function renderReviewFixture(html: string, data: LinkPeopleData): string {
   const count = pendingLinkSuggestions(data).suggested;
-  return html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
+  return html.replace(reviewData, (_, opening: string) => `${opening}${json(packLinkPeopleData(data))}</script>`)
     .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`);
 }
 
 export function fictionalReviewVariant(html: string, kind: 'unlinked' | 'linked' | 'rejected') {
-  const data: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
-  const newChoice = data.rows.flatMap(row => row.inferredTarget === undefined ? row.choices
-    .filter(choice => !choice.blocked && !data.rejections.some(rejection =>
-      rejection.person === row.key && rejection.contact === data.contacts[choice.contact].key))
+  const data = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
+  const newChoice = data.rows.flatMap(row => row.inferredTarget === undefined && row.identity?.accounts.length ? row.choices
+    .filter(choice => !choice.blocked && !data.activeRejections.some(rejection =>
+      rejectionMatches(rejection, row) && rejection.contact === data.contacts[choice.contact].key))
     .map(choice => ({ row, choice })) : [])[0];
-  if (!newChoice) throw new Error('Missing fictional unlinked review choice');
+  if (!newChoice?.row.identity) throw new Error('Missing fictional unlinked review choice');
   const { row, choice } = newChoice;
-  const rejections = kind === 'rejected' ?
-    [...data.rejections, { person: row.key, contact: data.contacts[choice.contact].key }] : data.rejections;
+  const rejection = { ...newChoice.row.identity, contact: data.contacts[choice.contact].key, label: row.label };
   const item: LinkPeopleData['rows'][number] = kind === 'linked' ?
     { ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] } : { ...row, choices: [choice] };
   return { html: renderReviewFixture(html, {
-    ...data, draftScope: `${data.draftScope}-${kind}`, rows: [item], rejections
+    ...data, draftScope: `${data.draftScope}-${kind}`, rows: [item],
+    rejections: kind === 'rejected' ? [...data.rejections, rejection] : data.rejections,
+    activeRejections: kind === 'rejected' ? [...data.activeRejections, rejection] : data.activeRejections
   }), rowId: row.id };
 }
 
@@ -953,10 +973,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
-  const baseline: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
+  const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) =>
     save(name, renderReviewFixture(html, change(baseline)));
-  const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
+  const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [], activeRejections: [] }));
   const reviewUnmatched = reviewWith('polish-review-unmatched', data => {
     const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKeys?.length);
     if (!row) throw new Error('Missing fictional unlinked person');
@@ -1086,6 +1106,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const card=document.getElementById('source-messenger');
       if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
         !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
+    { page: preview('review-saved-links.html'), name: 'review-saved-links',
+      script: `const notice=document.querySelector('[aria-labelledby="saved-link-attention"]');
+        if(notice.querySelectorAll('li').length!==2||!notice.textContent.includes('now appear as separate people'))
+          throw Error("Saved links needing attention should explain each decision");` },
     { page: review, name: 'review-comparison', script: choose +
       `if(!row.textContent.includes('Chidi Okafor')||row.querySelector('input[type=search]'))throw Error("Fixed pair should not offer directory search");
       row.scrollIntoView({block:"nearest"});` },

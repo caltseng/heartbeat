@@ -184,19 +184,20 @@ const needsDone=id=>awaitingDone(id)||inline&&reviewOf(id)==='reopened';
 function persistReview(id,next){
 const before=reviewOf(id),key=keyOf(REVIEW,id);
 let revision=reviewRevision(id);
+const changed=()=>{status('Could not save the review. Your choice changed on another page. Reload to see it.');return false;};
 try{if(transfer){
 const op=transfer.all(true).find(op=>op.target[0]==='tag-review'&&op.target[1]===id);
-if((op?.id??null)!==revision)throw new Error('Review changed');
+if((op?.id??null)!==revision)return changed();
 if(next!==before){revision=transfer.saveReview(id,next,revision);if(revision===null)throw new Error('Review not persisted');}
 }else{
-if(localStorage.getItem(key)!==revision)throw new Error('Review changed');
+if(localStorage.getItem(key)!==revision)return changed();
 if(next!==before){
 // Done can be reached twice with identical choices; each completion needs its own Undo identity.
 revision=next==='done'?'done:'+crypto.getRandomValues(new Uint32Array(4)).join('-'):next;
 if(revision===null)localStorage.removeItem(key);else localStorage.setItem(key,revision);}}
 if(revision===null)reviews.delete(id);else reviews.set(id,{value:next,revision});
 return true;
-}catch{status('Could not save the review. Reload before retrying.');return false;}}
+}catch{status('Could not save the review.');return false;}}
 function changeReviewSkip(id,on){
 // Validate the persisted review before changing its separate skip marker.
 if(!persistReview(id,reviewOf(id)))return null;

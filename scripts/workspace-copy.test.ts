@@ -52,7 +52,7 @@ test('workspace copy stays plain across pages and after editing actions', async 
     const linkedFile = 'copy-test-linked.html';
     const linked = fictionalReviewVariant(fs.readFileSync(preview(workspacePages['review-links']), 'utf8'), 'linked');
     fs.writeFileSync(preview(linkedFile), linked.html);
-    for (const [name, file] of Object.entries({ ...workspacePages, linked: linkedFile })) {
+    for (const [name, file] of Object.entries({ ...workspacePages, linked: linkedFile, held: 'review-saved-links.html' })) {
       const { sessionId, targetId } = await openPage(browser, pathToFileURL(preview(file)).href, 1440, 900,
         { offline: true, init: name === 'tag' ? fictionalSheetConflict : undefined });
       const evaluate = async (expression: string) => {
@@ -186,6 +186,9 @@ test('workspace copy stays plain across pages and after editing actions', async 
             item().querySelector('.link-result').hidden;
         })()`), true, 'Undo unlink should restore the linked state');
         await check('unlink undone');
+      } else if (name === 'held') {
+        assert.equal(await evaluate(`document.querySelector('section[aria-labelledby="saved-link-attention"] li') !== null`),
+          true, 'Missing the fictional saved link that needs attention');
       }
       await browser.send('Target.closeTarget', { targetId });
     }

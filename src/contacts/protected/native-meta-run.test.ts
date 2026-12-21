@@ -13,7 +13,7 @@ import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { connectionData } from '../preview/connection-network.ts';
 import { savedGroupDates } from '../preview/contact-dates.ts';
-import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
+import { exactLinkBatch, linkPeopleFile, unpackLinkPeopleData, type PackedLinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
 import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
@@ -499,6 +499,42 @@ test('secure storage records a shared date only for the owner and unambiguous gr
   assert.equal(projected.get('no-owner-message').groupParticipation, undefined);
   assert.equal(projected.get('paired').directEvents, undefined);
   assert.doesNotMatch(fixture.everything(), /DO-NOT-KEEP-TITLE|DO-NOT-KEEP-BODY|Not On Roster/);
+});
+
+test('saved Meta exports repair display names without rewriting attribution or the archive', windows, async t => {
+  const emoji = 'Fixture \u{1f49a}', cjk = '\u6d4b\u8bd5 Fixture', accent = 'Caf\u00e9 Fixture';
+  const escaped = (name: string) => Buffer.from(name).toString('latin1');
+  const raw = (value: unknown) => JSON.stringify(value).replace(/[\u0080-\u00ff]/g,
+    ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const messenger = fixtureZip([{ name: 'Fixture_1.json', data: raw({
+    threadName: 'Fixture', participants: ['Owner', escaped(emoji)],
+    messages: [{ senderName: escaped(emoji), timestamp: millis(1), type: 'text' },
+      { senderName: emoji, timestamp: millis(2), type: 'text' }]
+  }) }]);
+  const instagram = fixtureZip([{ name: 'messages/inbox/group-fixture/message_1.json', data: raw({
+    title: 'Fixture', participants: ['Owner', escaped(cjk), escaped(accent), 'Correct \u00c5se \u{1f600}'].map(name => ({ name })),
+    messages: [{ sender_name: escaped(cjk), timestamp_ms: millis(1) }]
+  }) }]);
+  const fixture = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messenger, self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', bytes: instagram, self: { names: ['Owner'] } }
+  ]);
+  await fixture.run();
+  const file = path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json');
+  const [record] = readNativeMetaInput(file, 'synthetic', NOW).records;
+  const participants: typeof record.participants = [{ name: emoji, id: null }];
+  assert.deepEqual(record.participants, participants);
+  assert.deepEqual(record.directEvents, [[millis(1), 'incoming']]);
+  const [group] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
+  assert.deepEqual(group.participants.map(member => member.name), [cjk, accent, 'Correct \u00c5se \u{1f600}']);
+  assert.deepEqual(fs.readFileSync(path.join(fixture.root, 'export-0.zip')), messenger);
+
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  saved.records[0].participants[0].name = escaped(emoji);
+  const savedFile = path.join(fixture.root, 'saved-projection.json');
+  fs.writeFileSync(savedFile, raw(saved));
+  assert.deepEqual(readNativeMetaInput(savedFile, 'synthetic', NOW).records[0], record);
+  assert.equal(fs.readFileSync(savedFile, 'utf8'), raw(saved));
 });
 
 test('secure storage repairs display names without merging distinct attribution names', windows, async t => {
@@ -1052,7 +1088,7 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
     assert.ok(match);
     return JSON.parse(match[1]);
   };
-  const review = readData<LinkPeopleData>(dashboard, 'link-people.html', 'link-people-data');
+  const review = unpackLinkPeopleData(readData<PackedLinkPeopleData>(dashboard, 'link-people.html', 'link-people-data'));
   assert.deepEqual(exactLinkBatch(review, []), []);
   const person = review.rows.find(row => row.label === 'Instagram Fixture');
   const contact = review.contacts.find(row => row.id === 'insta');

@@ -100,7 +100,7 @@ main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
 @media(max-width:575px){
 /* Reserve space when decision buttons wrap below the icon controls. */
 #quick-tag{--quick-action-row:calc(var(--control) + var(--space-2))}
-.quick-tag-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0 var(--space-2);
+.quick-tag-picker{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);align-items:center;gap:0 var(--space-2);
 margin-top:var(--space-2);padding-top:var(--space-2)}
 .quick-tag-picker .quick-tag-line{margin:0}
 .quick-tags,#quick-suggestion-status{grid-column:1/-1}
