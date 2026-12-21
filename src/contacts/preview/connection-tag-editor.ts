@@ -22,9 +22,9 @@ aria-expanded="false" aria-controls="connection-tag-editor" hidden>${icon('tag')
 <div id="connection-tags" class="app-tags ui-chip-list"></div>
 ${reviewLink}<span id="connection-tag-hint" class="muted" hidden></span></section>
 ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
-<label for="connection-tag-filter">Find a tag</label>
-<input id="connection-tag-filter" type="search" autocomplete="off">
-<p class="muted">On a tag button, press 1–9 to toggle a choice.</p>
+<label class="connection-tag-search">Find a tag
+<input id="connection-tag-filter" type="search" autocomplete="off"></label>
+<template id="connection-tag-check">${icon('check')}</template>
 <div id="connection-tag-choices" class="tag-choices" role="group" aria-label="Tag choices"></div>
 <div id="connection-tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
 ${storeBacked ? '' : `<label id="connection-tag-faith-row" class="tag-faith" hidden><input type="checkbox" id="connection-tag-faith"> Christian</label>
@@ -138,11 +138,13 @@ choiceBox.replaceChildren();
 const matching=pending?[pending.tag]:[...tagChoices.values()].filter(tag=>tagKey(tag).includes(filter));
 for(const [i,tag] of matching.entries()){
 const key=tagKey(tag),button=document.createElement('button');
-button.type='button';button.className='tag-choice';button.dataset.tagKey=key;button.disabled=completed||!!pending?.busy;
-button.textContent=pending&&!pending.busy?'Retry '+tag:i<9?(i+1)+' '+tag:tag;
+button.type='button';button.className='tag-choice tag-choice-check';button.dataset.tagKey=key;button.disabled=completed||!!pending?.busy;
+const label=document.createElement('span');label.className='ui-ellipsis';label.textContent=pending&&!pending.busy?'Retry '+tag:tag;
+button.append($('connection-tag-check').content.cloneNode(true),label);
 button.setAttribute('aria-label',tag);button.setAttribute('aria-pressed',String(mine.has(key)));
 if(i<9)button.setAttribute('aria-keyshortcuts',String(i+1));
 markInheritedChoice(button,inherited.get(key));markSuggestedChoice(button,suggested.get(key));
+button.title=[label.textContent,button.title,i<9?'Shortcut: '+(i+1):''].filter(Boolean).join(' - ');
 button.addEventListener('click',()=>toggleTag(tag));
 choiceBox.append(button);if(key===focus)button.focus({preventScroll:true});
 }

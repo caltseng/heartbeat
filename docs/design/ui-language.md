@@ -123,6 +123,9 @@ Below 900 px wide:
 - **Side panel:** avatar, name and "Last talked" line; contact icons left, Snooze
   and More right; a full-width "Mark reached out" button; then Tags, Where you
   talk and Chats sections; a note at the bottom.
+- **Person tag editor:** a labeled search input, toggle pills with a filled
+  checkmarked selection, and a compact Christian checkbox when available.
+  Keep keyboard shortcuts in tooltips rather than in the pill labels.
 - **Avatar:** circle with a photo or two white initials on a stable colour from the
   name. Initials are 38% of the size and never clipped. Colours: `#a76652`,
   `#607d64`, `#5a7997`, `#8b6b96`, `#937135`, `#4c7f81`, `#b05d72`, `#807563`,
