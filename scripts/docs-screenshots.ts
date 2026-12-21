@@ -1507,7 +1507,7 @@ async function captureHelper(output: string) {
 
 const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
-function syntheticGroupConnections(dense = true) {
+function syntheticGroupConnections(dense = true, named = true) {
   const owner = { name: 'Example Owner', id: '100001' };
   const records: MuseRecency['records'] = [];
   (dense ? ['30', '26', '20', '09'] : ['30']).forEach((day, ring) => {
@@ -1522,7 +1522,7 @@ function syntheticGroupConnections(dense = true) {
     }));
     for (let i = 0; i < (dense ? 4 : 1); i++) records.push({
       chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
-      groupName: ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
+      groupName: !named ? undefined : ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
         : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
       participants: [owner, ...people.slice(i, 12 - i)]
     });
@@ -1595,6 +1595,7 @@ export async function main() {
       fs.writeFileSync(preview('connections-empty.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).connections);
       fs.writeFileSync(preview('connections-dense.html'), syntheticGroupConnections());
       fs.writeFileSync(preview('connections-long-name.html'), syntheticGroupConnections(false));
+      fs.writeFileSync(preview('connections-count-pill.html'), syntheticGroupConnections(false, false));
       const shared = syntheticSharedContact();
       fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
       fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
@@ -1734,6 +1735,12 @@ export async function main() {
           $('#app-mobile-details').open) {
           throw new Error('Group fan must remain available before opening details');
         }`);
+      const checkCounts = `
+        const counts = [...document.querySelectorAll('#connections-map .gn-record-secondary')].filter(el => el.checkVisibility());
+        if (!counts.length || counts.some(el => el.scrollWidth > el.clientWidth)) {
+          throw new Error('Expected visible, unclipped member counts');
+        }
+      `;
       const denseChart = (zoom: 'fit' | 'out' | 'in') => interact(`
         const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
         if ($('.gn-controls').getBoundingClientRect().bottom > map.getBoundingClientRect().top) {
@@ -1743,7 +1750,7 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') return;
+        if (${json(zoom)} === 'fit') { ${checkCounts} return; }
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
@@ -1755,15 +1762,30 @@ export async function main() {
         await nextFrame();
         const after = shape.getBoundingClientRect().width;
         if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
+        ${checkCounts}
       `);
       const longGroupName = interact(`
         const block = [...document.querySelectorAll('#connections-map [data-network-label-node]')]
           .find(el => el.checkVisibility() && el.firstElementChild.textContent === ${json(DENSE_GROUP_NAME)});
-        if (!block || !/members?$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
+        if (!block || !/^\\d+$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
           block.scrollWidth > block.clientWidth) {
-          throw new Error('Expected the full group name and count together');
+          throw new Error('Expected the group name and count inside one caption');
         }
+        ${checkCounts}
         block.scrollIntoView({ block: 'nearest' });
+      `);
+      const countPill = interact(`
+        const map = $('.gn-map'), shape = $('.gn-thread .gn-node-shape');
+        map.scrollIntoView({ block: 'end' });
+        const before = shape.getBoundingClientRect();
+        map.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, cancelable: true, bubbles: true,
+          clientX: before.left + before.width / 2, clientY: before.top + before.height / 2 }));
+        await nextFrame();
+        const pill = $('.gn-count-pill:not([hidden])');
+        const box = pill?.getBoundingClientRect();
+        if (!box || !pill.checkVisibility() || box.top < 0 || box.bottom > innerHeight) {
+          throw new Error('Expected a visible count pill on the zoomed unnamed group');
+        }
       `);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
@@ -1782,6 +1804,7 @@ export async function main() {
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
           shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
+          shot('connections-count-pill', 'connections-count-pill', `${checkConnections};${countPill}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
