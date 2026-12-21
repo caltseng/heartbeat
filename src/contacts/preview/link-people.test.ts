@@ -1846,7 +1846,18 @@ test('replacing a Muse export preserves historical and stable choices, including
   const currentPinReview = f.review(currentPin);
   assert.deepEqual([currentPinReview.people.length, currentPinReview.activeRejections.length], [1, 1]);
   const { reviewEdits: currentPinEdits } = importManifest(currentPin);
-  assert.deepEqual([currentPinEdits.applied, currentPinEdits.alreadyApplied, currentPinEdits.stale.length], [0, 1, 1]);
+  assert.deepEqual([currentPinEdits.applied, currentPinEdits.alreadyApplied, currentPinEdits.inSavedLinks,
+    currentPinEdits.stale.length], [0, 1, 1, 0], 'unverifiable history already held by the saved links is not unused evidence');
+  const heldHistory = f.output('held-links-with-unverifiable-history');
+  const { reviewEvidenceDigest: _digest, ...legacyInputs } = inputs;
+  importContactCSV({ ...refresh, output: heldHistory, reviewedMuseFiles: [beforeMuse],
+    peopleLinksFile: f.save('held-history-links.json', { ...unpinned, schemaVersion: 2, inputs: legacyInputs,
+      people: stableLinks.people.map(({ identity, ...person }) => person) }),
+    reviewEditsFile: journal('held-history.json', legacyDecisions, 'unknown-history') });
+  const { reviewEdits: heldEdits } = importManifest(heldHistory);
+  assert.deepEqual([heldEdits.applied, heldEdits.inSavedLinks, heldEdits.stale.length], [0, 1, 1],
+    'only the rejection absent from the saved links stays unused');
+  assert.equal(f.review(heldHistory).people.length, 0, 'an unverifiable journal never pins a held chat slot');
   const held = f.output('unpinned-links');
   const unpinnedResult = importContactCSV({ ...refresh, output: held, reviewedMuseFiles: [beforeMuse],
     peopleLinksFile: f.save('unpinned-links.json', { ...unpinned, schemaVersion: 1,

@@ -23,7 +23,7 @@ interface SavedChoice { person: string; contact: string; kind: Kind; scope: stri
 type StaleReason = ReviewAttention['reason'];
 interface ReportedChoice { kind: Kind; person: string; contact: string; label: string; reason?: StaleReason }
 interface ReviewEditsReport {
-  file: string; inputDigest: string; scopes: number; choices: number; applied: number; alreadyApplied: number;
+  file: string; inputDigest: string; scopes: number; choices: number; applied: number; alreadyApplied: number; inSavedLinks: number;
   unreadable: number; businessSetAside: number; stale: ReportedChoice[]; ambiguous: ReportedChoice[];
   rule: string;
 }
@@ -193,6 +193,25 @@ function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: Retur
   return { ...choice, person, accounts: identity.accounts };
 }
 
+// An older journal choice whose scope cannot be verified is still the owner's saved decision when the provided links
+// already hold that exact decision under the same legacy key; the saved link reports its own state, so the choice is
+// neither replayed nor reported again.
+function savedLinkDecisions(links: LoadedContactImport['originalPeopleLinks'] | undefined) {
+  const saved: [Kind, string, string][] = [];
+  for (const person of links?.people ?? []) {
+    const refs = person.members.filter(member => member.source !== 'google-contacts').map(memberRef);
+    for (const member of person.members) if (member.source === 'google-contacts' && refs.length)
+      saved.push(['confirmed', memberGroupKey(refs), member.sourceKey]);
+  }
+  for (const rejection of links?.rejections ?? []) saved.push(['rejected', rejection.person, rejection.contact]);
+  return (data: LinkPeopleData, choice: SavedChoice) => {
+    if (encodedAccounts(choice.person)) return false;
+    const contact = (key: string) => data.contactAliases[key] ?? key;
+    return saved.some(([kind, person, key]) => kind === choice.kind && person === choice.person &&
+      contact(key) === contact(choice.contact));
+  };
+}
+
 function labelFor(data: LinkPeopleData | null, choice: SavedChoice) {
   return data?.rows.find(row => row.key === choice.person)?.label ??
     data?.contacts.find(contact => contact.key === choice.contact)?.name ?? 'An earlier choice';
@@ -222,7 +241,8 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
   }
   let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
-  let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, setAside = 0;
+  let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, inSavedLinks = 0, setAside = 0;
+  const inSavedLinksFile = savedLinkDecisions(inputPeopleLinks);
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
   const submitted: SavedChoice[] = [];
   for (let round = 0; remaining.length; round++) {
@@ -255,6 +275,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
       const outcome = classify(data, candidates.get(choice), apply.map(other => candidates.get(other)));
       if (outcome === 'applied') alreadyApplied++;
       else if (outcome === 'apply') apply.push(choice);
+      else if (inSavedLinksFile(data, choice)) inSavedLinks++;
       else stale.push({ choice, reason: outcome });
     }
     if (!apply.length || round === MAX_ROUNDS - 1) {
@@ -301,7 +322,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   imported.reviewAttention.push(...staleReports.map((item): ReviewAttention => ({
     kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason })));
   const reviewEdits: ReviewEditsReport = { file: REVIEW_EDITS_FILE, inputDigest: read.inputDigest, scopes: resolved.scopes,
-    choices: choiceCount, applied, alreadyApplied, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
+    choices: choiceCount, applied, alreadyApplied, inSavedLinks, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
     ambiguous: ambiguous.map(choice => report(choice)),
     rule: 'every saved Review links choice in the helper edit store, from every draft scope, joins the provided people links; ' +
       'the newest choice wins for each person and contact; older conflicting choices are listed as ambiguous and choices that no longer apply as stale' };

@@ -394,6 +394,7 @@ function importContactCSV({ reachOutRecordFile, ownerMissesFile, previousCoverag
     { ownerMissesFile, previousCoverageFiles }));
   return { ...result, unresolvedPeopleLinks: imported.reviewAttention.length,
     reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
+    inSavedLinks: reviewEdits.report.inSavedLinks,
     stale: reviewEdits.report.stale.length, ambiguous: reviewEdits.report.ambiguous.length, unreadable: reviewEdits.report.unreadable } };
 }
 
@@ -419,8 +420,9 @@ export function main() {
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     if (result.reviewEdits) {
-      const { applied, alreadyApplied, stale, ambiguous, unreadable } = result.reviewEdits;
-      process.stdout.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ${stale} stale, ` +
+      const { applied, alreadyApplied, inSavedLinks, stale, ambiguous, unreadable } = result.reviewEdits;
+      process.stdout.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ` +
+        `${inSavedLinks} kept by the saved people links, ${stale} stale, ` +
         `${ambiguous} replaced by a newer choice, ${unreadable} unreadable.${stale || unreadable ? ' Review links.' : ''}\n`);
     }
     if (result.unresolvedPeopleLinks)
