@@ -207,6 +207,7 @@ const keepPortrait=!sheetContactKey||T.sheetContactKey===sheetContactKey;
 const inferredSheetLink=sheetContactKey&&![T,n].every(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
 const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:keepPortrait?T.photo:null,photoSource:keepPortrait?T.photoSource:undefined,portraitKey:portraitKey(T),legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
+exactNameMatchedChats:[...new Set([...(n.exactNameMatchedChats??[]),...(T.exactNameMatchedChats??[])])],
 observedNameTags:[...new Set([...(n.observedNameTags??[]),...(T.observedNameTags??[])])],
 addressKeys:[...new Set([...(n.addressKeys??[]),...(T.addressKeys??[])])],sheetAddressKeys:T.sheetAddressKeys??n.sheetAddressKeys,sharedName:n.sharedName||T.sharedName,
 rejectedSheetLinks:[...new Set([...(n.rejectedSheetLinks??[]),...(T.rejectedSheetLinks??[])])],
@@ -264,9 +265,10 @@ id=>id!==selectedPerson()?.id&&!absorbed.has(id)&&!hiddenNow(byId.get(id)));
 const activeChats=n=>n.chats.map(id=>chats.get(id)).filter(c=>!selectedSources||selectedSources.has(c.platform));
 function indexHistory(n){
 const nameMatches=new Set(n.nameMatchedChats);
+const exactNameMatches=new Set(n.exactNameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,nameMatched:nameMatches.has(id)};});
+return {...date,chat,nameMatched:nameMatches.has(id)&&!exactNameMatches.has(id)};});
 const dates=[],verified=new Map();
 if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at] of groupDates.get(id)??[]){
 const instant=Date.parse(at);

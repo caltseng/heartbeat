@@ -2,7 +2,7 @@ import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 
-export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; sourceLocalDay?: true }
+export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true; sourceLocalDay?: true }
 export interface GroupContactDate extends ContactDate { groupName?: string | null; email?: true }
 
 // One line naming the newest contact in any chat, group or email. Serialized into page scripts, so it stays self-contained.
@@ -17,7 +17,7 @@ export function contactDateLines(direct: ContactDate | undefined | null, group: 
     ...(row.day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) }).format(new Date(row.day));
   const where = !groupIsNewer && direct ? `on ${row.source}` : row.groupName ? `in ${row.groupName}` :
     row.email ? 'in a group email' : `in ${/^[aeiou]/i.test(row.source) ? 'an' : 'a'} ${row.source} group`;
-  return [`${plain ? 'Last contacted' : 'Contacted'} ${date} ${where}${!plain && row.nameMatched ? ' · matched by name' : ''}`];
+  return [`${plain ? 'Last contacted' : 'Contacted'} ${date} ${where}${!plain && row.nameMatched && !row.exactName ? ' · matched by name' : ''}`];
 }
 
 type SavedGroupDate = GroupContactDate & { size: number | null; at: string | null; snapshot: string | null };
@@ -64,7 +64,8 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
       const size = whatsapp ? whatsappSizes?.get(identity) ?? null : activity.size;
       add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
-        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+        ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
     }
     if (chat.memberDatesOnly) continue;
     let at = chat.latest;
@@ -83,7 +84,8 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       dated.add(key);
       add(key, { day, at: museAt ?? (dayOnly ? null : at), snapshot: chat.asOf, size, ...where,
         ...(museAt && { sourceLocalDay: true as const }),
-        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+        ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
     }
   }
   for (const rows of byContact.values()) rows.sort((a, b) => b.day.localeCompare(a.day) ||

@@ -34,7 +34,7 @@ import { reachOutBackup, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE,
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
 import { sheetDuplicatePairs } from '../model/sheet-duplicates.ts';
-import { AUTO_JOIN_STYLE, autoJoinSection } from './auto-join-panel.ts';
+import { AUTO_JOIN_STYLE, autoJoinSection, mergeRowsSection } from './auto-join-panel.ts';
 import { trackingScope } from './tracking-choice.ts';
 import type { AutoJoinSummary, LinkPeopleData, LinkReviewItems } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
@@ -83,6 +83,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   linkPeopleItems?: LinkReviewItems;
   // Automatic name joins and Sheet-internal duplicates shown on Sources.
   autoJoins?: AutoJoinSummary;
+  remainingIdentityPairs?: number;
   sheetReviewReceipt?: SheetReviewReceipt;
   triageActivityByContact?: Map<string, TriageActivity>;
   friendshipTagCatalogue?: string[] | null;
@@ -401,6 +402,9 @@ ${museActivity(true, 'Google Messages activity reported by Muse')}` });
     body: `${options.coverageLedger ? coverageLedgerSection(options.coverageLedger) : ''}
 ${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${autoJoins.body}
+${options.remainingIdentityPairs ? `<section class="panel"><h2>People still shown separately</h2>
+<p>${options.remainingIdentityPairs} pairs share a name, saved alias, phone number or email without a separation decision.
+Check <a href="${LINK_PEOPLE_FILE}">Review links</a> before merging people.</p></section>` : ''}
 ${reachOut.recordScope ? reachOutBackup() : ''}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>
@@ -422,6 +426,7 @@ function renderDashboard(options: DashboardOptions): string {
 }
 
 type LinkPeoplePageOptions = {
+  sheetDuplicates?: AutoJoinSummary['duplicates'];
   snapshot: ContactSnapshot;
   sources: FreshnessSource[];
   data: LinkPeopleData | null;
@@ -431,10 +436,12 @@ type LinkPeoplePageOptions = {
   reachActions: ReachOutData;
 };
 
-function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
+function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions, sheetDuplicates }: LinkPeoplePageOptions): string {
   const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', trackingScope(snapshot)) : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
+  const mergeRows = mergeRowsSection(sheetDuplicates);
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
+    body: mergeRows + panel.body, style: panel.style + (mergeRows ? AUTO_JOIN_STYLE : ''),
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...panel.scripts] });
 }

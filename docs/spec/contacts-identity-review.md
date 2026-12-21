@@ -20,7 +20,7 @@ Sender names that shorten or vary a saved mailbox's name don't conflict with it.
 Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
 **Unlink** and rebuild to reverse an approval without undoing exact
-address matches. Inferred matches say “matched by name”.
+address matches. Exact-name joins keep attribution without a display hedge.
 Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
 dates; Wrapped and tags are unchanged.
 

@@ -71,8 +71,7 @@ interface GraphNode {
   // Why Connections joined this person to the Sheet contact by name; set only with `inferredSheetLink`.
   autoJoinReason?: NameMatchReason;
   // For an obvious name-variant join: the chat name that was joined, and the member refs that Not the same separates.
-  autoJoinLabel?: string;
-  autoJoinRefs?: string[];
+  autoJoinVariants?: { label: string; reason: NameMatchReason; refs: string[] }[];
   reviewableSheetLink?: 'rule' | 'review';
   observedNameTags?: string[];
   // Digests of observed email/phone keys, and of the linked Sheet contact's saved ones, for browser combine guards.
@@ -83,6 +82,9 @@ interface GraphNode {
   sharedName?: true;
   keepSeparate?: true;
   nameMatchedChats?: string[];
+  exactNameMatchedChats?: string[];
+  identityLabel?: string;
+  identityNames?: string[];
   unmatchedAddresses?: { source: 'gmail' | 'messenger' | 'instagram'; type: 'email' | 'phone'; value: string }[];
   groupChat?: string;
   business?: 'contacts' | 'rule' | 'automated' | 'name-guess';
@@ -127,7 +129,7 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
-interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason }
+interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason | 'same-phone' | 'same-email'; obvious: boolean }
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
   scope: 'bucket' | 'contact' | 'pair' | 'root';
