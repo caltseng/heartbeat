@@ -14,7 +14,7 @@ Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
 plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
 shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
 
-Full names fold case, accents, punctuation and parentheticals, even for ID-less
+Full names fold case, accents, emoji, punctuation and parentheticals, even for ID-less
 entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
 IDs, address or household conflicts, and owner exceptions block joins. Exact
 chat overlaps retain IDs; Instagram folder usernames are hashed.
@@ -29,8 +29,7 @@ The private gate checks pairs, separations, Reach out gaps (including Messages
 rosters), joins and nicknames. Missing eligible name activity fails;
 `identityReview.gainedActivity` counts newly dated Sheet contacts.
 
-**Same person as** prefills search. Nicknames, first names and short prefixes
-only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
+**Same person as** prefills search. Unclear names only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ## Request and workflow
 

@@ -245,7 +245,9 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 ## People across chats and sources
 
 [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
-join unique full names barring conflicts or exceptions.
+join a unique Sheet contact by full name, nickname or 3+ letter prefix with its
+surname, middle name or previous surname unless conflicts or exceptions apply;
+Review links and Sources list them under **Joined automatically** with **Not the same**.
 `contacts:people-links` suggests same-name slots without IDs and shared contact addresses:
 
 ```powershell

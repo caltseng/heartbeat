@@ -20,13 +20,12 @@ people without suggestions. Recent one-to-one chats come first in each group.
 
 Drafts don't edit the Sheet. Use **Show all people** to undo drafts. Excluded
 drafts aren't exported; restore exclusions before undoing a batch.
-The Review links count includes possible matches and links that need a decision.
+The count includes suggestions and pending decisions.
 
 ## Same person or not
 
-Namesakes, exceptions and conflicts prevent full-name matches. With the same
-surname, nicknames and first-name prefixes of at least three letters suggest
-links. Email, phone and photo rank higher; shared groups never suggest links
-on their own. Gmail ignores dots and `+` suffixes.
+Obvious matches join automatically; undo one under **Joined automatically**.
+Unclear matches stay suggestions. Email, phone and photo rank higher; shared
+groups never suggest links on their own. Gmail ignores dots and `+` suffixes.
 For chart-only choices, see [Connections](connections.md#same-person-choices).
 For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).
