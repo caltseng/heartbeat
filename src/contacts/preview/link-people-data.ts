@@ -352,12 +352,15 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
   });
 }
 
-// Same export path in the offline page and the round-trip tests; no implicit approvals.
+// Embedded via toString(); named local functions can introduce esbuild's out-of-scope __name helper.
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string,
   { ref, pack, maxBytes } = { ref: memberRef, pack: packReviewRejections, maxBytes: MAX_STABLE_PEOPLE_LINK_BYTES }) {
-  const currentContact = (key: string | undefined) => key === undefined ? key : data.contactAliases[key] ?? key;
+  const aliases = data.contactAliases;
   const people = [...data.savedPeople];
-  const anchors = people.map(p => currentContact(p.members.find(m => m.source === 'google-contacts')?.sourceKey));
+  const anchors = people.map(person => {
+    const key = person.members.find(member => member.source === 'google-contacts')?.sourceKey;
+    return key === undefined ? key : aliases[key] ?? key;
+  });
   const rejections = [...data.rejections];
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
   const reversed = new Set<number>();
@@ -390,7 +393,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
       throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') {
-      if (!rejections.some(saved => saved.person === row.identity.person && currentContact(saved.contact) === contact))
+      if (!rejections.some(saved => saved.person === row.identity.person && (aliases[saved.contact] ?? saved.contact) === contact))
         rejections.push({ ...row.identity, contact, label: row.label });
       continue;
     }
@@ -406,7 +409,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     }
     for (let i = rejections.length - 1; i >= 0; i--) {
       const saved = rejections[i];
-      if (currentContact(saved.contact) === contact && (saved.person === row.key ||
+      if ((aliases[saved.contact] ?? saved.contact) === contact && (saved.person === row.key ||
         saved.accounts?.every(account => row.identity.accounts.includes(account)))) rejections.splice(i, 1);
     }
     const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
