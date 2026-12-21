@@ -106,10 +106,10 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string;
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: WhatsAppGroupAt;
     rosterSlots?: string[] }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string,
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: WhatsAppGroupAt,
     rosterSlots?: string[]) =>
     entries.push({ key, label, platform, chat, profile, photo, member, name, groupAt, ...(contactName ? { contactName } : {}),
       ...(gmailName ? { gmailName } : {}), ...(rosterSlots && { rosterSlots }) });
@@ -179,6 +179,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     latestSnapshotDays: new Map<string, string>(), nativeUtcDaysByChat: new Map<string, Set<string>>(),
     namedGroupChats: new Set<string>(), groupReviewMembers: new Map<string, GroupReviewMember[]>(),
     whatsappNameContacts: new Map<string, SavedContact>(),
+    whatsappGroupSizes: new Map<string, Map<string, number | null>>(),
     nativeGroupAuthors: new Map<string, { size: number; snapshot: string | null; authors: Map<SavedContact, string> }>(),
     // Source slot to entry key and source record to chat, so the field-coverage gate can follow each raw field to the chart.
     fieldTrace: { entries: new Map<string, string>(), self: new Set<string>(), chats: new Map<string, string>(),
@@ -187,6 +188,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
+type WhatsAppGroupAt = { day: string; size: number | null; round: number };
 
 function collectWhatsAppEntries(context: ConnectionContext, whatsapp: ConnectionOptions['whatsapp'], buildAt: string) {
   if (!whatsapp) return;
@@ -208,14 +210,14 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
     const asOf = maxDay(observations.map(({ batch }) => localDate(batch.retrievedAt, batch.timeZone)));
     const days = new Set(observations.flatMap(({ chat }) => chat.days));
     const latest = maxDay(days), group = kind === 'group';
-    const web = group ? observations.filter(({ batch, chat }) => batch.method === 'web' && chat.participants.length > 0).at(-1)?.chat
-      : undefined;
-    const size = web?.participants.filter(row => !isOwner(row, row.phone ? phoneContact.each(row.phone) : null)).length ?? null;
+    const sizes = observations.map(({ chat, batch }) => group && batch.method === 'web' && chat.participants.length > 0 ?
+      chat.participants.filter(row => !isOwner(row, row.phone ? phoneContact.each(row.phone) : null)).length : null);
+    const size = sizes.filter(count => count !== null).at(-1) ?? null;
     const chat: GraphChat = {
       id: `c${context.chats.length + 1}`, platform: 'whatsapp', kind: group ? 'group' : 'one-to-one',
       label: newest.chat.name, latest, asOf, members: [],
       ...(group && { groupReviewKey: hashJSON(['whatsapp', id]), memberDatesOnly: true,
-        groupActivity: { size, sizeDay: web?.days[0] ?? null, snapshot: asOf, members: [] } })
+        groupActivity: { size, snapshot: asOf, members: [] } })
     };
     context.chats.push(chat);
     trace.chats.set(`whatsapp|${id}`, chat.id);
@@ -232,7 +234,7 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
         if (contact && seenContacts.has(contact)) ambiguousContacts.add(contact);
         if (contact) seenContacts.add(contact);
         const dated = batch.method === 'web' ? chat.days : row.days;
-        return [{ ...row, slot, roster, evidence: [batchKeys.get(batch), index], contact,
+        return [{ ...row, slot, roster, round, evidence: [batchKeys.get(batch), index], contact,
           date: maxDay(dated.filter(date => date <= buildDay)) }];
       });
     });
@@ -261,12 +263,13 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
       } else context.textNamePhones.set(key, phone ? [phone] : []);
       if (phone && !phoneContact.each(phone)) byPhone.set(phone, key);
       for (const { slot } of rows) trace.entries.set(slot, key);
-      const groupAt = group ? maxDay(rows.flatMap(row => row.date ? [row.date] : [])) : null;
+      const groupAt = group ? newestFirst.reduce<WhatsAppGroupAt | undefined>((latest, { date, round }) =>
+        date && (!latest || date > latest.day) ? { day: date, size: sizes[round], round } : latest, undefined) : undefined;
       const member: ChartMember = { source: 'whatsapp', phone, participantKey: hashJSON(['whatsapp', id,
         phone ?? (localKey === rows[0].slot ? rows[0].evidence : localKey)]) };
       context.reviewAccounts?.set(member, reviewAccountKey(member));
       context.add(key, label, 'whatsapp', chat, contact ? 'whatsappPhone' : null, null, member, name ?? phone,
-        contact?.displayName ?? undefined, undefined, groupAt ?? undefined, group ? rows.map(row => row.roster) : undefined);
+        contact?.displayName ?? undefined, undefined, groupAt, group ? rows.map(row => row.roster) : undefined);
     }
   }
 }
@@ -1225,6 +1228,9 @@ function accountsAt(context: ConnectionContext, entries: ConnectionContext['entr
 function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, ConnectionContext['entries']>) {
   const byPerson = new Map<string, string>();
   const byAccount = new Map<string, Set<string>>();
+  const phoneLessGroups = new Map<string, Map<string, Set<string>>>();
+  const phoneLessGroupName = ({ member, chat, name }: ConnectionContext['entries'][number]) =>
+    member?.source === 'whatsapp' && !member.phone && chat.kind === 'group' ? fullNameKey(name) : null;
   for (const [root, entries] of entriesByRoot) {
     byPerson.set(membersKey(entries), root);
     for (const account of accountsAt(context, entries)) {
@@ -1232,10 +1238,32 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
       roots.add(root);
       byAccount.set(account, roots);
     }
+    for (const entry of entries) {
+      const name = phoneLessGroupName(entry);
+      if (!name) continue;
+      const names = phoneLessGroups.get(entry.chat.id) ?? new Map<string, Set<string>>();
+      const roots = names.get(name) ?? new Set<string>();
+      roots.add(root);
+      names.set(name, roots);
+      phoneLessGroups.set(entry.chat.id, names);
+    }
   }
-  return ({ person, accounts }: SavedLinkRejection) => accounts ?
-    [...new Set(accounts.flatMap(account => [...byAccount.get(account) ?? []]))] :
-    byPerson.has(person) ? [byPerson.get(person)] : [];
+  return ({ person, accounts }: SavedLinkRejection) => {
+    const matched = accounts ? accounts.flatMap(account => [...byAccount.get(account) ?? []]) :
+      byPerson.has(person) ? [byPerson.get(person)] : [];
+    const roots = new Set(matched);
+    // Recaptures get new slot keys. A plausible repeat in the same room must not undo a rejection.
+    for (const root of new Set(matched)) for (const entry of entriesByRoot.get(root)) {
+      const name = phoneLessGroupName(entry);
+      const account = entry.member && context.reviewAccounts?.get(entry.member);
+      if (!name || accounts && (!account || !accounts.includes(account))) continue;
+      for (const [label, candidates] of phoneLessGroups.get(entry.chat.id) ?? []) {
+        if (label === name || obviousNameMatch(label, name) || obviousNameMatch(name, label))
+          for (const candidate of candidates) roots.add(candidate);
+      }
+    }
+    return [...roots];
+  };
 }
 
 function joinExplicitNames(context: ConnectionContext) {
@@ -1267,6 +1295,7 @@ function joinExplicitNames(context: ConnectionContext) {
     rejectedPeople.set(rejection.contact, people);
   }
   const currentPeople = new Set([...entriesByRoot.values()].map(membersKey));
+  const rootsFor = rejectionRoots(context, entriesByRoot);
   const emails = new Set([...context.selfLinks?.ownerAddresses ?? [], ...context.gmailDirect.owner].map(mailboxKey));
   const phones = messagesOwnerPhones(context.observations?.threads);
   const businessNames = new Set(context.selfLinks?.businessNames);
@@ -1308,14 +1337,13 @@ function joinExplicitNames(context: ConnectionContext) {
       if (rejections) {
         const legacy = new Set(context.peopleLinks.stableReview ? [] :
           rejections.filter(rejection => !rejection.accounts).map(rejection => rejection.person));
-        const accounts = new Set(rejections.flatMap(rejection => rejection.accounts ?? []));
+        const rejected = new Set(rejections.filter(rejection => rejection.accounts || !context.peopleLinks.stableReview)
+          .flatMap(rootsFor));
         if (legacy.has(membersKey([...roots].flatMap(root => entriesByRoot.get(root))))) return false;
         let refused = false;
         for (const root of roots) {
           if (bound.get(root)?.has(contact)) continue;
-          if (legacy.has(membersKey(entriesByRoot.get(root))) ||
-            accounts.size && [...accountsAt(context, entriesByRoot.get(root))].some(account => accounts.has(account)))
-            refused = roots.delete(root);
+          if (rejected.has(root) || legacy.has(membersKey(entriesByRoot.get(root)))) refused = roots.delete(root);
         }
         if (refused && [...roots].every(root => bound.get(root)?.has(contact))) return false;
         // An older rejection whose person no longer exists as recorded cannot be placed; keep honoring it.
@@ -2102,6 +2130,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   const separateNames = new Set((context.selfLinks?.separateNames ?? []).map(name => fullNameKey(name) ?? name));
   const refs = new Map<string, Set<string>>();
   const exactPeers = new Map<string, (string | undefined)[]>();
+  const whatsappActivity = new Map<GraphChat, Map<string, WhatsAppGroupAt>>();
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -2193,14 +2222,19 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       keys.push(exactContactForEntry(context, entry)?.sourceKey);
       exactPeers.set(entry.chat.id, keys);
     }
-    if (entry.groupAt) entry.chat.groupActivity?.members.push([node.id, entry.groupAt]);
+    if (entry.groupAt) {
+      const members = whatsappActivity.get(entry.chat) ?? new Map<string, WhatsAppGroupAt>();
+      const prior = members.get(node.id);
+      if (!prior || entry.groupAt.day > prior.day || entry.groupAt.day === prior.day && entry.groupAt.round > prior.round)
+        members.set(node.id, entry.groupAt);
+      whatsappActivity.set(entry.chat, members);
+    }
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
-  for (const chat of context.chats) if (chat.memberDatesOnly && chat.groupActivity) {
-    const latest = new Map<string, string>();
-    for (const [id, day] of chat.groupActivity.members) if (!latest.has(id) || day > latest.get(id)) latest.set(id, day);
-    chat.groupActivity.members = [...latest];
+  for (const [chat, members] of whatsappActivity) if (chat.groupActivity) {
+    chat.groupActivity.members = [...members].map(([id, row]) => [id, row.day]);
+    context.whatsappGroupSizes.set(chat.id, new Map([...members].map(([id, row]) => [id, row.size])));
   }
   for (const [chat, keys] of exactPeers) if (keys.length === 1 && keys[0]) context.exactContactKeysByChat.set(chat, keys[0]);
   for (const [slot, key] of context.fieldTrace.entries) context.fieldTrace.entries.set(slot, nodes.get(find(key))?.id ?? '');
@@ -2684,6 +2718,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     ...(contactFallbackDays.size && { contactFallbackDays }),
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
     ...(whatsappContactKeysByNode.size && { whatsappContactKeysByNode }),
+    ...(context.whatsappGroupSizes.size && { whatsappGroupSizes: context.whatsappGroupSizes }),
     ...(groupContactKeys.size && { groupContactKeys }),
     ...(exactGroupActivityByChat.size && { exactGroupActivityByChat }),
     fieldTrace: { nodes: context.fieldTrace.entries, self: context.fieldTrace.self, chats: context.fieldTrace.chats,

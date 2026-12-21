@@ -278,9 +278,11 @@ npm run contacts:whatsapp-days -- --txt "<chat.txt>" --ledger "<private.json>" -
 ```
 
 Exit 2 saves partial metadata. Pass each batch with `--whatsapp`, never the TXT
-or ledger. Web dates apply to their saved roster; TXT group dates only to observed
-senders. Group size uses the latest saved Web roster, not TXT or historical unions.
-Freshness uses each chat's newest save. Legacy `contacts:whatsapp` stays synthetic-only.
+or ledger. Web dates and reminder sizes use each member's observed roster; TXT
+group dates cover only observed senders and don't establish size. Details show
+the newest Web count. Name-only rejections hold across plausible repeats in
+the same room. Freshness uses each chat's newest save. Legacy `contacts:whatsapp`
+stays synthetic-only.
 
 ### Protected adoption handoff
 

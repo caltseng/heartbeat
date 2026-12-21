@@ -190,8 +190,8 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
     ...[...files, files[0]].flatMap(file => ['--whatsapp', file])], [], 'Invalid fixture arguments');
   const imported = loadContactImport(options);
   assert.deepEqual(imported.whatsapp.batches.map(batch => batch.originalBytes), files.map(file => fs.readFileSync(file)));
-  const graphFor = (peopleLinks = imported.peopleLinks) => contactSnapshotGraph({
-    ...imported, peopleLinks, buildAt, collectLinkEvidence: true
+  const graphFor = (peopleLinks = imported.peopleLinks, source = imported) => contactSnapshotGraph({
+    ...source, peopleLinks, buildAt, collectLinkEvidence: true
   });
   const graph = graphFor();
   const { reachOut, reachOutDisplay, groupDates, activityData, connectionsByContact } = workspaceActivity({
@@ -234,6 +234,13 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   const apart = graphFor(rejected);
   assert.ok(apart.nodes.some(row => row.label === will.name && !row.sheetContactKey && row.lastActivity === '2025-02-09'));
   assert.ok(!apart.nodes.some(row => row.sheetContactKey === willKey && row.platforms.includes('whatsapp')));
+  const recapture = (day: string, peer: Participant) => save(`web-${day}.json`, webBatch(day, [chat(group, 'group', day, [peer, self])]));
+  const source = loadContactImport({ ...options, whatsappFiles: [...files, recapture('2025-02-10', will),
+    recapture('2025-02-11', { ...will, name: 'William Alder' })] });
+  const stillApart = graphFor(rejected, source);
+  assert.ok(!stillApart.nodes.some(row => row.sheetContactKey === willKey && row.platforms.includes('whatsapp')));
+  for (const day of ['2025-02-10', '2025-02-11'])
+    assert.ok(stillApart.nodes.some(row => !row.sheetContactKey && row.rejectedSheetLinks?.includes(willKey) && row.lastActivity === day));
 });
 
 test('a phone-less WhatsApp roster cannot inherit the earlier phone match of a namesake', t => {
@@ -254,6 +261,37 @@ test('a phone-less WhatsApp roster cannot inherit the earlier phone match of a n
   assert.deepEqual(imported.snapshot.contacts.map(row => groupDates.get(row.sourceKey)?.[0].day), ['2025-02-03', undefined]);
   assert.ok(graph.nodes.some(row => row.label === ada.name && row.lastActivity === '2025-02-09'),
     'the newer observation is kept separately rather than lost');
+});
+
+test('same-day WhatsApp Web rosters use each member\'s observed size for reminder timing', t => {
+  const folder = tempFolder(t, 'whatsapp-roster-size-');
+  const input = path.join(folder, 'contacts.csv'), output = path.join(folder, 'out');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\nLena,Fixture,${lena.phone}\n`);
+  const day = '2025-02-03';
+  const others = Array.from({ length: 11 }, (_, index) => ({ ...will, name: `Fixture Peer ${index}` }));
+  const files = [
+    webBatch(day, [chat(direct, 'direct', '2025-01-01', [ada]), chat(group, 'group', day, [ada, lena, ...others, self])]),
+    webBatch('2025-02-04', [chat(group, 'group', day, [lena, will, self])])
+  ].map((batch, index) => {
+    const file = path.join(folder, `batch-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(batch));
+    return file;
+  });
+  const imported = loadContactImport({ input, output, timeZone: 'UTC', whatsappFiles: files });
+  const graph = contactSnapshotGraph({ ...imported, buildAt });
+  const { groupDates, reachOut } = workspaceActivity({ ...imported, graph, buildAt, suggestions: [] });
+  const room = graph.chats.find(row => row.kind === 'group');
+  assert.ok(room);
+  assert.equal(groupMemberCount(room).wording, '2 members in last Web capture');
+  assert.deepEqual(imported.snapshot.contacts.map(contact => {
+    const latest = groupDates.get(contact.sourceKey)?.[0];
+    return [latest?.day, latest?.size];
+  }), [[day, 13], [day, 2]]);
+  const suggestsAda = (today: string) => reachOutQueue(reachOut, {}, today).some(row =>
+    row.category === 'reconnect' && row.members.some(member => member.name === ada.name));
+  assert.equal(suggestsAda('2025-03-04'), false);
+  assert.equal(suggestsAda('2025-03-05'), true);
 });
 
 test('a TXT sender is not a known small group, and display freshness uses the newest save of each chat', t => {

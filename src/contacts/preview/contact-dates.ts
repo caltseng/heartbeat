@@ -50,6 +50,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
     const source = whatsapp ? whatsappGraph : graph;
     const exact = source.exactGroupActivityByChat?.get(chat.id);
     const activity = exact ?? chat.groupActivity;
+    const whatsappSizes = source.whatsappGroupSizes?.get(chat.id);
     const where = { source: PLATFORMS[chat.platform],
       ...(chat.kind === 'shared-email' ? { email: true as const } : source.namedGroupChats?.has(chat.id) && { groupName: chat.label }) };
     const dated = new Set<string>();
@@ -61,7 +62,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       const day = dayOnly ? at : localDate(at, zone);
       dated.add(key);
       if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
-      const size = activity.sizeDay !== undefined && day !== activity.sizeDay ? null : activity.size;
+      const size = whatsapp ? whatsappSizes?.get(identity) ?? null : activity.size;
       add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
