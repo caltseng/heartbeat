@@ -625,7 +625,7 @@ function previousDraftAction(id,before){
 const latest=undo.findLast(u=>u.kind==='draft'&&u.id===id||u.kind==='batch'&&u.actions.some(a=>a.id===id));
 const prior=latest?.kind==='batch'?latest.actions.findLast(a=>a.id===id):latest,written=syncState(id)?.written;
 return prior&&(undoKey(prior)===before||before===null&&written===undoKey(prior))?prior:null;}
-function recordDraftUndo(id,{before,previous,reviewBefore,previousDone,declining}){
+function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id),declining=false,previousDone=null){
 const after=snapshot(id);
 const reviewAfter=reviewOf(id);
 if(before!==after||reviewBefore!==reviewAfter||declining)
@@ -634,7 +634,9 @@ function saveCard(id,options){
 if(waitForReadback(id))return false;
 const pending=pendingUndo.get(id);
 if(!persistDraft(id,{...options,declined:pending?.declining||declinedDefault.has(id)}))return false;
-if(pending){pendingUndo.delete(id);recordDraftUndo(id,pending);}
+if(pending){const {before,previous,reviewBefore,declining,previousDone}=pending;
+pendingUndo.delete(id);
+recordDraftUndo(id,before,previous,reviewBefore,declining,previousDone);}
 return true;
 }
 function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
