@@ -293,26 +293,26 @@ without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
-Home (three cards) starts with a due regular, then a long-lost tie when available.
-**See all** groups regulars, long-lost ties, and other suggestions; Connections
-otherwise shows five.
+Home (up to three cards) starts with a due regular, then a long-lost tie.
+**See all** opens **Reach out**: up to 18 ranked suggestions across both kinds.
+**Show more** appends batches without moving existing cards.
 
 Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
 days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
 groups, tags, and households outrank large-group-only ties, used as fallback.
-Other suggestions: ≥30 days, tags without dates, or saved methods (weekly rotation).
-Skip self, hidden, business, excluded and paused people. Use eligible household
-members only; shared methods require everyone.
+Other suggestions need ≥30 days since saved contact; a tag or method alone
+doesn't qualify. Undated contacts stay in People.
+Skip self, hidden, business, excluded and paused people. Show eligible household
+members only; shared methods require everyone. Partial legacy households use individual cards.
 
-Cards show cadence and the latest [contact date and source](#chat-recency-groups-and-the-connections-map)
-without match details. All groups count for recency, not cadence; newer groups
-delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
-**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
-**More** selects members, excludes, marks businesses, and shows dates and details.
-Cross-fade replacements in place and focus their first action without scrolling.
-Collapse only trailing empty slots. Undo restores the original slot and focus.
-Reopening See all shows any split household suggestions deferred to avoid moving cards.
-Announce changes and respect reduced motion.
+Cards show cadence and [last contact](#chat-recency-groups-and-the-connections-map)
+without match details. Groups count toward recency, not cadence, delaying suggestions
+14 days (≤6 members), seven (7–12), zero (13+).
+**Reached out** pauses one month; **Snooze** offers one week, one month or three months.
+**More** scopes household actions, excludes, marks businesses, and shows details.
+Cross-fade replacements in place; focus the first action without scrolling.
+Collapse only trailing vacancies. Undo restores slot and focus. Announce changes
+and respect reduced motion.
 
 The helper autosaves choices with shared status; other private copies are read-only.
 Synthetic backups: **Sources → Reach-out backup → Download backup**; restore via

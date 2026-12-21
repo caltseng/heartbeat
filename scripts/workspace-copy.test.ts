@@ -4,7 +4,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { BUSINESS_CONFLICT_MESSAGE } from '../src/contacts/sheet/triage-sync.ts';
-import { fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
+import { fictionalReachOutClock, fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
 import { findBrowser } from './fixtures.ts';
 
 const checkCopy = String.raw`(() => {
@@ -53,8 +53,9 @@ test('workspace copy stays plain across pages and after editing actions', async 
     const linked = fictionalReviewVariant(fs.readFileSync(preview(workspacePages['review-links']), 'utf8'), 'linked');
     fs.writeFileSync(preview(linkedFile), linked.html);
     for (const [name, file] of Object.entries({ ...workspacePages, linked: linkedFile, held: 'review-saved-links.html' })) {
+      const hasReachOut = name === 'home' || name === 'reach-out';
       const { sessionId, targetId } = await openPage(browser, pathToFileURL(preview(file)).href, 1440, 900,
-        { offline: true, init: name === 'tag' ? fictionalSheetConflict : undefined });
+        { offline: true, init: name === 'tag' ? fictionalSheetConflict : hasReachOut ? fictionalReachOutClock : undefined });
       const evaluate = async (expression: string) => {
         const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
         assert.equal(reply.exceptionDetails, undefined, `${name}: ${JSON.stringify(reply.exceptionDetails)}`);
@@ -66,7 +67,7 @@ test('workspace copy stays plain across pages and after editing actions', async 
         failures.push(...problems.map(text => `${name} (${state}): ${text}`));
       };
       await check('initial');
-      if (name === 'home' || name === 'reach-out') {
+      if (hasReachOut) {
         assert.equal(await evaluate(`(() => {
           const button = document.querySelector('#reach-out-list [data-reach-out-done]');
           button?.click();
