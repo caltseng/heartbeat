@@ -1756,7 +1756,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script(?: id="graphiti-renderer")?>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 7, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
+  assert.equal(hashes.length, 8, 'Graphiti, its adapter, portrait corrections, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
   assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
@@ -2334,7 +2334,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const folder = tempFolder(t, 'photo-rounds-synthetic-');
   const input = path.join(folder, 'contacts.csv'), museFile = path.join(folder, 'muse.json');
   fs.writeFileSync(input, 'Name\nFixture\n');
-  const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Ada Fixture'];
+  const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Unlinked Fixture'];
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
     source: 'messenger', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic fixture'],
     records: names.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `chat-${index}`,
@@ -2378,7 +2378,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const data: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.photos.map(([file]) => file).sort(), expected.map(photo => photo.file).sort(),
-    'unapproved same-name slots never get a photo');
+    'unapproved slots never get a photo');
   assert.ok(!html.includes(oldest.saved.profiles[0].file), 'superseded photo is not rendered');
   assert.ok(!html.includes(middle.saved.profiles[0].file), 'last flag cannot override a newer retrieval');
   const provenance = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')).profilePhotos;

@@ -155,20 +155,17 @@ contact** when available.
 
 **Unspecified:** caption collision thresholds and fan page sizes.
 
-Home's **Recently in touch** shows up to five saved people, newest one-to-one
-chat first, with one row per person. The muted subtitle reads “One-to-one chats,
-as of [date]” using the newest saved activity date, or “One-to-one chats” when
-no date is known. Keep the **Activity** link. An empty list reads “No one-to-one
-chats with saved people yet.”
+Home's **Recently in touch** lists up to five saved people by latest one-to-one
+chat, with **Activity** and an optional “as of” date. Empty: “No one-to-one chats
+with saved people yet.”
 
-Home, Connections, People and Tag share a wide aside or narrow sheet. Person
-details show a portrait, last contact, actions, tags and chats. Groups show
-group activity, members and **Tag group** where eligible; on Tag it opens the
-group editor in place and returns focus to **Tag group**. Home and People draft
-edits locally for review in Tag. Chats sort newest first, undated last; data
-notes collapse. UTC fallback preserves rings; selection cancels stale fills.
-**Same person as** searches names, sources, emails, phones. Confirm a local
-Sheet link; **Not combined** explains why not. Undo with **Undo** or **Separate again**.
+Home, Connections, People and Tag share a wide aside or narrow sheet. People
+show portrait, last contact, actions, tags and chats; groups show shared activity,
+members and **Tag group**. Tag's inline editor restores focus. Home and People
+draft locally for Tag. Chats sort newest first, undated last. Notes collapse,
+UTC preserves rings, and selection cancels stale fills. **Same person as**
+searches names, sources, email and phone. Confirm locally; **Not combined**
+explains refusals. Reverse with **Undo** or **Separate again**.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -228,16 +225,11 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-People show one portrait: an exact Google account photo, then an exact GroupMe
-member avatar, then a Facebook account photo or a pairing you confirmed.
-Name-only links, household membership and group images don't assign portraits.
-If the same file or image bytes are claimed by different people, the build
-counts the conflicting files and shows initials unless a single pairing was
-explicitly confirmed. Group photos stay on the group.
-
-In the person side panel, select **Wrong photo** to show initials instead.
-Heartbeat saves the choice in its helper across pages and rebuilds. **Undo**
-restores an eligible photo. The action does not change the source or the Sheet.
+Portrait priority: exact Google account, GroupMe member, then Facebook account
+or confirmed pairing. Names, households and group photos don't assign portraits.
+The build counts shared files or bytes and uses initials unless one pairing is
+confirmed. **Wrong photo** uses initials across rebuilds through the helper;
+**Undo** restores eligible portraits. Originals and Sheet stay unchanged.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -266,54 +258,55 @@ Save a rule:
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-A name rule or exported **Link people** confirmation joins both names to one Sheet
-contact across sources barring email, phone or rejection conflicts.
-Chats, dates, photos and sources follow; groups stay
-shared. Remove a rule with `--not-same`, or export **Not the same** and rebuild.
-Exact links survive. No chaining, owner names or separated names.
+Name rules and exported **Link people** confirmations join sources unless email,
+phone or rejections conflict. Chats and dates follow; groups remain shared.
+Remove rules with `--not-same` or export **Not the same** and rebuild. Exact links
+survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 
 ## Businesses
 
-Exclude businesses everywhere using source classifications, business rules and
-confirmed choices. Connections' **Show businesses** toggle is an implementation
-gap, not an exception. Drafts and skips stay local. **Not a business** in
-**Businesses** corrects classification and restores eligibility.
+Exclude businesses everywhere by source classification, rules and confirmed
+choices. Connections' **Show businesses** is an implementation gap, not an
+exception. Drafts and skips stay local. **Businesses** → **Not a business**
+corrects classification and restores eligibility.
 
-**Probably businesses** explains suggestions. Confirm individually or in bulk;
-unconfirmed suggestions never exclude anyone.
-Decisions transfer locally by exact identity. CSV choices without unique
-addresses are export-specific. Sync rechecks Sheet eligibility without writing
-business status. Restoration verifies outstanding writes before retrying.
+**Probably businesses** explains suggestions; only individual or bulk
+confirmations exclude. Choices transfer locally by exact identity; CSV choices
+without unique addresses are export-specific. Sync rechecks Sheet eligibility
+without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
 Up to five: cadence (four direct days over three weeks per snapshot, median
 ≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
 tags), directory (saved method, no direct date within 30 days; ID/week rotation).
-Skip self, hidden, business, excluded and paused people. Group activity changes
+Skip self, hidden, business, excluded and paused people. Group activity affects
 neither eligibility nor direct counts. Directory-only follows graph refreshes;
 decisions preserve position.
 
-Summarize latest direct contact, otherwise latest group activity. Missing history
-is unknown. One method row per member; shared methods require everyone.
-**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
-Both default to everyone shown. **More** holds member selection (refresh preserves
-scope), reversible exclusions, business marking, **Contact dates** (per-member
+Show latest direct contact, else latest group activity; missing history is
+unknown. One method row per member; shared methods require everyone.
+**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months. Both
+default to all shown members. **More** offers member selection (preserved on
+refresh), reversible exclusions, business marking, **Contact dates** (member
 dates, sources, missing imports) and **Details**. Announce and focus replacements;
 Undo restores focus. Respect reduced motion.
 
-Pending decisions reveal **Save reach-outs** in the header. Save outside the
-checkout; pass `--reach-out-decisions <file>` to `contacts:csv`. Resave after Undo/Return.
-SQLite requires synthetic transfer import and rebuild.
+The helper autosaves owner choices, including Undo and Return to queue.
+Home and Connections share save status; private copies outside the helper are read-only.
+
+Standalone synthetic previews show **Save reach-outs** for pending decisions.
+Export outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv`.
+Resave after Undo/Return. [SQLite](#sqlite-dashboard-and-decisions) needs import and rebuild.
 
 ### Reach-out Details and business triage
 
 **Details** lists members, labels, tags and methods with People icons.
-**Mark as business** uses [chart precedence](#businesses) and exact Sheet identity
-when available. Undo reverses only that choice. Failed saves leave cards intact.
-No Sheet writes.
+**Mark as business** follows [chart precedence](#businesses), using exact Sheet
+identity when available. Undo reverses only that choice. Save failures preserve
+cards. No Sheet writes.
 
 ## SQLite dashboard and decisions
 
