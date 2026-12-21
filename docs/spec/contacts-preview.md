@@ -271,7 +271,7 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 Name rules and exported confirmations link across sources unless email, phone
 or rejections conflict. Chats and dates follow; groups stay shared.
 Confirmed links leave the queue and counts. Under **Linked**, **Unlink** marks a
-link pending. Download reviewed links and rebuild to apply it; **Undo unlink** cancels.
+link pending. Rebuild to apply it; **Undo unlink** cancels.
 Remove rules with `--not-same`.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and

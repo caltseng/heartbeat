@@ -11,6 +11,7 @@ import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connecti
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+import { businessCheck, classify } from './review-edits.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const sheetRows: [string, string, string][] = [
@@ -58,8 +59,23 @@ function fixture(t: Parameters<typeof tempFolder>[0], extraChats: string[] = [])
     fs.writeFileSync(file, JSON.stringify(value));
     return readPeopleLinks(file, 'synthetic');
   };
-  return { snapshot, build, review, key, linkFile };
+  return { snapshot, selfLinks, build, review, key, linkFile };
 }
+
+test('builds apply a saved Not the same on an automatic join, and set aside choices for businesses as the page does', t => {
+  const { snapshot, selfLinks, build, review, key } = fixture(t);
+  const graph = build(), data = review(graph);
+  const mike = data.rows.find(row => row.autoJoin?.reason === 'nickname');
+  const contact = data.contacts[mike.inferredTarget];
+  assert.equal(classify(data, { person: mike.key, contact: key('Michael Stone'), kind: 'rejected', scope: 'older' }, []), 'apply');
+  const chart = (value: unknown) => businessCheck({ snapshot, selfLinks }, graph, JSON.stringify(value));
+  const empty = { hide: [] as string[], show: [] as string[], combine: [] as string[][] };
+  assert.equal(businessCheck({ snapshot, selfLinks }, graph, undefined)(contact.businessTag), false);
+  assert.equal(chart({ ...empty, business: [contact.businessTag] })(contact.businessTag), true);
+  assert.equal(chart({ ...empty, business: [contact.businessTag], person: [contact.businessTag] })(contact.businessTag), false);
+  assert.equal(businessCheck({ snapshot, selfLinks }, graph, '{')(contact.businessTag), true,
+    'unreadable business choices hide every choice on the page, so builds apply none');
+});
 
 test('obvious name variants join their unique Sheet contact and conflicts stay for review', t => {
   const { snapshot, build, review, key } = fixture(t);
