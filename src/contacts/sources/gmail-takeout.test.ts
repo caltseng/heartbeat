@@ -78,7 +78,7 @@ test('build merges matching provider IDs with a gwscli ledger and reports gained
     sender: 'joe@example.invalid', toRecipients: [owner], bccRecipients: ['bee@example.invalid'], labelIds: ['SENT'],
     addressDisplayNames: [{ emailAddress: 'bee@example.invalid', displayName: 'Bee Fixture' }] }] },
   { id: '20000000000008', messages: [{ id: '20000000000007', date: '2020-11-04T10:00:00Z',
-    sender: owner, toRecipients: ['zed@example.invalid'] }] }]);
+    sender: owner, toRecipients: ['zed@example.invalid'], labelIds: ['SENT'] }] }]);
   const { file } = retrieveGmailMetadata({ account: owner, start: '2020-11-01', end: '2020-12-01',
     maxCalls: 10, maxMinutes: 1, output: fs.mkdtempSync(path.join(folder, 'gws-')) },
   { execute: fake.execute, now: () => Date.parse('2020-12-02T00:00:00Z') });
