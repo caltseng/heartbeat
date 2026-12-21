@@ -237,6 +237,56 @@ test('a chat-only correction key follows the account across reordered nodes and 
   assert.equal(joined.nodes.find(node => node.photo === filename)?.portraitKey, before.portraitKey);
 });
 
+test('adding Gmail by name keeps only an unambiguous portrait from the existing GroupMe account', t => {
+  const { read } = fixture(t), googlePhotos = read();
+  const name = 'Ada Fixture';
+  const bytes = Buffer.concat([png, Buffer.from('synthetic GroupMe avatar')]), avatarDigest = hash(bytes);
+  const avatar = { key: '12', file: `native-photo-${avatarDigest}.png`, bytes, digest: avatarDigest };
+  const groupme: ConnectionOptions['muse'][number] = {
+    source: 'groupme', avatarPhotos: new Map([['12', avatar]]),
+    records: ['one_to_one', 'group'].map(chatType => ({
+      chatType, reportedChatId: `${chatType}-fixture`, participants: [{ id: '12', name }],
+      reportedLatestSentAt: now
+    }))
+  };
+  const mail = { gmail: gmail(), gmailNames: {
+    names: new Map([['ada@example.invalid', new Map([['ada fixture', name]])]]),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic')
+  } };
+  assert.equal(connectionModel({ observations: null, googlePhotos, ...mail }).nodes[0].photo, filename);
+  const build = (source = groupme, withMail = true) => connectionModel({
+    observations: null, muse: [source], googlePhotos, ...(withMail ? mail : {})
+  });
+  const [before] = build(groupme, false).nodes;
+  assert.equal(before.photo, avatar.file);
+  assert.ok(before.portraitKey);
+
+  const joined = build();
+  assert.equal(joined.nodes.length, 1);
+  const [after] = joined.nodes;
+  assert.deepEqual([after.id, after.businessTag, after.portraitKey], [before.id, before.businessTag, before.portraitKey]);
+  assert.deepEqual(after.platforms, ['groupme', 'gmail']);
+  assert.equal(after.chats.length, before.chats.length + 1);
+  assert.deepEqual(after.chats.slice(0, -1), before.chats);
+  assert.deepEqual([after.photo, after.photoSource], [avatar.file, 'groupme']);
+  assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [avatar.file]);
+
+  const noAvatar = build({ ...groupme, avatarPhotos: undefined });
+  assert.equal(noAvatar.nodes[0].photo, null, 'the added mailbox cannot supply a portrait');
+  const sharedAvatar = build({ ...groupme, avatarPhotos: new Map([['12', avatar], ['13', { ...avatar, key: '13' }]]) });
+  assert.equal(sharedAvatar.nodes[0].photo, null, 'an off-chart GroupMe account still blocks a shared image');
+  assert.equal(sharedAvatar.photoCoverage.duplicatePortraitFiles, 1);
+  assert.deepEqual(sharedAvatar.linkedPhotos, []);
+
+  const otherSource: ConnectionOptions['muse'][number] = {
+    source: 'instagram', records: [{ chatType: 'one_to_one', reportedChatId: 'other-fixture',
+      participants: [{ id: null, name }], reportedLatestSentAt: now }]
+  };
+  const broaderJoin = connectionModel({ observations: null, muse: [groupme, otherSource], googlePhotos, ...mail });
+  assert.deepEqual(broaderJoin.nodes.map(node => node.platforms), [['groupme', 'instagram', 'gmail']]);
+  assert.equal(broaderJoin.nodes[0].photo, null, 'a join of additional sources is not just a Gmail addition');
+});
+
 test('off-chart accounts still block copies of a portrait on another account', () => {
   const photo = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest };
   const model = connectionModel({ observations: null,

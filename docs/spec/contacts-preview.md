@@ -221,6 +221,8 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 Portrait priority: exact Google account, GroupMe member, then Facebook account
 or confirmed pairing. Names, households and group photos don't assign portraits.
+A Gmail name match can add mail to an existing person without replacing their
+source-backed portrait or using the new mailbox as photo evidence.
 The build counts shared files or bytes and uses initials unless one pairing is
 confirmed. **Wrong photo** follows the portrait account across rebuilds and
 contact links, including the **Linked** section in Review links. **Undo** restores

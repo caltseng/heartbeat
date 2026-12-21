@@ -1976,7 +1976,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   context.unplacedRejections = [...unplaced];
 }
 
-function attachConnectionPhotos(context: ConnectionContext) {
+function attachConnectionPhotos(context: ConnectionContext, exactRoots: ReadonlyMap<string, string>) {
   const { googlePhotos, nodes, contacts, googleAttached, linked, find, contactPhotos, photoSources } = context;
   const contactsByRoot = contactsByConnectionRoot(context);
   const anchoredContacts = new Set([...context.contactAnchors.values(), ...context.textContactKeys.keys()]);
@@ -1995,6 +1995,14 @@ function attachConnectionPhotos(context: ConnectionContext) {
   const owners = new Map<string, Set<Person>>();
   const blockedAliases = new Map<string, Set<Person>>();
   const inferredRoots = new Set([...context.sameNameJoined, ...context.sameAsJoined].map(find));
+  const gmailAdditions = new Set<string>(), otherAdditions = new Set<string>();
+  if (inferredRoots.size && exactRoots.size) for (const entry of context.entries) {
+    const root = find(entry.key);
+    if (!inferredRoots.has(root) || contactsByRoot.has(root) || exactRoots.get(entry.key) === root) continue;
+    (entry.platform === 'gmail' ? gmailAdditions : otherAdditions).add(root);
+  }
+  // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
+  const blocksPortrait = (root: string) => inferredRoots.has(root) && (!gmailAdditions.has(root) || otherAdditions.has(root));
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
     .map(context.contactEmailKey).filter(Boolean));
   const owner = context.ownerContacts, ownerPhones = new Set<string>();
@@ -2024,7 +2032,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
     if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
-    if (inferredRoots.has(root)) continue;
+    if (inferredRoots.has(root) && (blocksPortrait(root) || exactRoots.get(entry.key) !== root)) continue;
     const phone = normalized('phone', entry.name);
     const email = emailKey(entry.name);
     if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
@@ -2057,7 +2065,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
-    const inferred = inferredRoots.has(root);
+    const inferred = blocksPortrait(root);
     const person = personFor(root);
     if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, inferred, entry.profile === 'confirmed');
     if (entry.member?.source === 'groupme') {
@@ -2137,7 +2145,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
       continue;
     }
     if ('addresses' in person && person.business) continue;
-    const selected = inferredRoots.has(root) ? undefined : preferred.get(person);
+    const selected = blocksPortrait(root) ? undefined : preferred.get(person);
     if (!selected) continue;
     const { source, file } = use(selected);
     node.photo = file;
@@ -2338,7 +2346,10 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   // Keep the group's link evidence separate from display-name joins in the chart.
   const groupEvidence = groupReviewEvidence(context);
   context.personOf.forEach((_, key) => context.linkedPeople.add(key));
+  const exactRoots = new Map<string, string>();
   if (!options.exactIdentitiesOnly) {
+    if (context.gmail) for (const { key } of context.entries)
+      if (!exactRoots.has(key)) exactRoots.set(key, context.find(key));
     joinUniqueFullNames(context);
     joinExplicitNames(context);
   }
@@ -2348,7 +2359,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     else context.nameMatches.byReason[reason] = (context.nameMatches.byReason[reason] ?? 0) + 1;
   }
   buildConnectionNodes(context, groupEvidence);
-  const model = finishConnectionModel(context, attachConnectionPhotos(context));
+  const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots));
   if (model.linkEvidence) {
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
       [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));
