@@ -5,6 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
+import { messagesRosterKey } from '../model/connection-identity.ts';
 import { loadContactImport } from '../model/contact-import.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { connectionModel, contactSnapshotGraph, RINGS } from '../model/connection-graph.ts';
@@ -247,6 +249,68 @@ test('Sheet merge preserves reviewed captured participants when their slots beco
     assert.deepEqual([held.linkedByReview, held.linkedByPhone, held.reviewedBindings], [0, 1, 0]);
     assert.equal(graph(project()).messagesGroupMembers.linkedByReview, bindings.length);
   }
+});
+
+test('Sheet merge distinguishes separate roster slots from corroborating displayed and captured names', () => {
+  const captured = batch('run-a', runA, [{ id: 'g1', phones: ['+12025550102'], names: ['First Fixture', 'Second Fixture'] }]);
+  const group = captured.conversations[0];
+  const participant = { ...group.participantMetadata[0], displayName: 'Second Fixture' };
+  const observations = merge({ ...captured, conversations: [{ ...group, participantMetadata: [participant] }] });
+  const value = sheet(), rows = value.tabs[0].values;
+  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
+  rows[1][4] = ['+12025550100', '+12025550102'].map(value => ({ label: 'Mobile', value }));
+  rows[2].push('c-ada');
+  const snapshot = project(value);
+  for (const corroborates of [false, true]) {
+    const scopeKey = scope('run-a', runA);
+    const memberLinks = links([{ scope: scopeKey, threadUiId: 'g1', member: `member-name:${corroborates ? 1 : 0}`,
+      memberName: corroborates ? 'Second Fixture' : 'First Fixture', contactId: corroborates ? 'c-bo' : 'c-ada',
+      contactName: corroborates ? 'Bo Saved' : 'Ada Saved' }]);
+    const graph = contactSnapshotGraph({ snapshot, observations, memberLinks });
+    assert.equal(graph.messagesGroupMembers.reviewedBindings, Number(corroborates));
+    const [first, second, detail] = ['member-name:0', 'member-name:1', 'participant:0'].map(slot =>
+      graph.messagesRoster.get(messagesRosterKey(scopeKey, 'g1', slot)).nodeId);
+    assert.notEqual(first, second);
+    assert.equal(second, detail);
+    const coverage = fieldCoverage({ snapshot, bytes: Buffer.from(JSON.stringify(value)), observations,
+      graphMuse: [], museCount: 0, gmail: null, gmailNames: null, selfLinks: null }, graph);
+    assert.equal(coverage.sources.find(source => source.source === 'sheet')?.fields.personName.raw.present, 3);
+    requireFieldCoverage(coverage);
+  }
+});
+
+test('Sheet merge retains the original reviewed slot when its previously shared phone becomes exact', t => {
+  const phone = '+12025550102', before = sheet();
+  before.tabs[0].values[1][4] = [{ label: 'Mobile', value: phone }];
+  const value = structuredClone(before), rows = value.tabs[0].values;
+  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
+  rows[2].push('c-ada');
+  const captured = batch('run-a', runA, [{ id: 'g1', phones: [phone] }]);
+  const bindings = [{ scope: scope('run-a', runA), threadUiId: 'g1', member: 'participant:0',
+    evidenceDigest: memberEvidenceDigest([phone]), contactId: 'c-cy', contactName: 'Cy Saved' }];
+  const observations = merge(captured), memberLinks = links(bindings);
+  assert.equal(contactSnapshotGraph({ snapshot: project(before), observations, memberLinks }).messagesGroupMembers.linkedByReview, 1);
+  assert.equal(contactSnapshotGraph({ snapshot: project(value), observations, memberLinks }).messagesGroupMembers.linkedByPhone, 1);
+  const folder = tempFolder(t, 'messages-merged-phone-');
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const sheetFile = save('after.json', value), reviewedSheetFile = save('before.json', before);
+  const options = { output, observationsFile: save('batch.json', captured), messagesMemberLinksFile: save('links.json', {
+    schemaVersion: 1, dataClass: 'private', kind: 'owner-confirmed-messages-member-links', confirmedAt: now,
+    sheetNamespace: project().namespace, bindings
+  }) };
+  const imported = loadContactImport({ ...options, sheetFile, reviewedSheetFile });
+  assert.equal(imported.sheetReviewReceipt.carried, 0);
+  assert.deepEqual(imported.sheetReviewReceipt.needsAttention, [{ kind: 'Messages binding', label: 'Cy Saved' }]);
+  assert.deepEqual(imported.memberLinks.bindings, memberLinks.bindings);
+  const restored = loadContactImport({ ...options, sheetFile: reviewedSheetFile, reviewedSheetFile: sheetFile });
+  assert.equal(restored.sheetReviewReceipt.carried, 1);
+  assert.equal(contactSnapshotGraph(restored).messagesGroupMembers.linkedByReview, 1);
 });
 
 test('offline review path writes candidates, saves owner bindings and rebuilds with retained originals', async t => {

@@ -1,6 +1,7 @@
 import { canonical, decodeJSON, hashJSON, requireValue } from '../core/lib.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag } from '../model/decision-keys.ts';
+import { sheetBusinessEvidence } from '../model/connection-identity.ts';
 import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, friendshipTagKey, isBlankCell,
   isFormattedChristianStatus, parseChristianStatus, parseFriendshipTags, resolveSheetAliases } from '../model/sheet-tables.ts';
@@ -72,7 +73,7 @@ export function withMergeCells<T>(values: T[][], cells: SavedCell[], value: (cel
 export function sheetMergeBusiness(page: Buffer, saved: string | undefined) {
   const match = page.toString('utf8').match(/<script id="sheet-business-data" type="application\/json">([^<]*)<\/script>/);
   const rows = match ? decodeJSON(Buffer.from(match[1]), 'Sheet business data') : null;
-  type BusinessRow = { tag: string; aliases: string[]; basis: string | null };
+  type BusinessRow = { tag: string; aliases: string[]; basis: string | null; evidence?: string };
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === 'string');
   requireValue(Array.isArray(rows) && rows.every((row: BusinessRow) =>
     row && typeof row.tag === 'string' && strings(row.aliases) &&
@@ -97,7 +98,8 @@ export function sheetMergeBusiness(page: Buffer, saved: string | undefined) {
     if (marked.has(tag)) return true;
     if (aliases.some(alias => dismissed.has(alias))) return false;
     if (aliases.some(alias => marked.has(alias))) return true;
-    requireValue(row.basis !== 'contacts' || contact.business,
+    requireValue(contact.business || (row.basis === 'contacts' ? false :
+      row.basis === null || row.evidence === sheetBusinessEvidence(contact)),
       'The Sheet business status changed. Refresh your Heartbeat dashboard before merging rows.', 'invalid_merge');
     return Boolean(contact.business || row.basis);
   };

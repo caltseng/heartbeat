@@ -1309,7 +1309,7 @@ test('Sheet merge keeps a saved conversation rejection active without rewriting 
     spreadsheetId: 'synthetic-rejected-merge', selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{
       title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
         'Postal addresses', 'Source CSV rows', 'Household (review)', MERGED_INTO_COLUMN],
-        ...['survivor', 'duplicate'].map(id => [id, 'Riley Fixture', [], [], [], [], [], '', ''])]
+        ...['survivor', 'duplicate'].map((id): unknown[] => [id, 'Riley Fixture', [], [], [], [], [], '', ''])]
     }] };
   const reviewedSheetFile = save('before.json', workbook);
   const museFile = save('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',

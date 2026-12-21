@@ -1,12 +1,12 @@
 import { comparableName, displayNaming, emailKey, mailboxKey } from '../core/identity.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import { automatedAddress, exactAddressOwners } from '../model/connection-identity.ts';
+import { automatedAddress, exactAddressOwners, sheetBusinessEvidence } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { chartTag, CHART_EDIT_SOURCE, LEGACY_CHART, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 
 type BusinessBasis = GraphNode['business'] | null;
-interface BusinessEntry { tag: string; aliases: string[]; label: string; basis: BusinessBasis; reason: string | null }
+interface BusinessEntry { tag: string; aliases: string[]; label: string; basis: BusinessBasis; reason: string | null; evidence?: string }
 export type SheetBusinessChoices = Map<string, BusinessEntry>;
 const legacyNodeTag = (node: GraphNode) => chartTag(node.editLabel ?? node.label, node.editKey);
 export const nodeBusinessTag = (node: GraphNode) => !node.editKey && node.businessTag || legacyNodeTag(node);
@@ -94,6 +94,7 @@ export function sheetBusinessChoices(snapshot: ContactSnapshot, graph: Connectio
     const alternateTags = new Set([snapshotTag, ...(aliases.get(contact.sourceKey) ?? [])]);
     alternateTags.delete(tag);
     return [contact.id, { tag, aliases: [...alternateTags],
+      ...(snapshot.sheet && (basis === 'rule' || basis === 'automated') ? { evidence: sheetBusinessEvidence(contact) } : {}),
       label: contact.displayName ?? contact.addresses[0]?.value ?? 'Unnamed contact', basis, reason }] as const;
   }));
 }

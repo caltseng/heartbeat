@@ -7,7 +7,7 @@ import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupRev
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation } from './connection-types.ts';
 import { memberRef, memberGroupKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
-  messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner } from './connection-identity.ts';
+  messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
@@ -378,51 +378,8 @@ function groupMembers(context: ConnectionContext, thread: TextThread | undefined
     'A reviewed Messages member binding would link one contact to two displayed group members.', ambiguous);
   for (const contact of named) if (!linked.has(contact)) linked.set(contact, { contact, via: 'reviewed', phone: null });
   const slots = captured?.every(row => row.isSelf !== null) ? participants.length : null;
-  const rosterName = comparableName;
-  // A name-only roster label cannot distinguish the owner from a verified Details namesake.
-  const ownerNames = new Set([owner.name, ...(captured ?? []).filter(owner.slot).map(row => rosterName(row.displayName))]);
-  type RosterEntry = { slots: string[]; label: string; phones: readonly string[]; contact?: SavedContact };
-  const details: (RosterEntry & { capturedName: boolean })[] = [], roster: RosterEntry[] = [];
-  for (const [index, participant] of (captured ?? []).entries()) {
-    if (!participants.includes(participant)) continue;
-    const contact = linkedSlots.get(participant.key), capturedName = participant.displayName;
-    const label = messagesPersonName(capturedName) ? capturedName : contact?.displayName;
-    if (!messagesPersonName(label)) continue;
-    details.push({ slots: [participant.key ?? `participant:${index}`], label, phones: participant.phones, contact,
-      capturedName: messagesPersonName(capturedName) });
-  }
-  const matched = new Set<RosterEntry>(), assigned = new Set<string>();
-  const labels = [...(group.memberNames ?? []).entries()].flatMap(([index, label]) => {
-    const slot = `member-name:${index}`, name = rosterName(label);
-    return messagesPersonName(label) && !ownerNames.has(name) ? [{ slot, label, name, contact: reviewed.get(slot) }] : [];
-  }).sort((a, b) => Number(!!b.contact) - Number(!!a.contact));
-  const counts = new Map<string, number>(), unreviewedCounts = new Map<string, number>();
-  for (const { name, contact } of labels) {
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-    if (!contact) unreviewedCounts.set(name, (unreviewedCounts.get(name) ?? 0) + 1);
-  }
-  const observedNames = new Set(details.filter(row => row.capturedName).map(row => rosterName(row.label)));
-  // Reconcile names shown in both lists before considering saved names. Even an ambiguous observed match must not
-  // give way to a conflicting fallback. A reviewed roster binding still applies to its own slot.
-  for (const fallback of [false, true]) {
-    for (const { slot, name, contact } of labels) {
-      if (assigned.has(slot) || (fallback && (counts.get(name) !== 1 || observedNames.has(name)))) continue;
-      const candidates = details.filter(row => !matched.has(row) &&
-        (!contact || row.contact === contact || !row.contact && !row.phones.length) &&
-        (fallback ? !!row.contact && rosterName(row.contact.displayName) === name &&
-          (!row.capturedName || !counts.has(rosterName(row.label))) : row.capturedName && rosterName(row.label) === name));
-      const match = candidates.find(row => contact && row.contact === contact) ??
-        (candidates.length === 1 && (fallback || contact || unreviewedCounts.get(name) === 1) ? candidates[0] : undefined);
-      if (!match) continue;
-      assigned.add(slot);
-      matched.add(match);
-      match.slots.push(slot);
-      match.contact ??= contact;
-    }
-  }
-  for (const { slot, label, contact } of labels)
-    if (!assigned.has(slot)) roster.push({ slots: [slot], label, phones: [], contact });
-  return { linked: [...linked.values()], roster: [...details.filter(row => row.capturedName || matched.has(row)), ...roster], slots, ownerNames,
+  const { roster, ownerNames } = reconcileMessagesRoster(group.memberNames ?? [], captured ?? [], linkedSlots, reviewed, owner);
+  return { linked: [...linked.values()], roster, slots, ownerNames,
     unlinked: slots === null ? null : Math.max(0, slots - linked.size), ambiguous: unresolved };
 }
 

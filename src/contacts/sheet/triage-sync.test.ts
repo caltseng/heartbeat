@@ -1233,6 +1233,22 @@ test('Sheet merge refuses a stale business flag rather than writing it back', as
   assert.equal(sheet.writes.length, 0);
 });
 
+test('Sheet merge refuses a stale automated business classification after the live contact is corrected', async t => {
+  const sheet = fakeMergeSheet(t);
+  const [, a, b] = sheet.values;
+  a[1] = b[1] = '';
+  a[3] = '[{"label":"Work","value":"orders@fixture.invalid"}]';
+  b[3] = '[{"label":"Work","value":"noreply@fixture.invalid"}]';
+  const fixture = await mergeFixture(t, sheet), plan = await fixture.review();
+  assert.equal(plan.state, 'ready');
+  b[1] = 'Ben Fixture';
+  b[3] = '[{"label":"Home","value":"ben@fixture.invalid"}]';
+  const response = await fixture.commit(plan.reviewed);
+  assert.equal(response.status, 400);
+  assert.match(JSON.parse(response.body).message, /business status changed.*Refresh/);
+  assert.equal(sheet.writes.length, 0);
+});
+
 test('Sheet merge and Undo verify the changed cells without pinning independent formulas or columns', async t => {
   const column = HEADERS.length;
   const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14,

@@ -8,6 +8,7 @@ import { gmailPeople, messagesOwner, messagesPersonName, messagesRosterKey } fro
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
+import { MERGED_INTO_COLUMN, resolveSheetAliases } from './sheet-tables.ts';
 
 // Critical-field coverage gate. Every source reports, from its raw input and again from the chart data, how many people
 // have a name, group chats have a group name, chats have a date, chats have participants and people have a photo. A
@@ -322,15 +323,24 @@ function sheetCoverage(input: FieldCoverageInput, model: ConnectionModel) {
   const rows = tallies(), sheet = input.snapshot.sheet;
   const value = decodeJSON(input.bytes, 'Sheet snapshot');
   const values: unknown[][] = list(value?.tabs).find(tab => tab?.title === sheet.selectedTab)?.values ?? [];
-  const column = Array.isArray(values[0]) ? values[0].indexOf('Name') : -1;
-  const raw = values.slice(1).map(row => Array.isArray(row) && column >= 0 ? row[column] : null);
-  rows.personName.raw = { total: raw.length, present: raw.filter(name => typeof name === 'string' && named(name)).length };
+  const headers = Array.isArray(values[0]) ? values[0] : [];
+  const column = headers.indexOf('Name'), key = headers.indexOf('Contact ID'), marker = headers.indexOf(MERGED_INTO_COLUMN);
+  const data = values.slice(1);
+  const aliases = marker < 0 ? new Map<string, string>() : resolveSheetAliases(data.flatMap(row =>
+    Array.isArray(row) && typeof row[key] === 'string' ? [[row[key], row[marker]] as const] : []));
+  const raw = new Map<string | number, boolean>();
+  for (const [index, row] of data.entries()) {
+    const id = Array.isArray(row) && typeof row[key] === 'string' ? aliases.get(row[key]) ?? row[key] : index;
+    const name = Array.isArray(row) ? row[column] : null;
+    raw.set(id, raw.get(id) === true || typeof name === 'string' && named(name));
+  }
+  rows.personName.raw = { total: raw.size, present: [...raw.values()].filter(Boolean).length };
   const contacts = input.snapshot.contacts;
-  // Sheet contacts are compared in aggregate: the people data shows each Sheet row as one contact.
+  // Compare one person per surviving Sheet ID, including name evidence in any alias rows.
   rows.personName.chart = { total: contacts.length,
     present: contacts.filter(contact => named(contact.sheet?.fields?.Name as string) && named(contact.displayName)).length };
   rows.personName.lost = Math.max(0, rows.personName.raw.present - rows.personName.chart.present);
-  rows.personPhoto.raw.total = raw.length;
+  rows.personPhoto.raw.total = raw.size;
   rows.personPhoto.chart = { total: contacts.length, present: contacts.filter(contact => model.contactPhotos?.has(contact.sourceKey)).length };
   return rows;
 }

@@ -2,7 +2,7 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN,
   parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
-import { exactAddressOwners, messagesOwner, observedAddress } from './connection-identity.ts';
+import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster } from './connection-identity.ts';
 import { mailboxKey, phoneResolver } from '../core/identity.ts';
 import { memberEvidenceDigest, type MessagesMemberBinding, type MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ConnectionOptions, TextObservations } from './connection-types.ts';
@@ -138,55 +138,78 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
   const groups = new Map(observations?.threads?.filter(thread => thread.kind === 'group')
     .map(thread => [threadKey(thread.scope, thread.sourceThreadUiId), thread]));
   const rosters = new Map(observations?.groupThreads?.map(group => [group.threadUiId, group.memberNames]));
-  const slots = new Map<string, string[]>();
   const phone = phoneResolver(snapshot.contacts);
   const owner = messagesOwner(snapshot.contacts, selfLinks, observations?.threads, phone);
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));
-  const exactSlots = new Map<string, Map<string, string[]>>();
-  for (const { threadUiId, participants } of groups.values()) {
-    const byContact = new Map<string, string[]>();
-    for (const slot of participants ?? []) {
-      if (slot.isSelf === null || owner.slot(slot)) continue;
-      const target = phone(slot.phones);
-      if (!target || !mergedTargets.has(target.id)) continue;
-      const keys = byContact.get(target.id) ?? [];
-      keys.push(slot.key);
-      byContact.set(target.id, keys);
-    }
-    exactSlots.set(threadUiId, byContact);
-  }
+  const held = new Set<MessagesMemberBinding>();
+  type SlotReview = { binding: MessagesMemberBinding; target: PreviewContact; displayed: boolean };
+  const reviews = new Map<string, SlotReview[]>();
   const projected = links.bindings.map(binding => {
     const originalName = names.has(binding.contactSourceKey) ? names.get(binding.contactSourceKey) :
       contacts.get(binding.contactSourceKey)?.displayName;
     const target = originalName === binding.contactName ? contacts.get(binding.contactSourceKey) : null;
     const current = target?.displayName && target.sourceKey !== binding.contactSourceKey ?
       { ...binding, contactName: target.displayName, contactId: target.id, contactSourceKey: target.sourceKey } : binding;
-    const thread = groups.get(threadKey(binding.scope, binding.threadUiId));
+    const key = threadKey(binding.scope, binding.threadUiId), thread = groups.get(key);
     const displayed = binding.memberName !== undefined;
-    const participant = !displayed && thread?.participants?.find(slot => slot.key === binding.member);
+    const participant = displayed ? undefined : thread?.participants?.find(slot => slot.key === binding.member);
     const validSlot = displayed ?
       rosters.get(thread?.threadUiId)?.[Number(binding.member.slice('member-name:'.length))] === binding.memberName :
       participant && participant.isSelf !== null && !owner.slot(participant) &&
         memberEvidenceDigest(participant.phones) === binding.evidenceDigest;
-    const key = thread && validSlot && target?.displayName && !owner.contact(target) &&
-      JSON.stringify([thread.threadUiId, displayed, target.sourceKey]);
-    const exactConflict = key && participant && participant.phones.every(number => [null, target].includes(phone.each(number))) &&
-      exactSlots.get(thread.threadUiId)?.get(target.id)?.some(slot => slot !== binding.member);
-    if (key) {
-      const originalKeys = slots.get(key) ?? [];
-      originalKeys.push(binding.contactSourceKey);
-      slots.set(key, originalKeys);
+    if (thread && rosters.has(thread.threadUiId) && validSlot && target?.displayName && !owner.contact(target)) {
+      const conflicts = participant?.phones.map(phone.each)
+        .filter((contact): contact is PreviewContact => contact !== null && contact !== target) ?? [];
+      if (conflicts.length && conflicts.every(contact => mergedTargets.has(contact.id))) held.add(binding);
+      if (!conflicts.length) {
+        const entries = reviews.get(key) ?? [];
+        entries.push({ binding, target, displayed });
+        reviews.set(key, entries);
+      }
     }
-    return { binding, current, key, exactConflict };
+    return { binding, current };
   });
-  const bindings: MessagesMemberBinding[] = [], held: MessagesMemberBinding[] = [];
-  // Keep the original bindings for Undo, but never apply two distinct slots collapsed by a merge.
-  const collisions = new Set([...slots].flatMap(([key, ids]) => ids.length > 1 && new Set(ids).size === ids.length ? [key] : []));
-  for (const { binding, current, key, exactConflict } of projected) {
-    if (exactConflict || key && collisions.has(key)) held.push(binding);
-    else bindings.push(current);
+  for (const [key, entries] of reviews) {
+    const thread = groups.get(key), captured = thread.participants ?? [];
+    const exact = new Map<string, PreviewContact>(), exactUses = new Map<PreviewContact, number>();
+    for (const slot of captured) {
+      if (slot.isSelf === null || owner.slot(slot)) continue;
+      const contact = phone(slot.phones);
+      if (!contact) continue;
+      exact.set(slot.key, contact);
+      exactUses.set(contact, (exactUses.get(contact) ?? 0) + 1);
+    }
+    const sameKind = new Map<string, SlotReview[]>();
+    for (const entry of entries) {
+      const pair = JSON.stringify([entry.target.id, entry.displayed]);
+      const siblings = sameKind.get(pair) ?? [];
+      siblings.push(entry);
+      sameKind.set(pair, siblings);
+    }
+    // Keep the original bindings for Undo, but never apply two distinct slots collapsed by a merge.
+    const invalid = new Set<PreviewContact>();
+    for (const siblings of sameKind.values()) {
+      if (siblings.length < 2) continue;
+      if (new Set(siblings.map(({ binding }) => binding.contactSourceKey)).size !== siblings.length) invalid.add(siblings[0].target);
+      else for (const { binding } of siblings) held.add(binding);
+    }
+    const linkedSlots = new Map([...exact].filter(([, contact]) => exactUses.get(contact) === 1));
+    const displayedReviews = new Map<string, PreviewContact>();
+    for (const { binding, target, displayed } of entries) {
+      if (!displayed && !invalid.has(target) && mergedTargets.has(target.id) &&
+        [...exact].some(([slot, contact]) => slot !== binding.member && contact === target)) held.add(binding);
+      if (!held.has(binding)) (displayed ? displayedReviews : linkedSlots).set(binding.member, target);
+    }
+    const { roster } = reconcileMessagesRoster(rosters.get(thread.threadUiId) ?? [], captured, linkedSlots, displayedReviews, owner);
+    const capturedContacts = new Set(roster.filter(row => row.slots.some(slot => !slot.startsWith('member-name:'))).map(row => row.contact));
+    const collisions = new Set(roster.filter(row => row.slots.every(slot => slot.startsWith('member-name:')) &&
+      capturedContacts.has(row.contact)).map(row => row.contact));
+    for (const { binding, target } of entries) {
+      if (mergedTargets.has(target.id) && collisions.has(target) && !invalid.has(target)) held.add(binding);
+    }
   }
-  return { bindings, held };
+  return { bindings: projected.filter(({ binding }) => !held.has(binding)).map(({ current }) => current),
+    held: links.bindings.filter(binding => held.has(binding)) };
 }
 
 export function sheetAliasRevision(sheet: ContactSnapshot['sheet']): string {
