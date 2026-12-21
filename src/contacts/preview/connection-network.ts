@@ -163,7 +163,7 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
-function detachedGroupDates(model: ConnectionModel) {
+export function detachedGroupDates(model: ConnectionModel) {
   if (!model.exactGroupActivityByChat?.size) return [];
   const byContact = new Map<string, [chatId: string, at: string, snapshot: string | null][]>();
   for (const chat of model.chats) {

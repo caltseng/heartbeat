@@ -5,6 +5,7 @@ import { localDate } from '../core/period.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
+import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
 export const COVERAGE_LEDGER = 'coverage-ledger.json';
@@ -90,8 +91,19 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const key = node.sheetContactKey ?? graph.groupContactKeys?.get(node.id);
     return key ? [[key, node.id] as const] : [];
   }));
-  const activityDay = (value: string | null | undefined) => value && /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? value : value && graph.timeZone ? localDate(value, graph.timeZone) : null;
+  const chartDates = new Map(detachedGroupDates(graph).map(([id, dates]) =>
+    [id, new Map(dates.map(([chatId, at]) => [chatId, at]))] as const));
+  const timeZone = graph.timeZone ?? 'UTC';
+  const buildDay = graph.ringDay ?? localDate(builtAt, timeZone);
+  const buildInstant = Date.parse(builtAt);
+  const activityDay = (value: string | null | undefined) => {
+    if (!value) return null;
+    const instant = Date.parse(value);
+    if (!Number.isFinite(instant)) return null;
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value <= buildDay ? value : null;
+    const date = localDate(value, timeZone);
+    return date <= buildDay && instant <= buildInstant ? date : null;
+  };
   for (const chat of graph.chats) {
     const group = chat.kind === 'group' || chat.kind === 'shared-email';
     const exactDates = graph.exactGroupActivityByChat?.get(chat.id);
@@ -99,20 +111,23 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       const id = byContact.get(key);
       return id ? [[id, at] as const] : [];
     }) : chat.groupActivity?.members);
+    const roomDay = activityDay(chat.latest) ?? activityDay(graph.contactFallbackDays?.get(chat.id));
     for (const id of new Set([...chat.members, ...memberDates.keys()])) {
       const node = nodes.get(id);
       if (!node) continue;
-      const expected = activityDay(memberDates.get(id) ?? chat.latest) ?? graph.contactFallbackDays?.get(chat.id);
-      if (group && expected && (!node.lastActivity || node.lastActivity < expected))
+      const own = memberDates.get(id);
+      const expected = own ? activityDay(own) : roomDay;
+      const renderedOwn = chartDates.get(id)?.get(chat.id);
+      // A native member date overrides the room date, even when it is beyond the build cutoff.
+      const represented = renderedOwn ? activityDay(renderedOwn) :
+        !chat.unresolved && node.chats.includes(chat.id) ? roomDay : null;
+      if (group && expected && represented !== expected)
         counts[chat.platform === 'gmail' ? 'emailMemberDate' : 'groupMemberDate']++;
       for (const dispute of disputes) {
         if (dispute.resolved || dispute.miss.source !== chat.platform || nameCounts.get(dispute.name) !== 1 ||
           dispute.name !== comparableName(node.label) ||
           (dispute.chat !== null && dispute.chat !== comparableName(chat.label))) continue;
-        const dates = group ? new Set([expected, ...(chat.memberDatesUnknown ? graph.activityDatesByChat?.get(chat.id) ?? [] : [])]) :
-          new Set([expected, ...graph.activityDatesByChat?.get(chat.id) ?? []]);
-        dispute.resolved = [...dates].some(date => date && node.lastActivity >= date &&
-          Math.abs(Date.parse(date) - Date.parse(dispute.miss.date)) <= 7 * DAY);
+        dispute.resolved = !!represented && Math.abs(Date.parse(represented) - Date.parse(dispute.miss.date)) <= 7 * DAY;
       }
     }
   }

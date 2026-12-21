@@ -25,7 +25,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
   };
   const sources = dashboardSources({ snapshot, observations, muse: [], photoRounds: [] });
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, buildAt: builtAt, timeZone: 'UTC' });
-  const node = { ...model.nodes[0], id: 'synthetic', label: 'Fictional Person', lastActivity: '2026-01-01' };
+  const node = { ...model.nodes[0], id: 'synthetic', label: 'Fictional Person', chats: ['fixture'], lastActivity: '2026-01-01' };
   const group: GraphChat = { id: 'fixture', label: 'Fictional Chat', platform: 'messages', kind: 'group',
     members: [node.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const ledger = buildCoverageLedger({ snapshot, observations, sources, gmail: null, graphMuse: [], selfLinks: null },
@@ -47,7 +47,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
 test('a falling total does not hide an increase in a group or email date reason', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', asOf);
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
-  const stale = { ...model.nodes[0], id: 'synthetic', lastActivity: '2025-12-01' };
+  const stale = { ...model.nodes[0], id: 'synthetic', chats: [], lastActivity: '2025-12-01' };
   const group: GraphChat = { id: 'group', label: 'Group', platform: 'messages', kind: 'group',
     members: [stale.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const email: GraphChat = { ...group, id: 'email', platform: 'gmail', kind: 'shared-email' };
@@ -57,6 +57,38 @@ test('a falling total does not hide an increase in a group or email date reason'
   assert.equal(ledger.unusedEvidence.emailMemberDate, 1);
   assert.throws(() => requireUnusedEvidence(ledger.unusedEvidence,
     [{ ...ledger.unusedEvidence, emailMemberDate: 0, unappliedReviewDecision: 9 }]), /emailMemberDate: 0 -> 1/);
+  const direct: GraphChat = { ...group, id: 'direct', kind: 'one-to-one', latest: '2026-01-15' };
+  const later = { ...stale, chats: [group.id, direct.id], lastActivity: direct.latest };
+  const after = buildCoverageLedger({ snapshot, observations: null, sources: [], gmail: null, graphMuse: [], selfLinks: null },
+    { ...model, nodes: [later], chats: [group, email, direct] }, builtAt, [
+      { source: 'messages', person: later.label, chat: group.label, date: '2026-01-01' },
+      { source: 'gmail', person: later.label, date: '2026-01-01' }
+    ]);
+  assert.equal(after.unusedEvidence.groupMemberDate, 0);
+  assert.equal(after.unusedEvidence.emailMemberDate, 1);
+  assert.equal(after.sources.find(row => row.source === 'messages')?.ownerMisses.resolved, 1);
+  assert.equal(after.sources.find(row => row.source === 'gmail')?.ownerMisses.unresolved, 1);
+});
+
+test('native member dates reach the chart even without a roster link; a room date does not replace a member date', () => {
+  const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', asOf);
+  const model = connectionModel({ contacts: snapshot.contacts, observations: null, buildAt: builtAt, timeZone: 'UTC' });
+  const node = { ...model.nodes[0], id: 'synthetic', chats: ['legacy'] };
+  const native: GraphChat = { id: 'native', label: 'Native group', platform: 'gmail', kind: 'shared-email',
+    members: [], latest: '2026-01-20', asOf: '2026-01-20' };
+  const legacy: GraphChat = { ...native, id: 'legacy', label: 'Legacy group', platform: 'messenger', kind: 'group',
+    members: [node.id], groupActivity: { size: 1, snapshot: null, members: [[node.id, '2026-01-01']] } };
+  const ledger = buildCoverageLedger({ snapshot, observations: null, sources: [], gmail: null, graphMuse: [], selfLinks: null },
+    { ...model, nodes: [node], chats: [native, legacy], groupContactKeys: new Map([[node.id, 'fixture']]),
+      exactGroupActivityByChat: new Map([[native.id, { size: 1, snapshot: null, members: [['fixture', '2026-01-01']] }]]) },
+    builtAt, [
+      { source: 'gmail', person: node.label, chat: native.label, date: '2026-01-01' },
+      { source: 'messenger', person: node.label, chat: legacy.label, date: '2026-01-01' }
+    ]);
+  assert.equal(ledger.unusedEvidence.emailMemberDate, 0);
+  assert.equal(ledger.unusedEvidence.groupMemberDate, 1);
+  assert.equal(ledger.sources.find(row => row.source === 'gmail')?.ownerMisses.resolved, 1);
+  assert.equal(ledger.sources.find(row => row.source === 'messenger')?.ownerMisses.unresolved, 1);
 });
 
 test('an exact Sheet phone in a captured group counts until that contact reaches the chart', () => {
@@ -95,7 +127,11 @@ test('a saved unapplied choice refuses publication but leaves counts in the fail
   const before = path.join(folder, 'before'), after = path.join(folder, 'after');
   fs.mkdirSync(before);
   fs.mkdirSync(after);
-  importContactCSV({ input, output: before });
+  const ownerMissesFile = path.join(folder, 'owner-misses.json');
+  fs.writeFileSync(ownerMissesFile, JSON.stringify({ schemaVersion: 1, misses: [
+    { source: 'whatsapp', person: 'Fictional Person', chat: 'Fictional Chat', date: '2000-01-01' }
+  ] }));
+  importContactCSV({ input, output: before, ownerMissesFile });
   const reviewEditsFile = path.join(folder, 'fixture.jsonl');
   const key = `heartbeat.linkPeople.v1:${'a'.repeat(64)}`;
   const journal = JSON.stringify({ rev: 1, key, value:
@@ -106,5 +142,8 @@ test('a saved unapplied choice refuses publication but leaves counts in the fail
   assert.deepEqual(fs.readdirSync(after), [COVERAGE_LEDGER]);
   assert.equal(fs.readFileSync(reviewEditsFile, 'utf8'), journal);
   assert.doesNotMatch(fs.readFileSync(path.join(after, COVERAGE_LEDGER), 'utf8'), /fixture-review|fixture-contact/);
+  const published = fs.readFileSync(path.join(before, 'preview', COVERAGE_LEDGER), 'utf8');
+  assert.match(published, /"source": "whatsapp",[^]*?"unresolved": 1/);
+  assert.doesNotMatch(published, /Fictional Person|Fictional Chat|2000-01-01/);
   assert.match(fs.readFileSync(path.join(before, 'preview', 'sources.html'), 'utf8'), /Source coverage[\s\S]*WhatsApp/);
 });
