@@ -149,9 +149,10 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
 .connection-tag-search{display:grid;gap:var(--space-2);font-weight:600}
 #connection-tag-filter{min-width:0;font-weight:400}
-#connection-tag-editor>p,#connection-tag-editor .tag-actions{margin:0}
+#connection-tag-editor>:is(p,.tag-actions){margin:0}
 #connection-tag-editor .tag-choices{max-height:15rem;overflow:auto;padding:4px;margin:-4px}
 #connection-tag-editor .tag-choice{flex:none;max-width:100%;min-height:28px;border-radius:var(--radius-pill);font-weight:600}
+#connection-tag-editor .tag-choice>span{min-width:0;overflow-wrap:anywhere}
 #connection-tag-editor .tag-choice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
 #connection-tag-editor .tag-choice[aria-pressed="true"]:not(:disabled):is(:hover,:active){background:var(--accent-hover)}
 #connection-tag-editor .tag-choice .ui-icon{width:16px;height:16px}

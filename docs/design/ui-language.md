@@ -113,7 +113,7 @@ Below 900 px wide:
   name. Use for contact methods, snooze, more, close, edit, zoom and fit.
   "Ghost" icon buttons drop the border for less important actions.
 - **Chip:** 28 px pill with a colour dot. Inherited tags are dashed and muted.
-  Selected tag choices are filled and checkmarked. "Edit tags" uses an accent-soft edit icon.
+  Selected tag choices are filled and checkmarked. Long labels wrap. "Edit tags" uses an accent-soft edit icon.
 - **Card:** surface, line border, radius 16, 16 px padding, card shadow. Card
   actions sit at the bottom.
 - **Panel:** a card with an icon title and an optional link on the right.

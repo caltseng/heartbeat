@@ -139,7 +139,7 @@ const matching=pending?[pending.tag]:[...tagChoices.values()].filter(tag=>tagKey
 for(const [i,tag] of matching.entries()){
 const key=tagKey(tag),button=document.createElement('button');
 button.type='button';button.className='tag-choice tag-choice-check';button.dataset.tagKey=key;button.disabled=completed||!!pending?.busy;
-const label=document.createElement('span');label.className='ui-ellipsis';label.textContent=pending&&!pending.busy?'Retry '+tag:tag;
+const label=document.createElement('span');label.textContent=pending&&!pending.busy?'Retry '+tag:tag;
 button.append($('connection-tag-check').content.cloneNode(true),label);
 button.setAttribute('aria-label',tag);button.setAttribute('aria-pressed',String(mine.has(key)));
 if(i<9)button.setAttribute('aria-keyshortcuts',String(i+1));

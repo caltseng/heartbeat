@@ -28,7 +28,7 @@ import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRI
   TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
-import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
+import { withFaithData, withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, linkReviewItems, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
   type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
@@ -2213,6 +2213,9 @@ export async function main() {
           ] : [])
         ];
       });
+      const faithPeople = preview('people-with-faith.html');
+      fs.writeFileSync(faithPeople, withFaithData(fs.readFileSync(preview('people.html'), 'utf8'),
+        { spreadsheetId: 'example-sheet', selectedTab: 'Contacts', column: true, contacts: {} }));
       shots.push(...[[1113, 900], [390, 844], [1440, 900]].flatMap(([width, height]) =>
         [false, true].map(edit => ({
           page: preview('people.html'), width, height,
@@ -2231,6 +2234,18 @@ export async function main() {
             panel.scrollLeft = 0;
           `)
         }))));
+      shots.push({
+        page: faithPeople, width: 390, height: 844, clips: [{ file: 'people-person-faith-390x844.png' }],
+        script: interact(`
+          click(pick('.contact-select', 'Maya Rivera'));
+          const panel = $('#app-mobile-details[open]');
+          await Promise.all(panel.getAnimations().map(animation => animation.finished));
+          click(panel.querySelector('#connection-edit-tags'));
+          const faith = panel.querySelector('#connection-tag-faith-row');
+          if (faith.hidden) throw new Error('Fictional Christian checkbox did not render');
+          faith.scrollIntoView({ block: 'center' });
+        `)
+      });
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
         page: connections, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }],
         script: `${checkConnections};(() => {
