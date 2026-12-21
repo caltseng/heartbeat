@@ -18,6 +18,7 @@
       "--muse", "exports/muse/recency.json",
       "--friendship-tag-catalogue", "reviews/tag-catalogue.json",
       "--people-links", "reviews/people-links.json",
+      "--review-edits", "helper/heartbeat-edits.jsonl",
       "--photos", "exports/photos/facebook-photos.json",
       "--photo-links", "reviews/photo-decisions.json",
       "--google-photos", "exports/photos/google-people-photos.json",

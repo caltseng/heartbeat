@@ -46,9 +46,10 @@ function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
 }
 
 function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, linkReviewEvidence,
-  mailboxReviewRefs, savedPeople, savedRejections, reviewAttention = [], sourceGroups }:
+  mailboxReviewRefs, savedPeople, savedRejections, reviewAttention = [], sourceGroups, reviewEditsDigest }:
   Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence' | 'mailboxReviewRefs'> &
-  Partial<Pick<LoadedContactImport, 'savedPeople' | 'savedRejections' | 'reviewAttention' | 'sourceGroups'>>,
+  Partial<Pick<LoadedContactImport, 'savedPeople' | 'savedRejections' | 'reviewAttention' | 'sourceGroups'>> &
+  { reviewEditsDigest?: string },
 graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
   const { nodes, chats, linkEvidence } = graph;
@@ -303,8 +304,9 @@ graph: ConnectionModel, localPhotos = false) {
       warnings: [], choices: [], exactTargets: [], observed: [], directDay: null, bulkTarget: null, previous: [] });
   }
   const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
+  // Choices a build already merged from the edit store never reappear as drafts: their page gets a fresh scope.
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
-    ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
+    ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : []), ...(reviewEditsDigest ? [reviewEditsDigest] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, savedPeople: persisted, applied, accountsByRef,
     contactAliases, rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections, reviewAttention,
     mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),

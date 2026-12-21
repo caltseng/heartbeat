@@ -99,6 +99,14 @@ test('a Gmail folder in the recipe passes and pins every saved copy, earlier one
   assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
 });
 
+test('the recipe passes the helper edit store to each build without pinning it', t => {
+  const f = fixture(t);
+  f.config.recipe.args.push('--review-edits', 'helper/heartbeat-edits.jsonl');
+  const loaded = loadPrivateRefreshConfig(f.configFile()), store = path.join(f.root, 'helper', 'heartbeat-edits.jsonl');
+  assert.equal(loaded.recipe.reviewEditsFile, store);
+  assert.ok(!loaded.inputs.includes(store), 'the helper keeps saving choices, so a refresh must not reject its changes');
+});
+
 test('no approval or an edited approved config leaves everything untouched', async t => {
   const f = fixture(t), configFile = f.configFile();
   await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve: async () => false }),

@@ -224,7 +224,7 @@ test('historical tab decisions need a reviewed exact snapshot and keep their ori
   assert.deepEqual(stillUnresolved.entries[currentReach], [snooze.replace('04-01', '05-01'), anotherValue]);
 });
 
-function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false) {
+function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false, year = 2026) {
   writeInteractionStore(t.location, tx => {
     addScope(tx, 'account-scope', 'account');
     tx.prepare(`INSERT INTO source_accounts VALUES('account','account-scope','messenger','synthetic')`).run();
@@ -239,9 +239,9 @@ function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false) {
         'partial','{}','[]','{}',?,?,?)`).run(id, id, hash(id), time, retention.retentionBasis, retention.expiresAt, tx.metadata.generation + 1);
       for (let i = 1; i <= count + (index ? 2 : 1); i++) {
         const alternate = index === 1 && i === count + 1;
-        const key = `${id}/${i}`, date = alternate ? '2026-03-29T18:01:07.000Z' :
-          olderMonth && index === 0 && i === 1 ? '2026-02-28T12:00:00.000Z' :
-          `2026-03-${String(index ? Math.min(29, i + 19) : i).padStart(2, '0')}T${i > count ? '23' : '12'}:00:00.000Z`;
+        const key = `${id}/${i}`, date = alternate ? `${year}-03-29T18:01:07.000Z` :
+          olderMonth && index === 0 && i === 1 ? `${year}-02-28T12:00:00.000Z` :
+          `${year}-03-${String(index ? Math.min(29, i + 19) : i).padStart(2, '0')}T${i > count ? '23' : '12'}:00:00.000Z`;
         const kind = i > count && !alternate ? 'group' : 'direct';
         tx.prepare(`INSERT INTO observations(id,scope_id,account_id,import_id,shard_key,record_key,revision_key,record_type,
           sender_id,provenance_ref,classification,direction,time_precision,occurred_at)
@@ -291,6 +291,37 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
+});
+
+test('Reach out uses cadence outside the selected dashboard period', t => {
+  const f = fixture(t);
+  syntheticDirect(f);
+  const end = '2026-03-31T00:00:00.000Z';
+  const period = { ...window, start: time, end, asOf: end };
+  const published = publishStoreDashboard(f.location, period, retention);
+  const projection = readDashboardProjection(f.location, published.generation);
+  assert.deepEqual(projection.direct, []);
+  const queue: ReachOutData = pageData(fs.readFileSync(published.entry, 'utf8'), 'reach-out-data');
+  const [row] = reachOutQueue(queue, {}, '2026-04-20');
+  assert.equal(row.reason, 'Usually every day');
+  assert.equal(row.evidence, 'Last contacted Mar 29 on Messenger');
+  const historical = publishStoreDashboard(f.location, {
+    ...window, start: '2026-02-01T00:00:00.000Z', end: window.start, asOf: end
+  }, retention);
+  assert.deepEqual(readDashboardProjection(f.location, historical.generation).direct, []);
+  const historicalQueue: ReachOutData = pageData(fs.readFileSync(historical.entry, 'utf8'), 'reach-out-data');
+  assert.deepEqual(reachOutQueue(historicalQueue, {}, '2026-04-20'), reachOutQueue(queue, {}, '2026-04-20'));
+});
+
+test('Reach out keeps older retained contact dates without treating them as cadence', t => {
+  const f = fixture(t);
+  syntheticDirect(f, false, 2022);
+  const published = publishStoreDashboard(f.location, window, retention);
+  const queue: ReachOutData = pageData(fs.readFileSync(published.entry, 'utf8'), 'reach-out-data');
+  const [row] = reachOutQueue(queue, {}, '2026-04-20');
+  assert.equal(row.category, 'reconnect');
+  assert.equal(row.longLost, true);
+  assert.equal(row.evidence, 'Last contacted Mar 2022 on Messenger');
 });
 
 test('a Facebook Accounts Center archive reaches the published Messenger filter and badge', async t => {
