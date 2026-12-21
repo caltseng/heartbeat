@@ -282,10 +282,9 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     if (separate.size) separateRosterSlots.set(thread.threadUiId, separate);
     const { roster } = reconcileMessagesRoster(rosters.get(thread.threadUiId) ?? [], captured, linkedSlots, displayedReviews,
       { owner, separate });
-    // Unnamed captured slots can be omitted from the rendered roster but still carry an identity.
-    const capturedContacts = new Set([...linkedSlots.values()].map(contact => contact.sourceKey));
-    const collisions = new Set(roster.filter(row => row.slots.every(slot => slot.startsWith('member-name:')) &&
-      row.contact?.sourceKey && capturedContacts.has(row.contact.sourceKey)).map(row => row.contact));
+    // A phone-only slot may be absent from the roster; `separate` still records its original ownership.
+    const collisions = new Set(roster.filter(({ slots }) => slots.every(slot => slot.startsWith('member-name:')) &&
+      slots.some(slot => separate.has(slot))).map(row => row.contact));
     for (const { binding, target } of entries) {
       if (mergedTargets.has(target.id) && collisions.has(target) && !invalid.has(target)) held.add(binding);
     }

@@ -353,25 +353,30 @@ test('Sheet merge does not conflate same-name roster slots backed by different o
   }
 });
 
-test('Sheet merge holds a roster collision with a phone-only captured member', () => {
+test('Sheet merge distinguishes phone-only roster collisions from corroborating reviews', () => {
   const phone = '+12025550102', scopeKey = scope('run-a', runA), before = sheet();
   const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: [phone], names: ['Displayed Fixture'] }]));
   const snapshot = project(mergeFixtureRows(before));
-  const displayed = { scope: scopeKey, threadUiId: 'g1', member: 'member-name:0', memberName: 'Displayed Fixture',
-    contactId: 'c-ada', contactName: 'Ada Saved' };
   const detail = { scope: scopeKey, threadUiId: 'g1', member: 'participant:0', evidenceDigest: memberEvidenceDigest([phone]),
     contactId: 'c-bo', contactName: 'Bo Saved' };
-  for (const bindings of [[displayed], [displayed, detail]]) {
-    const memberLinks = links(bindings), prior = project(before);
-    const restore = () => contactSnapshotGraph({ snapshot: prior, observations, memberLinks }).messagesGroupMembers.reviewedBindings;
-    assert.equal(restore(), bindings.length);
-    const projected = sheetMemberBindings(snapshot, memberLinks, observations, {});
-    assert.deepEqual(projected.held, memberLinks.bindings);
-    assert.deepEqual(projected.bindings, []);
-    const merged = contactSnapshotGraph({ snapshot, observations, memberLinks }).messagesGroupMembers;
-    assert.equal(merged.reviewedBindings, 0);
-    assert.equal(merged.linkedByPhone, 1);
-    assert.equal(restore(), bindings.length);
+  for (const corroborates of [false, true]) {
+    const displayed = { scope: scopeKey, threadUiId: 'g1', member: 'member-name:0', memberName: 'Displayed Fixture',
+      contactId: corroborates ? detail.contactId : 'c-ada', contactName: corroborates ? detail.contactName : 'Ada Saved' };
+    for (const bindings of [[displayed], [displayed, detail]]) {
+      const memberLinks = links(bindings), prior = project(before);
+      const graph = (value: typeof snapshot) => contactSnapshotGraph({ snapshot: value, observations, memberLinks });
+      assert.equal(graph(prior).messagesGroupMembers.reviewedBindings, bindings.length);
+      const projected = sheetMemberBindings(snapshot, memberLinks, observations, {});
+      assert.deepEqual(projected.held, corroborates ? [] : memberLinks.bindings);
+      assert.deepEqual(projected.bindings.map(binding => binding.contactId), corroborates ? bindings.map(() => 'c-ada') : []);
+      const merged = graph(snapshot);
+      assert.equal(merged.messagesGroupMembers.reviewedBindings, corroborates ? bindings.length : 0);
+      assert.equal(merged.messagesGroupMembers.linkedByPhone, corroborates && bindings.length === 2 ? 0 : 1);
+      const displayedId = merged.messagesRoster.get(messagesRosterKey(scopeKey, 'g1', displayed.member)).nodeId;
+      assert.equal(merged.nodes.find(node => node.id === displayedId)?.sheetContactKey === snapshot.contacts[0].sourceKey,
+        corroborates);
+      assert.equal(graph(prior).messagesGroupMembers.reviewedBindings, bindings.length);
+    }
   }
 });
 
