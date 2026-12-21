@@ -55,9 +55,9 @@ photo access separately.
 
 ### Gmail across run folders
 
-Keep unchanged folders outside Git; pass their parent as `--gmail`. Date-only
-continuation cannot filter noise: require an explicit owner reason and
-[separate approval for the same account/window](../spec/contacts-sources.md#official-gwscli-metadata-retrieval).
+Run `npm run contacts:gmail-gwscli` with `--sheet` and `--saved-gmail`
+([people-only queries](../spec/contacts-sources.md#official-gwscli-metadata-retrieval));
+continue with `--seed-from` into an empty sibling folder. `--gmail` takes their parent.
 
 ### Gmail from Takeout
 

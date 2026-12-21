@@ -839,8 +839,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-controls{justify-content:flex-end;gap:4px}
 #connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
-#connections-map .gn-caption:not(.gn-caption-band,.gn-caption-record)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
-#connections-map .gn-record-overflow{overflow-wrap:anywhere}
+#connections-map :is(.gn-map,.gn-band-overflow){overflow-wrap:normal;word-break:normal}
+#connections-map :is(.gn-caption>span,.gn-record-overflow>span,.gn-band-overflow>.gn-band-pill){display:block;overflow:hidden;overflow-wrap:normal;white-space:nowrap;text-overflow:ellipsis}
 #connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 #connections-map .gn-controls button:hover{background:var(--sunken)}
 #connections-map .gn-controls button:active{background:var(--accent-line)}

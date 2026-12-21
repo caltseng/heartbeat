@@ -118,20 +118,24 @@ broader scopes or browser reuse.
 ### Official `gwscli` metadata retrieval
 
 Approve [`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts) separately.
-No `payload.headers` or `--fields` in 1.0.6. For each newest-first month:
-`gmail search_threads --query "after:YYYY/MM/DD before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY`.
-Follow cursors; expand each page with `gmail get_thread --messageFormat METADATA_ONLY`
-before continuing. Default views can return content. Subjects/snippets/bodies
-stop the run unsaved; other responses save verbatim with account/window/digests
-in `gmail-gwscli-metadata.json`.
+No `payload.headers` or `--fields` in 1.0.6. People mail only, via
+`gmail search_threads --pageSize 50 --view THREAD_VIEW_METADATA_ONLY`:
 
-Reruns share folder budgets, resume newest unexpanded threads and estimate
-remaining runs. Retry search twice; stop after two consecutive failed months.
-Approve `--seed-from` separately: same account/window, empty sibling folder.
-Require unchanged predecessors, verify digests and link ledgers; save only new
-evidence. Exit 2 reports complete/partial/missing months. Retry two-failure
-threads after discoveries/searches. Cursorless full pages are capped.
-Never retry `omittedContent`, including via Takeout.
+- Sent: `{in:sent from:me} after:YYYY/MM/DD before:YYYY/MM/DD -category:promotions -category:social -category:updates -category:forums -in:spam -in:trash`
+- `--sheet` addresses (no businesses or owner), batched within 1000 characters: `{from:a to:a from:b to:b} <same window and exclusions>`
+
+Newest first, only the first thread showing each address gets `gmail get_thread
+--messageFormat METADATA_ONLY`: one read per person. Long threads (summaries
+show five messages) hiding a matched address are read. Run-chain threads are
+never reread; `--saved-gmail` ones only when search shows a newer message.
+Ordering by latest activity can leave a date one thread stale.
+
+Content stops the run unsaved; responses save verbatim with digests in
+`gmail-gwscli-metadata.json`. Retry search twice; stop after two consecutive
+failures. The report gives threads per query type, contacts covered, reads saved
+versus the full people and old plans, and runs left. Approve `--seed-from`
+separately: empty sibling folder, unchanged predecessors verified by digest.
+Exit 2 lists unfinished work. Never retry `omittedContent`, including via Takeout.
 
 Repeat `--gmail` with ledgers or their parent folder. Merge by message ID,
 keeping older evidence. Losing threads, names or latest date against saved
