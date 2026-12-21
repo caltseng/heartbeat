@@ -390,6 +390,21 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(oldKeys.length, 1);
   assert.ok(trackingMemberKeys([rosterMember], after.linkCaptureKeys, undefined, after.linkRosterRefs,
     after.legacyTrackingKeys).includes(oldKeys[0]), 'keep the prior tracking decision on an unchanged roster slot');
+  const anonymousMuse = { ...muse, records: [{ ...museGroup, reportedChatId: null }] };
+  const anonymousMember = { ...rosterMember, reportedChatId: null, snapshotChatIndex: 0 };
+  const anonymousModel = (sources: MuseRecency[], includeFacebook: boolean) => connectionModel({ observations: null,
+    muse: mergeNativeMeta(sources, includeFacebook ? [facebook, secure] : [secure]).graph, contacts,
+    timeZone: 'UTC', collectLinkEvidence: true });
+  const anonymousBefore = anonymousModel([anonymousMuse], false);
+  const anonymousAfter = anonymousModel([anonymousMuse], true);
+  const [anonymousKey] = trackingMemberKeys([anonymousMember], anonymousBefore.linkCaptureKeys);
+  assert.ok(anonymousKey);
+  assert.ok(trackingMemberKeys([anonymousMember], anonymousAfter.linkCaptureKeys, undefined, undefined,
+    anonymousAfter.legacyTrackingKeys).includes(anonymousKey), 'keep the old decision for an unchanged anonymous roster slot');
+  const ambiguousTracking = mergeNativeMeta([anonymousMuse, anonymousMuse], [facebook, secure]).graph
+    .find(source => source.nativeProfile === facebook.profile)?.legacyTrackingKeys;
+  assert.equal(ambiguousTracking?.has(`snapshot|messenger|0|${nameOnly}`), false,
+    'do not alias anonymous slots shared across captures');
   assert.ok(activityRows(model, new Map(), 'UTC', null).some(row => row.group && !row.direct && row.at === at(20)));
   const coverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
     graphMuse: graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, model);

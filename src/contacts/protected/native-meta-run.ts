@@ -8,7 +8,8 @@ import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT } from '../sources/groupm
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE, GROUPME_PROFILE, INSTAGRAM_PROFILE, NATIVE_PROFILES, exactName, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
   secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
-import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent, type NativeGroupParticipation } from '../links/native-meta-inputs.ts';
+import { MAX_NATIVE_META_INPUT_BYTES, MAX_NATIVE_META_INPUT_EVENTS,
+  type NativeDirectEvent, type NativeGroupParticipation } from '../links/native-meta-inputs.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import { isNativePhotoFile, MAX_NATIVE_PHOTOS, nativePhotoCache } from '../sources/native-photo-assets.ts';
 import { saveGroupMeAvatars, threadPhotoPath } from './native-photos.ts';
@@ -457,6 +458,10 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
   if (selfUnidentified) limitations.add('self_unidentified');
   if (skippedJson) limitations.add('other_json_unread');
   metaCheck(records.length <= MAX_PROJECTED_CHATS, 'native_meta_record_limit');
+  const events = records.reduce((sum, chat) => sum + (chat.activityDays?.length ?? 0) +
+    (chat.directActivityDays?.length ?? 0) + (chat.directEvents?.length ?? 0) +
+    (chat.groupParticipation?.members.length ?? 0), 0);
+  metaCheck(events <= MAX_NATIVE_META_INPUT_EVENTS, 'native_meta_input_limit');
   records.sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : a.reportedChatId > b.reportedChatId ? 1 : 0);
   return { records, limitations: [...limitations].sort(), selfUnidentified };
 }

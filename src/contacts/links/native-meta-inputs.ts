@@ -11,6 +11,7 @@ export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
 export const MAX_NATIVE_META_INPUTS = Object.keys(PROTECTED_PROFILES).length;
 const MAX_RECORDS = 20_000;
 export const MAX_NATIVE_META_INPUT_BYTES = 64 * 1024 * 1024;
+export const MAX_NATIVE_META_INPUT_EVENTS = 2_000_000;
 const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified', 'conflicting_thread_metadata', 'missing_shards',
   'timestamp_unknown', 'self_unidentified', 'other_json_unread', 'group_members_omitted']);
 
@@ -131,7 +132,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     const readDays = (days: unknown): string[] => {
       requireValue(Array.isArray(days), 'Choose a protected native Meta dashboard input.', 'native_meta_input_invalid');
       eventCount += days.length;
-      check(eventCount <= 2_000_000, 'native_meta_input_limit');
+      check(eventCount <= MAX_NATIVE_META_INPUT_EVENTS, 'native_meta_input_limit');
       let prior = '', count = 0;
       return days.map((at: unknown) => {
         requireValue(typeof at === 'string' && canonical(at) && at <= (row.retrievedAt as string) && at > prior,
@@ -169,7 +170,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       check(chat.chatType === 'one_to_one' && Array.isArray(events));
       const rows = events as unknown[];
       eventCount += rows.length;
-      check(eventCount <= 2_000_000, 'native_meta_input_limit');
+      check(eventCount <= MAX_NATIVE_META_INPUT_EVENTS, 'native_meta_input_limit');
       const latest = Date.parse(chat.reportedLatestSentAt as string);
       check(!Number.isFinite(latest) || latest <= Date.parse(row.retrievedAt as string));
       let max = -1;
@@ -198,7 +199,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
         return [position, at];
       }) };
       eventCount += groupParticipation.members.length;
-      check(eventCount <= 2_000_000, 'native_meta_input_limit');
+      check(eventCount <= MAX_NATIVE_META_INPUT_EVENTS, 'native_meta_input_limit');
     }
     return { chatType: chat.chatType as NativeChat['chatType'], reportedChatId: chat.reportedChatId as string, participants,
       reportedLatestSentAt: chat.reportedLatestSentAt as string | null, ...(directEvents && { directEvents }),
@@ -418,23 +419,26 @@ function retainFacebookSlots(peers: Peer[], chats: NativeChat[], pinned: ReturnT
 
 function legacyMessengerTracking(before: readonly GraphRecency[], after: readonly GraphRecency[]) {
   const index = (sources: readonly GraphRecency[]) => {
-    const records = new Map<string, { source: GraphRecency; record: GraphRecord } | null>();
-    for (const source of sources) for (const record of source.records) {
-      const id = record.reportedChatId;
-      if (id !== null) records.set(id, records.has(id) ? null : { source, record });
-    }
+    const records = new Map<string, { source: GraphRecency; record: GraphRecord; position: number } | null>();
+    for (const source of sources) source.records.forEach((record, position) => {
+      const key = record.reportedChatId == null ? `snapshot|${position}` : `reported|${record.reportedChatId}`;
+      records.set(key, records.has(key) ? null : { source, record, position });
+    });
     return records;
   };
   const capture = hashJSON(before);
   const keys = new Map<string, string>(), current = index(after);
-  for (const [id, prior] of index(before)) {
-    const next = current.get(id);
-    if (!prior || !next || !isGroup(prior.record.chatType) || next.record.chatType !== prior.record.chatType ||
+  for (const [key, prior] of index(before)) {
+    const next = current.get(key);
+    if (!prior || !next || next.record.chatType !== prior.record.chatType ||
         next.source.nativeProfile !== prior.source.nativeProfile || next.source.retrievedAt !== prior.source.retrievedAt) continue;
+    const id = prior.record.reportedChatId ?? null;
+    if (id !== null && !isGroup(prior.record.chatType)) continue;
     prior.record.participants.forEach((member, position) => {
       const other = next.record.participants[position];
       if (member.id !== null || !member.name || !other || other.id !== member.id || other.name !== member.name) return;
-      const ref = `messenger|${id}|${position}`;
+      const ref = memberRef({ source: 'messenger', reportedChatId: id,
+        ...(id === null && { snapshotChatIndex: prior.position }), participantIndex: position, participantName: member.name });
       keys.set(ref, hashJSON([capture, ref]));
     });
   }
