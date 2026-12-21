@@ -244,7 +244,8 @@ npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" 
 ```
 
 Within each source chat, approvals follow reported ID or unique exact name, not
-position. Unmatched approvals remain saved; see **Review links**. Conflicts fail
+position. An approved portrait can bridge unambiguous account aliases across
+chats. Unmatched approvals remain saved; see **Review links**. Conflicts fail
 the build. When a unique match gains an ID, reuse the derived
 `photo-links*.stable.json` or `self-links.stable.json` on refresh to survive
 renames. `contacts:self-links` also supports exact owner-name rules.

@@ -2321,11 +2321,13 @@ test('photo and self approvals follow participants across refreshes and keep unr
   write(selfFile, { ...header, kind: 'owner-confirmed-self-slots', museInputDigest: 'a'.repeat(64), slots: [
     { ...approval, participantIndex: 1, participantName: owner.name }
   ] });
-  const build = (participants: Participant[], chatId = 'approved', selfIds?: string[]) =>
+  const build = (participants: Participant[], chatId = 'approved', selfIds?: string[], otherParticipants?: Participant[]) =>
     connectionModel({ observations: null, photos, timeZone: 'UTC', buildAt: now,
       photoLinks: readPhotoLinks(photoFile, 'synthetic', photos), selfLinks: readSelfLinks(selfFile, 'synthetic'),
       muse: [{ source: 'messenger', retrievedAt: now, ...(selfIds ? { selfIds } : {}),
-        records: [{ chatType: 'group', reportedChatId: chatId, reportedLatestSentAt: now, participants }] }] });
+        records: [{ chatType: 'group', reportedChatId: chatId, reportedLatestSentAt: now, participants },
+          ...(otherParticipants ? [{ chatType: 'one_to_one', reportedChatId: 'other', reportedLatestSentAt: now,
+            participants: otherParticipants }] : [])] }] });
   const counts = (graph: ReturnType<typeof build>) => {
     const { photoUsed, photoUnused, selfUsed, selfUnused } = graph.participantApprovals;
     return [photoUsed, photoUnused, selfUsed, selfUnused];
@@ -2349,6 +2351,8 @@ test('photo and self approvals follow participants across refreshes and keep unr
   assert.deepEqual(counts(build([subject, owner], 'another-chat')), [0, 1, 0, 1]);
   assert.throws(() => build(identified, 'approved', ['100002']), /confirmed self link conflicts/);
   assert.throws(() => build([...identified].reverse(), 'approved', ['100002']), /confirmed photo link conflicts/);
+  assert.throws(() => build([subject, { ...owner, id: '100003' }], 'approved', ['100001'], [identified[0]]),
+    /confirmed self link conflicts/, 'comparable owner evidence applies even when the owner is in a different chat');
 
   const promoted = refreshed.participantApprovals.promoted;
   for (const [file, field, ids] of [[photoFile, 'links', promoted.photo], [selfFile, 'slots', promoted.self]] as const) {
@@ -2359,6 +2363,19 @@ test('photo and self approvals follow participants across refreshes and keep unr
     write(file, saved);
   }
   assert.deepEqual(counts(build(identified.map(person => ({ ...person, name: `Renamed ${person.name}` })))), [1, 0, 1, 0]);
+
+  const other: Participant = { name: 'Alternate Fixture', id: null };
+  write(photoFile, { ...header, kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', links: [
+    { ...approval, participantName: subject.name, profileReference: 'https://www.facebook.com/ada.fixture' },
+    { ...approval, reportedChatId: 'other', participantName: other.name, profileReference: 'https://www.facebook.com/ada.fixture' }
+  ] });
+  const mixed = build(identified, 'approved', ['100001'], [other]);
+  assert.deepEqual(counts(mixed), [2, 0, 1, 0]);
+  assert.equal(mixed.nodes.length, 1);
+  assert.equal(mixed.nodes[0].chats.length, 2);
+  assert.equal(portrait(mixed), portrait(original), 'a partially identified roster keeps the approved portrait');
+  assert.throws(() => build(identified, 'approved', ['100001'], [{ ...other, id: '100003' }]),
+    /confirmed photo link conflicts/, 'an approval cannot bridge distinct reported IDs through one portrait');
 });
 
 test('positional business identities are scoped to the exact capture without a time zone', () => {

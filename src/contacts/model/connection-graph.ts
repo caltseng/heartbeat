@@ -301,11 +301,13 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
   };
   let { selfIdentified, selfHidden } = context;
   const trace = context.fieldTrace;
+  const photoAliases = new Map<string, string>();
   let sourceIndex = -1;
   for (const source of muse) {
     sourceIndex++;
     const platform: Platform = source.source;
-    const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
+    const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(id => id !== null));
+    const selfIdKinds = new Set([...self].map(id => id.split(':', 1)[0]));
     const resolvePhotos = participantApprovals(photoLinks, platform);
     const resolveSelf = participantApprovals(selfLinks, platform);
     const sourceDay = dayOf(source.retrievedAt);
@@ -355,14 +357,22 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         const reportedSelf = reported !== null && self.has(reported);
         const namedSelf = selfLinks?.ownerName && comparableName(participant.name) === selfLinks.ownerName;
         const isSelf = reportedSelf || namedSelf || selfMatches.length > 0;
-        requireValue(!link || !isSelf && photoMatches.every(match => match.value.key === link.key) &&
+        requireValue(!link || !isSelf && !self.has(link.key) && photoMatches.every(match => match.value.key === link.key) &&
           (reported === link.key || !reportedPeople?.has(link.key) &&
             !(reported?.startsWith('id:') && link.key.startsWith('id:'))),
         'A confirmed photo link conflicts with the identity of its matched chat participant.');
-        requireValue(!selfMatches.length || reported === null || reportedSelf || !row.participants.some(p => {
-          const key = participantKey(platform, p.id);
-          return key !== null && self.has(key);
-        }), 'A confirmed self link conflicts with the reported owner of its chat.');
+        requireValue(!selfMatches.length || reported === null || reportedSelf ||
+          !selfIdKinds.has(reported.split(':', 1)[0]) && !row.participants.some(p => {
+            const key = participantKey(platform, p.id);
+            return key !== null && self.has(key);
+          }), 'A confirmed self link conflicts with the reported owner.');
+        if (link && reported && reported !== link.key) {
+          requireValue((photoAliases.get(reported) ?? link.key) === link.key &&
+            (photoAliases.get(link.key) ?? reported) === reported,
+          'A confirmed photo link conflicts with another approved participant identity.');
+          photoAliases.set(reported, link.key);
+          photoAliases.set(link.key, reported);
+        }
         use(photoMatches, usedLinks, promotedApprovals.photo);
         use(selfMatches, usedSelf, promotedApprovals.self);
         if (isSelf) {
@@ -425,6 +435,9 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }
+  // An approved pairing joins the two account keys before inferred name joins; numeric IDs sort first.
+  for (const [key, alias] of photoAliases)
+    if (key < alias) context.parent.set(`messenger|${alias}`, `messenger|${key}`);
   Object.assign(context, { selfIdentified, selfHidden });
 }
 
