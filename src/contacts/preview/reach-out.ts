@@ -41,7 +41,6 @@ interface ReachOutMember {
   group?: ReachOutGroup[];
   samples?: string[][];
   desiredMonths?: number | null;
-  cadence?: { days: number; medianGap: number; lastDay: string } | null;
 }
 interface ReachOutCandidate {
   id: string; label?: string | null; members: ReachOutMember[];
@@ -375,9 +374,6 @@ function reachOutBlockedMethods(data: ReachOutData, excluded?: ReadonlySet<strin
 
 function reachOutRhythm(member: ReachOutMember, today: string): number | undefined {
   const cutoff = Date.parse(today) - 730 * 86400000;
-  const cadence = member.cadence;
-  if (cadence && cadence.days >= 4 && cadence.lastDay <= today && Date.parse(cadence.lastDay) >= cutoff &&
-    cadence.medianGap > 0 && cadence.medianGap <= 90) return cadence.medianGap;
   return (member.samples ?? []).flatMap(sample => {
     const days = [...new Set(sample)].filter(day => isReachOutDay(day) && day <= today && Date.parse(day) >= cutoff).sort();
     if (days.length < 4 || Date.parse(days.at(-1)) - Date.parse(days[0]) < 21 * 86400000) return [];

@@ -42,6 +42,7 @@ interface DirectSource {
   latestCoverage?: 'partial' | 'unknown';
   days: number;
   medianGap: number | null;
+  contactDays?: string[];
   observedAt: string | null;
   coverage: 'partial' | 'unknown';
 }
@@ -85,8 +86,8 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
       'Dashboard source budget exceeded; narrow the synthetic store before generating a page.', 'dashboard_budget_exhausted');
     const evidence = nativeMetaProjection(tx, window, builtAt);
     // Reach out uses retained contact history, independent of the selected activity window.
-    const reachStart = new Date(Date.parse(window.end) - 731 * 86400000).toISOString();
-    const reachWindow = { ...window, start: reachStart };
+    const reachStart = new Date(Date.parse(window.asOf) - 731 * 86400000).toISOString();
+    const reachWindow = { ...window, start: reachStart, end: window.asOf };
     const reachEvidence = nativeMetaProjection(tx, reachWindow, builtAt);
     const imports = new Map(evidence.imports.map(source => [source.id, source]));
     function summarizeDirect(projection: typeof evidence, lineage: typeof evidence.lineage.lineages[number]): DirectSource {
@@ -121,7 +122,10 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const group = nativeGroupDates(tx, window, groupOptions);
     const reachGroup = nativeGroupDates(tx, reachWindow, groupOptions);
     const reachOutDirect = reachEvidence.lineage.lineages.filter(lineage => ids.has(lineage.personId))
-      .map(lineage => summarizeDirect(reachEvidence, lineage));
+      .map(lineage => ({
+        ...summarizeDirect(reachEvidence, lineage),
+        contactDays: reachEvidence.chosenDays.get(JSON.stringify([lineage.personId, lineage.accountId]))
+      }));
     for (const lineage of evidence.lineage.lineages) {
       if (!ids.has(lineage.personId)) continue;
       const key = JSON.stringify([lineage.personId, lineage.accountId]);

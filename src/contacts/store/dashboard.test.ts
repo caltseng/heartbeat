@@ -305,6 +305,12 @@ test('Reach out uses cadence outside the selected dashboard period', t => {
   const [row] = reachOutQueue(queue, {}, '2026-04-20');
   assert.equal(row.reason, 'Usually every day');
   assert.equal(row.evidence, 'Last contacted Mar 29 on Messenger');
+  const historical = publishStoreDashboard(f.location, {
+    ...window, start: '2026-02-01T00:00:00.000Z', end: window.start, asOf: end
+  }, retention);
+  assert.deepEqual(readDashboardProjection(f.location, historical.generation).direct, []);
+  const historicalQueue: ReachOutData = pageData(fs.readFileSync(historical.entry, 'utf8'), 'reach-out-data');
+  assert.deepEqual(reachOutQueue(historicalQueue, {}, '2026-04-20'), reachOutQueue(queue, {}, '2026-04-20'));
 });
 
 test('a Facebook Accounts Center archive reaches the published Messenger filter and badge', async t => {

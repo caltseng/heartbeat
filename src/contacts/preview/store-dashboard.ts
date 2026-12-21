@@ -132,8 +132,6 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
     const rows = reachLineages.get(person.id) ?? [];
-    const sample = rows.filter(row => row.medianGap !== null && row.medianGap <= 90)
-      .sort((a, b) => b.lastDay.localeCompare(a.lastDay) || b.days - a.days || a.importId.localeCompare(b.importId))[0];
     const connectionId = connectionsByContact.get(dashboardChartKey(person.id));
     const member: ReachOutMember = { id: person.id, name: name(person),
       ...(connectionId && { connectionId, connectionActions: true as const }),
@@ -145,7 +143,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
         snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
       group: reachGroupDates.get(dashboardChartKey(person.id)),
       desiredMonths: person.interval ?? household?.interval ?? null,
-      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, lastDay: sample.lastDay } : undefined };
+      samples: rows.flatMap(row => row.contactDays ? [row.contactDays] : []) };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);
   }
