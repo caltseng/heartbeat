@@ -1401,7 +1401,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");
       if(innerWidth===390)for(const control of document.querySelectorAll(
         'main :is(button,input,summary),.link-row a.ui-button,.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
-        const box=control.getBoundingClientRect();
+        if(!control.checkVisibility({visibilityProperty:true}))continue;
+        const target=control.matches('input[type=checkbox],input[type=radio]') ? control.labels?.[0] ?? control : control;
+        const box=target.getBoundingClientRect();
         if(box.width&&(box.width<44||box.height<44))throw Error("Small touch target: "+(control.id||control.textContent));
       }`),
     clips: [{ file: `${name}-${width}x${height}.png` }],
