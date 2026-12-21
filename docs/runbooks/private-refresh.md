@@ -15,11 +15,9 @@ to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
 
-Before each source import or refresh, state minimum fields/window, cheapest
-sufficient source (bulk exports, lists/searches or contacts over per-item reads),
-source filters (people-only mail, no promotions/notifications), estimated calls
-including pagination versus remaining quota, and how to resume without refetching.
-Brute-force pulls need an explicit owner reason.
+Before each import or refresh, state minimum fields/window, cheapest route (bulk/list/contact
+over per-item), filters (people-only mail), calls including pagination versus quota, and
+resume plan without refetching. Brute-force pulls need an explicit owner reason.
 
 | Source | Save in a private input folder |
 | --- | --- |
@@ -42,39 +40,29 @@ for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.
 
 ### Check reported gaps
 
-Keep an assertions file outside Git and add `--owner-misses <file>` to
-`recipe.args`. Use a name as shown on the chart, optionally a chat as shown there,
-and an approximate calendar day (within seven days of the saved activity):
+Add `--owner-misses <owner-misses.json>` to `recipe.args`, outside Git. Use chart names,
+an optional `chat`, and a date within seven days of the contact:
 
 ```json
 {"schemaVersion":1,"misses":[{"source":"messages","person":"Fictional Example","date":"2026-01-15"}]}
 ```
 
-Source IDs are `messages`, `messenger`, `instagram`, `whatsapp`, `groupme`, and
-`gmail`. When `--review-edits` is configured, the gate uses the build's Review
-links replay report. It counts stale, conflicting, and unreadable saved
-choices, but not choices already applied or intentionally set aside as businesses.
-
-The Sources page and `coverage-ledger.json` show counts only. An unknown thread
-total is not zero. The private build directory retains the attempted ledger;
-only a passing build replaces the ledger beside the published pages. Refreshes
-reject an increase in any unused-evidence reason against any publish target's
-prior ledger. Standalone builds can bind the same check with
-`--previous-coverage <prior preview\coverage-ledger.json>`. Without a prior
-ledger, the first successful build establishes the baseline.
+Use `messages`, `messenger`, `instagram`, `whatsapp`, `groupme`, or `gmail`.
+The counts-only `coverage-ledger.json` rejects increases against each target's
+prior ledger (`--previous-coverage` for standalone builds). Review replay counts
+stale, conflicting and unreadable choices, excluding businesses.
 
 For GroupMe, compute the [protected request](../spec/contacts-sources.md#protected-native-meta-run)
-archive digest once in a fresh private preflight folder:
+digest in a fresh private preflight:
 
 ```powershell
 npm run contacts:retrieve-save -- --groupme "<part1.zip>" "<part2.zip>" --output "<empty private preflight>"
 (Get-FileHash "<empty private preflight>\groupme-metadata.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
 ```
 
-Pin the digest and absolute `<runDirectory>\groupme\groupme-metadata.zip` in the
-request. Use a separate, empty, approved native `outputRoot`. Refresh rebuilds
-and verifies the ZIP before extraction. Keep authority/retention valid; approve
-photo access separately.
+Pin the digest and absolute `<runDirectory>\groupme\groupme-metadata.zip`. Use a
+separate, empty, approved `outputRoot`. Refresh verifies the rebuilt ZIP before
+extraction. Maintain authority/retention; approve photos separately.
 
 ### Gmail across run folders
 
@@ -113,13 +101,13 @@ npm run contacts:refresh -- --config "<private refresh.json>"
 Conversion never overwrites. Review `--output`, `--native-meta` and legacy
 Sheet directory/baseline replacements before typing the displayed approval phrase.
 
-Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim
-GroupMe; bind extraction receipt; build once. Require a passing
-critical-field gate and verified manifest (CSV or saved People alone is exempt).
-Build and publish verify locked Graphiti. Refresh checks `connections.html`
-before Chromium (**797 px**, **320 px**) and publication. `rendererDigest` is
-SHA-256 of its LF inline script. Publish prepares recoveries, backs up and removes
-obsolete pages, then copies verified photos/pages with Home last. Never publish exports or manifests.
+Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
+bind extraction receipt; build once. Require a passing critical-field gate and
+verified manifest (CSV or saved People alone exempt). Verify locked Graphiti at
+build and publication; `rendererDigest` hashes its LF inline script with SHA-256.
+Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
+Prepare recoveries, back up and remove obsolete pages, then copy verified
+photos/pages with Home last. Never publish exports or manifests.
 
 Old chart bookmarks redirect to `connections.html`. The sidebar shows
 "Using saved Sheet" until the helper confirms a matching sync. Store group tags
@@ -128,15 +116,12 @@ and same-person links require reviewed evidence.
 ## 3. Failure or rollback
 
 Inspect `private-refresh-receipt.json`, checkpoints and recoveries locally, never
-in chat. Resume transient failures with the same config; completed steps and
-committed Sheet bundles aren't replayed. Reuse requires the approved Sheet schema
-digest. Reconcile uncommitted Sheet/protected runs before fresh approval.
-After a crash, remove only confirmed scratch from
-the stopped run. Changed inputs or code require a fresh run. Fix gate failures
-at the named source and field. Use `--exclude-critical-field source:field` in
-`recipe.args` only for explicit owner exclusions, never as a workaround. Remove
-only the stale lock after confirming its process and all writers stopped.
-Keep recoveries.
+in chat. Resume transient failures with unchanged config and approved Sheet schema
+digest; completed steps and committed Sheet bundles aren't replayed. Reconcile
+uncommitted Sheet/protected runs before fresh approval. Remove only confirmed crash
+scratch and stale locks after all writers stop. Changed inputs/code require a fresh
+run. Fix the named source and field; use `--exclude-critical-field source:field`
+only for explicit owner exclusions, never as a workaround. Keep recoveries.
 
 For a partial publication, resume or restore the prior view:
 
@@ -144,8 +129,7 @@ For a partial publication, resume or restore the prior view:
 npm run contacts:refresh -- --rollback --config "<private refresh.json>"
 ```
 
-Approve restoration only if the prior view is still within retention. Rollback
-verifies all journals and current generations before restoring; it refuses
-missing backups or a newer generation. It doesn't touch unrelated files. Honor
-the earliest retention deadline across staged builds, targets and backups;
-purging a protected run alone doesn't remove dashboard copies.
+Restore only within retention. Rollback verifies all journals and generations,
+refuses missing backups or newer generations, and leaves unrelated files alone.
+Honor earliest retention across builds, targets and backups; purging a protected
+run doesn't remove dashboard copies.

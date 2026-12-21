@@ -19,7 +19,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', builtAt);
   const observations: LoadedContactImport['observations'] = {
     inputDigest: 'a'.repeat(64), batches: [],
-    period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false },
+    period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: builtAt, asOf: builtAt, bounds: '[start,end)', currentDayPartial: false },
     retrievedAt: asOf, coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic' },
     messages: [], gaps: [], threads: [{ threadUiId: 'fixture', idKind: 'local', kind: 'group', participants: null }]
   };

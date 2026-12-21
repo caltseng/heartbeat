@@ -133,7 +133,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const usable = relevant.filter(row => row.usable !== false);
     const asOfDates = usable.flatMap(row => row.retrievals?.length
       ? row.retrievals.filter(save => save.usable !== false).map(save => day(save.retrievedAt))
-      : [day(row.asOf ?? row.retrievedAt)]);
+      : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
     const asOf = asOfDates.length && asOfDates.every(date => date !== null) ? asOfDates.sort()[0] : null;
     const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(day(builtAt)!) - Date.parse(asOf)) / DAY));
     const captured = source === 'messages' ? textThreads : source === 'gmail' ? (gmail ? gmailThreads : 0) :

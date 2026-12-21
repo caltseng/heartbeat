@@ -164,7 +164,7 @@ ${missing.length ? `<details class="panel source-more"><summary>Sources you can 
 
 const FRESHNESS_STYLE = `
 .source-overview{margin-bottom:var(--space-section)}.source-overview>h2{font-size:var(--text-heading);margin-bottom:var(--space-3)}
-#source-coverage ul{list-style:none;margin:0;padding:var(--space-1) var(--space-4);background:var(--surface);
+#source-coverage ul{list-style:none;margin:0;padding:var(--space-1) var(--space-card);background:var(--surface);
   border:1px solid var(--line);border-radius:var(--radius-panel)}
 #source-coverage li{padding:var(--space-2) 0}
 #source-coverage li+li{border-top:1px solid var(--line-soft)}
