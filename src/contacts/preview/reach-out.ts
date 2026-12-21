@@ -8,7 +8,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
-import { trackingMemberKeys, trackingScope } from './tracking-choice.ts';
+import { trackingMemberKeys, trackingScope, trackingUpgrades } from './tracking-choice.ts';
 
 interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
 interface ReachOutObservation {
@@ -44,7 +44,7 @@ interface ReachOutCandidate {
 }
 interface ReachOutData {
   namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean;
-  recordScope?: string; savedDecisions?: ReachOutDecisions; trackingScope?: string;
+  recordScope?: string; savedDecisions?: ReachOutDecisions; trackingScope?: string; trackingUpgrades?: Record<string, string>;
 }
 interface ReachOutDisplay {
   directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true }>;
@@ -198,7 +198,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
       const facts = graph.linkEvidence?.get(node.id);
-      return facts ? trackingMemberKeys(facts.members, graph.linkCaptureKeys, facts.trackingAccounts, true) : [];
+      return facts ? trackingMemberKeys(facts.members, graph.linkCaptureKeys, facts.trackingAccounts) : [];
     }))];
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       ...(trackingKeys.length && { trackingKeys }),
@@ -219,6 +219,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   const recordScope = hashJSON(['heartbeat-reach-out-record-v1', snapshot.dataClass, snapshot.namespace,
     snapshot.sheet?.selectedTab ?? null]);
   return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null, recordScope, trackingScope: trackingScope(snapshot),
+    trackingUpgrades: trackingUpgrades(graph),
     ...(reachOutRecord && { savedDecisions: readReachOutRecord(reachOutRecord.value, recordScope) }),
     candidates: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)) };
 }

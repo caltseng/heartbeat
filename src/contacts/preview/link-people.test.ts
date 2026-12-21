@@ -18,7 +18,7 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
-import { trackingMemberKeys } from './tracking-choice.ts';
+import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
   const gmail = { source: 'gmail', address: 'synthetic@example.invalid' } as const;
@@ -30,14 +30,27 @@ test('tracking carries durable evidence through added chats but not positions re
   const moved = { ...instagram, participantIndex: 1, participantName: 'Renamed Fixture' };
   const account = new Map([['instagram|fixture-chat|0', 'instagram|42']]);
   const [unverified] = trackingMemberKeys([instagram]);
-  assert.ok(trackingMemberKeys([instagram], undefined, account, true).includes(unverified),
-    'a choice saved before an ID was reported still matches the same participant');
-  assert.ok(!trackingMemberKeys([instagram], undefined, account).includes(unverified),
-    'new choices use the reported account rather than the chat slot');
-  assert.ok(!trackingMemberKeys([instagram], undefined, new Map<string, string | null>([['instagram|fixture-chat|0', null]]), true)
-    .includes(unverified), 'conflicting accounts never use the slot as proof');
-  assert.deepEqual(trackingMemberKeys([instagram], undefined, account),
-    trackingMemberKeys([moved], undefined, new Map([['instagram|fixture-chat|1', 'instagram|42']])));
+  const verified = trackingMemberKeys([instagram], undefined, account);
+  const facts = { members: [instagram], profiles: [], trackingAccounts: account };
+  const scope = 'test:', key = scope + unverified;
+  const records = new Map([[key, JSON.stringify({ label: instagram.participantName, members: [unverified] })]]);
+  const storage = {
+    get length() { return records.size; },
+    key: (index: number) => [...records.keys()][index] ?? null,
+    getItem: (id: string) => records.get(id) ?? null,
+    setItem: (id: string, value: string) => { records.set(id, value); }
+  };
+  const conflicting = new Map([['first', facts], ['second', { ...facts,
+    trackingAccounts: new Map([['instagram|fixture-chat|0', 'instagram|43']]) }]]);
+  assert.deepEqual(readTrackingChoices(scope, trackingUpgrades({ linkEvidence: conflicting }), storage)[0].members, [unverified]);
+  const upgrades = trackingUpgrades({ linkEvidence: new Map([['person', facts]]) });
+  assert.deepEqual(readTrackingChoices(scope, upgrades, storage)[0].members, verified);
+  const movedAccounts = new Map([['instagram|fixture-chat|1', 'instagram|42']]);
+  const renamed = readTrackingChoices(scope, trackingUpgrades({ linkEvidence: new Map([['person',
+    { ...facts, members: [moved], trackingAccounts: movedAccounts }]]) }), storage);
+  assert.deepEqual(renamed, [{ key, label: instagram.participantName, members: trackingMemberKeys([moved], undefined, movedAccounts) }]);
+  records.delete(renamed[0].key);
+  assert.deepEqual(readTrackingChoices(scope, upgrades, storage), []);
   assert.notDeepEqual(trackingMemberKeys([positional], new Map([['instagram', 'capture-a']])),
     trackingMemberKeys([positional], new Map([['instagram', 'capture-b']])));
 });

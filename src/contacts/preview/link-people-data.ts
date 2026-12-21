@@ -8,7 +8,7 @@ import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddr
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
-import { trackingMemberKeys } from './tracking-choice.ts';
+import { trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
@@ -19,7 +19,7 @@ interface LinkRow {
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
-  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[]; trackingLookupKeys?: string[];
+  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
 const shortForms = new Map([
@@ -237,7 +237,6 @@ graph: ConnectionModel, localPhotos = false) {
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     rows.push({ id: node.id, key: memberGroupKey(refs),
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts),
-      trackingLookupKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, true),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
@@ -253,7 +252,7 @@ graph: ConnectionModel, localPhotos = false) {
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
-    mailboxReviewRefs: [...mailboxReviewRefs],
+    mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }

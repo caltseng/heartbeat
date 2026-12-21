@@ -1,7 +1,7 @@
 import { hashJSON } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import type { ChartMember } from '../model/connection-types.ts';
+import type { ChartMember, ConnectionModel } from '../model/connection-types.ts';
 
 export function trackingScope(snapshot: ContactSnapshot): string {
   return 'heartbeat.notTracking.v1:' + hashJSON([snapshot.dataClass, snapshot.sheet?.spreadsheetId ?? snapshot.namespace,
@@ -9,37 +9,68 @@ export function trackingScope(snapshot: ContactSnapshot): string {
 }
 
 export function trackingMemberKeys(members: readonly ChartMember[], captures?: ReadonlyMap<'messenger' | 'instagram', string>,
-  accounts?: ReadonlyMap<string, string | null>, includePriorChatSlots = false): string[] {
+  accounts?: ReadonlyMap<string, string | null>): string[] {
   return [...new Set(members.flatMap(member => {
     if ('reportedChatId' in member) {
       const ref = memberRef(member), account = accounts?.get(ref);
       if (account === null) return [];
-      const verified = account ? [hashJSON(['account', account])] : [];
-      if (account && (!includePriorChatSlots || !member.reportedChatId)) return verified;
+      if (account) return [hashJSON(['account', account])];
       if (!member.reportedChatId) {
         // Snapshot positions are meaningful only within the exact source capture.
         const capture = captures?.get(member.source);
         return capture ? [hashJSON([capture, ref])] : [];
       }
-      // Match choices made before the account ID was reported, but don't save
-      // new choices against a weaker slot when the account is already known.
-      return [...verified, hashJSON([ref, member.participantName?.trim().toLowerCase() ?? null])];
+      return [hashJSON([ref, member.participantName?.trim().toLowerCase() ?? null])];
     }
     return [hashJSON(memberRef(member))];
   }))].sort();
 }
 
-export function readTrackingChoices(scope?: string): { key: string; label: string; members: string[] }[] {
+export function trackingUpgrades(graph: Pick<ConnectionModel, 'linkEvidence'>): Record<string, string> {
+  const accounts = new Map<string, string | null>();
+  const slots = new Map<string, Set<string>>();
+  const verifiedSlots = new Set<string>();
+  for (const facts of graph.linkEvidence?.values() ?? []) {
+    for (const [ref, account] of facts.trackingAccounts ?? []) {
+      accounts.set(ref, !accounts.has(ref) || accounts.get(ref) === account ? account : null);
+    }
+    for (const member of facts.members) {
+      if (!('reportedChatId' in member) || !member.reportedChatId || !member.participantName?.trim()) continue;
+      const ref = memberRef(member);
+      const keys = slots.get(ref) ?? new Set<string>();
+      for (const key of trackingMemberKeys([member])) {
+        keys.add(key);
+        if (facts.trackingAccounts?.get(ref)) verifiedSlots.add(key);
+      }
+      slots.set(ref, keys);
+    }
+  }
+  return Object.fromEntries([...slots].flatMap(([ref, keys]) => {
+    const account = accounts.get(ref);
+    const [key] = keys;
+    return account && keys.size === 1 && verifiedSlots.has(key) ? [[key, hashJSON(['account', account])] as const] : [];
+  }));
+}
+
+export function readTrackingChoices(scope?: string, upgrades: Readonly<Record<string, string>> = {},
+  storage: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'> = localStorage): { key: string; label: string; members: string[] }[] {
   if (!scope) return [];
-  return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).flatMap(key => {
+  return Array.from({ length: storage.length }, (_, i) => storage.key(i)).flatMap(key => {
     if (!key?.startsWith(scope)) return [];
-    const raw = localStorage.getItem(key);
+    const raw = storage.getItem(key);
     if (raw === null) return [];
     const choice: unknown = JSON.parse(raw);
     if (!choice || typeof choice !== 'object' || !('label' in choice) || typeof choice.label !== 'string' ||
       !('members' in choice) || !Array.isArray(choice.members) || !choice.members.length ||
       !choice.members.every((member: unknown): member is string => typeof member === 'string' && /^[a-f0-9]{64}$/.test(member)))
       throw new Error('Invalid tracking choice.');
-    return [{ key, label: choice.label, members: choice.members }];
+    const prior: string[] = choice.members;
+    const members = [...new Set(prior.map(member => upgrades[member] ?? member))];
+    if (prior.length !== members.length || prior.some((member, index) => member !== members[index])) {
+      const value = JSON.stringify({ label: choice.label, members });
+      storage.setItem(key, value);
+      if (storage.getItem(key) !== value) throw new Error('Tracking choice could not be updated.');
+    }
+    return [{ key, label: choice.label, members }];
   });
 }

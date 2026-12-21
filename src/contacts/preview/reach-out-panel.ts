@@ -399,7 +399,7 @@ function readDecisionExclusions(){
 let heads=[];
 decisionExclusionsReadable=true;
 try{heads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');
-const tracking=new Set(readTrackingChoices(data.trackingScope).flatMap(choice=>choice.members));
+const tracking=new Set(readTrackingChoices(data.trackingScope,data.trackingUpgrades).flatMap(choice=>choice.members));
 untrackedPeople=new Set(people.filter(member=>member.trackingKeys?.some(key=>tracking.has(key))).map(member=>member.id));}
 catch(e){decisionExclusionsReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
 excludedIds=new Set(heads.map(op=>op.target[1]));

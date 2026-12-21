@@ -129,11 +129,15 @@ const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&
   (dismissal(d)||!business(edits,data.contacts[contactByKey.get(d.contact)]));
 const exportable=edits=>decisions.filter(d=>!dismissal(d)&&eligible(edits,d));
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const choicesForTracking=()=>readTrackingChoices(data.trackingScope);
+const choicesForTracking=()=>readTrackingChoices(data.trackingScope,data.trackingUpgrades);
 const membersIn=choices=>new Set(choices.flatMap(choice=>choice.members));
-const isHidden=(row,members)=>row.trackingLookupKeys?.some(key=>members.has(key));
+const isHidden=(row,members)=>row.trackingKeys?.some(key=>members.has(key));
 function changeTracking(choice,exclude,row){
   try{
+    if(exclude){
+      const base=choice.key;
+      for(let suffix=1;localStorage.getItem(choice.key)!==null;suffix++)choice.key=base+'-'+suffix;
+    }
     const value=exclude?JSON.stringify({label:choice.label,members:choice.members}):null;
     if(exclude)localStorage.setItem(choice.key,value);else localStorage.removeItem(choice.key);
     if(localStorage.getItem(choice.key)!==value)throw new Error('Tracking choice did not change.');
