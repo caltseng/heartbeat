@@ -77,6 +77,8 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-message:not(:empty){color:var(--accent)}
 @media(max-width:899px){
 body[data-workspace-page="triage"]:has(#quick-tag:not([hidden])) .app-main-head{display:none}
+.quick-tag-picker,.quick-footer{margin-top:var(--space-2);padding-top:var(--space-2)}
+.quick-tags{margin-top:var(--space-2)}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
 }
 `;
