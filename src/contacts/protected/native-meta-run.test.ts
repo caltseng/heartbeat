@@ -11,6 +11,7 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
+import { savedGroupDates } from '../preview/contact-dates.ts';
 import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
 import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
@@ -912,6 +913,34 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   const model = connectionModel({ observations: null, muse: unresolved.graph });
   assert.deepEqual(model.chats.map(chat => [chat.label, chat.groupPhoto, chat.groupActivity]),
     [['Fixture Book Club', pictures[0].file, undefined]]);
+  const contacts = [
+    { sourceKey: 'ann', displayName: 'Ann Fixture', addresses: [{ type: 'email', value: 'ann@example.test' }] },
+    { sourceKey: 'bo', displayName: 'Bo Fixture', addresses: [{ type: 'phone', value: '+12025550123' }] },
+    { sourceKey: 'first', displayName: 'First Fixture', addresses: [{ type: 'email', value: 'shared@example.test' }] },
+    { sourceKey: 'second', displayName: 'Second Fixture', addresses: [{ type: 'email', value: 'shared@example.test' }] },
+    { sourceKey: 'named', displayName: 'Named Fixture', addresses: [] },
+    { sourceKey: 'owner', displayName: 'Owner Fixture', addresses: [{ type: 'email', value: 'owner@example.test' }] }
+  ];
+  const withAuthors: NativeMetaInput = { ...groupInput, source: 'messenger', profile: 'messenger-secure-storage-v1', records: [{
+    ...nativeMessenger,
+    participants: ['ann@example.test', '+1 (202) 555-0123', 'shared@example.test', 'Named Fixture', 'owner@example.test']
+      .map((name): { name: string; id: null } => ({ name, id: null })),
+    groupParticipation: { size: 6, members: [[0, groupAt], [1, groupAt], [2, groupAt], [3, groupAt], [4, groupAt]] }
+  }], photos: new Map([[pictures[0].file, pictures[0]]]) };
+  const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner', ownerAddresses: ['owner@example.test'] });
+  const activityModel = (muse: MuseRecency[]) => connectionModel({ observations: null, contacts,
+    selfLinks, timeZone: 'America/Los_Angeles', exactIdentitiesOnly: true, muse: mergeNativeMeta(muse, [withAuthors]).graph });
+  const nativeOnly = activityModel([]);
+  const deduped = activityModel([{ ...muse[0], source: 'messenger', records: [savedMessenger] }]);
+  const exactDates = savedGroupDates(deduped, withAuthors.retrievedAt);
+  const expected = { day: '2026-11-20', at: groupAt, snapshot: '2026-11-30', size: 6,
+    source: 'Messenger', groupName: 'Fixture Book Club' };
+  assert.deepEqual(exactDates, new Map([['ann', [expected]], ['bo', [expected]]]));
+  assert.deepEqual(exactDates, savedGroupDates(nativeOnly, withAuthors.retrievedAt));
+  assert.deepEqual(deduped.chats.map(chat => [chat.kind, chat.label, chat.groupPhoto]),
+    [['group', 'Fixture Book Club', pictures[0].file]]);
+  assert.deepEqual(deduped.nodes.map(node => node.label).sort(), ['Ann', 'Bo']);
+  assert.equal(deduped.exactContactKeysByChat?.size, 0);
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
 

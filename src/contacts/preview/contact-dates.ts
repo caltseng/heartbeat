@@ -23,19 +23,22 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const byContact = new Map<string, (GroupContactDate & { size: number; at: string; snapshot: string | null })[]>();
   for (const chat of graph.chats) {
-    if (chat.kind !== 'group' || chat.unresolved || !chat.groupActivity) continue;
-    const { size, snapshot, members } = chat.groupActivity;
-    for (const [nodeId, at] of members) {
+    if (chat.kind !== 'group' || chat.unresolved) continue;
+    const exact = graph.exactGroupActivityByChat?.get(chat.id);
+    const activity = exact ?? chat.groupActivity;
+    if (!activity) continue;
+    const { size, snapshot, members } = activity;
+    for (const [identity, at] of members) {
       if (Date.parse(at) > Date.parse(asOf)) continue;
-      const node = nodes.get(nodeId);
-      const key = node?.sheetContactKey ?? graph.groupContactKeys?.get(nodeId);
-      if (!node || !key || node.isOwner) continue;
+      const node = exact ? null : nodes.get(identity);
+      const key = exact ? identity : !node || node.isOwner ? null : node.sheetContactKey ?? graph.groupContactKeys?.get(identity);
+      if (!key) continue;
       const day = localDate(at, graph.timeZone ?? 'UTC');
       if (snapshot && day > snapshot) continue;
       const rows = byContact.get(key) ?? [];
       rows.push({ day, at, snapshot, size, source: PLATFORMS[chat.platform],
         ...(graph.namedGroupChats?.has(chat.id) && { groupName: chat.label }),
-        ...(node.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
       byContact.set(key, rows);
     }
   }
