@@ -33,8 +33,7 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three suggestions. Select **See all** or the **Reach out** tab
-to see the full list.
+Home shows three suggestions; **See all** opens the **Reach out** tab.
 Cards name the last contact, for example **Contacted Nov 13 in Investing**.
 Groups use a member's own date when known, the room date otherwise. Smaller groups delay reminders, not snoozes.
 

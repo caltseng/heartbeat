@@ -27,7 +27,7 @@ The sidebar lists pages in this order, each with an icon and label:
 | Page | Count | Purpose |
 |---|---|---|
 | Home | none | Reach out, tagging progress, Recently in touch, items needing a look |
-| Reach out | none | Suggestions, snoozed and reached-out people, and exclusions |
+| Reach out | none | Suggestions and exclusions |
 | Connections | none | The connections map |
 | People | everyone shown | Searchable directory |
 | Tag | people still untagged | Quick tag |

@@ -853,11 +853,12 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
       children: Element[] = [];
       dataset = {};
       textContent = '';
-      classList = { contains: () => false };
+      classList = { contains: () => false, add() {}, remove() {}, toggle() {} };
       setAttribute() {}
       addEventListener() {}
       replaceChildren() { this.children = []; }
       append(...children: Element[]) { this.children.push(...children); }
+      insertBefore(child: Element, next: Element) { this.children.splice(this.children.indexOf(next), 0, child); }
       prepend(...children: Element[]) { this.children.unshift(...children); }
     }
     const nodes = new Map<string, Element>([['reach-out-data',
