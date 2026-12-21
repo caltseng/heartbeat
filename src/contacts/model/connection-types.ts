@@ -72,6 +72,7 @@ interface GraphNode {
   business?: 'contacts' | 'rule' | 'automated' | 'name-guess';
   personRule?: true;
   photoSource?: 'contacts' | 'groupme' | 'facebook';
+  portraitKey?: string;
   legacyPhotoPairing?: string;
   isOwner?: true;
   ownerHousehold?: true;
@@ -113,7 +114,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   rejectedSheetLinks?: string[];
   groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
-  photoCoverage?: { contacts: number; groupme: number; facebook: number;
+  contactPortraitKeys?: ReadonlyMap<string, string>;
+  photoCoverage?: { contacts: number; groupme: number; facebook: number; duplicatePortraitFiles: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;
   namedGroupChats?: ReadonlySet<string>;
@@ -124,7 +126,10 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     savedNamed: ReadonlySet<string> };
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
-  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string }> }
+  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string;
+    trackingAccounts?: Map<string, string | null> }>;
+  linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
+  linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
   observations: TextObservations | null;
   muse?: MuseSource[];
