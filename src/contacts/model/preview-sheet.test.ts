@@ -11,10 +11,13 @@ import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import { connectionModel, contactSnapshotGraph } from './connection-graph.ts';
-import { validatePeopleLinks } from '../links/link-files.ts';
+import { readSelfLinks, validatePeopleLinks } from '../links/link-files.ts';
 import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
+import type { MuseSource, PeopleLinks } from './connection-types.ts';
+import { saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
+import { readGmailMetadata } from '../sources/gmail-metadata.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -183,6 +186,69 @@ test('prior links for merged Sheet rows give one chart contact but conflicting p
     } });
   assert.deepEqual(held, people);
   assert.equal(graph.nodes.filter(node => node.confirmed).length, 0);
+});
+
+function nameRule(t: Parameters<typeof tempFolder>[0], sameAs: string[]) {
+  const folder = tempFolder(t, 'merged-sheet-name-rule-');
+  const base = path.join(folder, 'self.json'), rule = path.join(folder, 'self-2.json');
+  saveOwnerNameRule('Owner Fixture', base, { now });
+  updateNameRule(base, rule, { sameAs }, 'private', now);
+  return { folder, selfLinks: readSelfLinks(rule, 'private') };
+}
+
+test('an owner same-person rule joins a merged Sheet row with a saved unnamed source entry', t => {
+  const value = fixture(), before = project(value);
+  value.tabs[0].values[0].push('merged_into');
+  value.tabs[0].values[2].push(before.contacts[0].id);
+  const merged = project(value), [survivor] = merged.contacts;
+  const { selfLinks } = nameRule(t, ['Bo Fixture=Same Fixture']);
+  const muse: MuseSource[] = [
+    { source: 'groupme', retrievedAt: now, selfOmitted: true, records: [{ chatType: 'one_to_one', reportedChatId: '11_12',
+      participants: [{ id: '12', name: null }], reportedLatestSentAt: asOf }] },
+    { source: 'messenger', retrievedAt: now, selfOmitted: true, records: [{ chatType: 'one_to_one', reportedChatId: 'm1',
+      participants: [{ id: null, name: 'Bo Fixture' }], reportedLatestSentAt: asOf }] }];
+  const peopleLinks = { people: [{ displayName: 'Bo Fixture', members: [{ source: 'groupme' as const, userId: '12' },
+    { source: 'messenger' as const, reportedChatId: 'm1', participantIndex: 0, participantName: 'Bo Fixture' }] }] };
+  const graph = (snapshot: typeof merged) =>
+    contactSnapshotGraph({ snapshot, observations: null, muse, peopleLinks, selfLinks, timeZone: 'UTC' });
+  assert.doesNotThrow(() => graph(before), 'two same-name rows stay unjoined before the merge');
+  const people = graph(merged).nodes.filter(node => node.platforms.length);
+  const joined = people.filter(node => node.sheetContactKey === survivor.sourceKey);
+  assert.equal(joined.length, 1, 'the merged person shows once');
+  assert.deepEqual([joined[0].label, [...joined[0].platforms].sort(), joined[0].chats.length],
+    ['Same Fixture', ['groupme', 'messenger'], 2], 'with every source entry, including the unnamed one');
+  assert.deepEqual(people.filter(node => node !== joined[0]), []);
+});
+
+test('identity keys and the connection pipeline tolerate unnamed entries from every source', t => {
+  const value = fixture();
+  value.tabs[0].values[0].push('merged_into');
+  value.tabs[0].values[1].push('');
+  value.tabs[0].values[2].push('contact-fixture-a');
+  value.tabs[0].values[3].push('');
+  const snapshot = project(value);
+  assert.ok(snapshot.contacts.some(contact => !contact.displayName), 'a Sheet row without a name stays saved');
+  const { folder, selfLinks } = nameRule(t, ['Bo Fixture=Same Fixture', 'Ann Fixture=Same Fixture']);
+  const gmailFile = path.join(folder, 'gmail.json');
+  fs.writeFileSync(gmailFile, JSON.stringify({ dataClass: 'private', source: 'email', account: 'owner@example.invalid',
+    connector: 'synthetic', fields: [], excluded: [], providerIds: false, rawRows: 1, uniqueRows: 1,
+    coverage: { start: '2026-11-12T08:00:00.000Z', end: now, completeness: 'partial', basis: 'synthetic' }, observations: [
+      { timestamp: asOf, direction: 'sent', from: 'owner@example.invalid', to: ['a@example.invalid'], cc: [], batch: 1 }] }));
+  const unnamed = (source: MuseSource['source'], id: string | null, chat: string): MuseSource => ({ source, retrievedAt: now,
+    selfOmitted: true, records: [
+      { chatType: 'one_to_one', reportedChatId: chat, participants: [{ id, name: null }], reportedLatestSentAt: asOf },
+      { chatType: 'group', reportedChatId: `${chat}-group`, participants: [{ id, name: null }, { id: null, name: 'Bo Fixture' }],
+        reportedLatestSentAt: asOf }] });
+  const muse = [unnamed('groupme', '12', '11_12'), unnamed('messenger', null, 'm1'), unnamed('instagram', null, 'i1')];
+  const peopleLinks: PeopleLinks = { people: [{ displayName: 'Ann Fixture', members: [{ source: 'groupme', userId: '12' },
+    { source: 'messenger', reportedChatId: 'm1', participantIndex: 0, participantName: null },
+    { source: 'instagram', reportedChatId: 'i1', participantIndex: 0, participantName: null }] }] };
+  const model = contactSnapshotGraph({ snapshot, muse, peopleLinks, selfLinks, timeZone: 'UTC',
+    observations: { messages: [], threads: [{ threadUiId: 'unnamed-text', kind: 'direct', participants: [{ phones: ['+12025550177'] }] }] },
+    gmail: readGmailMetadata(gmailFile, 'private') } as Parameters<typeof contactSnapshotGraph>[0]);
+  const platforms = new Set([...model.nodes, ...model.groups].flatMap(node => node.platforms));
+  for (const platform of ['groupme', 'messenger', 'instagram', 'gmail'] as const)
+    assert.ok(platforms.has(platform), `unnamed ${platform} entries are kept, not dropped`);
 });
 
 function savedInputs(t: Parameters<typeof tempFolder>[0]) {
