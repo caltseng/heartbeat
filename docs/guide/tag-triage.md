@@ -22,12 +22,12 @@ Recent direct contacts come first, then shared chats, then no known activity.
 
 ![Quick tag with fictional tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round**. Toggle tags without advancing. **Find a tag** searches all tags.
-Checkmarks show choices; hover over sparkles for suggestion reasons.
-**Accept suggestions and Done (A)** saves shown suggestions and any implied Christian default with one Undo, then advances.
-If new suggestions appear, review them and accept again. **Repeat last (R)** copies the last completed person's tags.
+Pick a **Round**. Toggle tags without advancing. Search with **Find a tag**.
+Checkmarks show choices; hover over sparkles for reasons.
+**Accept suggestions and Done (A)** saves shown suggestions and any implied Christian default, then advances. One **Undo** reverses it.
+Review new suggestions before accepting again. **Repeat last (R)** copies tags from the last completion.
 
-Select a chat count for names or **?** for shortcuts. Review household offers and Christian defaults before **Done**.
+Select the chat count for names or **?** for shortcuts. Review household offers and Christian defaults before **Done**.
 **Previous** (Left arrow or swipe right) revisits finished or skipped people.
 **Next** advances unchanged; **Done** saves only your choices. Use Space or Enter from the heading.
 **Skip (S)** defers. **Undo (Z)** works on cards and recap. **Keep going** starts another round.
