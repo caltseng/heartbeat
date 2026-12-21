@@ -1033,7 +1033,7 @@ frame.onload=()=>{
     check(row.textContent.includes('Observed and saved email or phone differ')&&!row.querySelector('[data-confirm="nongmail"]').disabled,
       'a cautioned suggestion is shown for individual review');
     const date=row.querySelector('.link-meta time');
-    check(date?.dateTime===${JSON.stringify(cautioned.day)}&&date.textContent===${JSON.stringify(new Date(cautioned.day).toLocaleDateString('en-US', { timeZone: 'UTC', dateStyle: 'medium' }))}&&
+    check(date?.dateTime==='2026-11-19'&&date.textContent==='Nov 19, 2026'&&
       !row.innerText.includes(date.dateTime),'Review links shows a readable date and keeps the ISO day in the date attribute');
     check(fits(797),'797px layout fits');
     frame.src=${JSON.stringify(groupReviewURL)};

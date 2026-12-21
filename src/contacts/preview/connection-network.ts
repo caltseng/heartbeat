@@ -217,8 +217,10 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
     tile.append(svg('rect', { width, height, fill: i % 2 ? '#46617b' : '#605477' }));
     const value = member?.initials ?? group.initials;
     // Keep the letters away from the circle's corners and the source badge at the upper right.
-    const text = svg('text', { x: wide ? 32 : i % 2 === 0 ? 18 : 14, y: height === 64 ? 32 : i < 2 ? 24 : 10,
-      'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': Math.min(12, 24 / Math.max(1, Array.from(value).length)), fill: '#fff' });
+    const size = height === 64 ? 12 : wide ? 11 : 10;
+    const text = svg('text', { x: wide ? 32 : i % 2 === 0 ? 18.5 : 13.5,
+      y: height === 64 ? 32 : wide ? 11 : i < 2 ? 23 : 9, 'text-anchor': 'middle',
+      'dominant-baseline': 'central', 'font-size': Math.min(size, 2 * size / Math.max(1, Array.from(value).length)), fill: '#fff' });
     text.textContent = value;
     tile.append(text);
     const uri = member?.photo && photos.get(member.photo);

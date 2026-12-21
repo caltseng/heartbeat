@@ -2199,12 +2199,17 @@ export async function main() {
         !tile.querySelector('image') && tile.getBoundingClientRect().width > 0);
       if (!tiles.length) throw new Error('Missing fictional group initials');
       for (const tile of tiles) {
-        const { x, y, width, height } = tile.querySelector('text').getBBox();
-        if (x < 0 || y < 0 || x + width > tile.width.baseVal.value || y + height > tile.height.baseVal.value)
-          throw new Error('A group tile clips its initials');
+        const text = tile.querySelector('text');
+        const { x, y, width, height } = text.getBBox();
+        const tileWidth = tile.width.baseVal.value, tileHeight = tile.height.baseVal.value;
+        const bounds = [x, y, width, height].map(n => n.toFixed(2)).join(', ');
+        if (x < 0 || y < 0 || x + width > tileWidth || y + height > tileHeight)
+          throw new Error('A group tile clips its initials: ' + bounds + ' in ' + tileWidth + 'x' + tileHeight +
+            ' at ' + getComputedStyle(text).fontSize);
         const left = tile.x.baseVal.value + x, top = tile.y.baseVal.value + y;
         if ([left, left + width].some(x => [top, top + height].some(y => Math.hypot(x - 32, y - 32) > 31)))
-          throw new Error('A group portrait clips its initials');
+          throw new Error('A group portrait clips its initials: ' + bounds + ' in tile at ' +
+            tile.x.baseVal.value + ', ' + tile.y.baseVal.value);
       }`;
     const copyReview: Shot[] = includeReview ? Object.entries({ ...workspacePages, 'quick-tag': workspacePages.tag }).flatMap(([name, page]) =>
       ([[1440, 900], [390, 844]] as const).map(([width, height]) => ({
