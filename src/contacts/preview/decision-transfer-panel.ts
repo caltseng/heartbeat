@@ -11,16 +11,22 @@ export function decisionTransferPanel(workbookId: string, acknowledgements: Deci
   preview?: Parameters<typeof decisionTransferData>[2]) {
   const data = decisionTransferData(workbookId, acknowledgements, preview);
   if (preview && (preview.dataClass !== 'synthetic' || preview.tab === null)) return data;
-  return `<details class="panel decision-transfer"><summary>Browser decision transfer</summary>
-<p>Export and import with the local CLI, then regenerate this page. A download does not save to SQLite or change the Sheet.</p>
-<p id="decision-transfer-status" role="status"></p><button id="decision-transfer-export" type="button">Export browser decisions</button>
+  return `<details class="panel decision-transfer"><summary>${preview ? 'Workbook backup' : 'Backup'}</summary>
+<button class="ui-button" id="decision-transfer-export" type="button">Download backup</button>
+<p id="decision-transfer-status" role="status"></p>
 ${data}</details>`;
 }
 
 export const DECISION_TRANSFER_SCRIPT = `(()=>{
+const backup=document.getElementById('decision-transfer-export');
+if(backup){
+ const reveal=()=>{if(location.hash==='#'+backup.id)backup.closest('details').open=true;};
+ window.addEventListener('hashchange',reveal);reveal();
+}
 const source=document.getElementById('decision-transfer-data');if(!source)return;
 const {workbookId,acknowledgements:ack,preview}=JSON.parse(source.textContent);
 const panel=source.closest('details'),status=document.getElementById('decision-transfer-status');
+const includeLegacy=!!ack||preview?.dataClass==='synthetic'&&preview.tab!==null;
 const prefixes=${JSON.stringify([LEGACY_DRAFT, LEGACY_SKIP])},reach=${JSON.stringify(LEGACY_REACH)},chart=${JSON.stringify(LEGACY_CHART)};
 const journalPrefix='heartbeat.decisionOps.v2:';
 const journal=journalPrefix+JSON.stringify(preview?[workbookId,'preview',preview.dataClass,preview.tab]:[workbookId,ack?.epoch])+':';
@@ -47,7 +53,7 @@ if(!op||typeof op.legacyTab!=='string'||k!==syntheticPreview+JSON.stringify(op.l
 !Array.isArray(op.target)||op.target[0]!=='reach-exclusion')throw new Error('Invalid preview operation');
 if(!same(op,accepted.get(op.id)))previewPending++;
 continue;}
-if(!status)continue;
+if(!includeLegacy)continue;
 if(k.startsWith(reach)||k===chart){const raw=localStorage.getItem(k);
 if(k===chart||raw!==${JSON.stringify(LEGACY_REACH_RETURNED)})entries[k]=raw;continue;}
 const prefix=prefixes.find(prefix=>k.startsWith(prefix));if(!prefix)continue;
@@ -72,22 +78,19 @@ return {entries,pending:ordered,applied,next,conflicts,previewPending};
 function envelope(s){return {schemaVersion:2,dataClass:'synthetic',workbookId,entries:s.entries,operations:s.pending};}
 const unacknowledged=entries=>Object.entries(entries).filter(([k,v])=>!ack?.entries[k]?.includes(v));
 function update(){if(!status)return;try{
-const s=readStorage(true),count=s.pending.length+unacknowledged(s.entries).length;
+const s=readStorage(true),count=s.pending.length+unacknowledged(s.entries).length+s.previewPending;
 panel.classList.toggle('decision-transfer-pending',count>0||s.previewPending>0||s.conflicts.size>0);
-status.textContent=(count?count+' local change(s) pending SQLite acknowledgement. ':s.previewPending?'':ack?'No unacknowledged browser changes. ':'No browser changes found. ')+
-(s.previewPending?s.previewPending+' preview exclusion change(s) pending SQLite acknowledgement. Export them from their preview. ':'')+
-(s.conflicts.size?'Conflicting drafts were preserved; export them for review. ':'')+
-(ack?'SQLite generation '+ack.generation+'. '+(ack.orphans?ack.orphans+' unmatched or ambiguous legacy item(s) retained for review. ':'')+
-(ack.priorTargets?ack.priorTargets+' prior-target decision(s) require review.':''):'');
-}catch(e){panel.classList.add('decision-transfer-pending');status.textContent='Browser decision storage could not be read; nothing was cleared.';}}
+status.textContent=[count?count+' awaiting review.':'',s.previewPending?s.previewPending+' from the workbook preview.':'',
+s.conflicts.size?'Some choices conflict.':'',ack?.orphans?ack.orphans+' unmatched.':'',
+ack?.priorTargets?ack.priorTargets+' from earlier household groups.':''].filter(Boolean).join(' ');
+}catch(e){panel.classList.add('decision-transfer-pending');status.textContent='Could not read backup choices.';}}
 function exportDecisions(){try{
 const x=envelope(readStorage());
 if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)throw new RangeError();
 const url=URL.createObjectURL(new Blob([JSON.stringify(x)],{type:'application/json'})),link=document.createElement('a');
 link.href=url;link.download='heartbeat-decision-recovery-browser.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-return 'Download requested; import and regenerate to save to Heartbeat.';
-}catch(e){return e instanceof RangeError?'Transfer exceeds its budget; browser state was not cleared.':
-'Browser decisions could not be exported; state was not cleared.';}}
+return 'Download requested.';
+}catch(e){return e instanceof RangeError?'Backup is too large to download.':'Could not download the backup.';}}
 document.getElementById('decision-transfer-export')?.addEventListener('click',()=>{
 const message=exportDecisions();update();status.textContent+=' '+message;});
 function saveOperation(target,action,value,on,zone,expected,draft=false){
@@ -106,14 +109,7 @@ if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)
 localStorage.setItem(journal+op.id,JSON.stringify(op));update();return op.id;
 }catch(e){update();return null;}}
 const bridge={
-exportDecisions,
 ownsStorageKey:key=>key.startsWith(journal),
-reachOutSaveState(){
-const isReachOut=op=>['person','household'].includes(op.target[0]);
-const saved=[...storedHeads.values(),...legacyHeads.values()].some(isReachOut);
-try{const s=readStorage();
-return {saved,pending:s.pending.some(isReachOut)||unacknowledged(s.entries).some(([k])=>k.startsWith(reach)),readable:true};}
-catch(e){return {saved:false,pending:true,readable:false};}},
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=visibleHead(target,state?.next??storedHeads);
 if(target[0]!=='chart')return head;

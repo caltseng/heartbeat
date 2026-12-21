@@ -63,7 +63,7 @@ function render(){
     phase==='unverified'?phaseMessage:paused&&outstanding?'Paused':!paused&&!needsColumn&&count?
       phase==='waiting-for-approval'?'Saving to Sheet':warning:null,
     activeHousehold&&outstanding?'Saving household to Sheet':null,
-    awaitingHouseholds.length&&!householdProblem?'Waiting for the helper to confirm a household save.':null,
+    awaitingHouseholds.length&&!householdProblem?'Household save not confirmed yet.':null,
     unconfirmedHouseholds.length?'Household save not confirmed. Check the Sheet before acknowledging.':null,
     householdProblem
   ].filter(Boolean).join(' ');
@@ -102,7 +102,7 @@ window.heartbeatSaving={
           localStorage.setItem(reviewedHouseholds,'1');localStorage.removeItem(key);
         }
         else if(result?.state)localStorage.setItem(key,'pending');
-      }catch{householdProblem='This browser could not update the household save warning.';}
+      }catch{householdProblem='Could not update household save status.';}
       activeHousehold=null;render();
     }
   }),

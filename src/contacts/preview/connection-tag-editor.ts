@@ -34,7 +34,7 @@ ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 </div></section>
 <div id="connection-tag-saving" hidden>
 <p id="connection-tag-state" class="muted" role="status"></p>
-${mode === 'triage' ? '' : storeBacked ? '<a class="ui-button" href="triage.html#decision-transfer-export">Review and export drafts</a>' :
+${mode === 'triage' ? '' : storeBacked ? '<a class="ui-button" href="sources.html#decision-transfer-export">Backup options</a>' :
   mode === 'selection' ? '<a class="ui-button" href="triage.html">Review drafts in Tag</a>' :
   '<button type="button" id="connection-tag-download" class="ui-button">Prepare Sheet changes</button>'}
 ${storeBacked || mode !== 'chart' ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
@@ -127,7 +127,7 @@ const result=editCard(selectedId,{[adding?'add':'remove']:[tag]});
 if(result==='saved'){
 status((adding?'Added ':'Removed ')+tag+'.');
 if(adding)offerHousehold(selectedId,tag,'connection');
-}else if(result==='blocked')status('Could not edit tags. Check the tag limit or resolve the draft conflict in Triage.');
+}else if(result==='blocked')status('Could not edit tags. Check the tag limit or resolve the conflict in Tag.');
 render();
 }
 function closeEditor(){
@@ -173,8 +173,8 @@ if(undoButton.disabled)(done(selectedId)?reopenButton:search).focus({preventScro
 });
 function canChangeReview(){
 try{if(!hasOtherDraft(selectedId))return true;
-status('This contact has another draft. Review both changes in Triage.');}
-catch{status('Browser storage could not be checked. No reviews changed.');}
+status('This contact has another pending change. Review both in Tag.');}
+catch{status('Could not check pending choices. No reviews changed.');}
 return false;
 }
 reopenButton.addEventListener('click',()=>{

@@ -235,6 +235,11 @@ type Shot = OpenPageOptions & { page: string; width: number; height: number; scr
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean;
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
+export const workspacePages = {
+  home: 'dashboard.html', connections: 'connections.html', people: 'people.html',
+  activity: 'activity.html', tag: 'triage.html', 'review-links': 'link-people.html', sources: 'sources.html'
+} as const;
+
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -1601,6 +1606,12 @@ export async function main() {
       const query = document.getElementById('app-query'); query.value = ${json(name)};
       query.dispatchEvent(new Event('input', { bubbles: true }));
       ${pick('#app-results .ui-row', name)}`;
+    const copyReview: Shot[] = includeReview ? Object.entries(workspacePages).flatMap(([name, page]) =>
+      ([[1440, 900], [390, 844]] as const).map(([width, height]) => ({
+        page: preview(page), width, height, offline: true, clips: [{ file: `workspace-${name}-${width}x${height}.png` }],
+        script: `if (!document.querySelector('main h1') || document.documentElement.scrollWidth > innerWidth)
+          throw new Error('Missing page heading or viewport overflow');`
+      }))) : [];
     await capture([
       readme('dashboard.html', 'home.png', pick('#home-recent .ui-row', 'Priya Natarajan')),
       readme('connections.html', 'connections.png', `${checkConnections};
@@ -1619,7 +1630,8 @@ export async function main() {
         if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
         ${find('Chidi Okafor')}`),
       readme('sources.html', 'sources.png', find('Elena Petrova')),
-      readme('dashboard.html', 'home-narrow.png', '', [390, 844])
+      readme('dashboard.html', 'home-narrow.png', '', [390, 844]),
+      ...copyReview
     ], output);
   }, !polish);
   if (includeReview) { await captureReview(); await captureHelper(output); }

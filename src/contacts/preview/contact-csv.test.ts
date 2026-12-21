@@ -713,7 +713,7 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
     [[4, 4, 0, 0], [4, 2, 2, 1]]);
   assert.deepEqual([report.observations.directTexts.linked, report.observations.directTexts.unlinked], [1, 2]);
   assert.equal(report.sources.find(source => source.source === 'text-messages').coverage.completeness, 'partial');
-  assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
+  assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
   const messagesCard = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8').match(/<article class="fresh-card" id="source-text-messages"[^]*?<\/article>/)[0];
   const times = report.observations.batches.map(batch => batch.retrievedAt).sort();
   assert.notEqual(times[0], times[1]);
@@ -900,8 +900,8 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
     'exact saved national digits link, and a 10-digit display number matches its saved +1 form');
   assert.deepEqual(model.groups.map(group => group.label), ['Fixture Circle'], 'group phones never create direct people');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
-  assert.match(pages.activity, /No dated activity found[^]*About this data[^]*Captured as of Nov 30, 2026, 6:00 PM UTC; no selected date range/);
-  assert.match(pages.activity, /Captured messages without a usable day or date range/);
+  assert.match(pages.activity, /No dated activity found[^]*About this data[^]*No date range/);
+  assert.match(pages.activity, /Date uncertain/);
   assert.equal(JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
 
   const revisionInput = incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]);

@@ -42,7 +42,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const matchNote = (row: ActivityRow | TriageActivity) => row.nameMatched ? ' · matched by name' : '';
     const sharedDetail = shared ? `${SHARED_ACTIVITY_LABEL}: ${shared.day} · ${shared.source}${matchNote(shared)}` : null;
     const activityDetail = latest ? `Latest known one-to-one activity: ${latest.day} · ${PLATFORMS[latest.platform]}${matchNote(latest)}` :
-      sharedDetail ?? 'No linked dated activity in this snapshot.';
+      sharedDetail ?? 'No known activity date.';
     const resolved = contactName(contact, addressNames);
     const named = !resolved.nameMissing && displayNaming(resolved.name) === 'named' && resolved.name !== contact.id &&
       resolved.name !== contact.personId;

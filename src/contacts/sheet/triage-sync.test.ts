@@ -868,7 +868,7 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
           while(retry.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
           const warning=document.getElementById('workspace-save-warning');
           if(retry.hidden||label.textContent!=='1 change not saved'||warning.hidden||
-            !warning.textContent.includes('A write may have applied. Check the Sheet and helper receipt')||localStorage.getItem(key)===null)
+            !warning.textContent.includes('Changes may already be in the Sheet')||localStorage.getItem(key)===null)
             throw new Error('Sources did not expose the paused draft: '+label.textContent);
           retry.click();
         }
@@ -981,7 +981,7 @@ test('a read-only hosted copy reports a partial transfer through a real paired b
       `the helper offers confirmation: ${await run(sessionId, 'document.querySelector(".edit-store-banner p")?.textContent')}`);
     assert.equal(await run(sessionId, `localStorage.getItem(${JSON.stringify(key)})`), null, 'nothing imports before confirmation');
     await run(sessionId, `(${add}).click()`);
-    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.includes('Still only in this browser: 1 change')`)), true);
+    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.includes('1 change still to move')`)), true);
     assert.equal(await run(source.sessionId, `localStorage.getItem(${JSON.stringify(skipped)}).length`), EDIT_STORE_MAX_VALUE_BYTES + 1);
     assert.equal(await run(source.sessionId, `document.querySelector('.edit-store-actions button').textContent`), 'Move to Heartbeat');
     assert.equal(await run(sessionId, `document.querySelector('.edit-store-banner p')?.textContent?.includes('1 change remains in the other copy')`), true);

@@ -115,7 +115,7 @@ test('only people with one-to-one chats are eligible for a focused line', () => 
     'thread discs carry model initials; people and the center keep Graphiti defaults');
   const guide = connectionsAbout(model);
   assert.doesNotMatch(panel + guide, /solid|dashed|dotted/i);
-  assert.match(guide, /faint line to You appears only while you hover over, focus or select a person[^]*Group activity doesn't count as direct contact/);
+  assert.match(guide, /Closer to you means more recent\. Group activity is not one-to-one contact\./);
 });
 
 test('browser harness reports failed check names', t => {
@@ -218,9 +218,9 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*The chart counts days back from the date on each saved source, not from today\.[^]*Group activity doesn't count as direct contact/);
+  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*Group activity is not one-to-one contact/);
   assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-guide" aria-label="Close chart guide" title="Close chart guide"><svg /);
-  assert.match(page, /id="graph-provenance"[^]*Messenger and Instagram dates may come from partial, unverified saves/);
+  assert.match(page, /id="graph-provenance"[^]*Partial history/);
   assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-provenance" aria-label="Close data notes" title="Close data notes"><svg /);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -1228,10 +1228,10 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.deepEqual(rows.map(row => row.chat.id), ['c2', 'c1', 'c4', 'c3']);
   assert.match(rows[0].date, /Nov 26, 2026.*12:00:00.*UTC/);
   assert.match(rows[0].note, /Group activity, not necessarily correspondence/);
-  assert.match(rows[0].relative, /same day as snapshot \(2026-11-26\)/);
+  assert.equal(rows[0].relative, 'Same day 2026-11-26');
   assert.match(rows[1].note, /One-to-one correspondence/);
   assert.equal(rows[2].date, 'Nov 25, 2026 (inferred day only)');
-  assert.equal(rows[2].relative, '1 day before snapshot (2026-11-26)');
+  assert.equal(rows[2].relative, '1 day before 2026-11-26');
   assert.match(rows[2].note, /participants unlinked/);
   assert.equal(rows[3].date, 'Date unknown');
   assert.equal(rows[3].relative, 'Age unknown (2026-11-26)');
@@ -1242,7 +1242,7 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.equal(unknown.relative, 'Age unknown');
   assert.match(unknown.note, /Chat type unknown/);
   const future = correspondenceHistory([{ ...model.chats[0], latest: '2026-11-27T01:00:00Z' }], 'UTC')[0];
-  assert.equal(future.relative, '1 day after snapshot (2026-11-26)');
+  assert.equal(future.relative, '1 day after 2026-11-26');
   const mixed = correspondenceHistory([
     { ...model.chats[0], latest: '2026-11-26T08:00:00Z' },
     { ...model.chats[3], latest: '2026-11-26' },
@@ -1740,7 +1740,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.equal(ada.find(node => node.kind === 'group').ring, 'unknown', 'no returned date stays unknown, not old');
   const older = model.nodes.find(node => node.label === 'Name Only' && node.lastActivity !== null);
   assert.equal(older.ring, 'fortnight');
-  assert.match(older.lastNote, /10 days before its 2026-11-26 snapshot · latest group-chat activity, not necessarily with them/);
+  assert.match(older.lastNote, /latest group-chat activity, not necessarily with them/);
   const unidentified = connectionModel({ observations: null, muse: [muse()], photos });
   assert.equal(unidentified.selfIdentified, false);
   assert.equal(unidentified.nodes.filter(node => node.label === 'Owner Fixture').length, 1);
@@ -2546,7 +2546,7 @@ test('owner name rule hides every exact-name participant in any snapshot', t => 
     timeZone: 'UTC', photoLinks: null, selfLinks: readSelfLinks(rule, 'private') });
   assert.deepEqual([model.selfIdentified, model.selfHidden], [false, 2]);
   assert.deepEqual(model.nodes.map(node => node.label).sort(), ['Ada Fixture', 'Owner Fixtures'], 'only an exact normalized match is hidden');
-  assert.match(connectionsAbout(model), /2 of your own participant entries were hidden/);
+  assert.match(connectionsAbout(model), /2 of your own entries hidden/);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: rule });

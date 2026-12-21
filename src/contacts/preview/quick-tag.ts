@@ -89,7 +89,7 @@ ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="
 <div class="quick-tools"><button class="tag-button" type="button" id="quick-stop">Finish round</button>
 <details id="quick-help" class="quick-disclosure"><summary class="ui-icon-button" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</summary>
 <div class="quick-help-panel"><strong>Keyboard shortcuts</strong>
-<p>Tag choices stay on this card. Choose Done or Skip to move to the next person.</p><ul>
+<ul>
 <li>1–9 and Shift+1–9: choose tags</li><li>R: repeat last tags</li><li>A: accept strong suggestions</li>
 ${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Space or Enter: Done</li>
 <li>S: skip</li><li>Z: undo</li><li>H: tag household too</li></ul></div></details></div></div>
@@ -126,7 +126,7 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <button class="tag-button" type="button" id="quick-restart">Keep going</button>
 ${faith ? `<button class="tag-button primary" type="button" id="quick-save">Prepare Sheet changes</button>
 <button class="tag-button" type="button" id="quick-connect" hidden>Set up Sheet saving</button>
-<a class="quick-links" id="quick-review" href="#tag-sync">Sheet review instructions</a>
+<a class="quick-links" id="quick-review" href="#tag-sync">Review Sheet changes</a>
 <a class="quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in All tags</a>` : ''}
 </div>
 <p id="quick-sync-message" role="status"></p><ul id="quick-sync-cards" aria-label="Sheet save status by contact"></ul></div>
@@ -378,7 +378,7 @@ const failed=restoreBatch(u);
 if(failed.length){u.actions=failed;message(failed.length+' household choice(s) not undone. '+statusMessage);return false;}
 }else if(u.kind==='business'){
 if(waitForReadback(u.id)){message(statusMessage);return false;}
-if(!u.changes[0].restore()){message('The business choice could not be undone. Check browser storage or reload.');return false;}
+if(!u.changes[0].restore()){message('Could not undo the business choice.');return false;}
 status('Previous business choice restored.');
 }else if(!(u.kind==='skip'?restoreSkip(u):u.kind==='done'?restoreDone(u):restoreDraft(u))){message(statusMessage);return false;}
 undo.splice(i,1);return true;}
@@ -486,7 +486,6 @@ $('tag-sync').open=true;$('tag-sync').querySelector('summary').focus();}
 else if(hash==='#tag-sync-banner')openSheetSaving();
 else if(hash==='#tag-queue-drafts'){
 const drafts=$('tag-queue-drafts');drafts.click();drafts.focus();}
-else if(hash==='#decision-transfer-export')$('decision-transfer')?.setAttribute('open','');
 else if(changed&&started&&!fromTab&&hash==='#friendship-tags')allTab.focus();}
 if(fromTab&&!document.querySelector('dialog[open]')){(on?quickTab:allTab).focus();scrollTo(0,0);}}
 for(const tab of tabs){

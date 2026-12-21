@@ -3,7 +3,7 @@ import { escape, jsonForHtml } from '../core/lib.ts';
 import type { FriendshipTagCatalogue, validateFriendshipTagProposals } from '../model/friendship-tag-data.ts';
 import { MAX_FRIENDSHIP_TAG_LENGTH } from '../model/sheet-tables.ts';
 import { chartTag } from '../model/decision-keys.ts';
-import { QUICK_TAG_HASH, TRIAGE_SYNC_COMMAND } from '../model/triage-sync-protocol.ts';
+import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
 import type { SheetBusinessChoices } from './chart-preferences.ts';
 import type { TriageActivity, TriageGroups } from './triage-activity.ts';
 import { contactName } from './contact-name.ts';
@@ -191,14 +191,14 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
 }
 
 function sheetSyncBanner(standalone = false): string {
-  const key = `<label for="tag-sync-key" class="label">Helper key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
+  const key = `<label for="tag-sync-key" class="label">Connection key</label><input id="tag-sync-key" autocomplete="off" spellcheck="false">
 <button type="button" id="tag-sync-connect" class="tag-button">Connect</button>`;
-  const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet sync</button>';
-  return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking for the Sheet helper…</p>
-<p id="tag-sync-start"${standalone ? ' hidden' : ''}>Run <code>${escape(TRIAGE_SYNC_COMMAND)}</code>, then open the link it gives you.</p>
+  const retry = '<button type="button" id="tag-sync-retry" class="tag-button" hidden>Retry Sheet save</button>';
+  return `<div id="tag-sync-banner" class="notice" data-state="unknown"${standalone ? '' : ' hidden'}><p id="tag-sync-message" role="status">Checking Sheet connection…</p>
+<p id="tag-sync-start"${standalone ? ' hidden' : ''}><a href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet setup guide</a></p>
 <button type="button" id="tag-sync-approve" class="tag-button" hidden>Add Christian column</button>
 ${standalone ? `${retry}
-<details id="tag-sync-credentials" open hidden><summary id="tag-sync-key-summary" hidden>Use a different helper key</summary>
+<details id="tag-sync-credentials" open hidden><summary id="tag-sync-key-summary" hidden>Use a different connection key</summary>
 <p class="tag-row">${key}</p></details>` : `<p class="tag-row">${key}
 ${retry}</p>`}</div>`;
 }
@@ -214,14 +214,14 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
 <a id="tag-quick-link" class="ui-button" role="tab" href="${QUICK_TAG_HASH}" aria-controls="quick-tag" aria-selected="false" tabindex="-1">${icon('bolt')}Quick tag</a>
 <a id="tag-all-tab" class="ui-button" role="tab" href="#friendship-tags" aria-controls="friendship-tags" aria-selected="true">${icon('tag')}All tags</a>
 </div>
-${storeBacked ? `<p class="tag-sheet tag-sheet-note">${icon('sync')} Export reviewed changes to apply them to the Sheet.</p>` :
+${storeBacked ? '' :
     `<details class="tag-sheet" id="tag-sheet-saving">
 <summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span></summary>
 ${sheetSyncBanner(true)}</details>`}
 <section class="panel" id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab">
 <template id="tag-card-icons"><span data-icon="look">${icon('users')}</span><span data-icon="skip">${icon('skip')}</span><span data-icon="undo">${icon('undo')}</span><span data-icon="remove">${icon('x')}</span><span data-icon="check">${icon('check')}</span></template>
-<div class="tag-intro"><div><h2 id="friendship-tags-title">Friendship tags</h2><p class="muted">Find people, review suggestions or tag several at once.</p></div>
-${storeBacked ? '' : '<button type="button" id="tag-download-private" class="tag-button primary" title="Download drafts for manual review">Prepare Sheet changes</button>'}</div>
+<div class="tag-intro"><h2 id="friendship-tags-title">Friendship tags</h2>
+${storeBacked ? '' : '<button type="button" id="tag-download-private" class="tag-button primary">Prepare Sheet changes</button>'}</div>
 ${groupReview}
 <div class="tag-progress"><progress id="tag-progress" max="1" value="0" aria-labelledby="tag-progress-text"></progress><span id="tag-progress-text" class="muted"></span></div>
 <div class="tag-toolbar"><div id="tag-queues" class="tag-queues" role="group" aria-label="Show">${queueButton('proposals', 'Proposals', true)}
@@ -251,21 +251,15 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <div class="tag-pager" id="tag-pager" hidden><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
 <span id="tag-page-label" class="muted" tabindex="-1"></span><button type="button" id="tag-page-next" class="tag-button">Next page</button></div>
 <details id="tag-keywords"${activeTags?.length ? '' : ' hidden'}><summary>Suggestion keywords</summary>
-<p class="muted">Edit group names, email domains and area codes for each tag. These settings stay in this browser.</p>
-<label for="tag-keywords-input">Tag keyword map (JSON)</label>
+<label for="tag-keywords-input">Tag keywords</label>
 <textarea id="tag-keywords-input" autocomplete="off" spellcheck="false"></textarea>
 <button type="button" id="tag-keywords-save" class="tag-button">Save suggestion keywords</button>
 <p id="tag-keywords-status" role="status"></p></details>
 <details${storeBacked ? ' open' : ''} id="tag-details"><summary>Contact details and draft conflicts</summary>
-<p id="tag-order" class="muted">People you talked to directly come first, then people from shared chats, then people with no known activity.</p>
-<p class="muted">Your choices are drafts until saved to the Sheet.</p>${relationships?.length ? `
-<p id="tag-inheritance" class="muted">Some tags imply others: ${escape(relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}.
-Inherited tags light up with a dashed border and show which tags they come from. They are not saved unless you select them explicitly.
-Selecting an inherited tag keeps it even if you later remove the tag it comes from.</p>` : ''}
-${storeBacked ? '' : '<p class="muted">Christian status is optional, owner-entered, and private.</p>'}
+${relationships?.length ? `<p id="tag-inheritance" class="muted">Related tags: ${escape(relationships.map(r => `${r.child} → ${r.parent}`).join('; '))}</p>` : ''}
 <div id="tag-card" class="tag-card"><p id="tag-position" class="muted"></p><h3 id="tag-contact" tabindex="-1"></h3>
 <div class="label">In the saved Sheet</div><ul id="tag-applied" class="tag-list" aria-label="Tags in the saved Sheet"></ul>
-<div id="tag-proposal" class="tag-proposal" hidden><div class="label">Proposed (not saved until you accept)</div>
+<div id="tag-proposal" class="tag-proposal" hidden><div class="label">Suggested tags</div>
 <ul id="tag-proposed" class="tag-list" aria-label="Proposed tags"></ul><p id="tag-reason" class="muted"></p>
 <button type="button" id="tag-accept" class="tag-button">Accept proposed tags</button></div>
 <div class="label">Your tags</div><ul id="tag-draft" class="tag-list" aria-label="Your tags for this contact"></ul>
@@ -281,12 +275,9 @@ ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
 <details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Review Sheet changes'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
-${storeBacked ? '<p>Use Browser decision transfer to export drafts and skips. Importing does not apply them to the Sheet.</p>' : `<p>Keep the downloaded changes file private; it can include Christian status.</p>
-<p><label for="tag-import" class="label">Load saved Sheet changes (for a rebuilt dashboard)</label><input id="tag-import" type="file" accept=".json,application/json"></p>
-<ol class="muted"><li>Plan exact cell updates (no row numbers or JSON editing):
-<code>npm run contacts:friendship-tags -- --changes "&lt;friendship-tag-changes.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new plan.json&gt;"</code></li>
-<li>Apply the plan through your approved Sheet workflow, or run the Sheet helper above, which saves drafts for you.</li>
-<li>Read the Sheet again, then run <code>npm run contacts:friendship-tags -- --readback "&lt;plan.json&gt;" --sheet "&lt;fresh Sheet snapshot&gt;" --output "&lt;new readback.json&gt;"</code> and rebuild. Drafts clear when a newer snapshot matches the write; Christian status must match as a Sheet boolean.</li></ol>`}</details>
+${storeBacked ? '<a href="sources.html#decision-transfer-export">See backup options</a>' :
+    `<p><label for="tag-import" class="label">Restore Sheet choices</label><input id="tag-import" type="file" accept=".json,application/json"></p>
+<a href="https://github.com/caltseng/heartbeat/blob/main/docs/guide/save-to-sheet.md">Sheet save guide</a>`}</details>
 <script id="friendship-tag-data" type="application/json">${jsonForHtml(data)}</script></section>
 ${quickTagPanel(!storeBacked)}
 <div id="tag-toast" class="tag-toast" hidden><span id="tag-toast-message" role="status"></span><button type="button" id="tag-toast-undo" class="tag-button">Undo</button></div>`;

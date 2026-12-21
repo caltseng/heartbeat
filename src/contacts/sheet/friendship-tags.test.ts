@@ -1252,11 +1252,11 @@ checks.queue=$('tag-contact').textContent==='Ben Fixture'&&$('tag-queue-uncatego
   $('tag-progress-text').textContent.startsWith('1 of 3 contacts with tags');
 checks.safeText=choice('<i>Choir</i>')!==undefined&&!$('tag-choices').querySelector('i');
 $('tag-new').value='  Work  ';$('tag-new').dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
-checks.added=tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0&&$('tag-state').textContent.startsWith('Local draft')&&
+checks.added=tags('tag-draft').join()==='Work'&&tags('tag-applied').length===0&&$('tag-state').textContent==='Not yet in the Sheet.'&&
   choice('Work').getAttribute('aria-pressed')==='true';
 $('tag-new').value='Typed only';$('tag-save').click();
 checks.next=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-new').value===''&&!$('tag-contact').querySelector('b')&&doc.activeElement===$('tag-contact')&&
-  $('tag-status').textContent.includes('not in the Sheet');
+  $('tag-status').textContent==='Not yet in the Sheet.';
 choice('Work').click();$('tag-new').value='work';$('tag-add').click();
 checks.dedupe=tags('tag-draft').join()==='Work'&&$('tag-status').textContent.includes('already has');
 $('tag-new').value='Typed';$('tag-skip').click();$('tag-prev').click();
@@ -1275,12 +1275,12 @@ checks.draftView=$('tag-contact').textContent==='Ben Fixture'&&tags('tag-draft')
 phase=2;frame.src=${JSON.stringify(pathToFileURL(older).href)};return;}
 if(phase===2){
 $('tag-queue-drafts').click();
-checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('export may be older than the draft')&&
+checks.olderKeeps=$('tag-contact').textContent==='Ben Fixture'&&$('tag-state').textContent.includes('change not confirmed')&&
   !$('tag-status').textContent.includes('cleared')&&JSON.stringify(win.heartbeatFriendshipTagChanges().changes.map(c=>c.contactId))==='[]';
 phase=3;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
-checks.adopted=$('tag-status').textContent.includes('1 saved draft(s) appear in this newer Sheet snapshot')&&$('tag-pending-count').textContent==='0';
+checks.adopted=$('tag-status').textContent.includes('1 changes confirmed in the Sheet')&&$('tag-pending-count').textContent==='0';
 $('tag-queue-drafts').click();
-checks.conflict=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-state').textContent.startsWith('Conflict')&&!$('tag-keep').hidden&&
+checks.conflict=$('tag-contact').textContent==='Cy <b>Fixture</b>'&&$('tag-state').textContent.includes('differs from the Sheet')&&!$('tag-keep').hidden&&
   win.heartbeatFriendshipTagChanges().changes.length===0;
 $('tag-keep').click();
 checks.kept=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-c","before":["Gym"],"after":["Work"]}]';
@@ -1616,7 +1616,7 @@ checks.file=JSON.parse(file).lastEditedAt!==null&&JSON.parse(file).changes.lengt
 win.localStorage.clear();phase=1;frame.src=${JSON.stringify(pathToFileURL(second).href)};return;}
 checks.emptyStorage=$('tag-pending-count').textContent==='0';
 win.heartbeatLoadFriendshipTagChanges(file);
-checks.loaded=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&$('tag-status').textContent.includes('1 already appear')&&
+checks.loaded=$('tag-status').textContent.startsWith('Restored 1 changes')&&$('tag-status').textContent.includes('1 already in the Sheet')&&
   JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Gym"]}]';
 $('tag-queue-all').click();
 $('tag-search').value='+15550000002';$('tag-search').dispatchEvent(new win.Event('input'));
@@ -1731,7 +1731,7 @@ checks.zeroAssigned=$('tag-progress-text').textContent==='0 of 3 contacts with t
 const first=$('tag-contact').textContent;
 choice('Neighbors').click();
 checks.added=first==='Ada Fixture'&&tags('tag-draft').join()==='Neighbors'&&choice('Neighbors').getAttribute('aria-pressed')==='true'&&
-  $('tag-state').textContent.startsWith('Local draft')&&buttons().length===LABELS.length&&
+  $('tag-state').textContent==='Not yet in the Sheet.'&&buttons().length===LABELS.length&&
   JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-a","before":[],"after":["Neighbors"]}]'&&
   drafts().length===1;
 $('tag-new').value='alumni';$('tag-add').click();
@@ -1830,7 +1830,7 @@ test('browser stages status until Done, supports skip and undo, and keeps ordina
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'friendship-status-synthetic-');
-  const page = path.join(folder, 'triage.html'), refresh = path.join(folder, 'refresh.html');
+  const page = path.join(folder, 'triage.html'), refresh = path.join(folder, 'refresh.html'), sources = path.join(folder, 'sources.html');
   const initial = withStatus(sheet(['["Choir"]', '', '', '']), ['', 'christian', '', 'not_christian']);
   const snapshot = project(initial);
   fs.writeFileSync(page, renderTriagePage({ snapshot, observations: null, friendshipTagProposals: proposalFile(snapshot, PROPOSALS),
@@ -1838,9 +1838,10 @@ test('browser stages status until Done, supports skip and undo, and keeps ordina
   fs.writeFileSync(refresh, renderTriagePage({
     snapshot: project(withStatus(sheet(['["Choir"]', '', '', '']), [true, false, '', false])), observations: null
   }));
+  fs.writeFileSync(sources, renderWorkspace({ snapshot, observations: null, suggestions: [] }).sources);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');let phase=0;const checks={};
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const key=id=>'heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
 const faithKey=id=>key(id).replace('friendshipTagDraft','friendshipStatusDraft');
@@ -1885,10 +1886,14 @@ search.value='';search.dispatchEvent(new win.Event('input'));$('tag-queue-all').
 checks.legacyChecked=faith(b).checked&&!s.getItem(faithKey(b));
 toggle(b);
 checks.clear=draft(b).faith.before===true&&draft(b).faith.after===false;
-win.Blob=class extends Blob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
-win.HTMLAnchorElement.prototype.click=()=>{};
-$('decision-transfer-export').click();
-win.HTMLAnchorElement.prototype.click=click;win.Blob=Blob;
+checks.noTagBackup=!$('decision-transfer-export');
+const backup=document.createElement('iframe');backup.hidden=true;
+await new Promise(resolve=>{backup.onload=resolve;backup.src=${JSON.stringify(pathToFileURL(sources).href)};document.body.append(backup);});
+const backupWindow=backup.contentWindow,BackupBlob=backupWindow.Blob;
+backupWindow.Blob=class extends BackupBlob{constructor(parts,options){super(parts,options);handoff=JSON.parse(parts[0]);}};
+backupWindow.HTMLAnchorElement.prototype.click=()=>{};
+backup.contentDocument.getElementById('decision-transfer-export').click();
+backup.remove();
 checks.transfer=JSON.parse(handoff.entries[key(a)]).tags.includes('Neighbors')&&!(key(b) in handoff.entries)&&
 !JSON.stringify(handoff).includes('faith')&&!JSON.stringify(handoff).includes('christian');
 const addTag=id=>card(id).querySelector('button[data-role="tag"]').click();
@@ -1902,7 +1907,7 @@ s.setItem(key(c),JSON.stringify({base:['Work'],tags:[],editedAt:new Date().toISO
 phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();
-checks.conflict=$('tag-state').textContent.includes('does not confirm')&&$('tag-keep').hidden;
+checks.conflict=$('tag-state').textContent.includes('not confirmed')&&$('tag-keep').hidden;
 checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===a&&
 c.after.includes('Neighbors')&&!('christianStatus' in c));
 toggle(a);
@@ -1910,12 +1915,12 @@ checks.conflictedClear=draft(a).faith.after===true&&faith(a).checked&&
 $('tag-status').textContent.includes('resolve draft conflicts');
 action(b,'pick');
 const pendingClear=s.getItem(faithKey(b));
-checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm');
+checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('not confirmed');
 $('tag-keep').click();
 checks.staleSnapshotPreservesClear=s.getItem(faithKey(b))===pendingClear&&draft(b).faith.after===false&&draft(b).tags.length>0;
 action(c,'pick');$('tag-keep').click();
 checks.legacyReadPreservesBytes=draft(c).faith.after===null&&!s.getItem(key(c)).includes('faith')&&!faith(c).checked;
-checks.staleSnapshotPreservesTags=$('tag-keep').hidden&&$('tag-state').textContent.includes('does not confirm')&&
+checks.staleSnapshotPreservesTags=$('tag-keep').hidden&&$('tag-state').textContent.includes('not confirmed')&&
 draft(c).base.join()==='Work'&&draft(c).tags.length===0;
 finishBrowserCheck(checks);
 };
@@ -2589,11 +2594,11 @@ frame.onload=()=>{
   win.Storage.prototype.setItem=function(k,v){if(k===key(b))throw new Error('quota');return write.call(this,k,v);};
   win.HTMLAnchorElement.prototype.click=()=>{};
   $('tag-download-private').click();
-  const warned=$('tag-status').textContent.includes('Some drafts could not be saved');
+  const warned=$('tag-status').textContent.includes('Some choices could not be saved');
   win.Storage.prototype.setItem=write;
   $('tag-queue-done').click();
   const retry=role(b,'retry'),unsaved=warned&&!!stored(a)?.exportedAt&&!stored(b)?.exportedAt&&
-    !!retry&&retry.closest('.tag-item').querySelector('.tag-card-summary').textContent.includes('NOT saved in this browser')&&!role(a,'retry');
+    !!retry&&retry.closest('.tag-item').querySelector('.tag-card-summary').textContent.includes('Not saved')&&!role(a,'retry');
   retry?.click();
   finishBrowserCheck({unsaved,retried:!!stored(b)?.exportedAt&&!role(b,'retry')});
 };

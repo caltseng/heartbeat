@@ -265,9 +265,8 @@ banner.replaceChildren();const text=el('p'),actions=el('div','edit-store-actions
 if(view.mode==='read-only'){
 if(view.problem)text.textContent=view.problem;
 else if(view.moved!==null){text.textContent=(view.moved?'Moved '+plural(view.moved,'change','changes')+' to Heartbeat. ':'')+
-(view.legacy?'Still only in this browser: '+plural(view.legacy,'change.','changes.'):'This copy stays read-only.');tone=view.legacy?'warn':'info';}
-else text.textContent=view.legacy?'This copy is read-only. It has '+notMoved(view.legacy):
-'This copy is read-only. Changes are saved only in Heartbeat.';
+(view.legacy?plural(view.legacy,'change still to move.','changes still to move.'):'Read-only.');tone=view.legacy?'warn':'info';}
+else text.textContent=view.legacy?'Read-only. '+notMoved(view.legacy):'Read-only.';
 if(view.legacy)actions.append(button('Move to Heartbeat',true,offer));
 const open=el('a','ui-button'+(view.legacy?'':' ui-primary'),'Open in Heartbeat');open.href=HELPER+'/'+page;open.target='_blank';open.rel='noopener';actions.append(open);}
 else if(view.mode==='key'||view.mode==='expired'){
@@ -279,8 +278,8 @@ if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='That is not a Heartbea
 token=value;try{setItem.call(localStorage,KEY,value);}catch(e){}location.reload();}));}
 else if(view.mode==='migration'){text.textContent='Could not move '+plural(view.legacy,'older change','older changes')+
 '. Keep this browser’s data and retry before editing.';actions.append(button('Retry moving changes',true,()=>store.retryImport()));}
-else if(view.mode==='upgrade')text.textContent='Restart the Heartbeat helper to save changes. Keep this browser’s data.';
-else if(view.mode==='unreachable')text.textContent='Heartbeat isn’t responding. Start the helper again to keep making changes; nothing here is lost.';
+else if(view.mode==='upgrade')text.textContent='Restart Heartbeat to resume saving.';
+else if(view.mode==='unreachable')text.textContent='Heartbeat isn’t responding. Restart it to resume saving.';
 else if(view.offer){tone='info';text.textContent=(view.offer.source==='file:'?'A copy opened from a file':'A copy opened from '+view.offer.source)+
 ' has '+notMoved(view.offer.count);
 actions.append(button('Add changes',true,acceptOffer),button('Not now',false,()=>store.declineOffer()));}

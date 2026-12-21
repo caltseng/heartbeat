@@ -41,16 +41,15 @@ function createTriageSyncController(env: SyncEnvironment) {
     slower(): void { backoff = Math.min(60000, backoff ? backoff * 2 : 5000); wait(backoff); },
     readyBanner(): void {
       if (writes && column && !column.approved) { env.banner('column-approval', column.message); return; }
-      env.banner(writes ? 'ready' : 'read-only', writes ? 'Sheet changes save automatically and are read back.' :
-        'The helper can check the Sheet but cannot save changes. Drafts are kept in Heartbeat when connected.');
+      env.banner(writes ? 'ready' : 'read-only', writes ? 'Ready to save to the Sheet.' : 'The Sheet is read-only.');
     },
     showPause(): boolean {
       const paused = env.loadPaused();
       if (paused === 'unverified') env.banner('unverified',
-        'Sheet sync paused. A write may have applied. Check the Sheet and helper receipt before choosing Retry Sheet sync.');
+        'Changes may already be in the Sheet. Check it before retrying.');
       else if (paused === 'reconnect') env.banner('reconnect',
-        'Sheet sync paused. No write started; Heartbeat will retry automatically.');
-      else if (paused) env.banner('not-sent', 'Sheet sync paused. Nothing was written. Check the draft status before choosing Retry.');
+        'Nothing was sent. Heartbeat will retry.');
+      else if (paused) env.banner('not-sent', 'Nothing was written to the Sheet.');
       if (paused) showingPause = true;
       return paused !== null;
     },
@@ -61,7 +60,7 @@ function createTriageSyncController(env: SyncEnvironment) {
       showPause();
     },
     coordinationError(): void {
-      env.banner('absent', 'Could not coordinate Sheet saving across tabs. Nothing new was sent.');
+      env.banner('absent', 'Could not save to the Sheet. Nothing new was sent.');
     },
     releaseUnwritten(ids: string[], keys: Record<string, string> | null, message: string): void {
       if (keys) env.settle(ids.map(contactId => ({ contactId, state: 'retry', notWritten: true, message })), keys);
@@ -87,19 +86,18 @@ function createTriageSyncController(env: SyncEnvironment) {
     async detect(quiet = false): Promise<string> {
       const token = env.token();
       if (token === null) return showHelperNotice(token, 'token',
-        'Connect to the Sheet helper to save your drafts to the Sheet.');
+        'Connect to save to the Sheet.');
       try {
         const response = await env.fetch(env.origin + '/v1/status', { method: 'GET', headers: headers() });
         if (response.status === 401) {
-          return showHelperNotice(token, 'token', token ? 'The Sheet helper restarted. Open its new link or paste its key.' :
-            'This browser isn\u2019t connected to the Sheet helper yet. Run its pair command and open the link it shows.');
+          return showHelperNotice(token, 'token', 'Reconnect to save to the Sheet.');
         }
         if (response.status >= 500) throw new Error('Sheet helper unavailable');
         const value = response.ok ? await response.json() as { kind?: string; spreadsheetId?: string; selectedTab?: string; writes?: boolean } : null;
         if (!value || value.kind !== 'heartbeat-triage-sync' || value.spreadsheetId !== env.target.spreadsheetId ||
           value.selectedTab !== env.target.selectedTab) {
           return showHelperNotice(token, 'other',
-            'The running Sheet helper is set up for a different Sheet or tab. Nothing was sent.');
+            'Connected to a different Sheet or tab. Nothing was sent.');
         }
         if (token !== env.token()) return helper;
         const alreadyReady = helper === 'ready' && writes === (value.writes === true);
@@ -190,7 +188,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         for (const change of changes) {
           const bytes = encoder.encode(JSON.stringify(change)).byteLength;
           if (bytes > available) {
-            env.status([change.contactId], 'pending', 'This draft exceeds the Sheet helper request limit.');
+            env.status([change.contactId], 'pending', 'This change is too large to save to the Sheet.');
             continue;
           }
           const cost = bytes + (batch.length ? 1 : 0);
@@ -226,7 +224,7 @@ function createTriageSyncController(env: SyncEnvironment) {
         }
         if (response.status === 413) {
           env.settle(ids.map(contactId => ({ contactId, state: 'pending', notWritten: true,
-            message: 'The Sheet helper rejected this batch as too large.' })), keys);
+            message: 'Too many changes to save at once.' })), keys);
           if (sentWrite) env.savePaused(null);
           readyBanner();
           return;
@@ -341,7 +339,7 @@ savePaused:paused=>{if(paused)localStorage.setItem(PAUSE,paused==='not-sent'?'1'
 pending:(max,verifyOnly)=>bridge.pending(max,verifyOnly),begin:(keys,readOnlyIds)=>bridge.begin(keys,readOnlyIds),status:(ids,state,message)=>bridge.status(ids,state,message),
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
 settle:(results,keys)=>bridge.settle(results,keys),banner});
-if(!locks){banner('absent','This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.');return;}
+if(!locks){banner('absent','Sheet saving is unavailable. Use Prepare Sheet changes.');return;}
 // Store-backed pages pair through the edit store. Elsewhere banner() reveals the key only once the helper needs it.
 if(store)$('tag-sync-connect').closest('details').hidden=true;
 window.heartbeatSheetSync=()=>controller.retry();

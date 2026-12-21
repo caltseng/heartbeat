@@ -46,7 +46,7 @@ if([...rules.keys()].some(key=>!catalogueTags.has(key)))throw new Error('Use onl
 localStorage.setItem(keywordsKey,JSON.stringify(value));
 }catch(e){keywordStatus.textContent='Keywords not saved. '+(e instanceof SyntaxError?'Check the JSON format.':
 e instanceof DOMException?'Check browser storage.':e.message);return;}
-readKeywords();keywordStatus.textContent='Suggestion keywords saved in this browser.';render();
+readKeywords();keywordStatus.textContent='Keywords saved.';render();
 });
 $('tag-keywords')?.addEventListener('toggle',()=>{
 if($('tag-keywords').open&&$('tag-keywords').dataset.keywordsChanged){delete $('tag-keywords').dataset.keywordsChanged;readKeywords();}

@@ -44,6 +44,7 @@ Home shows up to three suggestions. **See all** opens the queue.
 - **Undo** reverses the last choice.
 
 Private choices survive [refreshes](refresh.md). Check the shared save status.
+Standalone synthetic previews have **Download backup** under **Sources**, not in Reach out.
 These choices don't send messages or change history.
 
 [Mark a business](businesses-and-hiding.md).

@@ -83,8 +83,8 @@ test('directory backfill follows cadence and reconnects without borrowing group 
   ]);
   assert.equal(queue.length, 5);
   assert.ok(queue.slice(2).every(row => row.category === 'directory' && row.reason === 'No recent contact found in saved sources.'));
-  assert.match(queue[0].reason, /4 dated days.*median observed gap 7 days/);
-  assert.match(queue[0].evidence, /2026-10-22 \(snapshot 2026-11-26\).*Newer activity is unknown/);
+  assert.match(queue[0].reason, /Usually every 7 days by text/);
+  assert.match(queue[0].evidence, /Last known one-to-one contact.*2026-10-22/);
   assert.doesNotMatch(JSON.stringify(queue), /overdue|neglect|meaningful|2026-12-18/);
   assert.equal(JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]), before);
 });
@@ -114,7 +114,7 @@ test('sparse/separate samples never create cadence; unknown dates need owner tag
   const data = f.prepare(), rows = reachOutQueue(data, {}, today);
   assert.equal(rows.length, 5);
   assert.ok(rows.every(row => row.category === 'reconnect'));
-  assert.ok(rows.some(row => /date unknown/.test(row.evidence)));
+  assert.ok(rows.some(row => row.evidence === 'No known one-to-one date.'));
   assert.deepEqual(rows, reachOutQueue({ ...data, candidates: [...data.candidates].reverse() }, {}, today),
     'queue order must not depend on source row ordering');
   assert.notDeepEqual(rows.map(row => row.id), reachOutQueue(data, {}, '2026-12-25').map(row => row.id));
@@ -125,7 +125,7 @@ test('a usual-contact prompt explains the actual median, including an even numbe
   f.addTexts(person, ['2026-10-01', '2026-10-02', '2026-10-04', '2026-10-14', '2026-11-03']);
   const rows = reachOutQueue(f.prepare(), {}, today);
   assert.equal(rows[0].category, 'regular');
-  assert.match(rows[0].reason, /5 dated days.*median observed gap 6 days/);
+  assert.match(rows[0].reason, /Usually every 6 days by text/);
 });
 
 test('explicit households stay together with individual safe methods; self, hidden and business stay out', () => {
@@ -237,7 +237,7 @@ test('legacy CSV direct links use exact participants, and saved graph rows do no
   f.graph.nodes[0].sheetContactKey = undefined; f.graph.nodes[0].editKey = undefined;
   f.addChat(b, 'one-to-one', null);
   assert.equal(reachOutQueue(f.prepare(), {}, today).length, 2);
-  assert.match(reachOutQueue(f.prepare(), {}, today)[0].reason, /older saved one-to-one/);
+  assert.equal(reachOutQueue(f.prepare(), {}, today)[0].reason, 'It has been a while.');
   f.observations.threads[0].participants[0].isSelf = null;
   assert.ok(reachOutQueue(f.prepare(), {}, today).every(row => row.category === 'directory'), 'unknown self cannot identify a peer');
   f.graph.chats.find(c => c.id === text.id).kind = 'group';
@@ -479,7 +479,7 @@ first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.string
 const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
 clickExclude('a');
 checks.exclusionNoPause=!ids().includes(first)&&rows().length===5&&!win.localStorage.getItem(key)&&
-doc.getElementById('reach-out-status').textContent.includes('Saved in this browser only.');
+!doc.querySelector('#reach-out-save, #reach-out-save-status');
 doc.getElementById('reach-out-undo').click();
 checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
 const method=rows()[0].querySelector('[data-reach-out-method]');
@@ -822,11 +822,11 @@ const excludeA='[data-reach-out-exclude="a"]',excludeB='[data-reach-out-exclude=
 const more=()=>find('.reach-out-more summary').click(),snooze=()=>find('.reach-out-snooze summary').click();
 const collapsed=visible(find(done))&&[later,excludeA,excludeB,'[data-reach-out-business]','.reach-out-date']
   .every(selector=>!find(selector).checkVisibility());
-const save=doc.getElementById('reach-out-save'),startsClean=save.hidden&&!!save.closest('.reach-out-heading');
+const hasSave=()=>!!doc.querySelector('#reach-out-save, #reach-out-save-status, #reach-out-backup'),startsClean=!hasSave();
 const target=id=>['household','home',['a','b'],[id]],undo=()=>doc.getElementById('reach-out-undo').click();
 const whole=['household','home',['a','b'],['a','b']];
 find(done).click();
-const both=bridge.get(whole)?.action==='reached_out'&&!card()&&!save.hidden;
+const both=bridge.get(whole)?.action==='reached_out'&&!card()&&!hasSave();
 undo();more();
 const scope=index=>card().querySelectorAll('fieldset input')[index].click();
 scope(0);scope(1);
@@ -891,15 +891,16 @@ frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'connections.html')).
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
 });
 
-test('browser decision transitions and explicit local save survive a rebuild without browser storage', async t => {
+test('Reach out keeps its transitions and can recover from a Sources backup', async t => {
   if (!findBrowser()) { t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.'); return; }
   const f = fixture([...'abcdef'].map(id => contact(id)));
   for (const person of f.saved.contacts) f.addChat(person, 'one-to-one', null);
   const folder = tempFolder(t, 'reach-out-record-synthetic-');
   const page = (name: string, value?: unknown, input = f) => {
     const file = path.join(folder, name);
-    fs.writeFileSync(file, renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [],
-      reachOutRecord: value === undefined ? undefined : { value } }));
+    const pages = renderWorkspace({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [],
+      reachOutRecord: value === undefined ? undefined : { value } });
+    fs.writeFileSync(file, name === 'sources.html' ? pages.sources : pages.dashboard);
     return pathToFileURL(file).href;
   };
   const url = page('first.html');
@@ -918,8 +919,8 @@ const snooze=card=>{
   card.querySelector('.reach-out-snooze summary').click();
   card.querySelector('[data-reach-out-snooze="week"]').click();
 };
-const status=document.getElementById('reach-out-status'),save=document.getElementById('reach-out-save'),
-saved=document.getElementById('reach-out-save-status');
+const status=document.getElementById('reach-out-status');
+const hasSave=()=>!!document.querySelector('#reach-out-save, #reach-out-save-status, #reach-out-backup');
 const settle=()=>Promise.allSettled(panel.getAnimations({subtree:true}).map(a=>a.finished));
 const fits=()=>document.documentElement.scrollWidth===document.documentElement.clientWidth&&list.scrollWidth===list.clientWidth;
 `;
@@ -933,9 +934,9 @@ const done=mark(),old=rows()[0].dataset.reachOutId,prior=new Set(rows().map(el=>
 const style=getComputedStyle(done),surface=getComputedStyle(rows()[0]).backgroundColor;
 const primary=style.backgroundColor===surface&&style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
 done.getBoundingClientRect().height>=44&&!!done.querySelector('svg[aria-hidden="true"] path')&&done.textContent==='Reached out';
-const saveHidden=save.hidden&&!!save.closest('.reach-out-heading');
+const noSaveBefore=!hasSave();
 done.click();
-const saveShown=!save.hidden;
+const noSaveAfter=!hasSave();
 const replacement=rows().find(el=>!prior.has(el.dataset.reachOutId));
 const replacementFocused=!!replacement&&document.activeElement===replacement&&rows().length===5;
 const announcement=status.getAttribute('aria-live')==='polite'&&/Nice work!.*Next suggestion/.test(status.textContent);
@@ -948,70 +949,44 @@ const returned=rows().find(el=>el.dataset.reachOutId===old);
 const undoFocus=returned===document.activeElement&&status.textContent.startsWith('Undone');
 const undoAnimated=returned.classList.contains('reach-out-entering');
 await settle();
-return {primary,saveHidden,saveShown,saveCleared:save.hidden,replacementFocused,announcement,animated,overflowFree,cleaned,undoFocus,undoAnimated,afterFits:fits()};
-})()`), { primary: true, saveHidden: true, saveShown: true, saveCleared: true, replacementFocused: true, announcement: true, animated: !reduced, overflowFree: true,
+return {primary,noSaveBefore,noSaveAfter,replacementFocused,announcement,animated,overflowFree,cleaned,undoFocus,undoAnimated,afterFits:fits()};
+})()`), { primary: true, noSaveBefore: true, noSaveAfter: true, replacementFocused: true, announcement: true, animated: !reduced, overflowFree: true,
         cleaned: true, undoFocus: true, undoAnimated: !reduced, afterFits: true }, `${width}px`);
     }
-    await browser.navigate(page('save-race.html'), sessionId);
-    assert.equal(await evaluate(`(async()=>{${setup}
-const id=rows()[0].dataset.reachOutId;mark().click();
-let finish;
-window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:()=>new Promise(resolve=>{finish=resolve;})})});
-save.click();await new Promise(resolve=>setTimeout(resolve,0));
-undo.click();finish();await new Promise(resolve=>setTimeout(resolve,0));
-window.dispatchEvent(new Event('focus'));
-return rows().some(el=>el.dataset.reachOutId===id)&&saved.textContent.includes('Saved in this browser');
-})()`), true);
-    await browser.navigate(page('save-download.html'), sessionId);
-    assert.equal(await evaluate(`(async()=>{${setup}
-const id=rows()[0].dataset.reachOutId,downloads=[];
-window.showSaveFilePicker=undefined;
-URL.createObjectURL=blob=>{downloads.push(blob);return 'blob:synthetic';};
-HTMLAnchorElement.prototype.click=function(){};
-mark().click();save.click();
-const requested=saved.textContent.includes('Download requested')&&!saved.textContent.includes('Saved to Heartbeat');
-undo.click();
-if(save.hidden)return false;
-save.click();
-const first=JSON.parse(await downloads[0].text()),corrected=JSON.parse(await downloads[1].text());
-return requested&&first.decisions[id]?.kind==='reached-out'&&!Object.hasOwn(corrected.decisions,id);
-})()`), true);
     await browser.navigate(url, sessionId);
-    const payload = await evaluate(`(async()=>{${setup}
-const first=rows()[0].dataset.reachOutId;mark().click();
-if(save.hidden||!saved.textContent.includes('Saved in this browser'))throw new Error(saved.textContent);
-window.showSaveFilePicker=async()=>({createWritable:async()=>{throw new Error('synthetic denied');}});
-save.click();await new Promise(resolve=>setTimeout(resolve,0));
-if(!saved.textContent.includes('Could not write')||saved.textContent.includes('Saved to Heartbeat')||save.hidden)throw new Error(saved.textContent);
-let bytes,closed=false;
-window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async value=>{bytes=value;},close:async()=>{closed=true;}})});
-save.click();await new Promise(resolve=>setTimeout(resolve,0));
-if(!closed||!saved.textContent.includes('Saved to Heartbeat'))throw new Error(saved.textContent);
-const record=JSON.parse(bytes);if(record.decisions[first]?.kind!=='reached-out')throw new Error('Missing owner report');
-localStorage.clear();return {record,first};
+    const first = await evaluate(`(()=>{${setup}const id=rows()[0].dataset.reachOutId;mark().click();return id;})()`);
+    assert.equal(typeof first, 'string');
+    await browser.navigate(page('sources.html'), sessionId);
+    const record = await evaluate(`(async()=>{
+const button=document.getElementById('reach-out-backup'),status=document.getElementById('reach-out-backup-status');
+const create=URL.createObjectURL;
+URL.createObjectURL=()=>{throw Error('synthetic denied');};button.click();
+if(status.textContent!=='Could not download the backup.')throw Error(status.textContent);
+let bytes, filename;
+URL.createObjectURL=blob=>{bytes=blob.text();return create(blob);};
+HTMLAnchorElement.prototype.click=function(){filename=this.download;};
+button.click();
+if(status.textContent!=='Download requested.'||filename!=='heartbeat-decision-recovery-reach-out.json')throw Error(status.textContent);
+const record=JSON.parse(await bytes);
+if(record.decisions[${JSON.stringify(first)}]?.kind!=='reached-out')throw Error('Missing reach-out choice');
+localStorage.clear();return record;
 })()`);
-    assert.ok(payload && typeof payload === 'object' && 'record' in payload && 'first' in payload &&
-      typeof payload.first === 'string');
-    const rebuilt = page('rebuilt.html', payload.record);
+    const rebuilt = page('rebuilt.html', record);
     await browser.navigate(rebuilt, sessionId);
     assert.equal(await evaluate(`(()=>{${setup}
-return !rows().some(el=>el.dataset.reachOutId===${JSON.stringify(payload.first)})&&
-saved.textContent.includes('Saved to Heartbeat')&&
+return !rows().some(el=>el.dataset.reachOutId===${JSON.stringify(first)})&&!hasSave()&&
 document.getElementById('reach-out-decisions').textContent.includes('You marked reached out');
 })()`), true);
     await evaluate(`(async()=>{${setup}
-const id=${JSON.stringify(payload.first)},decision=()=>[...document.querySelectorAll('#reach-out-decisions button')]
+const id=${JSON.stringify(first)},decision=()=>[...document.querySelectorAll('#reach-out-decisions button')]
   .find(button=>button.textContent==='Return to queue');
 decision().click();
-window.showSaveFilePicker=async()=>({createWritable:async()=>({write:async()=>{},close:async()=>{}})});
-save.click();await new Promise(resolve=>setTimeout(resolve,0));
-if(!saved.textContent.includes('Saved to Heartbeat'))throw new Error(saved.textContent);
 snooze(rows().find(el=>el.dataset.reachOutId===id));
 decision().click();
 })()`);
     await browser.navigate(rebuilt, sessionId);
     assert.equal(await evaluate(`(()=>{${setup}
-return rows().some(el=>el.dataset.reachOutId===${JSON.stringify(payload.first)});
+return rows().some(el=>el.dataset.reachOutId===${JSON.stringify(first)});
 })()`), true);
     await browser.navigate(page('one.html', undefined, fixture([contact('last')])), sessionId);
     assert.equal(await evaluate(`(()=>{${setup}

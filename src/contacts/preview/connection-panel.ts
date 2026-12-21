@@ -191,8 +191,8 @@ isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[])],
 connectionIds:[...(n.connectionIds??[n.id]),...(T.connectionIds??[T.id])],
 unmatchedAddresses:[...(n.unmatchedAddresses??[]),...(T.unmatchedAddresses??[])],
-identityNote:target.sheetContactKey?'You confirmed these names belong to one person in this browser. '+target.identityNote:
-'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
+identityNote:target.sheetContactKey?'Confirmed: same person. '+target.identityNote:
+'Combined with '+n.label+'. '+T.identityNote};
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const id of other.chats){const c=chats.get(id);c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}
 T=merged;}
@@ -893,17 +893,12 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="ui-icon-button ui-ghost" data-dismiss="${id}" aria-label="${label}" title="${label}">${icon('x')}</button>`;
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="ui-button" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
-<p>The chart counts days back from the date on each saved source, not from today. Dates can be missing. A faint line to You appears only while you hover over, focus or select a person with a saved one-to-one chat. Group activity doesn't count as direct contact.</p>
-<p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
+<p>Closer to you means more recent. Group activity is not one-to-one contact.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
-    'This chart uses saved contact and conversation data. Activity has more detail.' :
-    `Messenger and Instagram dates may come from partial, unverified saves. Facebook photos use a matching profile ID or a link you confirmed. Google photos require a unique matching email or phone. No photos are attached by name or face.
-${typeof model.gmailHidden === 'number' ? `Gmail only shows people you wrote to in the saved mail.${model.gmailHidden ?
-      ` Not shown: ${model.gmailHidden} ${model.gmailHidden === 1 ? 'address' : 'addresses'} you didn't write to.` : ''}` : ''}
-${model.selfHidden ? `${model.selfHidden} of your own participant entries were hidden. ` : ''}${model.selfIdentified ?
-      '' : 'The saved data may not identify all of your own entries.'}`}</p>
-${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices for Sheet contacts use Contact IDs, not names. Earlier name-based choices must be confirmed again.</p>' : ''}</div>
+    'Partial history.' :
+    `Partial history.${model.gmailHidden ? ` Not shown: ${model.gmailHidden} ${model.gmailHidden === 1 ? 'address' : 'addresses'} you didn't write to.` : ''}
+${model.selfHidden ? `${model.selfHidden} of your own entries hidden.` : ''}`}</p></div>
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
 
@@ -925,8 +920,8 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <small id="older-note" class="muted" role="status" hidden></small>
 <div class="graph-layout"><div><div class="graph-map-area">
 <button type="button" id="connection-group-details" class="ui-button" hidden><span>Group details</span></button><div id="connections-map"></div></div>
-<p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
-<div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></details>
+<p id="connections-error" class="notice">Chart unavailable. <a href="people.html">Browse people</a> or <a href="activity.html">see activity</a>.</p></div>
+<div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul></details>
 ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId: 'connection-avatar', summaryId: 'connection-summary',
     closeId: 'connection-clear', closeLabel: 'Clear selection',
     before: '<button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>',
@@ -947,7 +942,7 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <section class="app-members" id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
 <h3 id="connection-members-heading">Members</h3>
 <p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
-<details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div>
+<details id="connection-about"><summary>Link details</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
 <button type="button" id="connection-business" class="connection-quiet" hidden>Mark as business</button>
@@ -958,12 +953,10 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <p id="combine-note" class="muted" role="status" hidden></p></details></div>` })}
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
 <details id="hidden-people" class="notice"><summary>Hidden and businesses</summary><h3>Hidden from chart (<span id="hidden-count">0</span>)</h3><ul id="hidden-list"></ul>
-<p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
-<p id="edits-note" class="muted">${storeBacked ?
-  'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
-  'Chart choices are saved in this browser and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p>
-${businessList('<p class="muted">Business choices apply to personal views. They are not written to the Sheet.</p>', true)}</details>
-${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
+<p id="combined-heading" hidden>Combined names</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
+<p id="edits-note" class="muted"></p>
+${businessList('', true)}</details>
+${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} names kept separate because their details conflict.</div>` : ''}
 </div></div></section>`;
 }
 

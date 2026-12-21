@@ -12,21 +12,19 @@ function linkPeopleNotice(count: number): string {
   return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
-function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, owner = false) {
+function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string) {
   const sheetUrl = /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) ?
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null;
   return {
-    about: `<p>People with recent one-to-one activity come first. Shared group chats can add context, but they never suggest a match on their own.</p>
-<p>Export reviewed links to a private folder and rebuild with the same saved inputs. Replace any previous link file with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. The live Sheet is never changed by this page.</p>`,
+    about: '',
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
 <section class="panel link-tools" aria-labelledby="link-tools-title">
-<div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">${owner ?
-    'Choices are saved in Heartbeat, not in the Sheet.' : 'Export your choices to keep a copy.'}</p></div>
+<div class="link-toolbar"><h2 id="link-tools-title" tabindex="-1">${icon('link')}Link choices</h2>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
-<button class="ui-button" type="button" id="link-export" disabled>Export reviewed links</button></div></div>
-<p id="link-group-scope" class="muted" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo saved decisions.</p>
-<p id="link-status" class="muted" role="status">Loading saved review…</p>
+<button class="ui-button" type="button" id="link-export" disabled>Download reviewed links</button></div></div>
+<p id="link-group-scope" class="muted" hidden>Group members · <a href="${LINK_PEOPLE_FILE}">Show all people</a></p>
+<p id="link-status" class="muted" role="status">Loading choices…</p>
 <p id="link-hidden-drafts" class="muted" hidden></p>
 <details class="link-disclosure" id="link-exact-preview" hidden><summary>Preview exact matches</summary>
 <p id="link-exact-count"></p><ul id="link-exact-list"></ul>
@@ -196,7 +194,7 @@ function load(edits){
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     const count=stored.reduce((total,d)=>total+(dismissal(d)?1-d.count:1),0);
     status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
-  }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
+  }catch(error){canSave=false;status.textContent='Could not read link choices.';}
 }
 function save(next,persisted,message,focus){
   if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
@@ -212,7 +210,7 @@ function save(next,persisted,message,focus){
     }
     const value=JSON.stringify(persisted);localStorage.setItem(storage,value);
     saved=value;stored=persisted;decisions=next;
-  }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
+  }catch(error){status.textContent='Could not save the choice.';return;}
   render();status.textContent=message;focusRow(focus);
 }
 function append(added,message,focus){
@@ -243,12 +241,12 @@ function option(row,i){
   if(choice.warnings.length){const warning=el('p',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
   const actions=el('div');actions.className='link-actions';
   const confirm=button('Same person',()=>append([{person:row.key,contact:contact.key,kind:'confirmed'}],
-    'Link draft saved for '+row.label+'.',row.id),true);
+    'Link accepted for '+row.label+'; not yet applied.',row.id),true);
   confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Same person: '+row.label+' and '+contact.name+' ('+contact.id+')');
   if(!row.confirmedMatch){actions.append(confirm);item.append(actions);return item;}
   const reject=button('Not the same',()=>append([{person:row.key,contact:contact.key,kind:'rejected'}],
-    'Separation draft saved. Export and rebuild to apply.',row.id));
+    'Separation accepted; not yet applied.',row.id));
   reject.dataset.reject=contact.id;reject.disabled=!canSave;
   reject.setAttribute('aria-label','Not the same: separate the names linked to '+contact.name);
   actions.append(reject);item.append(actions);return item;
@@ -287,8 +285,7 @@ function render(edits=readChoices()){
   const availableCount=exportable(edits).length,hiddenCount=linkDrafts(stored).length-availableCount;
   download.disabled=!canSave||!availableCount;
   hiddenDrafts.hidden=!canSave||!edits||!hiddenCount;
-  hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'draft is':'drafts are')+
-    ' hidden and won’t be exported. Restore excluded people or contacts to review them again.';
+  hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'choice':'choices')+' hidden and left out of downloads.';
   const batch=shownBatch(edits);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length&&latest===undefined;
@@ -350,7 +347,7 @@ function render(edits=readChoices()){
     }
     if(current||separated){
       const target=current?data.contacts[contactByKey.get(current)]:inferred,item=el('li');
-      const note=el('p',current?'Confirmed draft: export and rebuild to apply.':'Separation draft saved. Export and rebuild to apply.');
+      const note=el('p',current?'Link accepted; not yet applied.':'Separation accepted; not yet applied.');
       item.className='link-side';note.className='link-result';
       item.append(personHeading(target.name,'Saved in Google Sheets',target.initials,target.photo),note);list.append(item);card.append(footer);continue;
     }
@@ -448,9 +445,9 @@ download.onclick=()=>{
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     const omitted=linkDrafts(stored).length-working.length;
-    status.textContent='Links exported. Rebuild with the downloaded file to apply them.'+
+    status.textContent='Download requested.'+
       (omitted?' '+omitted+' '+(omitted===1?'hidden draft was':'hidden drafts were')+' left out.':'');
-  }catch(error){status.textContent='Could not export links: '+error.message;}
+  }catch(error){status.textContent='Could not download reviewed links.';}
 };
 function refresh(){
   const edits=readChoices();

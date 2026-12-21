@@ -298,9 +298,9 @@ Undo restores focus. Respect reduced motion.
 The helper autosaves owner choices, including Undo and Return to queue.
 Home and Connections share save status; private copies outside the helper are read-only.
 
-Standalone synthetic previews show **Save reach-outs** for pending decisions.
-Export outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv`.
-Resave after Undo/Return. [SQLite](#sqlite-dashboard-and-decisions) needs import and rebuild.
+For a standalone synthetic preview, use **Sources → Reach-out backup → Download backup**.
+Keep the file outside the checkout and pass `--reach-out-decisions <file>` to `contacts:csv`
+to recover choices. Download again after Undo or Return to queue to update the backup.
 
 ### Reach-out Details and business triage
 
@@ -315,7 +315,7 @@ Synthetic `contacts:store-dashboard -- publish` uses selected v2 cache, period a
 zone. Activity avoids overlap; `--person` adds up to 20 dates. Household pauses
 show changed targets without widening scope.
 
-Stage **Browser decision transfer** under store root, run `import-decisions --input
+Use **Sources → Backup → Download backup**. Stage the file under store root, run `import-decisions --input
 <file>` and republish to acknowledge. Download alone isn't durable.
 Legacy transfer requires `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
 for old titles and `--reviewed-graph-tag` for chart choices. Exclude/Restore transfer
