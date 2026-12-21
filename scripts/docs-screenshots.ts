@@ -1502,8 +1502,9 @@ function syntheticSharedContact(month = '11') {
     }] },
     { source: 'messenger', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
       chatType: 'group', reportedChatId: '100011', reportedLatestSentAt: `2026-${month}-15T18:00:00.000Z`,
-      nativeEvidenceVerified: false, participants: [owner, peer, { name: 'Owen Brooks', id: '100003' }],
-      groupName: 'Riverside Book Club', groupParticipation: { size: 3, members: [[1, stamp]] }
+      nativeEvidenceVerified: false, participants: [owner, { name: 'Ellie', id: '100004' }, { name: 'Owen Brooks', id: '100003' }],
+      groupName: 'Riverside Book Club', unmatchedGroupParticipation: { participants: [owner, peer, { name: 'Owen Brooks', id: null }],
+        evidence: { size: 3, members: [[1, stamp]] }, snapshot: RETRIEVED }
     }] }
   ];
   const graph = connectionModel({ contacts: snapshot.contacts, observations: null, muse: recency, timeZone: 'UTC' });
@@ -1639,8 +1640,7 @@ export async function main() {
       `);
       const sharedConnection = inspect(`
         const messenger = $('[data-platform-filter][value="messenger"]'), older = $('#older-filter');
-        const includedOlder = older.checked;
-        if (!includedOlder) {
+        if (!older.checked) {
           older.checked = true;
           older.dispatchEvent(new Event('change', { bubbles: true }));
         }
@@ -1654,10 +1654,6 @@ export async function main() {
         }
         messenger.checked = true;
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
-        if (!includedOlder) {
-          older.checked = false;
-          older.dispatchEvent(new Event('change', { bubbles: true }));
-        }
         if ($('#connection-detail').hidden) chart('nodes', 'Elena Petrova');
         await nextFrame();
         ${hasSharedDates('#connection-summary .contact-date-line')}

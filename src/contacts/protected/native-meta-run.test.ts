@@ -11,6 +11,7 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
+import { connectionData } from '../preview/connection-network.ts';
 import { savedGroupDates } from '../preview/contact-dates.ts';
 import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
@@ -941,6 +942,18 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
     [['group', 'Fixture Book Club', pictures[0].file]]);
   assert.deepEqual(deduped.nodes.map(node => node.label).sort(), ['Ann', 'Bo']);
   assert.equal(deduped.exactContactKeysByChat?.size, 0);
+  const withDirect = activityModel([
+    { ...muse[0], records: [{ ...muse[0].records[0], participants: [
+      { name: 'ann@example.test', id: null }, muse[0].records[0].participants[1]
+    ] }] },
+    { ...muse[0], source: 'messenger', records: [savedMessenger] }
+  ]);
+  const chart = connectionData(withDirect);
+  const ann = chart.nodes.find(node => node.label === 'Ann Fixture');
+  const club = chart.chats.find(chat => chat.kind === 'group');
+  assert.ok(ann && club);
+  assert.deepEqual(chart.exactGroupDates, [[ann.id, [[club.id, groupAt, expected.size, expected.snapshot]]]]);
+  assert.ok(!ann.chats.includes(club.id) && !club.members.includes(ann.id));
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
 

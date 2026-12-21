@@ -1739,18 +1739,21 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const source = group.platforms[0];
     if (group.photo && (source === 'instagram' || source === 'messenger')) photoCoverage.groups[source]++;
   }
-  const groupContactKeys = new Map<string, string>();
-  if (context.contacts?.some(contact => !contact.sheet) && chats.some(chat => chat.groupActivity?.members.length)) {
-    const groupMembers = new Set(chats.flatMap(chat => chat.groupActivity?.members.map(([id]) => id) ?? []));
-    for (const [root, contacts] of contactsByConnectionRoot(context)) {
-      const node = nodes.get(root);
-      if (node && groupMembers.has(node.id) && contacts.size === 1) groupContactKeys.set(node.id, [...contacts][0].sourceKey);
-    }
-  }
   const exactGroupActivityByChat: NonNullable<ConnectionModel['exactGroupActivityByChat']> = new Map(
     [...context.nativeGroupAuthors].map(([chat, { size, snapshot, authors }]) => [chat, { size, snapshot,
       members: [...authors].flatMap(([contact, at]): [string, string][] =>
         contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : []) }]));
+  const groupContactKeys = new Map<string, string>();
+  if (context.contacts?.some(contact => !contact.sheet)) {
+    const groupMembers = new Set(chats.flatMap(chat => chat.groupActivity?.members.map(([id]) => id) ?? []));
+    const exactAuthors = new Set([...exactGroupActivityByChat.values()].flatMap(group => group.members.map(([key]) => key)));
+    if (groupMembers.size || exactAuthors.size) for (const [root, contacts] of contactsByConnectionRoot(context)) {
+      const node = nodes.get(root);
+      if (!node || contacts.size !== 1) continue;
+      const key = [...contacts][0].sourceKey;
+      if (groupMembers.has(node.id) || exactAuthors.has(key)) groupContactKeys.set(node.id, key);
+    }
+  }
   return { nodes: result, groups, chats, linkedPhotos: [...linked.values()], selfIdentified, selfHidden, asOf, timeZone, gmailHidden,
     contactPhotos: context.contactPhotos, contactPortraitKeys: context.contactPortraitKeys, photoCoverage, addressNames: context.addressNames,
     groupReviewMembers: context.groupReviewMembers,

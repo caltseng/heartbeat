@@ -29,6 +29,7 @@ const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 if(model.storeBacked)for(const node of model.nodes)if(node.sheetContactKey===null)node.sheetContactKey=node.editKey;
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
+const exactGroupDates=new Map(model.exactGroupDates);
 const portraitURLs=new Map(photos);
 const portraitKey=n=>n.portraitKey??n.id;
 function syncPortraits(){
@@ -354,13 +355,21 @@ const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
 const ids=new Set(n.connectionIds??[n.id]);
-const shared=n.groupChat?null:history.flatMap(({chat,nameMatched})=>
- (chat.groupActivity?.members??[]).filter(([id,at])=>ids.has(id)&&Date.parse(at)<=Date.now()).map(([,at])=>({at,chat,nameMatched})))
- .sort((a,b)=>b.at.localeCompare(a.at)||a.chat.groupActivity.size-b.chat.groupActivity.size)[0];
-if(shared){
- const local=Object.fromEntries(todayFormat.formatToParts(new Date(shared.at)).map(p=>[p.type,p.value]));
- const groupDate={day:local.year+'-'+local.month+'-'+local.day,at:shared.at,source:platformLabel.get(shared.chat.platform),
- groupName:namedGroupChats.has(shared.chat.id)?shared.chat.label:null,nameMatched:shared.nameMatched};
+const shared=n.groupChat?[]:history.flatMap(({chat,nameMatched})=>
+ !chat.unresolved&&chat.groupActivity?chat.groupActivity.members.filter(([id])=>ids.has(id)).map(([,at])=>
+  ({at,chat,nameMatched,size:chat.groupActivity.size,snapshot:chat.groupActivity.snapshot})):[]);
+if(!n.groupChat)for(const id of ids)for(const [chatId,at,size,snapshot] of exactGroupDates.get(id)??[]){
+ const chat=chats.get(chatId);
+ if(!selectedSources||selectedSources.has(chat.platform))shared.push({at,chat,size,snapshot});
+}
+const groupDate=shared.sort((a,b)=>b.at.localeCompare(a.at)||a.size-b.size).flatMap(({at,chat,nameMatched,snapshot})=>{
+ if(!(Date.parse(at)<=Date.now()))return [];
+ const local=Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
+ const day=local.year+'-'+local.month+'-'+local.day;
+ return snapshot&&day>snapshot?[]:[{day,at,source:platformLabel.get(chat.platform),
+ groupName:namedGroupChats.has(chat.id)?chat.label:null,nameMatched}];
+})[0];
+if(groupDate){
  const other=direct&&{...direct,at:direct.dayOnly?null:direct.chat.latest,source:platformLabel.get(direct.chat.platform)};
  summary.replaceChildren(...contactDateLines(other,groupDate,today).map(line=>{
   const span=document.createElement('span');span.className='contact-date-line';span.textContent=line;return span;}));
