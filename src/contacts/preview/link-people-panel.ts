@@ -19,6 +19,7 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingSc
   const reasons = {
     'missing-contact': 'The Sheet contact is no longer available.',
     'missing-person': 'A source account is no longer available.',
+    'unverified-person': 'This older link does not identify the account you reviewed.',
     'split-person': 'The source accounts now appear as separate people.',
     conflict: 'The current information conflicts with the saved link.'
   };

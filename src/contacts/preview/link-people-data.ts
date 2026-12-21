@@ -135,8 +135,8 @@ graph: ConnectionModel, localPhotos = false) {
     accountsByRef[ref] = !Object.hasOwn(accountsByRef, ref) || accountsByRef[ref] === account ? account : null;
   }
   // Keep the rules for untouched v1/v2 approvals; extending one requires the dashboard's stricter review.
-  const people = (peopleLinks?.people ?? []).map(person => withReviewIdentity(
-    peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest ? person : { ...person, carriedLegacy: true },
+  const people = peopleLinks?.stableReview ? peopleLinks.people : (peopleLinks?.people ?? []).map(person => withReviewIdentity(
+    peopleLinks?.reviewEvidenceDigest ? person : { ...person, carriedLegacy: true },
     member => accountsByRef[memberRef(member)], sourceGroups));
   const persisted = savedPeople ?? people;
   const groupsOf = (person: typeof people[number]) => person.identity ? person.together ?? [person.identity.accounts] : [];

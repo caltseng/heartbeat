@@ -42,6 +42,7 @@ Heartbeat verifies the old binding, preserves the original and writes
 `preview\people-links.json` for reuse without reapproval. Unplaceable rejections
 remain saved for review, not applied to the whole contact. Keep both files
 private and out of Git. Separate CLI candidate approvals still pin exact inputs.
+Older v4 chat links without account keys stay saved but need review.
 
 ## Request and workflow
 

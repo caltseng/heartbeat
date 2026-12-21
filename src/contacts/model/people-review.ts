@@ -5,7 +5,7 @@ import type { SavedContact } from '../core/identity.ts';
 interface ReviewAttention {
   kind: 'Confirmation' | 'Rejection';
   label: string;
-  reason: 'missing-contact' | 'missing-person' | 'split-person' | 'conflict';
+  reason: 'missing-contact' | 'missing-person' | 'unverified-person' | 'split-person' | 'conflict';
 }
 
 function reviewPersonKey(accounts: Iterable<string>, sourceGroups?: ReadonlyMap<string, string>): ReviewPersonKey {
@@ -84,7 +84,7 @@ function reviewSourceGroups(graph: ConnectionModel) {
 
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts: readonly SavedContact[],
   retainsAddress?: (key: string, address: string | null) => boolean) {
-  const { byAccount, byRef } = reviewIndex(graph);
+  const { byAccount } = reviewIndex(graph);
   const sourceGroups = groupsByAccount(byAccount);
   const byContact = new Map(contacts.map(contact => [contact.sourceKey, contact]));
   const attention: ReviewAttention[] = [];
@@ -93,17 +93,12 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
     const nodes = new Set(accounts.flatMap(account => [...byAccount.get(account).nodes]));
     return nodes.size === 1 ? undefined : 'split-person';
   }
+  const hasChatSlot = (person: ConfirmedPerson) => person.members.some(member => 'reportedChatId' in member);
   const savedPeople = links.people.map(person => {
-    if (person.identity) return person;
-    const accounts = new Map<ChartMember, string>();
-    for (const member of person.members) if (member.source !== 'google-contacts') {
-      const ref = memberRef(member), account = byRef.get(ref)?.account;
-      const current = byAccount.get(account)?.members.get(ref);
-      if (!current || 'participantName' in member &&
-        (!('participantName' in current) || current.participantName !== member.participantName)) return person;
-      accounts.set(member, account);
-    }
-    return withReviewIdentity(person, member => accounts.get(member), sourceGroups);
+    // An old chat slot and name cannot identify the account the owner originally approved.
+    if (person.identity || hasChatSlot(person)) return person;
+    const pinned = withReviewIdentity(person, reviewAccountKey, sourceGroups);
+    return pinned.identity.accounts.every(account => byAccount.has(account)) ? pinned : person;
   });
   const people = savedPeople.flatMap(person => {
     const anchors = person.members.filter(member => member.source === 'google-contacts');
@@ -113,10 +108,11 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
       return [];
     }
     if (!person.identity) {
-      attention.push({ kind: 'Confirmation', label: person.displayName, reason: 'missing-person' });
+      attention.push({ kind: 'Confirmation', label: person.displayName,
+        reason: hasChatSlot(person) ? 'unverified-person' : 'missing-person' });
       return [];
     }
-    const originals = new Set(person.members.map(memberRef));
+    const originals = new Map(person.members.map((member, index) => [memberRef(member), index]));
     const groups = person.together ?? [person.identity.accounts];
     const problems: ReviewAttention['reason'][] = [];
     const active = groups.flatMap(accounts => {
@@ -140,10 +136,15 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
     }
     for (const reason of problems) attention.push({ kind: 'Confirmation', label: person.displayName, reason });
     if (!active.length) return [];
-    return [{ ...person, displayName: contact?.displayName ?? person.displayName,
-      members: [...anchors, ...active.flatMap(group => group.members)],
-      identity: active.length === groups.length ? person.identity : { accounts: active.flatMap(group => group.accounts) },
-      together: active.length > 1 ? active.map(group => group.accounts) : undefined }];
+    const displayName = contact?.displayName ?? person.displayName;
+    if (person.carriedLegacy) {
+      const members = active.flatMap(group => group.members).sort((a, b) =>
+        (originals.get(memberRef(a)) ?? originals.size) - (originals.get(memberRef(b)) ?? originals.size));
+      return [{ ...person, displayName, members: [...anchors, ...members] }];
+    }
+    // Replay each independently confirmed group so graph conflict checks cannot discard another group.
+    return active.map(({ accounts, members }) => ({ ...person, displayName,
+      members: [...anchors, ...members], identity: { accounts }, together: undefined }));
   });
   const rejections = (links.rejections ?? []).filter(rejection => {
     const contact = byContact.get(rejection.contact);

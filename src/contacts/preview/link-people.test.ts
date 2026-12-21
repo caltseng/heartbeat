@@ -17,7 +17,9 @@ import type { TriageActivity } from './triage-activity.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { memberRef } from '../model/connection-identity.ts';
 import { loadContactImport } from '../model/contact-import.ts';
+import { withReviewIdentity } from '../model/people-review.ts';
 import { readTrackingChoices, trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
@@ -746,19 +748,26 @@ test('default full-name matching joins across saved sources without confusing na
     ['gmail', 'google-contacts', 'groupme', 'instagram', 'messenger']);
   const rebuilt = f.output('extended');
   importContactCSV({ ...options, output: rebuilt, peopleLinksFile: f.save('extended-approval.json', extended) });
-  assert.equal(f.review(rebuilt).people.length, 1);
+  assert.deepEqual(f.review(rebuilt).savedPeople, extended.people);
+  assert.deepEqual(f.review(rebuilt).applied, [0]);
   assert.ok(f.graph(rebuilt).nodes.some(node => node.label === 'Harper Meadow' && node.confirmed && node.platforms.length === 4));
   assert.equal(reachMembers(rebuilt).find(member => member.exclusionId === 'mailbox').connectionActions, true,
     'a confirmed link enables actions for the saved person');
 
   const confirmed = f.output('separately-confirmed');
-  const approvals = { ...linkPeopleFile(review, [], now), people: [{
+  const legacyPeople = [{
     displayName: 'Multi Source', carriedLegacy: true, members: [{ source: 'gmail', address: 'other@example.invalid' },
       { source: 'messenger', reportedChatId: `messenger-fixture-${names.indexOf('Multi Source')}`, participantIndex: 0, participantName: 'Multi Source' }]
   }, {
     displayName: 'MULTI SOURCE', carriedLegacy: true, members: [{ source: 'groupme', userId: '15' },
       { source: 'instagram', reportedChatId: 'instagram-fixture-1', participantIndex: 0, participantName: 'Multi Source' }]
-  }] };
+  }] satisfies ConfirmedPerson[];
+  const approvals = { ...linkPeopleFile(review, [], now), people: legacyPeople.map(person =>
+    withReviewIdentity(person, member => {
+      const account = review.accountsByRef[memberRef(member)];
+      assert.ok(account);
+      return account;
+    })) };
   importContactCSV({ ...options, output: confirmed, peopleLinksFile: f.save('separately-confirmed.json', approvals) });
   assert.equal(f.graph(confirmed).nodes.filter(node => node.label.toLowerCase() === 'multi source' && node.confirmed).length, 2);
   const confirmedReport: ImportReport = JSON.parse(f.page(confirmed, 'contact-import.json'));
@@ -1250,7 +1259,7 @@ test('v3 review migration requires the original evidence and preserves both deci
   assert.ok(f.graph(reopened.output).nodes.some(node => node.sheetContactKey === directTarget && node.confirmed));
 });
 
-test('an independent group in a migrated v3 confirmation survives the loss of another group', t => {
+test('an independent group in a migrated v3 confirmation survives another group disappearing or conflicting', t => {
   const f = fixture(t), contact = f.target('groupme-direct');
   const peer = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
   peer.records[0].participants[0].name = 'Native Review Peer';
@@ -1289,6 +1298,24 @@ test('an independent group in a migrated v3 confirmation survives the loss of an
   const separated = f.output('surviving-link-reversed');
   importContactCSV({ ...options, peopleLinksFile: f.save('reversed.json', reversed), output: separated });
   assert.deepEqual(f.graph(separated).nodes.find(node => node.sheetContactKey === contact)?.platforms, ['groupme']);
+
+  peer.records[0].participants[0].name = 'group@example.invalid';
+  const conflict = f.output('group-conflict');
+  importContactCSV({ ...options, nativeMetaFiles: [f.save('conflicting-peer.json', peer), f.options.nativeMetaFiles[1]],
+    peopleLinksFile: migratedFile, output: conflict });
+  const conflicting = f.review(conflict);
+  assert.deepEqual(conflicting.reviewAttention, [{ kind: 'Confirmation', label: direct.label, reason: 'conflict' }]);
+  assert.deepEqual(conflicting.people.map(person => person.identity.accounts), [direct.identity.accounts]);
+  assert.deepEqual(linkPeopleFile(conflicting, [], now).people, migrated.people);
+  assert.ok(f.graph(conflict).nodes.some(node => node.sheetContactKey === contact && node.confirmed &&
+    node.platforms.length === 1 && node.platforms[0] === 'groupme'));
+
+  const together = f.output('together-conflict');
+  const { together: _groups, ...joint } = (migrated.people as ConfirmedPerson[])[0];
+  importContactCSV({ ...options, nativeMetaFiles: [f.save('conflicting-peer.json', peer), f.options.nativeMetaFiles[1]],
+    peopleLinksFile: f.save('joint-v4.json', { ...migrated, people: [joint] }), output: together });
+  assert.deepEqual(f.review(together).people, [], 'a jointly reviewed group cannot be applied in part');
+  assert.equal(f.review(together).reviewAttention.length, 1);
 });
 
 test('saved review pairs survive more Gmail activity and updated name rules and hold only a vanished identity', (t: TestContext) => {
@@ -1403,6 +1430,36 @@ test('an absent carried legacy approval does not prevent newer confirmations fro
     assert.ok(f.graph(output).nodes.some(node => node.sheetContactKey === target && node.confirmed));
     assert.deepEqual(linkPeopleFile(rebuilt, [], now).people, file.people);
   }
+});
+
+test('an old carried chat slot cannot transfer approval to a replacement account with the same name', t => {
+  const f = fixture(t), contact = f.target('groupme-direct');
+  const peer = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
+  peer.records[0].participants[0].name = 'Native Review Peer';
+  const options = { ...f.options, nativeMetaFiles: [f.save('old-native.json', peer), f.options.nativeMetaFiles[1]] };
+  const before = f.output('original-account');
+  importContactCSV({ ...options, output: before });
+  const review = f.review(before), row = review.rows.find(row => row.label === 'Native Review Peer');
+  const old = { ...linkPeopleFile(review, [], now), people: [{
+    displayName: 'GroupMe Direct', carriedLegacy: true, members: [
+      { source: 'google-contacts', sourceKey: contact }, ...row.members
+    ]
+  }] };
+  peer.records[0].participants[0].id = 'replacement-peer';
+  const output = f.output('replacement-account');
+  importContactCSV({ ...options, nativeMetaFiles: [f.save('replacement-native.json', peer), f.options.nativeMetaFiles[1]],
+    peopleLinksFile: f.save('old-v4.json', old), output });
+  const rebuilt = f.review(output);
+  assert.deepEqual(rebuilt.reviewAttention, [{ kind: 'Confirmation', label: 'GroupMe Direct', reason: 'unverified-person' }]);
+  assert.match(f.page(output, 'link-people.html'), /This older link does not identify the account you reviewed/);
+  assert.deepEqual(rebuilt.people, []);
+  const replacement = rebuilt.rows.find(row => row.label === 'Native Review Peer');
+  assert.equal(replacement.key, row.key, 'only the provider account changed, not the slot or display name');
+  assert.notDeepEqual(replacement.identity, row.identity);
+  const unrelated = rebuilt.rows.find(row => row.label === 'Group Fixture');
+  const exported = linkPeopleFile(rebuilt, [{ person: unrelated.key, contact: f.target('group'), kind: 'confirmed' }], now);
+  assert.deepEqual(exported.people.slice(0, 1), old.people);
+  assert.equal(exported.people.length, 2);
 });
 
 test('rejecting a suggestion preserves untouched legacy GroupMe approvals without grandfathering extensions', (t: TestContext) => {

@@ -702,6 +702,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
     const stableEntries = person.identity?.accounts.flatMap(account => byAccount.get(account) ?? []);
     if (person.identity && (person.identity.accounts.some(account => !byAccount.has(account)) || stableEntries.some(isNativeOwner)))
       return detectMailboxOnly ? false : hold();
+    const legacyEntries = stableEntries && person.carriedLegacy ? new Set(stableEntries) : null;
     const roots = [...new Set(person.members.flatMap(member => {
       if (member.source === 'google-contacts') {
         const contact = contacts?.find(contact => contact.sourceKey === member.sourceKey);
@@ -713,8 +714,9 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
           return exactContactForEntry(context, entry)?.sourceKey === member.sourceKey;
         }).map(entry => find(entry.key));
       }
-      if (stableEntries) return [];
       const entry = byRef.get(memberRef(member));
+      // Preserve the legacy join's root when its original member still belongs to a verified account.
+      if (stableEntries) return legacyEntries?.has(entry) ? [find(entry.key)] : [];
       requireValue(!isNativeOwner(entry), 'A confirmed person includes one of your own entries.');
       if (member.source === 'groupme') {
         requireValue(entry, 'A confirmed GroupMe user ID no longer matches a GroupMe participant, or is your own ID.');
