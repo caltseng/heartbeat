@@ -229,13 +229,13 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
 - **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
   Undo restores the card, not Sheet cells.
-- Quick tag advances only on **Done** or **Skip**. **Repeat last (R)** adds the previous
-  completed person's tags without advancing. Christian defaults require review before Done.
+- Quick tag advances on **Done**, **Skip**, or **Accept suggestions and Done (A)**. **Repeat last (R)** adds the previous
+  completed person's tags without advancing. Picking or repeating tags leaves Christian defaults for review before Done.
   Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
-  Highlights never select. **A** accepts confidence ≥75/100 in one undoable step without advancing
-  in Quick tag; in All tags it also finishes the review. Area codes alone
-  cannot qualify; parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
+  Highlights never select. In Quick tag, **A** adds all suggestions and their Christian default, then
+  finalizes in one undoable step. In All tags, **A** accepts confidence ≥75/100 and finishes the review
+  unless a Christian default needs review. Parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
   then recency. Rounds exclude businesses and contacts without a name or usable address.
 - **Suggestion keywords** adds catalogue aliases, domains and area codes
   ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).

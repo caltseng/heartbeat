@@ -27,11 +27,12 @@ Recent direct contacts come first, then shared chats, then people with no known 
 
 Pick a **Round**. Add or remove tags without moving on. **Find a tag** searches beyond number shortcuts.
 Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
-**Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the previous person's tags.
+**Accept suggestions and Done (A)** adds all suggestions and any Christian default they imply,
+saves your choices, and moves to the next person. Click an individual suggestion to choose it without moving on.
 
 Select the group chat count for chat names. **?** opens shortcuts.
-Review household offers and Christian defaults before **Done**.
-Only **Done** (Space or Enter) or **Skip (S)** advances.
+**Repeat last (R)** copies the previous person's tags without moving on.
+**Done** (Space or Enter) saves only your choices; **Skip (S)** moves on without marking the person done.
 **Undo (Z)** works on the card and recap. Choose **Keep going** to resume.
 
 ![Choosing a tag in Quick tag](../assets/gifs/quick-tag.gif)

@@ -69,9 +69,10 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-tag .tag-choice[aria-pressed="true"]:is(:hover,:active){background:var(--accent-hover)}
 #quick-tag #quick-household-offer .primary{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
 #quick-tag #quick-household-offer .primary:hover{border-color:var(--accent)}
-.quick-footer .quick-tools{margin-inline-start:auto}
-#quick-accept,#quick-stop{white-space:nowrap}
-#quick-done{min-height:var(--control)}
+.quick-decisions{margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
+/* Keep the action row in place without exposing the unavailable button. */
+.quick-accept[hidden]{display:inline-flex!important;visibility:hidden}
+#quick-stop{white-space:nowrap}
 .quick-links{display:inline-flex;align-items:center;min-height:var(--control);padding:var(--space-1) var(--space-2)}
 #quick-message:not(:empty){color:var(--accent)}
 @media(max-width:899px){
@@ -89,8 +90,8 @@ ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="
 <div class="quick-tools"><button class="tag-button" type="button" id="quick-stop">Finish round</button>
 <details id="quick-help" class="quick-disclosure"><summary class="ui-icon-button" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</summary>
 <div class="quick-help-panel"><strong>Keyboard shortcuts</strong>
-<p>Tag choices stay on this card. Choose Done or Skip to move to the next person.</p><ul>
-<li>1–9 and Shift+1–9: choose tags</li><li>R: repeat last tags</li><li>A: accept strong suggestions</li>
+<p>Choosing tags keeps you on this card.</p><ul>
+<li>1–9 and Shift+1–9: choose tags</li><li>R: repeat last tags</li><li>A: accept suggestions and move to the next person</li>
 ${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Space or Enter: Done</li>
 <li>S: skip</li><li>Z: undo</li><li>H: tag household too</li></ul></div></details></div></div>
 <p id="quick-sync-last" role="status" hidden></p>
@@ -107,7 +108,6 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <div class="quick-tag-picker"><p id="quick-tag-line" class="quick-tag-line" tabindex="-1"></p>
 <div class="quick-tag-tools">
 <input id="quick-filter" type="search" autocomplete="off" aria-label="Find a tag" placeholder="Find a tag" aria-controls="quick-chips">
-<button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" title="Add strong suggestions to your chosen tags" hidden>Accept suggestions (A)</button>
 </div>
 <p id="quick-suggestion-status" class="muted" role="status" hidden></p>
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
@@ -117,7 +117,9 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <div class="quick-tools" id="quick-card-actions">
 <button class="ui-icon-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${icon('repeat')}</button>
 <button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z" disabled>${icon('undo')}</button>
-<button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button>
+<button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button></div>
+<div class="quick-tools quick-decisions">
+<button class="ui-button ui-primary quick-accept" type="button" id="quick-accept" aria-keyshortcuts="A" title="Accept suggestions and Done (A)" hidden>Accept suggestions and Done</button>
 <button class="ui-button ui-primary" type="button" id="quick-done" aria-keyshortcuts="Space Enter">${icon('check')}Done</button></div></div>
 </article></div>
 <div id="quick-recap" class="card" hidden><h2 id="quick-finish" tabindex="-1">Round recap</h2><p id="quick-summary"></p>
@@ -152,7 +154,7 @@ const message=text=>{$('quick-message').textContent=text;};
 let round=[],at=0,finished=false,started=false,ghost=null;
 let historyQuick=[],results=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=null;
 const quickFilter=$('quick-filter'),quickCard=$('quick-card');
-const quickHelp=$('quick-help'),undoButton=$('quick-undo'),acceptButton=$('quick-accept');
+const quickHelp=$('quick-help'),undoButton=$('quick-undo'),acceptButton=$('quick-accept'),doneButton=$('quick-done');
 const reduceQuickMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rememberTags=id=>{if(!initialTags.has(id))initialTags.set(id,new Map(explicit(id).map(tag=>[tagKey(tag),tag])));};
 function items(list,values){list.replaceChildren();for(const value of values){
@@ -292,11 +294,12 @@ for(const key of preparedPeople.keys())if(key!==id&&key!==next)preparedPeople.de
 $('quick-activity').textContent=$('quick-activity').title=activity;
 const suggestions=suggestionsFor(id);
 const acceptFocused=document.activeElement===acceptButton;
-acceptButton.hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
+acceptButton.hidden=!suggestions?.length;
+doneButton.classList.toggle('ui-primary',acceptButton.hidden);
 const summary=mine.length?'Tags: '+mine.join(', '):'No tags chosen';
 const summaryLine=$('quick-tag-line');
 summaryLine.textContent=summary+(suggestions?.length?' · '+suggestions.length+' suggested':'');
-if(acceptFocused&&acceptButton.hidden&&!focus)summaryLine.focus();
+if(acceptFocused&&acceptButton.hidden&&!focus)doneButton.focus();
 const notice=$('quick-suggestion-status');
 notice.textContent=keywordError||evidenceError||(suggestions===null?'Suggestions could not be read. Reload to try again.':'');
 notice.hidden=!notice.textContent;
@@ -409,13 +412,16 @@ message('');
 if(kind==='skip'){
 if(!saveSkip(id)){message(statusMessage);drawQuick(true);return;}
 complete(id,kind,undo.at(-1));return;}
-if(kind==='done'){
-const action=saveDone(id);
-if(!action){message(statusMessage);return;}
+if(kind==='done'||kind==='accept'){
+const accepting=kind==='accept',add=accepting?suggestionChoices(id,businesses,0):[];
+if(accepting&&!add.length){
+drawQuick();message(keywordError||evidenceError||'No suggestions to accept.');return;}
+const action=saveDone(id,add,{confirmDefault:accepting});
+if(!action){drawQuick();message(statusMessage);return;}
 edited.add(id);
 complete(id,action.restoreBusiness?'business':'next',action);return;}
 if(waitForReadback(id)){message(statusMessage);return;}
-const bundle=kind==='repeat'||kind==='accept',mine=explicit(id);
+const bundle=kind==='repeat',mine=explicit(id);
 if(bundle&&reviewOf(id)==='business'){message('Clear the Business choice before adding tags.');return;}
 const adding=kind==='tag'&&!mine.some(t=>tagKey(t)===tagKey(tag));
 let change;
@@ -427,10 +433,6 @@ const tags=repeatTags();
 if(!tags.length){drawQuick();message('There are no recent tags to repeat.');return;}
 if(!persistReview(lastCompletion.id,'done')||!currentDraft(lastCompletion.id)){message(statusMessage);return;}
 change={add:tags};
-}else if(kind==='accept'){
-const add=suggestionChoices(id,businesses);
-if(!add.length){drawQuick();message(keywordError||evidenceError||'No strong suggestions to accept.');return;}
-change={add};
 }else return;
 const previous=undo.length,result=editCard(id,change,bundle);
 if(result==='blocked'){message('Resolve the draft in triage or check the tag limit.');return;}
@@ -449,7 +451,7 @@ if(!reduceQuickMotion())chip?.animate([{transform:'scale(.91)'},{transform:'scal
 if(state.drafts[id]?.faith?.onlyIfBlank){
 message('Review Christian status, then choose Done.');return;}
 message((kind==='tag'?tag+(adding?' added.':' removed.'):
-kind==='repeat'?'Tags repeated.':kind==='accept'?'Suggestions added.':'Choice saved locally.')+' Choose Done when ready.');}
+kind==='repeat'?'Tags repeated.':'Choice saved locally.')+' Choose Done when ready.');}
 function quickHousehold(){
 if(quickCard.hidden)return;
 for(const id of householdPlan()?.todo??[])rememberTags(id);
@@ -544,7 +546,7 @@ else if(key==='h'&&householdOffer?.where==='quick'&&householdPlan()?.todo.length
 else if(key==='b')choose('business');
 else if(key==='s')choose('skip');
 else if(key==='r'&&!$('quick-repeat').disabled)choose('repeat');
-else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
+else if(key==='a'&&!acceptButton.hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button,summary'))choose('done');
 else return;e.preventDefault();});
 renderQuick=drawQuick;

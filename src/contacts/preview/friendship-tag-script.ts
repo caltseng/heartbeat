@@ -1054,7 +1054,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[]){
+function saveDone(id,add=[],{confirmDefault=false}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1062,7 +1062,7 @@ if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
 if(add.length&&(business||unsaved.has(id))){
 status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
-if(add.length&&defaultForAdditions(id,explicit(id),add)){
+if(add.length&&!confirmDefault&&defaultForAdditions(id,explicit(id),add)){
 if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
 return undo.at(-1);}
