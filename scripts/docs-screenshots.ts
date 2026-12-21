@@ -653,7 +653,10 @@ function tagPolishShots(page: string): Shot[] {
       if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
           $('tag-sync-message').textContent !== 'Checking for the Sheet helper…' ||
           !$('tag-sync-credentials').hidden || !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
-        throw new Error('The Sheet helper status is blank or shows controls while checking.');
+        const seen = { hidden: $('tag-sync-banner').hidden, state: $('tag-sync-banner').dataset.state,
+          message: $('tag-sync-message').textContent, credentials: !$('tag-sync-credentials').hidden,
+          start: !$('tag-sync-start').hidden, retry: !$('tag-sync-retry').hidden };
+        throw new Error('The Sheet helper status is blank or shows controls while checking: ' + JSON.stringify(seen));
       }
     `, undefined, `
       localStorage.setItem(${json(TRIAGE_SYNC_KEY)}, 'fictional-screenshot-helper-key');

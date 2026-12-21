@@ -342,7 +342,8 @@ pending:(max,verifyOnly)=>bridge.pending(max,verifyOnly),begin:(keys,readOnlyIds
 withSheetLock:task=>locks.request(lockName,{ifAvailable:true},async lock=>{if(!lock)return false;await task();return true;}),
 settle:(results,keys)=>bridge.settle(results,keys),banner});
 if(!locks){banner('absent','This browser cannot coordinate Sheet saving across tabs. Download drafts for manual review.');return;}
-$('tag-sync-connect').closest('details').hidden=!!store;
+// Store-backed pages pair through the edit store. Elsewhere banner() reveals the key only once the helper needs it.
+if(store)$('tag-sync-connect').closest('details').hidden=true;
 window.heartbeatSheetSync=()=>controller.retry();
 window.heartbeatApproveColumn=()=>controller.approveColumn();
 $('tag-sync-approve').addEventListener('click',window.heartbeatApproveColumn);
