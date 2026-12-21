@@ -1,6 +1,7 @@
 node_modules/
 .tmp/
 .private/
+owner-misses.json
 .env
 .env.*
 *.pem
