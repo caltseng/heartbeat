@@ -387,7 +387,7 @@ if(!data.faithReview||!rows?.length)return null;
 const reason=matchesDefault(rows.map(row=>row.tag))?'A suggested tag defaults to Christian':
 rows.some(row=>row.householdSources?.some(source=>{
 const p=byId.get(source);
-return p.christianStatusNative&&p.christianStatus===true;
+return p?.christianStatus===true&&!p.christianStatusUnconfirmed;
 }))?'A tagged household member is marked Christian':null;
 return reason&&mayDefaultFaith(id)?{reason}:null;
 }
@@ -601,7 +601,7 @@ const failedDraft=draftFailures.get(id);
 if(failedDraft){failedDraft.retry?.();if(draftFailures.has(id))return;}
 const accepting=kind==='accept',add=accepting?suggestionChoices(id,businesses,0):[];
 const faith=add.length>0&&!!quickFaithSuggestion(id,suggestionsFor(id));
-if(accepting&&(!add.length||add.some(tag=>!confirmed.tags.has(tagKey(tag)))||faith&&!confirmed.faith)){
+if(accepting&&(!add.length||add.some(tag=>!confirmed.tags.has(tagKey(tag)))||faith!==confirmed.faith)){
 if(quickFailures.delete(id))window.heartbeatSaving?.changed();
 drawQuick();message(keywordError||evidenceError||(add.length?
 'Suggestions changed. Review them before accepting.':'No suggestions to accept.'));return;}
@@ -803,7 +803,11 @@ else return;e.preventDefault();});
 renderQuick=drawQuick;
 quickUnsaved=()=>{pruneDraftFailures();return [...new Set([...draftFailures.keys(),...quickFailures.keys()])];};
 retryQuickUnsaved=()=>{for(const failure of [...draftFailures.values(),...quickFailures.values()])failure.retry?.();};
-renderQuickSync=()=>{if(quick.hidden||!started)return;drawQuickNotice();if(!$('quick-recap').hidden)quickSyncStatus(businessIds(true));};
+renderQuickSync=()=>{
+if(quick.hidden||!started)return;
+if(!quickCard.hidden&&shownSuggestions&&
+!!quickFaithSuggestion(shown,suggestionsFor(shown))!==shownSuggestions.faith){drawQuick();return;}
+drawQuickNotice();if(!quickRecap.hidden)quickSyncStatus(businessIds(true));};
 routeQuick();
 `;
 

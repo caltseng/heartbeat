@@ -174,6 +174,31 @@ test('declining a guarded tag addition leaves both drafts retryable', async () =
   assert.equal(retried.state, 'saved', retried.message);
 });
 
+test('undo of a saved suggestion clears the native status and restores only that contact’s tags', async () => {
+  const inverse = { contactId: 'contact-a', before: ['Work'], after: [],
+    christianStatus: { before: true, after: false, restoreBlank: true, expectedTags: ['Work'] } };
+  const sheet = fakeSheet();
+  assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'saved');
+  const [saved] = await sheet.helper.sync(body([inverse]));
+  assert.equal(saved.state, 'saved', saved.message);
+  assert.deepEqual(sheet.writes.at(-1), [{ range: "'Friends'' tab'!I2", values: [['[]']] },
+    { range: "'Friends'' tab'!J2", values: [[null]] }]);
+  assert.equal(sheet.values[1][STATUS], undefined);
+  assert.deepEqual(sheet.values[2], rows()[2]);
+  assert.equal((await sheet.helper.sync(body([{ ...inverse, verifyOnly: true }])))[0].state, 'saved');
+  assert.equal(sheet.writes.length, 2, 'verifying a restored blank never writes');
+
+  for (const [status, formula, tags] of [[false, undefined, '["Work"]'], ['christian', undefined, '["Work"]'],
+    [true, { row: 1, column: STATUS, value: '=TRUE()' }, '["Work"]'], [true, undefined, '["Other"]']] as const) {
+    const changed = fakeSheet({ formula });
+    changed.values[1][TAGS] = tags;
+    changed.values[1][STATUS] = status;
+    const [conflict] = await changed.helper.sync(body([inverse]));
+    assert.equal(conflict.state, 'conflict');
+    assert.equal(changed.writes.length, 0, 'intervening changes leave both fields alone');
+  }
+});
+
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {
   const sheet = fakeSheet();
   const [result] = await sheet.helper.sync(body([ada]));
