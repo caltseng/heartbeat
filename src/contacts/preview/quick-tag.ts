@@ -383,13 +383,14 @@ if(previous===key)b.focus({preventScroll:true});}
 if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'Add tags in All tags.'));
 }
 function quickFaithSuggestion(id,rows){
-if(!data.faithReview||!rows?.length)return null;
-const reason=matchesDefault(rows.map(row=>row.tag))?'A suggested tag defaults to Christian':
-rows.some(row=>row.householdSources?.some(source=>{
+if(!data.faithReview||!rows?.length||!mayDefaultFaith(id))return null;
+const householdTags=rows.filter(row=>row.householdSources?.some(source=>{
 const p=byId.get(source);
 return p?.christianStatus===true&&!p.christianStatusUnconfirmed;
-}))?'A tagged household member is marked Christian':null;
-return reason&&mayDefaultFaith(id)?{reason}:null;
+})).map(row=>row.tag);
+const reason=matchesDefault(rows.map(row=>row.tag))?'A suggested tag defaults to Christian':
+householdTags.length?'A tagged household member is marked Christian':null;
+return reason?{reason,householdTags}:null;
 }
 function drawQuick(focus=false){
 if(!started)return;
@@ -600,17 +601,20 @@ if(waitForReadback(id)||waitForUndo(id)){message(statusMessage);return;}
 const failedDraft=draftFailures.get(id);
 if(failedDraft){failedDraft.retry?.();if(draftFailures.has(id))return;}
 const accepting=kind==='accept',add=accepting?suggestionChoices(id,businesses,0):[];
-const faith=add.length>0&&!!quickFaithSuggestion(id,suggestionsFor(id));
-if(accepting&&(!add.length||add.some(tag=>!confirmed.tags.has(tagKey(tag)))||faith!==confirmed.faith)){
+const rows=accepting?suggestionsFor(id):[];
+const suggestedFaith=quickFaithSuggestion(id,rows);
+const tags=new Set((rows??[]).map(row=>tagKey(row.tag)));
+if(accepting&&(!add.length||tags.size!==confirmed.tags.size||
+[...tags].some(key=>!confirmed.tags.has(key))||!!suggestedFaith!==confirmed.faith)){
 if(quickFailures.delete(id))window.heartbeatSaving?.changed();
 drawQuick();message(keywordError||evidenceError||(add.length?
 'Suggestions changed. Review them before accepting.':'No suggestions to accept.'));return;}
 const onWriteFailure=rollback=>{
 const draftOnly=accepting&&(!!rollback||unsaved.has(id));
 if(draftOnly)quickFailures.delete(id);
-quickFailure(id,retry(accepting?{tags:new Set(add.map(tagKey)),faith}:undefined,draftOnly,rollback),statusMessage,draftOnly,rollback);
+quickFailure(id,retry(accepting?{tags,faith:!!suggestedFaith}:undefined,draftOnly,rollback),statusMessage,draftOnly,rollback);
 };
-action=saveDone(id,add,{suggestedFaith:faith,unskip:skipped&&skippedHere,onWriteFailure});
+action=saveDone(id,add,{suggestedFaith,unskip:skipped&&skippedHere,onWriteFailure});
 if(!action){
 if(accepting)drawQuick();
 if(!quickFailures.has(id)&&!draftFailures.has(id))message(statusMessage);return;}

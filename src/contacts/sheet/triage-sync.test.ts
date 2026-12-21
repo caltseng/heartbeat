@@ -175,7 +175,7 @@ test('declining a guarded tag addition leaves both drafts retryable', async () =
 });
 
 test('undo of a saved suggestion clears the native status and restores only that contact’s tags', async () => {
-  const inverse = { contactId: 'contact-a', before: ['Work'], after: [],
+  const inverse = { contactId: 'contact-a', before: ['Work'], after: [] as string[],
     christianStatus: { before: true, after: false, restoreBlank: true, expectedTags: ['Work'] } };
   const sheet = fakeSheet();
   assert.equal((await sheet.helper.sync(body([ada])))[0].state, 'saved');
@@ -195,6 +195,8 @@ test('undo of a saved suggestion clears the native status and restores only that
     changed.values[1][STATUS] = status;
     const [conflict] = await changed.helper.sync(body([inverse]));
     assert.equal(conflict.state, 'conflict');
+    if (formula) assert.deepEqual(conflict.current,
+      { tags: ['Work'], christianStatus: true, christianStatusNative: false });
     assert.equal(changed.writes.length, 0, 'intervening changes leave both fields alone');
   }
 });
@@ -272,9 +274,14 @@ test('changed drafts or Sheet columns invalidate approval; a full range never of
 test('a Sheet value that changed since the draft is reported as a conflict and never written', async () => {
   const sheet = fakeSheet();
   sheet.values[1][TAGS] = '["Gym"]';
-  const [result] = await sheet.helper.sync(body([{ contactId: 'contact-a', before: [], after: ['Work'] }], { schemaVersion: 1 }));
+  const changes = body([{ contactId: 'contact-a', before: [], after: ['Work'] }], { schemaVersion: 1 });
+  const [result] = await sheet.helper.sync(changes);
   assert.equal(result.state, 'conflict');
-  assert.deepEqual(result.current, { tags: ['Gym'], christianStatus: false, christianStatusNative: false });
+  assert.deepEqual(result.current, { tags: ['Gym'], christianStatus: false, christianStatusNative: false, christianStatusBlank: true });
+  sheet.values[1][STATUS] = false;
+  assert.deepEqual((await sheet.helper.sync(changes))[0].current, { tags: ['Gym'], christianStatus: false, christianStatusNative: true });
+  sheet.values[0][STATUS] = 'Other';
+  assert.deepEqual((await sheet.helper.sync(changes))[0].current, { tags: ['Gym'] });
   assert.deepEqual(sheet.writes, []);
 });
 
@@ -328,7 +335,8 @@ test('verification-only waits behind an earlier write and respects the latest re
     { tags: ['Other'], christianStatus: true, christianStatusNative: true }]);
   sheet.values[1][STATUS] = '';
   const [partlyKnown] = await sheet.helper.sync(body([reading]));
-  assert.deepEqual([partlyKnown.state, partlyKnown.current], ['conflict', { tags: ['Other'] }]);
+  assert.deepEqual([partlyKnown.state, partlyKnown.current],
+    ['conflict', { tags: ['Other'], christianStatus: false, christianStatusNative: false, christianStatusBlank: true }]);
   sheet.values[1][TAGS] = '["Work"]';
   sheet.values[1][STATUS] = 'christian';
   const [inconclusive] = await sheet.helper.sync(body([reading]));
@@ -336,7 +344,7 @@ test('verification-only waits behind an earlier write and respects the latest re
   sheet.values[1][STATUS] = '';
   const [blank] = await sheet.helper.sync(body([{ ...reading, before: [], after: [] }]));
   assert.deepEqual([blank.state, blank.current, sheet.writes.length],
-    ['conflict', { christianStatus: false, christianStatusNative: false }, 1]);
+    ['conflict', { christianStatus: false, christianStatusNative: false, christianStatusBlank: true }, 1]);
   sheet.values[0][STATUS] = 'Other';
   const [missing] = await sheet.helper.sync(body([{ ...reading, before: [], after: [] }]));
   assert.deepEqual([missing.state, missing.current, sheet.writes.length], ['conflict', {}, 1]);

@@ -61,7 +61,7 @@ interface Dependencies {
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
   observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
-  current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
+  current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean; christianStatusBlank?: true } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
   christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; restoreBlank?: true; expectedTags?: string[] };
   notBusiness?: true; verifyOnly?: true }
@@ -206,9 +206,12 @@ function currentRows(values: unknown[][], entered?: EnteredCell[][]) {
   }
   return rows;
 }
-const currentOf = (row: { tags: string[]; status: unknown }) => ({ tags: row.tags,
+const currentStatusOf = (row: CurrentRow) => ({
   christianStatus: isStatusCell(row.status) || isFormattedChristianStatus(row.status) ? parseChristianStatus(row.status) : false,
-  christianStatusNative: typeof row.status === 'boolean' });
+  christianStatusNative: typeof row.status === 'boolean' && (row.enteredStatus === null || row.enteredStatus === row.status),
+  ...(row.statusColumn && row.status === '' && (row.enteredStatus === null || row.enteredStatus === '') ?
+    { christianStatusBlank: true as const } : {}) });
+const currentOf = (row: CurrentRow) => ({ tags: row.tags, ...(row.statusColumn ? currentStatusOf(row) : {}) });
 const isStatusCell = (value: unknown) => value === '' || typeof value === 'boolean' || isLegacyChristianStatus(value);
 type StatusChange = NonNullable<Change['christianStatus']>;
 const matchesStatus = (row: CurrentRow, faith: StatusChange) => row.statusColumn && (faith.restoreBlank ?
@@ -490,27 +493,25 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       }
       if (change.verifyOnly) {
         const tags = !sameTags(change.before, change.after), faith = change.christianStatus;
-        const current = currentOf(row);
+        const status = currentStatusOf(row);
         const tagsKnown = tags && row.tagsNative;
-        const faithKnown = faith && (current.christianStatusNative || faith.restoreBlank && row.statusColumn && row.status === '');
+        const faithKnown = faith && (status.christianStatusNative || faith.restoreBlank && status.christianStatusBlank === true);
         if (guarded && guardedBaseline(row, guarded) && (!tags || sameTags(row.tags, change.before)) &&
           hasDefaultBasis(change, row.tags, true)) {
           results.set(change.contactId, { contactId: change.contactId, state: 'not-sent', notWritten: true,
             message: 'The Sheet still shows the original values. Retry saving this draft.' });
         } else if (!hasDefaultBasis(change, row.tags)) {
-          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current,
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current: currentOf(row),
             message: 'The Sheet tags no longer match this Christian status draft. Check the Sheet and helper receipt.' });
         } else if (tagsKnown && !sameTags(row.tags, change.after) || faith && faithKnown && !matchesStatus(row, faith)) {
           results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
             current: { ...(tagsKnown ? { tags: row.tags } : {}),
-              ...(faithKnown ? { christianStatus: current.christianStatus, christianStatusNative: current.christianStatusNative } : {}) },
+              ...(faithKnown || faith && status.christianStatusBlank ? status : {}) },
             message: 'Review the current Sheet value before retrying.' });
         } else if (tags && !tagsKnown || faith && !faithKnown) {
-          const blankStatus = faith && row.statusColumn && row.status === '';
           results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
             current: { ...(tagsKnown ? { tags: row.tags } : {}),
-              ...(faithKnown || blankStatus ? { christianStatus: current.christianStatus,
-                christianStatusNative: current.christianStatusNative } : {}) },
+              ...(faith && status.christianStatusBlank ? status : {}) },
             message: 'This write could not be confirmed. Review the Sheet values before retrying.' });
         } else {
           results.set(change.contactId, { contactId: change.contactId, state: 'saved', observedAt, message: 'Saved to Sheet and read back.' });

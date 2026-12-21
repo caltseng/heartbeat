@@ -35,7 +35,9 @@ if(f.restoreBlank!==undefined||f.onlyIfBlank!==true||f.before!==false||f.after!=
 }else if(f.restoreBlank!==undefined){
 if(f.restoreBlank!==true||f.before!==true||f.after!==false||!validTags(f.expectedTags))return null;
 }else if(f.expectedTags!==undefined)return null;
-return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true,expectedTags:f.expectedTags}:
+if(f.householdTags!==undefined&&(!f.onlyIfBlank||!validTags(f.householdTags)))return null;
+return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfBlank:true,expectedTags:f.expectedTags,
+...(f.householdTags?{householdTags:f.householdTags}:{})}:
 f.restoreBlank?{restoreBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
@@ -51,6 +53,8 @@ let result=resolved.get(tags);if(!result)resolved.set(tags,result=resolveTags(ta
 const retired=new Map((data.retiredTags??[]).map(({tag,mergeInto})=>[tagKey(tag),mergeInto??null]));
 const defaultTags=new Set((data.christianDefaultTags??[]).map(tagKey));
 const matchesDefault=tags=>defaultTags.size>0&&resolve(tags).effective.some(tag=>defaultTags.has(tagKey(tag)));
+const keepsDefault=(faith,tags)=>matchesDefault(tags)||resolve(tags).effective.some(kept=>
+faith.householdTags?.some(tag=>tagKey(kept)===tagKey(tag)));
 function replaceRetired(tags){
 const seen=new Set();
 return tags.flatMap(tag=>{const key=tagKey(tag),next=retired.has(key)?retired.get(key):tag;
@@ -425,7 +429,7 @@ if(tags.some(tag=>retired.has(tagKey(tag))&&!mine.some(old=>tagKey(old)===tagKey
 status('Retired tags cannot be added.');return false;}
 if(!validTags(tags)){status('A contact can have at most '+MAX+' distinct tags of 1-'+MAXLEN+' characters.');return false;}
 const n=resolve(tags).effective.length;if(n>MAX&&n>effective(id).length){status('A contact can have at most '+MAX+' tags, including inherited ones.');return false;}
-if(defaultForAdditions(id,mine,tags)||d?.faith?.onlyIfBlank&&!matchesDefault(tags)){
+if(defaultForAdditions(id,mine,tags)||d?.faith?.onlyIfBlank&&!keepsDefault(d.faith,tags)){
 const result=editCard(id,{replacement:tags});render();return result==='saved';}
 if(reviewOf(id)==='reopened'&&!same(tags,mine)&&!persistReview(id,'pending'))return false;
 const faith=d?.faith;
@@ -530,8 +534,9 @@ const base=faith?faith.before:p.christianStatus;
 faith=christian===base?undefined:{before:base,after:christian};}
 else if(!business&&(maintenance==='backfill'||!maintenance&&
 (suggestedFaith?mayDefaultFaith(target):defaultForAdditions(target,mine,tags))))
-faith={before:false,after:true,onlyIfBlank:true,expectedTags:p.tags};
-else if(faith?.onlyIfBlank&&!same(tags,mine)&&!matchesDefault(tags))faith=undefined;
+faith={before:false,after:true,onlyIfBlank:true,expectedTags:p.tags,
+...(suggestedFaith?.householdTags?.length?{householdTags:suggestedFaith.householdTags}:{})};
+else if(faith?.onlyIfBlank&&!same(tags,mine)&&!keepsDefault(faith,tags))faith=undefined;
 const changed=!same(mine,tags)||d?.faith?.after!==faith?.after;
 if(changed&&draftState(target)==='conflict')return 'blocked';
 const reviewBefore=reviewOf(target);
@@ -849,12 +854,13 @@ return {schemaVersion:includeFaith&&ids.some(id=>state.drafts[id].faith)?3:1,dat
 selectedTab:data.selectedTab,idColumn:'Contact ID',sheetInputDigest:data.inputDigest,lastEditedAt:times.length?times[times.length-1]:null,
 changes:ids.map(id=>{const d=state.drafts[id],tagged=tagChange(d),inh=tagged?resolve(d.tags).inherited.map(e=>e.tag):[];
 const dismissed=businessChoice(id).dismissed;
+const {householdTags,...faith}=d.faith??{};
 // Restoring eligibility is not permission to retry an unconfirmed write.
 const readOnly=verify&&(verify.has(id)||dismissed&&verifying(id));
 return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d.tags,
 ...(inh.length?{inheritedAfter:inh}:{}),...(readOnly?{verifyOnly:true}:{}),
 ...(byId.get(id).businessBasis==='contacts'&&dismissed?{notBusiness:true}:{}),
-...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
+...(includeFaith&&d.faith?{christianStatus:faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
 if(ownerStore)window.heartbeatTagSaving={
 unsaved:()=>[...new Set([...unsaved,...quickUnsaved()])],
