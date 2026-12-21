@@ -553,6 +553,7 @@ function tagPolishShots(page: string): Shot[] {
         left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
         document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === done;
       const before = doneRect();
+      const beforeAvailable = isAvailable(before);
       const originalScroll = scrollY;
       const store = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
@@ -562,9 +563,10 @@ function tagPolishShots(page: string): Shot[] {
       done.click();
       Storage.prototype.setItem = store;
       const after = doneRect();
-      if (!isAvailable(before) || !isAvailable(after) || scrollY !== originalScroll ||
+      if (!beforeAvailable || !isAvailable(after) || scrollY !== originalScroll ||
           ['left', 'top', 'right', 'bottom'].some(edge => Math.abs(before[edge] - after[edge]) > 1)) {
-        throw new Error('Done did not remain visible and reachable during the fictional save failure.');
+        throw new Error('Done did not remain visible and reachable during the fictional save failure: ' +
+          JSON.stringify({before, beforeAvailable, after, afterAvailable: isAvailable(after), originalScroll, scrollY}));
       }
       if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
           $('workspace-save-label').textContent !== '1 change not saved') {
@@ -816,9 +818,11 @@ function quickTagStateShots(folder: string): Shot[] {
         if (${width === 390 && file === 'no-tags'}) {
           const chip = card.querySelector('#quick-chips button');
           const {left, top, width, height, bottom} = chip.getBoundingClientRect();
-          if (bottom > card.querySelector('.quick-card-body').getBoundingClientRect().bottom ||
-              document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') !== chip) {
-            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile.');
+          const bodyBottom = $('quick-card-body').getBoundingClientRect().bottom;
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          if (bottom > bodyBottom || hit?.closest('button') !== chip) {
+            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile: ' +
+              JSON.stringify({top, bottom, bodyBottom, hit: hit?.tagName, hitId: hit?.id}));
           }
         }
         const { top, bottom } = card.getBoundingClientRect();
