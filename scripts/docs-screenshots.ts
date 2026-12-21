@@ -2214,19 +2214,33 @@ export async function main() {
           throw new Error('Expected a visible count pill on the zoomed unnamed group');
         }
       `);
-      const groupChatsOff = interact(`
+      const syncGroupChatsOff = `
         const toggle = $('#group-chat-filter');
-        // Keep later captures on the default view.
-        addEventListener('pagehide', () => localStorage.removeItem('heartbeat.showGroupChats.v1'));
-        click(toggle);
+        const key = 'heartbeat.showGroupChats.v1';
+        addEventListener('pagehide', () => localStorage.removeItem(key));
+        localStorage.setItem(key, 'false');
+        dispatchEvent(new StorageEvent('storage', { key, newValue: 'false', storageArea: localStorage }));
+        const groups = JSON.parse($('#connections-data').textContent).groups;
+        const drawnGroups = () => [...document.querySelectorAll('[data-network-node]')]
+          .filter(node => groups.some(group => group.id === node.dataset.networkNode));
         for (let i = 0; i < 4; i++) await nextFrame();
         await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})));
-        const groups = JSON.parse($('#connections-data').textContent).groups.map(group => group.id);
-        if (toggle.getAttribute('aria-pressed') !== 'false' ||
-          [...document.querySelectorAll('[data-network-node]')].some(node => groups.includes(node.dataset.networkNode))) {
-          throw new Error('Group chats did not hide');
+        if (toggle.getAttribute('aria-pressed') !== 'false' || drawnGroups().length ||
+          document.documentElement.scrollWidth > innerWidth) {
+          throw new Error('Group chats did not hide after syncing the setting');
         }
-      `);
+      `;
+      const groupChatsOff = interact(syncGroupChatsOff);
+      const groupChatLink = inspect(`${syncGroupChatsOff}
+        const group = groups.find(group => group.label === 'Riverside Trail Club');
+        const changed = new Promise(resolve => addEventListener('hashchange', resolve, { once: true }));
+        location.hash = 'connection=' + encodeURIComponent(group.id);
+        await changed;
+        if (toggle.getAttribute('aria-pressed') !== 'false' || drawnGroups().length !== 1 ||
+          drawnGroups()[0].dataset.networkNode !== group.id || $('#connection-name').textContent !== group.label) {
+          throw new Error('Link did not reveal just the selected group');
+        }
+      `, true);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
@@ -2268,6 +2282,7 @@ export async function main() {
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
           shot('connections', 'connections-group-chats-off', `${checkConnections};${groupChatsOff}`),
+          shot('connections', 'connections-group-link', `${checkConnections};${groupChatLink}`),
           shot('connections', 'connections-person', `${checkConnections};${inspect(chartPerson)}`),
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),

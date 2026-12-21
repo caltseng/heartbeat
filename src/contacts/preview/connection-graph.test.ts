@@ -238,7 +238,7 @@ test('the Group chats toggle hides group chats, keeps their members as people an
   runChecks(harness, `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
 let phase=0,baseline;const checks={},KEY='heartbeat.showGroupChats.v1';
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,map=doc.getElementById('connections-map');
 const model=JSON.parse(doc.getElementById('connections-data').textContent);
 const toggle=doc.getElementById('group-chat-filter'),older=doc.getElementById('older-filter');
@@ -267,6 +267,28 @@ doc.getElementById('connection-clear').click();
 phase=1;win.location.reload();return;
 }
 checks.persisted=pressed()==='false'&&groupsShown()===0&&!!node(member.id);
+const group=model.groups[0],name=doc.getElementById('connection-name'),clear=doc.getElementById('connection-clear');
+const temporarilyRevealed=()=>pressed()==='false'&&win.localStorage.getItem(KEY)==='false'&&
+  groupsShown()===1&&node(group.id)&&name.textContent===group.label;
+const search=doc.getElementById('connection-search');
+search.value=[...search.list.options].find(option=>option.dataset.nodeId===group.id)?.value??'';
+search.dispatchEvent(new win.Event('input',{bubbles:true}));
+search.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+checks.findRevealsOnlySelection=!!temporarilyRevealed();
+clear.click();
+await Promise.resolve();
+checks.clearHidesTemporaryGroup=groupsShown()===0;
+win.location.hash='connection='+encodeURIComponent(group.id);
+await new Promise(resolve=>win.addEventListener('hashchange',resolve,{once:true}));
+checks.linkRevealsOnlySelection=!!temporarilyRevealed()&&doc.activeElement===name;
+clear.click();
+await Promise.resolve();
+win.localStorage.setItem(KEY,'true');
+win.dispatchEvent(new win.StorageEvent('storage',{key:KEY,newValue:'true',storageArea:win.localStorage}));
+checks.storageSync=pressed()==='true'&&groupsShown()===model.groups.length&&!node(member.id);
+win.localStorage.setItem(KEY,'false');
+win.dispatchEvent(new win.PageTransitionEvent('pageshow',{persisted:true}));
+checks.pageshowSync=pressed()==='false'&&groupsShown()===0&&!!node(member.id);
 toggle.click();
 checks.restored=pressed()==='true'&&drawn()===baseline&&groupsShown()===model.groups.length&&win.localStorage.getItem(KEY)==='true';
 finishBrowserCheck(checks);
