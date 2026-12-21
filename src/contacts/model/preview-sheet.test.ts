@@ -121,7 +121,7 @@ test('legacy merged Sheets still match existing review pins and explicit mailbox
     ['b', 'Birch Fixture', [], addresses, [], [], [], '', '']
   ];
   const value = { schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts', spreadsheetId: 'fingerprint-fixture',
-    selectedTab: 'Contacts', retrievedAt: null, asOf: null, tabs: [{ title: 'Contacts', values }] };
+    selectedTab: 'Contacts', retrievedAt: now, asOf, tabs: [{ title: 'Contacts', values }] };
   const legacy = projectPreviewSheet(encode(value), 'synthetic', now);
   // Captured from the original sheet-identity-v1 projection.
   const pin = '0b9f0b0d249d5c4a350da7c46eebaaed851eedc1b4da40620acbea736087b817';
