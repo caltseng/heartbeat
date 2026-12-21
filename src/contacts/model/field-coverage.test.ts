@@ -757,6 +757,18 @@ test('adding Gmail evidence preserves every prior Sheet binding and person unles
   }
 });
 
+// A mailbox the same-name pass defers for the variant join must not let it bypass Sheet namesakes.
+test('a conflicting variant mailbox cannot merge people that same-name Sheet rows keep apart', () => {
+  const { snapshot } = sameNameSheet([['bob-a', 'Bob Fixture'], ['bob-b', 'Bob Fixture'],
+    ['robert', 'Robert Fixture', 'saved@example.invalid']]);
+  const muse = [peer('messenger', 'bob-one', 'Bob Fixture'), peer('instagram', 'bob-two', 'Bob Fixture')];
+  const options: ConnectionOptions = { observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' };
+  const merged = (model: ReturnType<typeof connectionModel>) =>
+    model.nodes.some(node => node.platforms.includes('messenger') && node.platforms.includes('instagram'));
+  assert.equal(merged(connectionModel(options)), false);
+  assert.equal(merged(connectionModel({ ...options, ...namedMail([['other@example.invalid', 'Bob Fixture']]) })), false);
+});
+
 test('sender names on a saved mailbox join when they shorten the saved name and explain the split when they differ', () => {
   const { bytes, snapshot } = sameNameSheet([['cole', 'Cole Fixture', 'colefixture@gmail.com']]);
   const muse = [peer('groupme', '31', 'Cole Fixture'), peer('instagram', 'cole-native', 'Cole Fixture')];

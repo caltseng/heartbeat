@@ -1492,7 +1492,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       .filter(root => !anchored.has(root) && !(refused.has(root) && !bound.get(root)?.has(contact))));
     // A mailbox whose address conflicts with the one Sheet contact this name obviously varies waits for the variant join,
     // so it cannot pull namesakes that join that contact away from it.
-    const variant = !contact && !rejected && roots.size > 1 ? variantContact(name) : null;
+    const variant = !namedContacts.length && roots.size > 1 ? variantContact(name) : null;
     const variantAddresses = savedAddressKeys(variant);
     const deferred = variantAddresses.size ? [...roots].filter(root => !bound.get(root)?.size &&
       addressConflict(facts.get(root).addresses, variantAddresses)) : [];
