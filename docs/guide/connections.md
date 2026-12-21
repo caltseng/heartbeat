@@ -36,16 +36,15 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three suggestions. **See all** opens the queue when it's not empty.
-Cards show shared or direct activity and contact methods.
+Home shows up to three suggestions with activity and contact methods.
+**See all** opens a nonempty queue.
 
-- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month. Choose which household members to mark or snooze.
-- **Snooze** for a week, month or quarter.
+- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
+- **Snooze** for a week, month or quarter. Both actions let you choose household members.
 - Restore people under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Choices stay private; no messages are sent and history is unchanged.
-In Heartbeat, these choices save automatically and stay available after a
-[refresh](refresh.md). Use the shared save status to see if saving is paused.
+Private choices save automatically and survive [refreshes](refresh.md). Check
+the shared save status. No messages or history changes.
 
-See [Businesses and hiding](businesses-and-hiding.md) to mark a business.
+[Mark a business](businesses-and-hiding.md).
