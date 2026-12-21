@@ -512,16 +512,16 @@ if(group.heading){
 const categories=new Set(group.slots.flatMap(slot=>slot.row?[slot.row.category]:[]));
 const category=categories.values().next().value??group.category;
 const label=categories.size>1?'People you could reach out to':categoryLabels[category];
-const title=group.heading.firstElementChild;
-if(title.textContent!==label)title.textContent=label;
+if(group.title.textContent!==label)group.title.textContent=label;
 group.heading.hidden=trailing||!group.slots.length;
 group.heading.classList.toggle('reach-out-empty-section',!categories.size);
 }}
 }
 function addGroup(category,label){
 const heading=label&&text('li','','reach-out-section');
-if(heading){heading.setAttribute('role','presentation');heading.append(text('h3',label));heading.hidden=true;list.append(heading);}
-const group={category,heading,slots:[]};groups.push(group);return group;
+const title=label&&text('h3',label);
+if(heading){heading.setAttribute('role','presentation');heading.append(title);heading.hidden=true;list.append(heading);}
+const group={category,heading,title,slots:[]};groups.push(group);return group;
 }
 function updateGrid(queue,today,utcToday,now,expanded,{celebrate,restore,reveal}){
 const sections=expanded?Object.entries(categoryLabels):[[null,'']];

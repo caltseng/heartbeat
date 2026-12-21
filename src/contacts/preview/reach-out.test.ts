@@ -286,13 +286,13 @@ test('a usual-contact prompt explains the actual median, including an even numbe
 
 test('explicit households stay together with individual safe methods; self, hidden and business stay out', () => {
   const people = [contact('a', ['Friends'], 'home'), contact('b', [], 'home'), contact('self', ['Friends']),
-    contact('hidden', ['Friends']), contact('business', ['Friends']), contact('separate'), contact('undated', ['Friends'], 'home')];
+    contact('hidden', ['Friends']), contact('business', ['Friends']), contact('separate')];
   people[4].business = 'label';
   const f = fixture(people), links: SelfLinks = new Map();
   links.ownerName = 'self fixture'; links.hiddenNames = ['hidden fixture'];
-  for (const person of people.slice(0, -1)) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
+  for (const person of people) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
   const data = f.prepare(links), rows = reachOutQueue(data, {}, today);
-  assert.equal(rows.length, 2); assert.equal(rows[0].label, 'a Fixture & b Fixture');
+  assert.equal(rows.length, 2); assert.equal(rows[0].label, 'Fixture household');
   assert.deepEqual(rows[0].members.map(m => m.id), people.slice(0, 2).map(p => p.sourceKey));
   assert.ok(rows[0].members.every(member => member.methods.every(method => /^(mailto:|sms:\+|tel:\+)/.test(method.href))));
   assert.ok(rows[0].members[0].methods.some(method => method.href === 'mailto:a@example.invalid'));
@@ -304,8 +304,6 @@ test('explicit households stay together with individual safe methods; self, hidd
   changed.contacts.find(p => p.id === 'a').displayName = 'Renamed Fixture';
   const rebuilt = prepareReachOut({ snapshot: changed, graph: f.graph, observations: f.observations, selfLinks: links });
   assert.equal(reachOutQueue(rebuilt, {}, today)[0].id, rows[0].id, 'stable household ID survives rename and reorder');
-  assert.match(renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [] }).people,
-    /undated Fixture/, 'a household member without dates remains in People');
 });
 
 test('native direct history uses marked UTC fallback without a configured calendar zone', () => {
@@ -445,16 +443,20 @@ test('an undated household member does not inherit a one-person snooze when new 
 });
 
 test('a partially dated legacy household uses individual decisions for every shown member', () => {
-  const people = [...'abc'].map(id => contact(id, [], 'home')), f = fixture(people);
+  const people = ['a', 'b', 'undated'].map(id => contact(id, [], 'home')), f = fixture(people);
   for (const person of people.slice(0, 2)) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
   const data = f.prepare(), shown = reachOutQueue(data, {}, today);
   assert.deepEqual(shown.flatMap(row => row.members.map(member => member.id)).sort(),
     people.slice(0, 2).map(person => person.sourceKey).sort());
   assert.ok(shown.every(row => row.members.length === 1 && row.id === row.members[0].legacyPersonId));
+  assert.match(renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [] }).people,
+    /undated Fixture/, 'a household member without dates remains in People');
   const decision = { kind: 'snoozed', on: today, until: '2027-01-18' } as const;
   f.addChat(people[2], 'one-to-one', '2026-10-01', 'instagram');
-  const remaining = reachOutQueue(f.prepare(), Object.fromEntries(shown.map(row => [row.id, decision])), today);
+  const updated = f.prepare();
+  const remaining = reachOutQueue(updated, Object.fromEntries(shown.map(row => [row.id, decision])), today);
   assert.deepEqual(remaining.flatMap(row => row.members.map(member => member.id)), [people[2].sourceKey]);
+  assert.deepEqual(reachOutQueue(updated, { [data.candidates[0].id]: decision }, today), [], 'the old household key is still honored');
 });
 
 test('legacy CSV direct links use exact participants, and saved graph rows do not turn one latest date into history', () => {
