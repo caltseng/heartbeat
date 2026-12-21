@@ -159,9 +159,10 @@ function identityNameKey(value: string): string {
 }
 
 function readMetaMember(value: unknown, id: string | null, shape: NativeShape | undefined, field: string): Member {
-  const name = typeof value === 'string' ? boundedName(value, repairMetaName(value), shape, field) : exactName(value, shape, field);
-  return { name, nativeId: id, ...(typeof value === 'string' && name !== null && value !== name &&
-    { identityName: identityNameKey(value) }) };
+  if (typeof value !== 'string') return { name: exactName(value, shape, field), nativeId: id };
+  const repaired = repairMetaName(value);
+  const name = boundedName(value, repaired, shape, field);
+  return { name, nativeId: id, ...(value !== name && (name !== null || repaired !== value) && { identityName: identityNameKey(value) }) };
 }
 
 export function nativeRecord(value: unknown, shape: NativeShape, field: string, code: string): Record<string, unknown> | null {

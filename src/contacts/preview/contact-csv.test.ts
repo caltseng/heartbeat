@@ -1505,17 +1505,17 @@ test('Muse recency stays separate from message counts and rejects invented nativ
 test('saved Muse snapshots repair group and participant names without changing correct names or source bytes', t => {
   const file = path.join(tempFolder(t, 'contact-muse-names-'), 'recency.json');
   const groupName = 'Fixture \u2764\ufe0f', peer = 'Caf\u00e9', intact = '\u6d4b\u8bd5 \u{1f600}', invalid = 'Fixture \u00c3!';
-  const ambiguous = 'CAF\u00c9\u00a0CLUB';
+  const ambiguous = ['CAF\u00c9\u00a0CLUB', 'CAF\u00c9\u00b7BAR'];
   const escaped = (name: string) => Buffer.from(name).toString('latin1');
   const original = JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic', kind: 'muse-reported-chat-recency',
     source: 'instagram', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic'],
     records: [{ chatType: 'group', reportedChatId: 'fixture-group', groupName: escaped(groupName),
-      participants: [escaped(peer), intact, invalid, ambiguous].map(name => ({ name, id: null })),
+      participants: [escaped(peer), intact, invalid, ...ambiguous, escaped('Caf\u00e0')].map(name => ({ name, id: null })),
       reportedLatestSentAt: now, nativeEvidenceVerified: false }] });
   fs.writeFileSync(file, original);
   const [record] = readMuseRecency(file, 'synthetic').records;
   assert.equal(record.groupName, groupName);
-  assert.deepEqual(record.participants.map(member => member.name), [peer, intact, invalid, ambiguous]);
+  assert.deepEqual(record.participants.map(member => member.name), [peer, intact, invalid, ...ambiguous, 'Caf\u00e0']);
   assert.equal(fs.readFileSync(file, 'utf8'), original);
 });
 
