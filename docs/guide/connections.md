@@ -6,7 +6,7 @@
 
 - Rings count back from the build day. Source freshness is on **Sources**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
-- Last contact counts one-to-one chats, shared groups, and group emails.
+- Last contact counts one-to-one chats, shared groups, and group emails. If two chats share a date, Connections names the later chat when it knows both times.
 
 ## Finding and selecting people
 

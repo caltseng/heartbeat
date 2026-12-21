@@ -43,10 +43,16 @@ const avatarTone=${avatarTone.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
-const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
+const chatDates=new Map(chronology.map(({chat,day,dayOnly,instant},rank)=>[chat.id,{day,dayOnly,instant,rank}]));
+const groupContact=chat=>chat.kind==='group'||chat.kind==='shared-email';
+const directContact=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
+const buildInstant=Date.parse(model.contactAsOf);
+const validGroupDate=(day,dayOnly,instant,asOf)=>
+(!asOf||day<=asOf)&&(!model.ringDay||day<=model.ringDay)&&
+(dayOnly||!Number.isFinite(buildInstant)||instant<=buildInstant);
 const groupDates=new Map(model.groupDates);
 for(const chat of model.chats){
-if(chat.unresolved||(chat.kind!=='group'&&chat.kind!=='shared-email')||!chat.groupActivity)continue;
+if(chat.unresolved||!groupContact(chat)||!chat.groupActivity)continue;
 const {members,snapshot}=chat.groupActivity;
 for(const [id,at] of members){
 const dates=groupDates.get(id)??[];
@@ -265,21 +271,21 @@ return {...date,chat,nameMatched:nameMatches.has(id)};});
 const dates=[],verified=new Map();
 if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,asOf] of groupDates.get(id)??[]){
 const instant=Date.parse(at);
-if(!Number.isFinite(instant)||instant>Date.now())continue;
+if(!Number.isFinite(instant))continue;
 const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
 const p=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(instant).map(part=>[part.type,part.value]));
 const day=dayOnly?at:p.year+'-'+p.month+'-'+p.day;
-if((!asOf||day<=asOf)&&(!verified.has(chatId)||instant>verified.get(chatId).instant)){
+if(validGroupDate(day,dayOnly,instant,asOf)&&(!verified.has(chatId)||instant>verified.get(chatId).instant)){
 verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),asOf,instant});}}
 // Use a member's own date in place of the room date, even if the room date is newer.
-for(const {day,dayOnly,chat} of rows){
+for(const {day,dayOnly,chat,instant} of rows){
 if(chat.unresolved)continue;
 const own=verified.get(chat.id);
 if(own){dates.push(own);verified.delete(chat.id);}
-else if(day)dates.push({day,dayOnly,chat,asOf:chat.asOf});}
+else if(day&&(!groupContact(chat)||validGroupDate(day,dayOnly,instant,chat.asOf))){
+dates.push({day,dayOnly,chat,asOf:chat.asOf,instant});}}
 dates.push(...verified.values());
-const direct=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
-dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(direct(b))-Number(direct(a)));
+dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant));
 personContacts.set(n,dates);
 personHistory.set(n,rows.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank));}
 function historyFor(n){
@@ -288,7 +294,17 @@ return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):
 }
 const allNodeSources=n=>!selectedSources||n.platforms.every(p=>selectedSources.has(p));
 function lastContact(n){
-return personContacts.get(n).find(row=>!selectedSources||selectedSources.has(row.chat.platform));
+let latest;
+for(const row of personContacts.get(n)){
+if(latest&&row.day!==latest.day)break;
+if(selectedSources&&!selectedSources.has(row.chat.platform))continue;
+if(!latest){latest=row;if(directContact(row))break;}
+else if(directContact(row)){
+// A direct chat wins a tie only if the within-day order is unknown or equal.
+if(row.dayOnly||latest.dayOnly||row.instant===latest.instant)return row;
+break;
+}}
+return latest;
 }
 function sourceView(n){
 const dated=lastContact(n);

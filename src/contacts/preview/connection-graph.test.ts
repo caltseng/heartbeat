@@ -1416,16 +1416,19 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.match(mixed[2].note, /Within-day ordering unknown/);
 });
 
-test('browser uses verified group contact instead of a newer room date', t => {
+test('browser chooses the latest eligible group contact without guessing times', t => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
   const folder = tempFolder(t, 'verified-contact-synthetic-'), file = path.join(folder, 'connections.html');
   const base = muse(['100001']), [direct, group] = base.records;
   const person = { id: '200001', name: 'Reader Fixture' };
+  const dayOnlyPeer = { id: '200002', name: 'Neighbor Fixture' };
   const participants = [direct.participants[0], person];
   const source: GraphRecency = { ...base, records: [
-    { ...direct, participants, reportedLatestSentAt: '2026-11-03T12:00:00Z' },
+    { ...direct, participants, reportedLatestSentAt: '2026-11-10T09:00:00Z' },
+    { ...direct, reportedChatId: 'day-only-direct', participants: [participants[0], dayOnlyPeer],
+      reportedLatestSentAt: '2026-11-25' },
     { ...group, groupName: 'Fixture Book Circle', reportedLatestSentAt: '2026-11-25T12:00:00Z',
-      participants: [...participants, { id: '200002', name: 'Neighbor Fixture' }],
+      participants: [...participants, dayOnlyPeer],
       groupParticipation: { size: 3, members: [[1, '2026-11-10T12:00:00Z']] } }
   ] };
   const graph = connectionModel({ observations: null, muse: [source, {
@@ -1435,6 +1438,16 @@ test('browser uses verified group contact instead of a newer room date', t => {
   const peer = graph.nodes.find(node => node.label === person.name && node.platforms.includes('messenger'));
   assert.ok(peer?.platforms.includes('instagram'));
   assert.equal(peer.lastActivity, '2026-11-10');
+  const room = graph.chats.find(chat => chat.label === 'Fixture Book Circle');
+  assert.ok(room);
+  const invalidRooms = [
+    { id: 'after-source', latest: '2026-11-12T13:00:00Z', asOf: '2026-11-11' },
+    { id: 'after-build', latest: '2026-11-26T13:00:00Z', asOf: '2026-11-26' }
+  ];
+  for (const invalid of invalidRooms) {
+    graph.chats.push({ ...room, ...invalid, members: [peer.id], groupActivity: undefined });
+    peer.chats.push(invalid.id);
+  }
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nSynthetic,\n'), 'synthetic', now);
   fs.writeFileSync(file, renderWorkspace({ snapshot, observations: null, suggestions: [], graph }).connections);
   runChecks(path.join(folder, 'browser.html'), `
@@ -1444,16 +1457,20 @@ const doc=frame.contentDocument,win=frame.contentWindow;
 await win.heartbeatConnectionsReady;
 const chart=JSON.parse(doc.getElementById('connections-data').textContent);
 const peer=${JSON.stringify(peer.id)},group=chart.groups.find(n=>n.label==='Fixture Book Circle');
+const neighbor=chart.nodes.find(n=>n.label==='Neighbor Fixture');
 const mark=id=>doc.querySelector('[data-network-node="'+id+'"]'),title=id=>mark(id).querySelector('title').textContent;
-const select=()=>mark(peer).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const select=(id=peer)=>mark(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const summary=()=>doc.getElementById('connection-summary').textContent;
 const correct=()=>title(peer).includes('Contacted Nov 10')&&
-  /^Last contacted Nov 10(?:, 2026)? in Fixture Book Circle$/.test(doc.getElementById('connection-summary').textContent)&&
+  /^Last contacted Nov 10(?:, 2026)? in Fixture Book Circle$/.test(summary())&&
   [...doc.querySelectorAll('[data-network-band-label]')].some(el=>el.textContent==='14–29 days');
 select();
 const unfiltered=correct(),roomUnchanged=title(group.id).includes('Contacted Nov 25');
+select(neighbor.id);
+const dayOnlyTie=/^Last contacted Nov 25(?:, 2026)? on Messenger$/.test(summary());
 doc.querySelector('[data-platform-filter][value="instagram"]').click();
 select();
-finishBrowserCheck({unfiltered,roomUnchanged,messengerOnly:correct()&&!title(peer).includes('Instagram')});
+finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,messengerOnly:correct()&&!title(peer).includes('Instagram')});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
