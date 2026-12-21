@@ -2816,16 +2816,17 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   updateNameRule(rule, removed, { notSame: [nickname] }, 'synthetic', now);
   const bytes = syntheticPortrait([40, 100, 150]);
   const avatar = { file: photoName, digest: hash(bytes), bytes, key: 'fixture-avatar' };
+  const avatarPhotos = new Map([['17', avatar]]);
+  if (sharedAvatar) avatarPhotos.set('18', { ...avatar, key: '18' });
   const social = (source: MuseSource['source'], name: string, id: string | null, chatType = 'one_to_one'): MuseSource => ({
     source, retrievedAt: now, records: [{ chatType, reportedChatId: `${source}-fixture`,
       participants: [{ name, id }], reportedLatestSentAt: '2026-11-25T12:00:00Z' }]
   });
   const muse = [social('instagram', nickname, null), social('messenger', nickname, null), {
-    ...social('groupme', full, '17', 'group'), avatarPhotos: new Map([['17', avatar]])
+    ...social('groupme', full, '17', 'group'), avatarPhotos
   }];
   muse[2].records[0].groupName = 'Synthetic book club';
   if (sharedAvatar) {
-    muse[2].avatarPhotos.set('18', { ...avatar, key: '18' });
     muse[2].records.push({ ...social('groupme', 'Robin Fixture', '18').records[0], reportedChatId: 'distinct-fixture' });
   }
   if (bystanders) muse[1].records.push({ chatType: 'one_to_one', reportedChatId: 'messenger-bystander',
