@@ -1240,7 +1240,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: textSources, name: 'sources-muse-text-coverage', script: `
       const about=document.querySelector('.about-data');
       about.open=true;
-      if(!about.textContent.includes('Read gaps shared by all Muse files: Dec 5, 2026.') ||
+      if(!about.textContent.includes('Activity is unknown for dates Muse could not read.') ||
+        !about.textContent.includes('Dates not covered by any report: Dec 5, 2026.') ||
         !about.textContent.includes('No messages were returned for Dec 3, 2026 through Dec 5, 2026') ||
         [...about.querySelectorAll('h4')].map(row=>row.textContent).join(',')!=='File 1,File 2')
         throw Error('Expected the shared gap and one note per file');
@@ -1280,6 +1281,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       const names=alias.nextElementSibling;
       if(names?.textContent!=='Names reported by Muse: Bea Fixture, Beatrice Example'||names.scrollWidth>names.clientWidth)
         throw Error('Expected both unclipped names reported by the phones');
+      const heading=document.getElementById('connection-name'),summary=document.getElementById('connection-summary');
+      const focusStyle=getComputedStyle(heading);
+      if(!heading.matches(':focus-visible') || summary.getBoundingClientRect().top-heading.getBoundingClientRect().bottom
+        <=parseFloat(focusStyle.outlineWidth)+parseFloat(focusStyle.outlineOffset))
+        throw Error('Expected the heading focus outline to clear the contact summary');
       alias.scrollIntoView({block:'center'});` },
     { page: textReachOut, name: 'reach-out-muse-text-day', init: fixtureClock('2027-01-15T18:00:00.000Z'), script: `
       const rows=()=>[...document.querySelectorAll('#reach-out-list .reach-out-item')];

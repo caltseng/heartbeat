@@ -351,8 +351,8 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? formatDay(day) : day;
   }));
   const textCoverageNotes = !textCoverage.files.length ? '' : `<h3>Google Messages via Muse</h3>
-<p>Read gaps leave activity unknown.</p>
-${textCoverage.files.length > 1 ? `<p>Read gaps shared by all Muse files: ${textCoverage.sharedReadGaps.length ?
+<p>Activity is unknown for dates Muse could not read.</p>
+${textCoverage.files.length > 1 ? `<p>Dates not covered by any report: ${textCoverage.sharedReadGaps.length ?
     textCoverage.sharedReadGaps.map(readGap).join('; ') : 'None confirmed'}.</p>` : ''}
 ${textCoverage.files.map((file, index) => `${textCoverage.files.length > 1 ? `<h4>File ${index + 1}</h4>` : ''}
 ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}

@@ -1011,6 +1011,7 @@ padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 .connection-chat-title{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .connection-chat-alias{display:block;overflow-wrap:anywhere}
 .connection-chat-list :is(small,time){color:var(--muted);font-size:var(--text-caption)}
+#connection-summary:not(:empty){margin-block-start:var(--space-2)}
 [hidden]{display:none!important}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
 @media(max-width:899px){
