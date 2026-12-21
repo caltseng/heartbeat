@@ -127,7 +127,10 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     savedNamed: ReadonlySet<string> };
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
-  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string }> }
+  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string;
+    trackingAccounts?: Map<string, string | null> }>;
+  linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
+  linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
   observations: TextObservations | null;
   muse?: MuseSource[];

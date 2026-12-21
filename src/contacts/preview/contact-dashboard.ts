@@ -32,6 +32,7 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import { trackingScope } from './tracking-choice.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { businessList, businessTransfer, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
@@ -416,7 +417,7 @@ type LinkPeoplePageOptions = {
 };
 
 function renderLinkPeoplePage({ snapshot, sources, data, chrome, businessData, storeDecisions, reachActions }: LinkPeoplePageOptions): string {
-  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', snapshot.dataClass === 'private') : { about: '', style: '', data: '', scripts: [],
+  const panel = data ? linkPeoplePanel(data, snapshot.sheet?.spreadsheetId ?? '', trackingScope(snapshot), snapshot.dataClass === 'private') : { about: '', style: '', data: '', scripts: [],
     body: `<section class="panel"><p class="ui-empty">${icon('link')}No saved people need link review.</p></section>` };
   return pageShell({ page: 'link-people', title: 'Review links', snapshot, sources, ...panel, chrome, reachActions,
     data: (storeDecisions ?? previewDecisionData(snapshot)) + businessData + panel.data,

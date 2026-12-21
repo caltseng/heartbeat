@@ -36,15 +36,10 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three suggestions. **See all** opens the queue.
-Cards show **Last in a group chat** and **Last one-to-one** separately when both are known.
-People, Recently in touch and the details panel use those same dates. A group counts only
-if saved messages show that you and the other person both took part. Being on the member list
-isn't enough, and older saves may not show who sent messages.
-
-Reach out uses the newer of those dates. A more recent group chat can delay a reminder,
-especially in a small group, but it doesn't count as a one-to-one conversation or change
-an existing snooze.
+Home shows three suggestions at most; **See all** opens the queue.
+Cards and details show **Last one-to-one** and **Last in a group chat** separately,
+with the group name when saved. A group counts only if you both sent messages.
+Reach out uses the newer date; smaller groups delay reminders longer without changing snoozes.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
 - **Snooze** for a week, month or quarter. Both actions let you choose household members.

@@ -868,6 +868,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
   };
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
+  const reviewUnmatched = reviewWith('polish-review-unmatched', data => {
+    const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKeys?.length);
+    if (!row) throw new Error('Missing fictional unlinked person');
+    return { ...data, rows: [{ ...row, label: 'Avery Dorian', choices: [], bulkTarget: null, warnings: [] }], rejections: [] };
+  });
   const reviewExact = reviewWith('polish-review-exact', data => {
     const original = data.contacts.findIndex(candidate => candidate.id === 'c-elena');
     const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length &&
@@ -985,6 +990,18 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       'throw Error("The no-match decision should be shown without another search");' },
     { page: review, name: 'review-skipped', script: choose + 'row.querySelector("[data-skip]").click();' +
       click('#link-skipped summary') + 'window.scrollTo(0,0);' },
+    { page: reviewUnmatched, name: 'review-unmatched', script: show('#link-unmatched-title') },
+    { page: reviewUnmatched, name: 'review-unmatched-find', script: click('.link-unmatched-actions [aria-controls]') +
+      `const input=document.querySelector('.link-unmatched-card input');
+      if(document.activeElement!==input)throw Error("Find should focus inline search");
+      input.value='Elena';input.dispatchEvent(new Event('input'));
+      ${show('#link-unmatched-title')}` },
+    { page: reviewUnmatched, name: 'review-unmatched-undo', script:
+      `Array.from(document.querySelectorAll('.link-unmatched-actions button')).find(
+        button=>button.textContent==='Not someone I track').click();
+      if(!document.getElementById('link-not-tracking').open||document.activeElement?.textContent!=='Undo')
+        throw Error("Missing tracking undo");
+      ${show('#link-not-tracking')}` },
     { page: reviewNamesakes, name: 'review-search', script: 'const row=document.querySelector(".link-row:has([data-confirm=c-elena]):has(input[type=search])");' +
       'if(!row)throw Error("Missing searchable pair");row.querySelector("details").open=true;' +
       'row.querySelector("input").value="Elena";row.querySelector("input").dispatchEvent(new Event("input"));' +
@@ -1041,7 +1058,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     script: js(`${script}
       if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");
       if(innerWidth===390)for(const control of document.querySelectorAll(
-        'main :is(button,input,summary),.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
+        'main :is(button,input,summary),.link-row a.ui-button,.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
         const box=control.getBoundingClientRect();
         if(box.width&&(box.width<44||box.height<44))throw Error("Small touch target: "+(control.id||control.textContent));
       }`),
