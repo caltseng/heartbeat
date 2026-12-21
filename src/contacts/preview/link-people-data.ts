@@ -179,14 +179,20 @@ graph: ConnectionModel, localPhotos = false) {
   for (const node of nodes) {
     const linkFacts = linkEvidence?.get(node.id), members = linkFacts?.members;
     const inferredTarget = node.inferredSheetLink || node.reviewableSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
-    const variants = node.autoJoinVariants ?? [];
+    const variants = (node.autoJoinVariants ?? []).flatMap(variant => {
+      const included = new Set(variant.refs);
+      const accounts = [...linkFacts?.accounts ?? []].flatMap(([member, account]) =>
+        account && included.has(memberRef(member)) ? [account] : []);
+      return accounts.length ? [{ ...variant, accounts }] : [];
+    });
     const primaryVariant = variants[0];
     let autoJoin: LinkRow['autoJoin'];
-    if (node.inferredSheetLink && !node.reviewableSheetLink && node.autoJoinReason && inferredTarget !== undefined && members?.length) {
+    const autoJoinReason = primaryVariant?.reason ?? (!node.autoJoinVariants?.length ? node.autoJoinReason : undefined);
+    if (node.inferredSheetLink && !node.reviewableSheetLink && autoJoinReason && inferredTarget !== undefined && members?.length) {
       const saved = directory[inferredTarget].displayName ?? '';
       const observedName = primaryVariant?.label ?? members.map(member => 'participantName' in member ? member.participantName : null)
         .find(name => name && fullNameKey(name) && name.trim() !== saved.trim()) ?? node.label;
-      autoJoin = { reason: node.autoJoinReason, name: observedName, text: nameMatchReasonText(node.autoJoinReason, observedName, saved) };
+      autoJoin = { reason: autoJoinReason, name: observedName, text: nameMatchReasonText(autoJoinReason, observedName, saved) };
     }
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
@@ -285,13 +291,8 @@ graph: ConnectionModel, localPhotos = false) {
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     // Not the same on an automatic variant join separates only the accounts that join added.
-    const accountsForRefs = (refs: string[]) => {
-      const included = new Set(refs);
-      return [...linkFacts.accounts].filter(([member]) => included.has(memberRef(member))).map(([, account]) => account);
-    };
-    const variantAccounts = primaryVariant ? accountsForRefs(primaryVariant.refs) : [];
-    const identity = reviewPersonKey(variantAccounts.length ? variantAccounts : linkFacts.accounts.values(), sourceGroups);
-    rows.push({ id: node.id, key: variantAccounts.length ? memberGroupKey(primaryVariant.refs) : memberGroupKey(refs), identity,
+    const identity = reviewPersonKey(primaryVariant?.accounts ?? linkFacts.accounts.values(), sourceGroups);
+    rows.push({ id: node.id, key: memberGroupKey(primaryVariant?.refs ?? refs), identity,
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
@@ -306,9 +307,7 @@ graph: ConnectionModel, localPhotos = false) {
       ...(autoJoin ? { autoJoin } : {}),
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members, identity.accounts) });
-    if (autoJoin && inferredTarget !== undefined) for (const { label, reason, refs } of variants.slice(1)) {
-      const accounts = accountsForRefs(refs);
-      if (!accounts.length) continue;
+    if (autoJoin && inferredTarget !== undefined) for (const { label, reason, refs, accounts } of variants.slice(1)) {
       const identity = reviewPersonKey(accounts, sourceGroups);
       const key = memberGroupKey(refs);
       rows.push({ id: `${node.id}-${key}`, key, identity, rejectionOnly: true, inferredTarget,

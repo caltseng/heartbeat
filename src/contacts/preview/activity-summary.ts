@@ -23,6 +23,7 @@ export interface ActivityRow {
   direct: boolean;
   group?: boolean;
   nameMatched?: true;
+  exactName?: true;
 }
 
 export const latestActivityOrder = (a: ActivityRow, b: ActivityRow): number =>
@@ -55,7 +56,8 @@ export function activityRows({ graph, contacts, zone, observations, buildAt, wha
     const row = { id, contactKey: contact?.sourceKey, businessTag: contact ? chartTag('', contact.sourceKey) :
       person ? nodeBusinessTag(person) : undefined, name: contact?.displayName ?? person?.label ?? chat.label,
       ...(contact && (person.sheetContactKey ?? (whatsapp ? whatsappGraph.whatsappContactKeysByNode?.get(person.id) : undefined)) === contact.sourceKey &&
-        person.nameMatchedChats?.includes(chat.id) && !person.exactNameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+        person.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const,
+          ...(person.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) }),
       day, at, platform: chat.platform, direct: !!person, ...(chat.kind === 'group' && { group: true }) };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);
@@ -91,7 +93,7 @@ export function activitySummary(rows: ActivityRow[], zone: string,
     const photo = row.contactKey ? photoFor?.(row.contactKey) : undefined;
     const time = row.at ? `<time datetime="${escape(row.at)}" title="${escape(formatInstant(row.at, zone))}">${escape(timeOfDay.format(new Date(row.at)))}</time>` : '';
     const inner = `<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${photo ? ` data-photo="${escape(photo)}" data-person-portrait="${escape(row.contactKey)}"` : ''}>${escape(initials(row.name))}</span>
-<span class="activity-copy"><strong title="${escape(row.name)}">${escape(row.name)}</strong><small>${PLATFORMS[row.platform]} · Direct chat${row.nameMatched ? ' · matched by name' : ''}</small></span>${time}`;
+<span class="activity-copy"><strong title="${escape(row.name)}">${escape(row.name)}</strong><small>${PLATFORMS[row.platform]} · Direct chat${row.nameMatched && !row.exactName ? ' · matched by name' : ''}</small></span>${time}`;
     return `<li class="activity-entry" data-activity-source="${row.platform}"${row.businessTag ? ` data-activity-business="${escape(row.businessTag)}"` : ''}>${row.contactKey ?
       `<button type="button" class="activity-person" data-person="${escape(row.contactKey)}">${inner}</button>` : `<div class="activity-person">${inner}</div>`}</li>`;
   };

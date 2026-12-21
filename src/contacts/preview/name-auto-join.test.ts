@@ -54,15 +54,20 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
   const duplicates = autoJoinSummary(null, graph, snapshot.contacts).duplicates;
   assert.deepEqual(duplicates.map(({ reason, obvious }) => [reason, obvious]).sort(), [['same-name', false], ['same-email', true]].sort());
   assert.match(mergeRowsSection(duplicates), /Merge rows[^]*Ellis North \(e\) and Ellis Clay \(d\)[^]*Likely duplicate: Same email address/);
-  const review = prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+  const reviewOf = (model: ConnectionModel) => prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
     googlePhotos: null, mailboxReviewRefs: new Set(),
     linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
-      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, model);
+  const review = reviewOf(graph);
   const ambiguous = review.rows.find(row => row.label === 'Avery Reed');
   assert.deepEqual(ambiguous?.choices.filter(choice => !choice.blocked).map(choice => review.contacts[choice.contact].id).sort(), ['b', 'c']);
   assert.equal(ambiguous?.bulkTarget, null);
   const alias = review.rows.find(row => row.autoJoin?.name === 'Riley Frost');
   assert.ok(alias && review.rows.some(row => row.autoJoin?.name === 'Sky Frost'));
+  const withUnreviewableAlias = { ...graph, nodes: graph.nodes.map(node => node === joined ?
+    { ...node, autoJoinVariants: [{ label: 'River Frost', reason: 'sheet-alias' as const, refs: [] }, ...(node.autoJoinVariants ?? [])] } : node) };
+  const aliasActions = reviewOf(withUnreviewableAlias).rows.flatMap(row => row.autoJoin ? [row.autoJoin.name] : []).sort();
+  assert.deepEqual(aliasActions, ['Riley Frost', 'Sky Frost'], 'a variant without a stable ref never borrows another alias action');
   const links = path.join(tempFolder(t, 'sheet-alias-separation-'), 'links.json');
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review,
     [{ person: alias.key, contact: snapshot.contacts[0].sourceKey, kind: 'rejected' }], now)));
