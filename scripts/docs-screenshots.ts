@@ -446,7 +446,7 @@ function peopleActivityShots(preview: (name: string) => string): Shot[] {
     'Empty Home should show empty activity and reach-out messages without a See all link')],
     ['people', 'people.html'],
     ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
-      ${expect(`document.querySelector('.app-selection .app-contact:not([hidden]) .contact-info') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel with contact info')}`],
+      ${expect(`document.querySelector('.app-selection .app-contact:not([hidden]) .ci') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel with contact info')}`],
     ['people-no-results', 'people.html', `const search = document.getElementById('contact-search'); search.value = 'zzzz';
       search.dispatchEvent(new Event('input')); ${expect(`!document.getElementById('contact-no-results').hidden`, 'No-results state did not show')}`],
     ['people-untagged', 'people.html', `document.getElementById('contact-untagged').click();
@@ -481,16 +481,16 @@ function contactInfoShots(preview: (name: string) => string): Shot[] {
     if (!area || area.hidden) throw new Error('Contact info is missing from the side panel');`;
   const states: [file: string, script: string][] = [
     ['contact-info-panel', `${select('Maya Rivera', `person.contact.postal = ['12 Example Lane, Springfield, IL 62701'];`)}
-      area.querySelector('details.contact-info-postal summary').click();
+      area.querySelector('details.ci-postal summary').click();
       Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
       area.querySelector('[data-contact-copy]').click();
       await new Promise(resolve => setTimeout(resolve, 100));
-      if (area.querySelector('.contact-info-toast')?.textContent !== 'Copied') throw new Error('Copy did not confirm');`],
+      if (area.querySelector('.ci-toast')?.textContent !== 'Copied') throw new Error('Copy did not confirm');`],
     ['contact-info-long', select('Priya Natarajan', `person.contact.methods[0].value = 'priya.natarajan.longer.fictional.mailbox.for.layout@example.com';`) +
-      `const value = area.querySelector('.contact-info-value');
+      `const value = area.querySelector('.ci-value');
       if (value.scrollWidth <= value.clientWidth || value.getClientRects().length !== 1) throw new Error('Long value should truncate on one line');`],
-    ['contact-info-empty', `${select('Owen Brooks', 'person.contact = null;')}
-      if (area.querySelector('.contact-info-empty')?.textContent !== 'No contact info saved') throw new Error('Missing empty state');`]
+    ['ci-empty', `${select('Owen Brooks', 'person.contact = null;')}
+      if (area.querySelector('.ci-empty')?.textContent !== 'No contact info saved') throw new Error('Missing empty state');`]
   ];
   return states.flatMap(([file, script]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
     page: preview('people.html'), width, height, clips: [{ file: `${file}-${width}x${height}.png` }],

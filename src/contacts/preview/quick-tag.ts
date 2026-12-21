@@ -23,8 +23,8 @@ const QUICK_TAG_STYLE = `
 .quick-recognition{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-top:var(--space-2)}
 #quick-details{flex:1;min-width:0}
 #quick-contact:empty{display:none}#quick-contact{margin-top:var(--space-1)}
-#quick-contact .contact-info-row,#quick-contact .contact-info-postal>summary{min-height:28px}
-#quick-contact .contact-info-value{font-size:var(--text-small)}
+#quick-contact .ci-row,#quick-contact .ci-postal>summary{min-height:28px}
+#quick-contact .ci-value{font-size:var(--text-small)}
 #quick-tag #quick-contact .ui-icon-button{--icon-button:28px;width:28px;min-height:28px}
 .quick-flags{display:flex;gap:var(--space-1);margin-inline-start:auto}
 .quick-flag[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
@@ -185,7 +185,7 @@ const quickLine=(text,className='muted')=>{const line=document.createElement('p'
 // Every saved email, phone and postal address as readable text, with Email, Text, Call and Copy actions.
 function quickContact(p,name){
 return window.heartbeatContactInfo?.render({methods:p.saved??[],postal:p.postal??[]},name,
-{id:'quick-contact-info',compact:true,empty:false,label:'Contact info for '+name})??null;}
+{empty:false,label:'Contact info for '+name})??null;}
 function quickChats(p){
 const named=(p.shared??[]).map(i=>data.sharedChats[i]),more=p.sharedMore??0,count=named.length+more;
 if(!count)return null;

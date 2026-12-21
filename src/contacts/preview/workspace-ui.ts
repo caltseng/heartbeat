@@ -203,7 +203,7 @@ export const workspaceDetails = (page: WorkspacePage, editor = '') => `<aside cl
     nameId: 'selected-contact', avatarId: 'selected-avatar', summaryId: 'selected-summary',
     before: '<button type="button" class="ui-button app-selection-link" data-selection-back hidden>Back</button>',
     body: `<div class="app-methods"></div><p class="app-action-status muted" role="status"></p>
-<section class="app-contact" aria-labelledby="selected-contact-heading" hidden><h3 id="selected-contact-heading">Contact info</h3></section>
+<section class="app-contact" aria-label="Contact info" hidden><h3>Contact info</h3></section>
 ${editor || '<section class="app-tags" hidden></section>'}
 <section class="app-platforms" hidden></section><section class="app-chats" hidden></section>
 <section class="app-members" hidden></section>
@@ -313,14 +313,12 @@ function drawTags(area,person){
  for(const tag of person.tags??[]){const chip=el('span',tag,'ui-chip');chip.title=tag;chips.append(chip);}
  area.append(chips.children.length?chips:el('p','No saved tags.','muted'));
 }
-// Contact info comes only from the saved contact; the helper adds an Add action to the empty state when it can save.
 function drawContact(area,person){
- const render=window.heartbeatContactInfo?.render,show=!!area&&!!person&&!!render;
+ const show=!!area&&!!person&&!!window.heartbeatContactInfo;
  if(area)reveal(area,show);
- if(!show)return false;
- area.replaceChildren(area.querySelector('h3'),render(person.contact,person.name,{label:'Contact info for '+person.name}));
- document.dispatchEvent(new CustomEvent('heartbeat-contact-drawn',{detail:{area,person}}));
- return true;
+ if(show){area.replaceChildren(area.firstChild,heartbeatContactInfo.render(person.contact,person.name,{label:'Contact info for '+person.name}));
+ document.dispatchEvent(new CustomEvent('heartbeat-contact-drawn',{detail:{area,person}}));}
+ return show;
 }
 window.heartbeatDrawContactInfo=(area,key)=>drawContact(area,key?peopleByKey.get(key)??null:null);
 function mountInspector(view,keepFocus=false){

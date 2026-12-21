@@ -240,7 +240,7 @@ householdForm.onsubmit=async event=>{
 function contactAdd(area,person){
  contactAreas.set(area,person);
  area.querySelector('.app-contact-add-wrap')?.remove();
- if(!onHelper||!helperReady||!person?.taggable||!area.querySelector('.contact-info-empty'))return;
+ if(!onHelper||!helperReady||!person?.taggable||!area.querySelector('.ci-empty'))return;
  const wrap=el('div','','app-contact-add-wrap'),add=el('button','Add','ui-button app-contact-add');add.type='button';
  add.setAttribute('aria-label','Add contact info for '+person.name);
  const form=el('form','','app-contact-form');form.hidden=true;form.noValidate=true;
@@ -262,7 +262,10 @@ function contactAdd(area,person){
    const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
     ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
    if(result.state!=='saved'||!result.contact){status.textContent=result.message;save.disabled=cancel.disabled=false;return;}
-   person.contact=window.heartbeatContactInfo.fromLists(result.contact,prior?.postal);
+   // Read-back lists from the Sheet; phone targets keep digits and a leading +.
+   const tel=v=>{const t=(v.trim()[0]==='+'?'+':'')+v.replace(/\\D/g,'');return t.length-(t[0]==='+')<3?null:t;};
+   person.contact=window.heartbeatContactInfo.unpack([[...result.contact.emails.map(v=>[0,v,v.trim()]),
+    ...result.contact.phones.map(v=>[1,v,tel(v)])],prior?.postal??[]]);
    window.heartbeatDrawContactInfo?.(area,person.key);
    if(result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
   }catch(error){status.textContent=error.message;save.disabled=cancel.disabled=false;}

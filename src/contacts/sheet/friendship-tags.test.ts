@@ -1115,7 +1115,7 @@ frame.onload=async()=>{
      .every(e=>e.getBoundingClientRect().height>=44&&e.getBoundingClientRect().right<=doc.documentElement.clientWidth);
  await go(()=>click('tag-quick-link'));
  const contact=$('quick-contact'),email=contact.querySelector('a[href="mailto:ada@example.invalid"]');
- const values=[...contact.querySelectorAll('.contact-info-value')];
+ const values=[...contact.querySelectorAll('.ci-value')];
  checks.portrait=name()==='Ada Fixture'&&$('quick-avatar').textContent==='AF'&&$('quick-avatar').querySelector('img')?.src===${JSON.stringify(photo)};
  checks.emailAction=!!email&&email.getAttribute('aria-label')==='Email Ada Fixture (ada@example.invalid)'&&!!email.querySelector('svg')&&
    !email.textContent.trim();
@@ -1127,7 +1127,7 @@ frame.onload=async()=>{
  Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text;}}});
  const copy=contact.querySelector('[data-contact-copy="ada@example.invalid"]');
  copy.click();await new Promise(resolve=>setTimeout(resolve,50));
- checks.copyConfirms=copied==='ada@example.invalid'&&contact.querySelector('.contact-info-toast')?.textContent==='Copied'&&
+ checks.copyConfirms=copied==='ada@example.invalid'&&contact.querySelector('.ci-toast')?.textContent==='Copied'&&
    contact.querySelector('[role=status]').textContent==='Copied'&&copy.getAttribute('aria-label')==='Copy ada@example.invalid';
  checks.lastContact=$('quick-activity').textContent==='Last talked Nov 30 on Messages';
  const chats=$('quick-chats'),chatSummary=chats.querySelector('summary');

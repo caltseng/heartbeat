@@ -34,15 +34,15 @@ frame.onload=async()=>{
  const doc=frame.contentDocument,win=frame.contentWindow,api=win.heartbeatContactInfo,checks={};
  const box=api.render(api.unpack(${JSON.stringify(info)}),'Ada Fixture',{label:'Contact info for Ada Fixture'});
  doc.getElementById('full').append(box);
- const values=[...box.querySelectorAll('.contact-info-value')],email=values[0];
+ const values=[...box.querySelectorAll('.ci-value')],email=values[0];
  checks.values=values.map(v=>v.textContent).join('|')===${JSON.stringify(`${long}|+15550100001|1 Fixture Way`)};
  checks.truncates=email.scrollWidth>email.clientWidth&&email.getClientRects().length===1&&email.title===email.textContent&&
   box.scrollWidth<=box.clientWidth;
- const postal=box.querySelector('details.contact-info-postal');
+ const postal=box.querySelector('details.ci-postal');
  checks.addressCollapsed=!postal.open&&postal.querySelector('summary').textContent==='Address'&&
-  postal.querySelector('.contact-info-value').getClientRects().length===0;
+  !postal.querySelector('.ci-value').checkVisibility();
  postal.querySelector('summary').click();checks.addressOpens=postal.open;
- const labels=[...box.querySelectorAll('.contact-info-actions>*')].map(a=>a.getAttribute('aria-label'));
+ const labels=[...box.querySelectorAll('.ci-actions>*')].map(a=>a.getAttribute('aria-label'));
  checks.accessibleActions=labels.join('|')===${JSON.stringify(['Email Ada Fixture (' + long + ')', 'Copy ' + long,
   'Text Ada Fixture (+15550100001)', 'Call Ada Fixture (+15550100001)', 'Copy +15550100001', 'Copy 1 Fixture Way'].join('|'))};
  let copied=null;const timers=[];win.setTimeout=fn=>{timers.push(fn);return timers.length;};
@@ -52,17 +52,17 @@ frame.onload=async()=>{
  checks.copied=copied==='+15550100001'&&box.querySelector('[role=status]').textContent==='Copied'&&
   copy.previousElementSibling?.textContent==='Copied'&&copy.title==='Copied'&&timers.length===1;
  timers.pop()();
- checks.copiedClears=!box.querySelector('.contact-info-toast')&&box.querySelector('[role=status]').textContent===''&&copy.title==='Copy';
+ checks.copiedClears=!box.querySelector('.ci-toast')&&box.querySelector('[role=status]').textContent===''&&copy.title==='Copy';
  Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw new Error('denied');}}});
  doc.execCommand=()=>false;
  copy.click();await new Promise(resolve=>setTimeout(resolve,50));
  checks.copyFailure=box.querySelector('[role=status]').textContent==='Copy did not work. Select the text to copy it.';
  const empty=api.render(null,'Ben Fixture',{});doc.getElementById('empty').append(empty);
- checks.empty=empty.querySelector('.contact-info-empty')?.textContent==='No contact info saved'&&
+ checks.empty=empty.querySelector('.ci-empty')?.textContent==='No contact info saved'&&
   api.render({methods:[],postal:[]},'Ben Fixture',{empty:false})===null;
- const added=api.fromLists({emails:['ben@example.invalid'],phones:['+1 (555) 010-0002']},[]);
- checks.fromLists=JSON.stringify(added.methods.map(m=>m.links.map(l=>l.href)))===
-  JSON.stringify([['mailto:ben@example.invalid'],['sms:+15550100002','tel:+15550100002']]);
+ const targets=api.unpack([[[0,'ben@example.invalid'],[1,'+1 (555) 010-0002','+15550100002'],[1,'ext 2',null]],[]]);
+ checks.targets=JSON.stringify(targets.methods.map(m=>m.links.map(l=>l.href)))===
+  JSON.stringify([['mailto:ben@example.invalid'],['sms:+15550100002','tel:+15550100002'],[]]);
  finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);`);

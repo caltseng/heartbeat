@@ -351,7 +351,7 @@ selectedRow.click();
 const details=doc.querySelector('.app-side #contact-inspector:not([hidden])');
 const showsSavedTags=[...details.querySelectorAll('h3')].some(heading=>heading.textContent==='Tags');
 const hasNoChatHistory=!details.querySelector('.app-chats:not([hidden])');
-const opened=doc.getElementById('selected-contact').textContent==='Bo Fixture'&&!!details.querySelector('.app-contact:not([hidden]) .contact-info-value')?.textContent&&
+const opened=doc.getElementById('selected-contact').textContent==='Bo Fixture'&&!!details.querySelector('.app-contact:not([hidden]) .ci-value')?.textContent&&
 doc.querySelector('[data-contact][aria-current="true"]')?.dataset.name==='Bo Fixture';
 details.querySelector('[data-close]').click();
 checks.inspect=opened&&showsSavedTags&&hasNoChatHistory&&details.hidden&&doc.activeElement===selectedRow&&
@@ -728,12 +728,12 @@ const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
 checks['row'+width]=inside(rows[0].querySelector('.contact-select').getBoundingClientRect(),aside.getBoundingClientRect());
-const values=[...contact.querySelectorAll('.contact-info-value')],tags=[...inspector.querySelectorAll('h3')].find(h=>h.textContent==='Tags');
+const values=[...contact.querySelectorAll('.ci-value')],tags=[...inspector.querySelectorAll('h3')].find(h=>h.textContent==='Tags');
 checks['methods'+width]=values.map(value=>value.textContent).join('|')===methods.join('|')&&
 values.every(value=>value.title===value.textContent&&value.getClientRects().length===1&&inside(value.getBoundingClientRect(),inspector.getBoundingClientRect()))&&
 contact.scrollWidth<=contact.clientWidth&&inside(contact.getBoundingClientRect(),inspector.getBoundingClientRect())&&
 contact.querySelector('h3').textContent==='Contact info'&&(!tags||contact.compareDocumentPosition(tags)===doc.DOCUMENT_POSITION_FOLLOWING);
-const actions=[...contact.querySelectorAll('.contact-info-actions>*')];
+const actions=[...contact.querySelectorAll('.ci-actions>*')];
 checks['methodActions'+width]=contact.querySelectorAll('[data-contact-copy]').length===3&&actions.length>=3&&
 actions.every(a=>a.getAttribute('aria-label')&&!a.textContent.trim()&&inside(a.getBoundingClientRect(),inspector.getBoundingClientRect()));
 const heading=inspector.querySelector('h2');
