@@ -854,7 +854,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
         return reply.result?.value as T;
       };
-      const before = await evaluate<{ point: { x: number; y: number }; boxes: number[]; scroll: number; layout: string }>(`(async()=>{
+      const before = await evaluate<{ point: { x: number; y: number }; boxes: number[]; scroll: number }>(`(async()=>{
         const $=id=>document.getElementById(id);
         $('quick-round').value='faith';
         $('quick-round').dispatchEvent(new Event('change'));
@@ -868,9 +868,8 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
           const {x,y,width,height}=$(id).getBoundingClientRect();
           return id==='quick-progress'?[x,y]:[x,y,width,height];
         });
-        window.quickLayout=()=>[...document.querySelectorAll('#quick-card>*,#quick-card-body>*,#quick-card-body')].map(e=>(e.id||e.className)+':'+Math.round(e.getBoundingClientRect().y)+'/'+Math.round(e.getBoundingClientRect().height)).join(' ');
         const {x,y,width,height}=button.getBoundingClientRect();
-        return {point:{x:x+width/2,y:y+height/2},boxes:quickGeometry(),scroll:scrollY,layout:quickLayout()};
+        return {point:{x:x+width/2,y:y+height/2},boxes:quickGeometry(),scroll:scrollY};
       })()`);
       const clickDone = async () => {
         assert.equal(await evaluate(`document.elementFromPoint(${before.point.x},${before.point.y})?.closest('button')?.id`), 'quick-done');
@@ -879,7 +878,7 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
         }
       };
       const sample = () => evaluate<{ boxes: number[]; scroll: number; name: string; focus: string; notice: string; visible: boolean;
-        motion: boolean; cls: number; statusText: string[]; layout: string }>(`(async()=>{
+        motion: boolean; cls: number; statusText: string[] }>(`(async()=>{
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const $=id=>document.getElementById(id);
         const walker=document.createTreeWalker($('quick-tag'),NodeFilter.SHOW_TEXT),statusText=[];
@@ -889,13 +888,13 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
           if(element.closest('[role="status"],[aria-live]')||
             !element.closest('.quick-person,.quick-recognition,.quick-card-body,#quick-progress'))statusText.push(text);
         }
-        return {layout:quickLayout(),boxes:quickGeometry(),scroll:scrollY,name:$('quick-name').textContent,focus:document.activeElement.id,
+        return {boxes:quickGeometry(),scroll:scrollY,name:$('quick-name').textContent,focus:document.activeElement.id,
           notice:$('quick-message').textContent,visible:!$('quick-notice').hidden,motion:!!document.querySelector('.quick-exit'),statusText,
           cls:[...shifts,...measureShifts.takeRecords()].filter(entry=>!entry.hadRecentInput).reduce((sum,entry)=>sum+entry.value,0)};
       })()`);
       const stable = (after: Awaited<ReturnType<typeof sample>>) => {
         assert.ok(after.boxes.every((edge, i) => Math.abs(edge - before.boxes[i]) <= 1),
-          `${width}px geometry: ${before.boxes} -> ${after.boxes} LAYOUT ${before.layout} -> ${after.layout}`);
+          `${width}px geometry: ${before.boxes} -> ${after.boxes}`);
         assert.equal(after.scroll, before.scroll);
         assert.equal(after.cls, 0);
       };

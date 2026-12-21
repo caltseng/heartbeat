@@ -50,7 +50,7 @@ const PATHS = {
   Chevron: 'm9 6 6 6-6 6'
 };
 
-export const CONTACT_INFO_STYLE = `.ci{display:grid;gap:2px;min-width:0}
+export const CONTACT_INFO_STYLE = `.ci{position:relative;display:grid;gap:2px;min-width:0}
 .ci-row,.ci-postal>summary{display:flex;align-items:center;gap:var(--space-2);min-width:0;min-height:32px}
 .ci svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .ci-row>svg,.ci-postal>summary>svg{color:var(--muted)}.ci-value{flex:1;min-width:0;color:var(--text-2)}.ci-actions{display:flex;align-items:center;gap:2px}
