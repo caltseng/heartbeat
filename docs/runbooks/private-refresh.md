@@ -61,10 +61,9 @@ photo access separately.
 
 ### Gmail across run folders
 
-Resume the approved account/window with `npm run contacts:gmail-gwscli` and
-`--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
-Exit 2 reports progress counts and minimum remaining runs. Keep folders unchanged
-outside Git; use the parent as `--gmail`.
+Reuse unchanged saved folders outside Git (`--gmail` takes their parent).
+The date-only collector cannot filter noise. Continue unfiltered only with
+an explicit owner reason and [separate approval for the same account/window](../spec/contacts-sources.md#official-gwscli-metadata-retrieval).
 
 ## 2. Run or resume
 
