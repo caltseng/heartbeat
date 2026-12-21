@@ -713,7 +713,7 @@ test('incremental observation batches deduplicate stable IDs, keep earlier data 
     [[4, 4, 0, 0], [4, 2, 2, 1]]);
   assert.deepEqual([report.observations.directTexts.linked, report.observations.directTexts.unlinked], [1, 2]);
   assert.equal(report.sources.find(source => source.source === 'text-messages').coverage.completeness, 'partial');
-  assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
+  assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'), /2 conversations use snapshot-local IDs from separate captures/);
   const messagesCard = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8').match(/<article class="fresh-card" id="source-text-messages"[^]*?<\/article>/)[0];
   const times = report.observations.batches.map(batch => batch.retrievedAt).sort();
   assert.notEqual(times[0], times[1]);
@@ -772,7 +772,7 @@ test('one-to-one SMS links only through exact saved-contact phone evidence; grou
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(graph.nodes.map(node => node.label), ['Ada Saved', 'Ed National', 'Bo Saved', 'Ada']);
   assert.doesNotMatch(JSON.stringify(graph), /555|Cy Shared|Di Shared/, 'unresolved numbers and ambiguous contacts stay hidden');
-  assert.match(html, /Saved one-to-one text activity requires an exact number or a link you confirmed/);
+  assert.match(html, /Group activity is not one-to-one contact/);
   const withoutParticipants = connectionModel({ observations: { ...observations, threads: undefined }, contacts: snapshot.contacts, timeZone: 'UTC' });
   assert.deepEqual(withoutParticipants.nodes.map(node => [node.label, node.kind]), [['Bo Saved', 'group'], ['Ada', 'group']],
     'legacy saves without participant evidence show roster names but cannot link one-to-one SMS');
@@ -868,7 +868,8 @@ test('legacy and incremental Messages snapshots combine as separate sources with
   assert.deepEqual(report.observations.sourceGroups.map(group => group.snapshotFormat),
     ['bounded-ui-metadata-observations', 'google-messages-incremental-ui-metadata-batch']);
   assert.equal(report.sources.find(source => source.source === 'text-messages').label, 'Google Messages (2 separate snapshot sources)');
-  assert.match(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
+  assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'), /same Messages account is unknown/);
+  assert.doesNotMatch(fs.readFileSync(path.join(preview, 'activity.html'), 'utf8'), /same Messages account is unknown/);
   assert.match(fs.readFileSync(path.join(preview, 'sources.html'), 'utf8'),
     /id="source-text-messages"[^]*<summary>Technical details<\/summary>[^]*<li>Messages source 1, batch 1: [^]*<li>Messages source 2, batch 1: /,
     'combined independent snapshots keep each source\'s own retrieval time');
@@ -900,8 +901,8 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
     'exact saved national digits link, and a 10-digit display number matches its saved +1 form');
   assert.deepEqual(model.groups.map(group => group.label), ['Fixture Circle'], 'group phones never create direct people');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
-  assert.match(pages.activity, /No dated activity found[^]*About this data[^]*Captured as of Nov 30, 2026, 6:00 PM UTC; no selected date range/);
-  assert.match(pages.activity, /Captured messages without a usable day or date range/);
+  assert.match(pages.activity, /No dated activity found[^]*About this data[^]*No date range/);
+  assert.match(pages.activity, /Date uncertain/);
   assert.equal(JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]).days.length, 0);
 
   const revisionInput = incrementalBatch('run-a', asOf, 2, [{ id: 't=1', phones: ['(202) 555-0105'], messages: ['m2', 'm6'] }]);
@@ -1269,8 +1270,8 @@ test('offline dashboard renders contact evidence safely and executes its filters
   }
   const instagramCard = pages.sources.match(/id="source-instagram"[^]*?<\/article>/)?.[0] ?? '';
   assert.match(instagramCard, /data-source-state="missing">Never imported</);
-  assert.ok(pages.people.includes('No verified participant-number link'));
-  assert.ok(pages.activity.includes('not exact native timestamps'));
+  assert.ok(pages.people.includes('No saved date'));
+  assert.ok(pages.activity.includes('Estimated message dates'));
   const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: Record<string, string>;
     className: string; children: unknown[]; addEventListener: (name: string, listener: () => void) => void;
@@ -1423,12 +1424,17 @@ test('dashboard and import report retain every source pull separately from as-of
       const page = fs.readFileSync(path.join(preview, file), 'utf8');
       const summary = page.match(/<p class="source-summary">[^]*?<\/p>/g);
       assert.equal(summary?.length ?? 0, ['dashboard.html', 'connections.html'].includes(file) ? 0 : 1, file);
-      if (summary) {
+      if (file === 'sources.html') {
+        assert.ok(summary, file);
         assert.ok(summary[0].includes(`Data from ${report.sources.length} sources`), file);
-        assert.match(summary[0], /<a href="(?:sources.html|#data-sources)">Sources<\/a>/);
+        assert.match(summary[0], /<a href="#data-sources">Sources<\/a>/);
+      } else if (summary) {
+        assert.deepEqual(summary, ['<p class="source-summary"><a href="sources.html">Sources</a></p>']);
       }
-      assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
-        ['dashboard.html', 'link-people.html'].includes(file) ? 0 : 1, file);
+      if (file !== 'sources.html') {
+        assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
+          ['people.html', 'activity.html'].includes(file) || file === 'connections.html' && page.includes('id="graph-guide"') ? 1 : 0, file);
+      }
     }
     return report;
   };
@@ -1487,7 +1493,7 @@ test('Muse recency stays separate from message counts and rejects invented nativ
   assert.ok(html.includes('One-to-one chat') && html.includes('Group chat'));
   assert.ok(html.includes('Latest sent as returned: Unknown'));
   assert.ok(!html.includes('<script>fixture</script>'));
-  assert.ok(html.includes('not message totals'));
+  assert.match(html, /<summary>Reported Messenger and Instagram activity<\/summary>/);
   for (const family of ['instagram', 'messenger']) {
     const card = html.match(new RegExp(`id="source-${family}"[^]*?</article>`))?.[0] ?? '';
     assert.match(card, /data-source-state="missing">Never imported</, `Muse is not native ${family} evidence`);

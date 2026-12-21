@@ -193,7 +193,7 @@ function createEditStoreClient(env: EditStoreEnvironment) {
         view.legacy = Object.keys(legacyEntries()).length;
         view.problem = null;
       } catch {
-        view.problem = 'This browser could not remember which changes moved. Your original changes are still here.';
+        view.problem = 'Could not confirm the move. Your original changes are still here.';
       }
       view.moved = added;
       env.render(view);
@@ -265,30 +265,28 @@ banner.replaceChildren();const text=el('p'),actions=el('div','edit-store-actions
 if(view.mode==='read-only'){
 if(view.problem)text.textContent=view.problem;
 else if(view.moved!==null){text.textContent=(view.moved?'Moved '+plural(view.moved,'change','changes')+' to Heartbeat. ':'')+
-(view.legacy?'Still only in this browser: '+plural(view.legacy,'change.','changes.'):'This copy stays read-only.');tone=view.legacy?'warn':'info';}
-else text.textContent=view.legacy?'This copy is read-only. It has '+notMoved(view.legacy):
-'This copy is read-only. Changes are saved only in Heartbeat.';
+(view.legacy?plural(view.legacy,'change still to move.','changes still to move.'):'Read-only.');tone=view.legacy?'warn':'info';}
+else text.textContent=view.legacy?'Read-only. '+notMoved(view.legacy):'Read-only.';
 if(view.legacy)actions.append(button('Move to Heartbeat',true,offer));
 const open=el('a','ui-button'+(view.legacy?'':' ui-primary'),'Open in Heartbeat');open.href=HELPER+'/'+page;open.target='_blank';open.rel='noopener';actions.append(open);}
 else if(view.mode==='key'||view.mode==='expired'){
-text.textContent=view.mode==='key'?'Connect to Heartbeat to make changes. Open its Connect Heartbeat link, or paste its key.':
-'Heartbeat restarted. Open a new Connect Heartbeat link, or paste its key, to keep making changes.';
-const input=el('input');input.type='password';input.autocomplete='off';input.placeholder='Helper key';input.setAttribute('aria-label','Helper key');
+text.textContent=view.mode==='key'?'Connect to make changes.':'Reconnect to make changes.';
+const input=el('input');input.type='password';input.autocomplete='off';input.placeholder='Connection key';input.setAttribute('aria-label','Connection key');
 actions.append(input,button('Connect',true,()=>{const value=input.value.trim();
-if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='That is not a Heartbeat helper key.';return;}
+if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='Invalid connection key.';return;}
 token=value;try{setItem.call(localStorage,KEY,value);}catch(e){}location.reload();}));}
 else if(view.mode==='migration'){text.textContent='Could not move '+plural(view.legacy,'older change','older changes')+
-'. Keep this browser’s data and retry before editing.';actions.append(button('Retry moving changes',true,()=>store.retryImport()));}
-else if(view.mode==='upgrade')text.textContent='Restart the Heartbeat helper to save changes. Keep this browser’s data.';
-else if(view.mode==='unreachable')text.textContent='Heartbeat isn’t responding. Start the helper again to keep making changes; nothing here is lost.';
-else if(view.offer){tone='info';text.textContent=(view.offer.source==='file:'?'A copy opened from a file':'A copy opened from '+view.offer.source)+
-' has '+notMoved(view.offer.count);
+'. Retry before editing.';actions.append(button('Retry moving changes',true,()=>store.retryImport()));}
+else if(view.mode==='upgrade')text.textContent='Restart Heartbeat to resume saving.';
+else if(view.mode==='unreachable')text.textContent='Heartbeat isn’t responding. Restart it to resume saving.';
+else if(view.offer){tone='info';text.textContent='Changes from '+(view.offer.source==='file:'?'a file':view.offer.source)+
+': '+notMoved(view.offer.count);
 actions.append(button('Add changes',true,acceptOffer),button('Not now',false,()=>store.declineOffer()));}
 else if(view.problem)text.textContent=view.problem;
-else if(view.imported){const {added,kept,skipped,from}=view.imported;tone=skipped?'warn':'info';
-text.textContent=[added?'Added '+plural(added,'change','changes')+(from==='browser'?' from this browser':'')+' to Heartbeat.':'',
+else if(view.imported){const {added,kept,skipped}=view.imported;tone=skipped?'warn':'info';
+text.textContent=[added?'Added '+plural(added,'change.','changes.'):'',
 kept?'Kept Heartbeat’s version of '+plural(kept,'change.','changes.'):'',
-skipped?plural(skipped,'change remains','changes remain')+' in the other copy. Keep its browser data and try Move to Heartbeat again.':''
+skipped?plural(skipped,'change remains','changes remain')+' in the other copy. Try Move to Heartbeat again.':''
 ].filter(Boolean).join(' ')||'These changes are already in Heartbeat.';}
 else{banner.hidden=true;return;}
 if(view.mode==='connected'||view.moved!==null)actions.append(closeButton());

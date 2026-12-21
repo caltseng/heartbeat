@@ -256,8 +256,8 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 
 Name rules and exported confirmations link across sources unless email, phone
 or rejections conflict. Chats and dates follow; groups stay shared.
-Confirmed links leave the review queue and counts. Under **Linked**, choose
-**Unlink**, then export and rebuild, or **Undo unlink** to discard the draft.
+Confirmed links leave the queue and counts. Under **Linked**, **Unlink** marks a
+link pending. Download reviewed links and rebuild to apply it; **Undo unlink** cancels.
 Remove rules with `--not-same`.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
@@ -295,9 +295,9 @@ Undo restores focus. Respect reduced motion.
 The helper autosaves owner choices, including Undo and Return to queue.
 Home and Connections share save status; private copies outside the helper are read-only.
 
-Standalone synthetic previews show **Save reach-outs** for pending decisions.
-Export outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv`.
-Resave after Undo/Return. [SQLite](#sqlite-dashboard-and-decisions) needs import and rebuild.
+Standalone synthetic previews: **Sources → Reach-out backup → Download backup**.
+Keep backups outside Git; restore with `contacts:csv --reach-out-decisions <file>`.
+Download again after Undo or Return to queue.
 
 ### Reach-out Details and business triage
 
@@ -312,7 +312,7 @@ Synthetic `contacts:store-dashboard -- publish` uses selected v2 cache, period a
 zone. Activity avoids overlap; `--person` adds up to 20 dates. Household pauses
 show changed targets without widening scope.
 
-Stage **Browser decision transfer** under store root, run `import-decisions --input
+Use **Sources → Backup → Download backup**. Stage the file under store root, run `import-decisions --input
 <file>` and republish to acknowledge. Download alone isn't durable.
 Legacy transfer requires `--legacy-snapshot`/`--legacy-digest`, `--reviewed-legacy-tab`
 for old titles and `--reviewed-graph-tag` for chart choices. Exclude/Restore transfer

@@ -121,7 +121,7 @@ export const businessList = (about = '', inline = false) =>
 export const businessTransfer = (scope: string) =>
   `<details class="panel"><summary>Business decision transfer</summary>
 <p>Keep decisions in a local file to move them to another browser. This never writes to the Sheet.</p>
-<button type="button" id="export-business-choices">Export business decisions</button>
+<button class="ui-button" type="button" id="export-business-choices">Export business decisions</button>
 <label>Import business decisions <input id="import-business-choices" type="file" accept=".json,application/json"></label>
 <p id="business-transfer-status" role="status"></p>
 <script id="business-transfer-scope" type="application/json">${jsonForHtml(scope)}</script></details>`;

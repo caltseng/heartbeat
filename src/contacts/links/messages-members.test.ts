@@ -74,7 +74,7 @@ test('unique exact participant numbers link observed group members to saved peop
     ambiguous: 2, reviewedBindings: 0 });
   assert.match(bo.identityNote, /Group membership is not a direct interaction/);
   assert.match(bo.lastNote, /current Messages group member only/);
-  assert.match(model.groups[0].identityNote, /1 other observed member\(s\) are unnamed.*not historical/);
+  assert.match(model.groups[0].identityNote, /1 unnamed.*Past membership unknown/);
   const mapped = connectionNetwork([ada, ...model.groups], RINGS, true,
     new Map(), { rosters: new Map([[g1.id, { chat: g1, members: [ada, bo], named: false }]]), icons: sourceIcons });
   assert.deepEqual(mapped.edges.filter(edge => edge.role === 'direct').map(edge => edge.target), [ada.id],
@@ -88,7 +88,7 @@ test('unique exact participant numbers link observed group members to saved peop
   assert.deepEqual(filtered.group.countPill, group.countPill, 'filtering the roster does not change the saved count');
   const pages = renderWorkspace({ snapshot, observations, suggestions: [] });
   for (const html of Object.values(pages)) assert.doesNotMatch(html, /5550199|555-0199|Unknown<\/option>/, 'unknown numbers stay hidden');
-  assert.match(pages.people, /Messages group rosters show current members and shared group activity, not one-to-one contact/);
+  assert.match(pages.people, /One-to-one and group chat dates are separate/);
   assert.match(pages.activity, /Ada Saved, Bo Saved and 1 other · members listed<\/option>/);
 });
 
@@ -301,7 +301,7 @@ checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.te
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
 checks.member=text('connection-summary')==='No dated messages'&&!doc.getElementById('connection-group-back').hidden&&
-text('connection-data-note').includes('does not tell us who was there on earlier dates');
+text('connection-data-note').includes('Past group membership unknown.');
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);

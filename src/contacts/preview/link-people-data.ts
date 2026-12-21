@@ -208,7 +208,7 @@ graph: ConnectionModel, localPhotos = false) {
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
     if (!node.reviewableSheetLink && !warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
-      warnings.push('This full name could not be linked automatically. Review each person separately.');
+      warnings.push('People with this name are kept separate.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
     const observedKeys = [...observed];
     const exact = observedKeys.map(key => addresses.get(key)).filter(Boolean);
@@ -443,7 +443,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
   if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
       new TextEncoder().encode(JSON.stringify(result)).length > maxBytes)
-    throw new Error('This export exceeds the local people-links limit.');
+    throw new RangeError('Too many links to download at once.');
   return result;
 }
 

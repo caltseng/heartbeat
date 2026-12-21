@@ -15,7 +15,7 @@ function linkPeopleNotice(count: number): string {
   return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
-function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingScope: string, owner = false) {
+function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingScope: string) {
   const sheetUrl = /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) ?
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null;
   const reasons = {
@@ -26,22 +26,21 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingSc
     conflict: 'The current information conflicts with the saved link.'
   };
   return {
-    about: `<p>People with recent one-to-one activity come first. Shared group chats can add context, but they never suggest a match on their own.</p>
-<p>Export reviewed links to a private folder and use <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code> on later builds. Your choices carry over, and any saved link that needs another look is shown here. The live Sheet is never changed by this page.</p>`,
+    about: '',
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
 ${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-link-attention">
 <h2 id="saved-link-attention">Saved links to check</h2>
-<p>These choices are still saved. Heartbeat did not use them this time.</p>
+<p>These choices aren’t in effect.</p>
 <ul>${data.reviewAttention.map(item =>
     `<li>${item.kind} for <strong>${escape(item.label)}</strong>: ${reasons[item.reason]}</li>`).join('')}</ul></section>` : ''}
 <section class="panel link-tools" aria-labelledby="link-tools-title">
-<div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">${owner ?
-    'Choices are saved in Heartbeat, not in the Sheet.' : 'Export your choices to keep a copy.'}</p></div>
+<div class="link-toolbar"><h2 id="link-tools-title" tabindex="-1">${icon('link')}Link choices</h2>
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
-<button class="ui-button" type="button" id="link-export" disabled>Export reviewed links</button></div></div>
-<p id="link-group-scope" class="muted" hidden>Showing group members. <a href="${LINK_PEOPLE_FILE}">Show all people</a> to undo saved decisions.</p>
-<p id="link-status" class="muted" role="status">Loading saved review…</p>
+<button class="ui-button" type="button" id="link-export" aria-describedby="link-download-privacy" disabled>Download reviewed links</button></div></div>
+<p id="link-download-privacy" class="muted">May contain private contact details.</p>
+<p id="link-group-scope" class="muted" hidden>Group members · <a href="${LINK_PEOPLE_FILE}">Show all people</a></p>
+<p id="link-status" class="muted" role="status">Loading choices…</p>
 <p id="link-hidden-drafts" class="muted" hidden></p>
 <details class="link-disclosure" id="link-exact-preview" hidden><summary>Preview exact matches</summary>
 <p id="link-exact-count"></p><ul id="link-exact-list"></ul>
@@ -65,7 +64,7 @@ const LINK_PEOPLE_STYLE = `
 .link-toolbar,.link-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap}
 .link-toolbar{justify-content:space-between;gap:var(--space-3)}
 .link-toolbar h2{display:flex;align-items:center;gap:var(--space-2);font-size:var(--text-heading);margin:0}
-.link-toolbar h2 .ui-icon{color:var(--muted)}.link-toolbar p,#link-status,#link-hidden-drafts{margin:var(--space-1) 0 0}
+.link-toolbar h2 .ui-icon{color:var(--muted)}#link-download-privacy,#link-status,#link-hidden-drafts{margin:var(--space-1) 0 0}
 #link-group-scope,#link-undo-note{margin:var(--space-2) 0 0}
 #link-group-scope a{display:inline-flex;align-items:center;min-height:var(--control)}
 .link-disclosure{margin:0}.link-disclosure>summary{color:var(--accent);min-height:var(--control);align-content:center}
@@ -208,7 +207,7 @@ function personHeading(name,kind,initials,photo,key){
  return heading;
 }
 function evidenceCopy(reason){
- if(reason==='Same normalized name')return 'The names match, ignoring case and punctuation.';
+ if(reason==='Same normalized name')return 'Matching names';
  if(reason==='Email local-part words match')return 'The email address contains the same name.';
  return reason;
 }
@@ -265,24 +264,24 @@ function load(edits){
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     const count=stored.reduce((total,d)=>total+(dismissal(d)?1-d.count:1),0);
-    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No review drafts yet.';
-  }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
+    status.textContent=count ? count+' new '+(count===1?'choice saved.':'choices saved.') : 'No new choices yet.';
+  }catch(error){canSave=false;status.textContent='Could not read link choices.';}
 }
 function save(next,persisted,message,focus){
-  if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
-  if(persisted.length>10500){status.textContent='Too many saved decisions. No draft changed.';return;}
+  if(!canSave||!valid(next)){status.textContent='This link conflicts with your choices. Nothing changed.';return;}
+  if(persisted.length>10500){status.textContent='Too many link choices. Nothing changed.';return;}
   const edits=readChoices();
   if(next.some(d=>!decisions.includes(d)&&!eligible(edits,d))){
-    render();status.textContent='That person or contact is excluded from this review. No draft changed.';return;}
+    render();status.textContent='This person or contact is excluded. Nothing changed.';return;}
   try{
     if(localStorage.getItem(storage)!==saved){
       load(edits);render(edits);
-      if(canSave)status.textContent='Drafts changed in another tab. Review the refreshed choices.';
+      if(canSave)status.textContent='Your choices changed. Review them before continuing.';
       return;
     }
     const value=JSON.stringify(persisted);localStorage.setItem(storage,value);
     saved=value;stored=persisted;decisions=next;
-  }catch(error){status.textContent='This browser could not save the decision. The previous drafts are unchanged.';return;}
+  }catch(error){status.textContent='Could not save the choice.';return;}
   render();status.textContent=message;focusRow(focus);
 }
 function append(added,message,focus){
@@ -290,7 +289,7 @@ function append(added,message,focus){
   const active=new Set(decisions),filtered=stored.filter(d=>!active.has(d)&&rowByKey.has(d?.person));
   if(added.some(d=>filtered.some(prior=>prior.person===d.person)||
     d.kind==='confirmed'&&detailsFor(rowByKey.get(d.person),contactByKey.get(d.contact),filtered).blocked)){
-    status.textContent='This choice conflicts with a saved draft. Show all people to review it.';return;
+    status.textContent='Conflicting choice. Show all people to review it.';return;
   }
   save([...decisions,...added],[...stored,...added],message,focus);
 }
@@ -311,7 +310,7 @@ function option(row,i){
   if(choice.warnings.length){const warning=el('p',choice.warnings.join(' '));warning.className='link-warning';item.append(warning);}
   const actions=el('div');actions.className='link-actions';
   const confirm=button('Same person',()=>append([{person:row.key,contact:contact.key,kind:'confirmed'}],
-    'Link draft saved for '+row.label+'.',row.id),true);
+    'Link accepted for '+row.label+'; not yet applied.',row.id),true);
   confirm.dataset.confirm=contact.id;confirm.disabled=!canSave||choice.blocked;
   confirm.setAttribute('aria-label','Same person: '+row.label+' and '+contact.name+' ('+contact.id+')');
   actions.append(confirm);item.append(actions);return item;
@@ -333,15 +332,15 @@ function linkedItem(row){
  const chip=el('span','Linked');chip.className='link-status-chip';
  chip.setAttribute('aria-label','Status: Linked');
  const unlink=decisions.find(d=>d.kind==='rejected'&&same(d,row,contact));
- const note=el('p','Unlink draft saved. Export and rebuild to apply.');
+ const pending='Unlink pending.';
+ const note=el('p',pending);
  note.className='link-result';note.hidden=!unlink;
  const action=button(unlink?'Undo unlink':'Unlink',()=>{
    if(unlink){
-     save(decisions.filter(d=>d!==unlink),stored.filter(d=>d!==unlink),'Unlink draft undone.',row.id);
+     save(decisions.filter(d=>d!==unlink),stored.filter(d=>d!==unlink),'Unlink undone.',row.id);
      return;
    }
-   append([{person:row.key,contact:contact.key,kind:'rejected'}],
-     'Unlink draft saved. Export and rebuild to apply.',row.id);
+   append([{person:row.key,contact:contact.key,kind:'rejected'}],pending,row.id);
  });
  action.className='ui-button link-unlink';action.disabled=!canSave;
  action.setAttribute('aria-label',(unlink?'Undo unlink for ':'Unlink ')+row.label+' from '+contactLabel);
@@ -408,8 +407,7 @@ function render(edits=readChoices()){
   const availableCount=exportable(edits).length,hiddenCount=linkDrafts(stored).length-availableCount;
   download.disabled=!canSave||!availableCount;
   hiddenDrafts.hidden=!canSave||!edits||!hiddenCount;
-  hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'draft is':'drafts are')+
-    ' hidden and won’t be exported. Restore excluded people or contacts to review them again.';
+  hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'choice':'choices')+' hidden and left out of downloads.';
   const batch=shownBatch(edits,hiddenMembers);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length&&latest===undefined;
@@ -431,7 +429,7 @@ function render(edits=readChoices()){
   linkedSummary.textContent='Linked ('+linked.length+')';
   linkedList.replaceChildren(...linked.map(linkedItem));
   if(!canSave||!edits){
-    const error=el('div'),message=el('p',!canSave?'Your review drafts could not be opened.':'Your saved choices could not be opened.');
+    const error=el('div'),message=el('p',!canSave?'Could not open link choices.':'Could not open saved choices.');
     error.className='panel link-error';message.id='link-error';message.tabIndex=-1;
     error.append(message,button('Try again',()=>{refresh();focusRow('link-error');if(!rows.querySelector('.link-error'))focusRow('link-tools-title');}));
     rows.append(error);
@@ -440,7 +438,7 @@ function render(edits=readChoices()){
   if(queue.length===deferred.length&&canSave){
     const panel=el('div'),empty=document.getElementById('link-empty').content.firstElementChild.cloneNode(true);
     if(deferred.length)empty.lastChild.textContent='All remaining people were left for later.';
-    else if(groupMembers.size)empty.lastChild.textContent='No members in this group can be linked from the saved data.';
+    else if(groupMembers.size)empty.lastChild.textContent='No links to review for this group.';
     panel.className='panel';panel.append(empty);rows.append(panel);
   }
   const unmatchedSection=el('section'),unmatchedTitle=el('h2','No suggested matches ('+
@@ -453,10 +451,10 @@ function render(edits=readChoices()){
     const card=el('section'),current=confirmed.get(row.key),comparison=el('div'),list=el('ul');
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.setAttribute('aria-label','Review '+row.label);
-    const question=el('h2',unmatched?'No Sheet match suggested for '+row.label+'.':current?'Link draft for '+row.label:
+    const question=el('h2',unmatched?'No Sheet match suggested for '+row.label+'.':current?'Link choice for '+row.label:
       row.inferredTarget!==undefined?'Check the name match for '+row.label:'Who is '+row.label+'?');
     const context=el('p',current?'You chose a contact for this conversation.':
-      row.inferredTarget!==undefined?'Connections matched this conversation by name. This match is not confirmed.':
+      row.inferredTarget!==undefined?'Possible match by name.':
       (row.platform?'This '+row.platform+' chat':'This conversation')+' is not linked to anyone in your Sheet.');
     question.className='link-question';context.className='link-context muted';card.append(question);
     if(!unmatched)card.append(context);
@@ -486,7 +484,7 @@ function render(edits=readChoices()){
     }
     if(current||separated){
       const target=current?data.contacts[contactByKey.get(current)]:inferred,item=el('li');
-      const note=el('p',current?'Confirmed draft: export and rebuild to apply.':'Separation draft saved. Export and rebuild to apply.');
+      const note=el('p',current?'Link accepted; not yet applied.':'Separation accepted; not yet applied.');
       item.className='link-side';note.className='link-result';
       item.append(personHeading(target.name,'Saved in Google Sheets',target.initials,target.photo,target.key),note);list.append(item);card.append(footer);continue;
     }
@@ -582,7 +580,7 @@ bulk.onclick=()=>{
   const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
   try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),exportOptions);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
-  append(added,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
+  append(added,batch.length+(batch.length===1?' exact match accepted.':' exact matches accepted.'),undoBulk.id);
 };
 function undoBatch(batch){
   if(!canUndoBatch(batch,readChoices())){render();return;}
@@ -611,15 +609,20 @@ undo.onclick=()=>{
 download.onclick=()=>{
   const edits=readChoices(),working=exportable(edits);
   if(!canSave||!working.length){render();return;}
+  let file;
+  try{file=linkPeopleFile(data,working,new Date().toISOString(),exportOptions);}
+  catch(error){
+    status.textContent=error instanceof RangeError ? 'Too many links to download at once.' : 'Could not download reviewed links.';
+    return;
+  }
   try{
-    const file=linkPeopleFile(data,working,new Date().toISOString(),exportOptions);
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
     const omitted=linkDrafts(stored).length-working.length;
-    status.textContent='Links exported. Rebuild with the downloaded file to apply them.'+
-      (omitted?' '+omitted+' '+(omitted===1?'hidden draft was':'hidden drafts were')+' left out.':'');
-  }catch(error){status.textContent='Could not export links: '+error.message;}
+    status.textContent='Download requested.'+
+      (omitted?' '+omitted+' '+(omitted===1?'hidden choice was':'hidden choices were')+' left out.':'');
+  }catch(error){status.textContent='Could not download reviewed links.';}
 };
 function refresh(){
   const edits=readChoices();

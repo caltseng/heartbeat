@@ -426,12 +426,11 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       const label = candidate.label && !narrowed && eligibleMembers.length === candidate.members.length ?
         candidate.label : eligibleMembers.map(member => member.name).join(' & ');
       const cadence = best.member.cadence;
-      const reason = best.usual && cadence ? `Observed cadence for ${best.member.name}: ${cadence.days} direct days, median gap ${cadence.medianGap} days from one ${cadence.platform} source.` :
-        best.latest ? best.latest.group ? 'An older shared group chat.' : 'An older saved direct observation.' :
-          'A reconnect idea from saved tags; direct activity is unknown.';
-      const evidence = best.latest ? `Latest saved ${best.latest.group ? 'group chat' : 'direct'} with ${best.member.name}: ${best.latest.day}${best.latest.snapshot ?
-        ` (snapshot ${best.latest.snapshot})` : ' (snapshot date unknown)'}. Newer activity is unknown.` :
-        'Direct activity date unknown; not evidence of no contact.';
+      const reason = best.usual && cadence ? `${best.member.name}: Usually every ${cadence.medianGap} days on ${cadence.platform}.` :
+        best.latest ? 'It has been a while.' : 'Suggested from your tags.';
+      const evidence = best.latest ?
+        `Last known ${best.latest.group ? 'shared group chat' : 'one-to-one contact'} with ${best.member.name}: ${best.latest.day}.` :
+        'No known one-to-one date.';
       (best.usual ? regular : reconnect).push({ id: candidate.id, label, members: eligibleMembers, household: scopedHousehold,
         category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
       continue;
@@ -456,15 +455,13 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     const tags = [...new Set(members.flatMap(member => member.tags))];
     if (!usual && (gap !== null ? gap < 30 : !tags.length)) { fallback.add(candidate, members); continue; }
     const label = candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & ');
-    const reason = usual ? `Review a usual contact: ${sample.days.length} dated days of direct texts with ${sample.name}; median observed gap ${median} days.` :
-      tags.length ? `A reconnect idea from your saved tags: ${tags.join(', ')}.` :
-        `A reconnect idea from an older saved ${recent?.latest.group ? 'group' : 'one-to-one'} chat.`;
+    const reason = usual ? `${sample.name}: Usually every ${median} days by text.` :
+      tags.length ? `Shared tags: ${tags.join(', ')}.` : 'It has been a while.';
     const evidence = recent ?
-      `Latest saved ${recent.latest.group ? 'group chat' : 'direct'} with ${recent.name}: ${last}${recent.latest.snapshot ?
-        ` (snapshot ${recent.latest.snapshot})` : ' (snapshot date unknown)'}. Newer activity is unknown.` :
+      `Last known ${recent.latest.group ? 'shared group chat' : 'one-to-one contact'} with ${recent.name}: ${recent.latest.day}.` :
       members.some(member => member.direct.some(row => row.utcFallback)) ?
-        'Source time zone unknown; these timestamps do not determine calendar-day gaps.' :
-        'Direct activity date unknown; not evidence of no contact.';
+        'Local date unknown.' :
+        'No known one-to-one date.';
     const row = { id: candidate.id, label, members, category: usual ? 'regular' as const : 'reconnect' as const,
       reason, evidence, last: recent?.sortAt ?? Infinity };
     (usual ? regular : reconnect).push(row);

@@ -1,52 +1,48 @@
 # Connections
 
-**Connections** (`connections.html`) has the chart and **Reach out** queue.
-`dashboard.html` opens **Home**. Connection bookmarks still work.
-
 ![Connections with a fictional person selected](../assets/screenshots/connections.png)
 
 ## Reading the chart
 
-- Recent activity sits nearer **You**. Find **No date** under **People by last activity**.
-- Icons show the source. Reveal older entries with search, selection, or **Filters** > **Show older contacts**.
+- Rings count back from each source's saved date. **No date** is under **People by last activity**.
+- Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
 - Shared groups don't count as direct conversations.
 
 ## Finding and selecting people
 
-- Search names, chats and sources, or toggle source checkboxes. Hover for full names or select a search result with **Enter**.
-- Select a circle for details. Hover over groups for members. **Back to group** returns from a member's details.
-- Zoom or fit moves the chart; hovering and editing don't.
+- Search names, chats or sources. Filter by source. Hover for full names; **Enter** selects.
+- Select a circle for details. Hover for group members; return with **Back to group**.
+- Hovering and editing don't move the view.
 
 ![Selecting people on the chart](../assets/gifs/connections.gif)
 
 ## Editing tags
 
-**Edit tags** filters choices; **1–9** toggles them. Dashed tags are inherited.
-**Tag household too** shares a draft. After **Done**, use **Reopen for tagging**.
-Confirm matches with **Link to a saved contact**.
+**Edit tags** filters choices; **1–9** toggles tags. Dashed tags are inherited.
+**Tag household too** shares choices. After **Done**, use **Reopen for tagging**.
+**Link to a saved contact** confirms a match.
 
-**Tag group** shows member tags and eligible counts. Eligible members start checked, excluding you and businesses.
-Separate combined people first. Apply, **Undo**, **Prepare Sheet changes**, or review links here.
+**Tag group** shows member tags and counts. Eligible members start checked, excluding you and businesses.
+Separate combined people first. Apply, **Undo**, or **Prepare Sheet changes**. Keep prepared choices private.
 **Review member tags** opens [full review](tag-triage.md) for chart-only and Christian-default tags.
 
 ## Same person choices
 
-**Same person as** combines circles locally. Use **Undo** or **Separate again** to reverse it.
+**Same person as** combines circles here. Reverse with **Undo** or **Separate again**.
 Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows three suggestions at most; **See all** opens the queue.
-Cards and details show **Last one-to-one** and **Last in a group chat** separately,
-with the group name when saved. A group counts only if you both sent messages.
-Reach out uses the newer date; smaller groups delay reminders longer without changing snoozes.
+Home shows up to three suggestions; **See all** opens the queue.
+Cards and details separate **Last one-to-one** and **Last in a group chat**, naming groups when known.
+Only groups where you both sent messages count. The newer date governs reminders; smaller groups delay reminders, not snoozes.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
-- **Snooze** for a week, month or quarter. Both actions let you choose household members.
+- **Snooze** for a week, month or quarter. Both actions offer household choices.
 - Restore people under **Excluded people**.
-- **Undo** reverses the last choice.
+- **Undo** reverses your last choice.
 
-Private choices survive [refreshes](refresh.md). Check the shared save status.
-These choices don't send messages or change history.
+Choices survive [refreshes](refresh.md) without sending messages or changing history.
+Synthetic previews: **Sources → Reach-out backup → Download backup**.
 
 [Mark a business](businesses-and-hiding.md).
