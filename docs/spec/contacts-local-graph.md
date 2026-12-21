@@ -1,14 +1,10 @@
 # Heartbeat local graph (CONTACTS-025)
 
-Implemented: synthetic-only TypeScript `contacts:graph` reads the exact
-CONTACTS-024 `report.json` and emits one private local `graph.html` containing
-inline SVG maps, person-to-thread diagrams, accessible tables and evidence.
-Open it directly in a browser with `file:`; no server, Muse, Main Branch route,
-network assets, telemetry, account or deployment is involved. A fixed inline
-JavaScript program progressively enhances navigation; its exact SHA-256 is
-allowlisted in the file's CSP. Report text never enters executable code.
-Network connections remain denied. Without scripts, the complete static map,
-native links, tables and evidence remain usable.
+Synthetic-only `contacts:graph` renders `report.json` to local `graph.html`:
+inline SVG maps, thread diagrams, accessible tables and evidence. Open via
+`file:`. CSP denies network access and allowlists only the fixed script by
+SHA-256; report text stays out of executable code. Static views and native
+links work without scripts.
 
 ## Owner demo
 
@@ -17,19 +13,10 @@ npm run contacts:demo -- --output .private\contacts\interactive-001
 Start-Process .private\contacts\interactive-001\index.html
 ```
 
-Choose a fresh ignored directory. Exit **2 is intentional**: the synthetic
-WhatsApp handoff declares incomplete history. The generated index links two
-actual collector → identity-review → summary → graph pipelines over the same
-collection and mapping: all four communication channels, and email-only.
-There are 37 distinct synthetic peers and 48 observed messages, with differing
-direct-date frequencies, sent/received directions, group posts, passive membership,
-same-name identities and no observed activity. No same-name merge is made.
-The all-channel report labels no-activity peers unknown and positive counts
-lower-bound. The separate email-only report demonstrates declared-covered
-inactivity **within email only**, not across sources. The reducer conservatively
-uses shared selected-source coverage for person certainty; a single uncertain
-selected source prevents claiming covered inactivity for any person. These
-are separate frozen reports, not a browser filter pretending to recompute data.
+Use a fresh ignored directory. Exit **2 is intentional**: WhatsApp history is
+partial. The index compares frozen all-channel and email-only reports from
+the same synthetic collection and mapping. Covered inactivity in the latter
+applies **only to email**; see [coverage interpretation](contacts-aggregation.md#coverage-interpretation).
 
 ## CLI and frozen input
 
@@ -43,22 +30,13 @@ runnable examples: [`graph.test.ts`](../../src/contacts/reports/graph.test.ts).
 npm run contacts:graph -- --request .private\contacts\reports\summary-001\graph.synthetic.json
 ```
 
-The supplied digest must match the exact
-input bytes; unsupported versions/classes or stale digests fail before writes.
-Exit 0 preserves the report's complete status; exit 2 saves a partial report
-with explicit source/identity/coverage limitations; exit 1 is fatal. Inspect
-nonzero exits. Output reuses the collector's safe-path policy and atomic,
-no-replace publication; choose a fresh generation rather than overwriting.
-Input collection, identity mapping and report remain unchanged. Graph requests,
-HTML and staging files are private operational artifacts guarded by CI.
-
-All views read the same frozen report: summary statements, complete people
-cohort, channels, calendar timeline, maps and selection evidence. Period, zone,
-as-of, channels, mapping revision, collection digest and exact report digest are
-visible together. No independent browser filtering recomputes or mixes totals.
-Change 7d/30d/custom bounds or channels in a new summary request, then regenerate
-the graph from that report. Missing sources retain their original explicit
-status/reason, freshness, coverage and unresolved references. Unknown is not zero.
+Require the digest of exact input bytes (not `selectView`'s envelope digest).
+Unsupported versions, private inputs and stale digests fail before writes.
+Use [shared exits](contacts-technical-spec.md#local-execution-and-interpretation)
+and [immutable publication](contacts-aggregation.md#input-and-local-invocation).
+All views retain the report's context, coverage and unresolved references.
+Change bounds or channels in a new summary, then regenerate; the browser
+doesn't recalculate totals.
 
 ## Explainable visual rules
 
@@ -81,13 +59,9 @@ the selected period**, including partial dates, from the shared report calendar:
 | Unknown | No attributed activity and incomplete/uncertain person coverage |
 | Inactive in this period | No attributed activity with declared complete person coverage |
 
-These are observed communication bands, **not emotional closeness, importance,
-affection or relationship quality**. The three outer categories are not numeric
-frequency rankings. Inactive is not proof of neglect; group-only is not proof
-that no direct history exists. Positive observations under incomplete coverage
-remain lower bounds. Identity `cohortState` is shown separately: an inactive
-identity may still have observed activity within the selected historical period.
-CC/BCC exposure and group membership are never direct activity.
+Bands describe observations, **not relationship quality**. The outer three
+are not numeric ranks. Coverage follows the [reducer](contacts-aggregation.md#coverage-interpretation);
+identity `cohortState` is separate from historical activity.
 
 Node labels show latest attributed activity's UTC month-day (`?` means unknown);
 the accessible label includes its full date. Selection gives exact
@@ -101,32 +75,16 @@ overlapping the period; absent validity bounds remain explicitly unspecified.
 Unobserved threads are not fabricated or treated as inactive. Membership-only
 edges never become participation or peer-to-peer relationships.
 
-With scripts enabled, clicking/tapping a node or linked person opens a copy of
-its already-escaped evidence beside the map (below it on narrow screens), without
-long-page navigation. Tab/Enter and the full-cohort person selector use the same
-inspector; selection moves focus into the inspector without forcing page scroll.
-Return to selection and Clear restore focus. The selected node has visible
-highlighting and `aria-current`, and selection is announced by a live status.
-No new metrics are calculated in the browser.
+Selection by pointer, Tab/Enter or full-cohort picker opens escaped evidence
+beside the map (below on narrow screens), focuses the inspector without scrolling,
+highlights with `aria-current` and announces via live status. Return/Clear restore
+focus. At most six people per band per sheet; the picker switches sheets as needed.
+Print and no-script views retain all sheets and native links. Browser Back
+applies to native links, not enhanced selection.
 
-Zoom in/out, pan buttons and Fit work with mouse, touch and keyboard. Empty-space
-drag pans with a mouse or one finger; native browser pinch zoom remains enabled.
-Focus the map for arrow-key pan, +/- zoom and Home to fit. Camera changes are
-instant, with no animation; reduced-motion preferences explicitly disable
-animation, transitions and smooth scrolling. A wrapping text legend remains
-readable independently of zoom. Each sheet fits the available width; tables and
-thread evidence scroll within their own bounded regions, never the whole page.
-Enlarged 23px interactive labels apply only to the main map; inspector thread
-labels retain their 16px styling so the membership text fits its SVG.
-At most six people per band per sheet keep nodes separate. Sheet controls and
-the all-cohort person selector reach every person, automatically switching sheets.
-All sheets, native fragment links and original evidence remain available without
-scripts and in print. Browser Back applies to native fallback links, not enhanced
-in-context selection.
+Pan by controls, empty-space drag or arrow keys; zoom with controls or +/-;
+Home fits. Native pinch zoom remains. Camera changes are instant; honor reduced
+motion. Legend wraps independently of zoom; bound table/evidence scrolling.
+Main-map labels are 23px; inspector thread labels stay 16px.
 
-The [owner-approved CONTACTS-010 policy](../privacy.md) is unchanged. Synthetic
-fixtures only; no actual source/account/device/private-browser access, credentials,
-pairing, real collection, remote-AI processing, sending or schedules are authorized.
-The CLI rejects private requests before input paths/output access and rejects a
-private report before rendering. Ignored checkout output is not approved storage
-for real private data; existing local-control and separate source/run gates remain.
+Follow [CONTACTS-010](../privacy.md). Private requests fail before path resolution.

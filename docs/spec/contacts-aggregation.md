@@ -1,13 +1,8 @@
 # Heartbeat cross-source aggregation
 
-CONTACTS-023 implements the pure `aggregate(collection, mapping, options)`
-reducer in `src/contacts/reports/aggregate.ts`, a local `contacts:aggregate` CLI,
-and the independent `contacts-aggregate` skill. It consumes snapshots; it never
-collects, connects, edits source/mapping records, renders UI, sends, or schedules.
-The [product](contacts-store-spec.md), [revision](contacts-technical-spec.md#revisions-mutations-and-overlap-review),
-[identity-review](contacts-identity-review.md), and
-[shared operating rules](contacts-technical-spec.md#shared-operating-rules)
-remain authoritative.
+CONTACTS-023 provides `aggregate(collection, mapping, options)` and the local
+`contacts:aggregate` CLI. They consume frozen snapshots without importing or
+mutating them; see the [shared rules](contacts-technical-spec.md#shared-operating-rules).
 
 ## Input and local invocation
 
@@ -20,38 +15,26 @@ npm run contacts:aggregate -- --request .private\contacts\demo-001\aggregate.syn
 An optional `channels` array selects
 distinct values from `email`, `sms`, `mms`, `rcs`, `imessage`, `messenger`,
 `whatsapp`; omission selects all. Empty/unknown/duplicate filters fail.
-Period resolution reuses the collector's 7d/30d/custom, IANA-zone, half-open
-contract, including partial current days and DST. Source instants are filtered
-before date grouping. The mapping revision must be explicitly present in saved
-review history and bind the SHA-256 of the **exact collection file bytes**.
-The selected history entry's `after` view is used, not the latest mapping.
-An old revision works only with its bound snapshot. New snapshots need explicit
-review/rebinding, even if identities did not change.
+Filter instants before grouping by [local period](contacts-technical-spec.md#period-semantics).
+Use the saved revision's `after` view, not the latest mapping. It must bind the
+SHA-256 of the **exact collection bytes**; new snapshots require explicit rebinding
+even if identities did not change.
 
-Pure callers supply `collectionDigest` in options, along with
-`identityMappingRevision`, `period`, and optional `channels`. They are responsible
-for hashing the exact input bytes; the reducer itself performs no I/O, clock,
-randomness or mutation. Use the CLI for file binding. Source snapshots must come
-from the current collector with CONTACTS-021 reconciliation; there is no
-first-observation/raw-record fallback.
+Pure callers supply `collectionDigest`, `identityMappingRevision`, `period` and
+optional `channels`; the CLI handles byte hashing. Use the current collector's
+[reconciliation projection](contacts-technical-spec.md#identity-overlap-and-mutation),
+never raw records.
 
-Output is one structured `aggregates.json`, headed **Heartbeat cross-source
-aggregation**, not a rendered summary or graph. It remains untracked under
-`.private/contacts/` or an explicitly chosen external local synthetic directory.
-The CLI flushes a same-directory temporary file, publishes through an atomic
-no-replace hard link, then removes that temporary link. Existing reports,
-including symlinks, fail rather than being overwritten; choose a fresh report
-directory for another run. A filesystem without same-directory hard links fails
-explicitly. Crash-left `aggregates.<uuid>.tmp` files are not input reports;
-after verifying that writer stopped, remove only the named temporary artifact.
-This is not Windows ACL verification or real-data storage approval.
+Output: one untracked **Heartbeat cross-source aggregation** `aggregates.json`
+under `.private/contacts/` or an external synthetic directory. Publish by flushing
+a sibling temp file, hard-linking it atomically without replace, then unlinking
+the temp. Existing paths (including symlinks) or missing hard-link support fail.
+Use fresh directories; remove only the exact crash-left `aggregates.<uuid>.tmp`
+after confirming its writer stopped. Temp files aren't input reports.
 
-Private requests fail before snapshot/output access; private collection
-snapshots fail before mapping reads. Exit **0** means complete declared
-coverage for the filtered activity with no unresolved identities/references or
-unavailable source statuses. **2** means a usable but explicitly partial report
-was saved. **1** means fatal validation/input/storage failure; no successful
-report is claimed. A failed immutable retry leaves the earlier report unchanged.
+Private requests fail before snapshot/output access; private snapshots fail
+before mapping reads. Use [shared exits](contacts-technical-spec.md#local-execution-and-interpretation):
+unresolved identities/references or unavailable sources prevent exit 0.
 
 ## Shared output and reconciliation
 
@@ -79,11 +62,9 @@ connector translations do not multiply messages. Different sources/accounts
 remain distinct even when their local IDs match. Group/person attributions and
 recipient roles are **not additive message partitions**.
 
-Activity dates are unions of local calendar dates across channels. The two
-fall-back instants of the same wall-clock time remain distinct messages on one
-date. No fixed 24-hour day arithmetic or sum of per-channel day counts is used.
-`daily` and `perThread` emit observed-message buckets only; absent buckets are
-not implicit zero. CONTACTS-024 may expand a calendar/cohort using this coverage.
+Union local dates across channels, not day counts. Two different fall-back
+instants remain separate events on one date. `daily` and `perThread` emit only
+observed buckets; missing is not zero. CONTACTS-024 may expand the calendar/cohort.
 
 ### Direct, group, addressing and message classification
 
@@ -116,15 +97,12 @@ make the affected account's totals uncertain.
 
 ### Coverage interpretation
 
-Exact activity totals require all selected account/connector reports to be
-`collected`, terminal, error-free, with declared complete interval bounds
-covering this requested period and no later than retrieval. In per-thread mode,
-every known thread needs covering complete evidence; inherited declarations
-retain their original label. A wider/new period cannot reuse narrower coverage
-as complete. Partial/failed/unavailable/absent coverage remains unknown or lower
-bound, including retained observations from an account not in this run.
-This deliberately conservative rule does not upgrade a partial source merely
-because a narrower report might have enough evidence.
+Exact totals require all selected accounts/connectors to be `collected`,
+terminal and error-free, with declared complete bounds covering the period
+and ending by retrieval. Per-thread mode requires complete coverage for every
+known thread; retain inherited-declaration labels. Never promote partial
+sources for a narrower report or narrower coverage for a wider report.
+Prior observations from absent accounts remain unknown or lower-bound evidence.
 
 Google identities never enter activity denominators. Unavailable identity
 sources still make the overall report partial and remain disclosed. Per-channel
