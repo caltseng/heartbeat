@@ -517,7 +517,7 @@ plan.reviewed.length?'No one else in this household to tag with '+plan.tag+'.':
 if(plan.tagged.length)line('Already tagged, skipped: '+householdNames(plan.tagged),'muted');
 if(plan.reviewed.length)line('Done, skipped (reopen to change): '+householdNames(plan.reviewed),'muted');
 const row=document.createElement('div'),button=(role,text,action)=>{const b=document.createElement('button');b.type='button';
-b.className='tag-button'+(role==='household-tag'?' primary':'');b.dataset.role=role;b.textContent=text;b.addEventListener('click',action);row.append(b);return b;};
+b.className='ui-button tag-button'+(role==='household-tag'?' ui-primary primary':'');b.dataset.role=role;b.textContent=text;b.addEventListener('click',action);row.append(b);return b;};
 row.className='tag-actions';box.append(row);
 if(plan.todo.length)button('household-tag','Tag household too (H)',confirm).setAttribute('aria-keyshortcuts','H');
 button('household-dismiss','No thanks',()=>{householdOffer=null;box.hidden=true;box.replaceChildren();dismissed();});
@@ -727,7 +727,7 @@ li.querySelector('[data-role="pick"]')?.setAttribute('aria-pressed',String(on));
 function signature(li){const on=li.hasAttribute('aria-current');markCurrent(li,false);const sig=li.outerHTML;markCurrent(li,on);return sig;}
 function checkbox(id,role,text,checked,disabled=false,description){
 const label=document.createElement('label'),input=document.createElement('input');
-input.type='checkbox';input.checked=checked;input.disabled=disabled;input.dataset.role=role;
+input.className='ui-check';input.type='checkbox';input.checked=checked;input.disabled=disabled;input.dataset.role=role;
 input.setAttribute('aria-label',text+' for '+(byId.get(id).name||'this contact'));
 if(description)input.setAttribute('aria-describedby',description);
 input.addEventListener('change',()=>applyCard(id,role,input.checked));
@@ -742,12 +742,12 @@ function cloneTagIcon(key){return $('tag-card-icons').content.querySelector('[da
 function styleTagChoiceCheck(button){
 button.classList.add('tag-choice-check');button.prepend(cloneTagIcon('check'));}
 function styleTagAction(button,key,label){
-button.className='tag-button tag-icon-button';button.title=label;
+button.className='ui-icon-button tag-button tag-icon-button';button.title=label;
 button.replaceChildren(cloneTagIcon(key));}
 function card(id,all){const p=byId.get(id),li=document.createElement('li'),mine=explicit(id),s=stateText(id),pr=pendingProposal(id);
 li.className='tag-item card';li.dataset.contactId=id;if(id===current)li.setAttribute('aria-current','true');
 const row=document.createElement('div');row.className='tag-person';li.append(row);
-const pick=document.createElement('button');pick.type='button';pick.className='tag-pick';pick.dataset.role='pick';
+const pick=document.createElement('button');pick.type='button';pick.className='ui-row tag-pick';pick.dataset.role='pick';
 pick.setAttribute('aria-pressed',String(id===current));
 const copy=document.createElement('span');copy.className='tag-person-copy';
 const name=document.createElement('strong'),info=document.createElement('small'),line=document.createElement('small');
@@ -770,7 +770,7 @@ quickControls(li,id,all);return li;}
 function quickControls(li,id,all){
 const p=byId.get(id),who=p.name||p.detail||p.id;
 function button(parent,role,text,action,key,pressed){
-const b=document.createElement('button');b.type='button';b.className='tag-choice';b.textContent=text;b.dataset.role=role;
+const b=document.createElement('button');b.type='button';b.className='ui-chip tag-choice';b.textContent=text;b.dataset.role=role;
 if(key!==undefined)b.dataset.tagKey=key;
 if(pressed!==undefined)b.setAttribute('aria-pressed',String(pressed));
 b.setAttribute('aria-label',text+' for '+who);b.addEventListener('click',action);parent.append(b);return b;}
@@ -793,7 +793,7 @@ checks.append(checkbox(id,'business','Business',reviewOf(id)==='business',busine
 const skip=button(controls,'skip','Skip',()=>{hold(id);skipContact(id);});
 styleTagAction(skip,'skip','Skip (S)');skip.setAttribute('aria-keyshortcuts','S');
 const doneButton=button(controls,'done','Done',()=>doneContact(id));
-doneButton.className='tag-button primary tag-done';
+doneButton.className='ui-button ui-primary tag-button primary tag-done';
 doneButton.setAttribute('aria-keyshortcuts','D');
 const suggestions=suggestionsFor(id),suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
 if(!batchMode&&suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE)){
@@ -802,7 +802,7 @@ accept.setAttribute('aria-keyshortcuts','A');controls.insertBefore(accept,doneBu
 if(batchMode){
 const label=document.createElement('label'),checkbox=document.createElement('input');
 label.className='tag-select';
-checkbox.type='checkbox';checkbox.dataset.role='select';checkbox.checked=selected.has(id);
+checkbox.className='ui-check';checkbox.type='checkbox';checkbox.dataset.role='select';checkbox.checked=selected.has(id);
 checkbox.setAttribute('aria-label','Select '+who);
 checkbox.addEventListener('click',e=>{
 const order=[...$('tag-page').querySelectorAll('[data-role="select"]')].map(input=>input.closest('.tag-item').dataset.contactId),
@@ -822,7 +822,7 @@ markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggested.get(ke
 const suggestionList=document.createElement('ol');
 suggestionList.className='tag-suggestions';suggestionList.setAttribute('aria-label','Suggested tags for '+who);
 showSuggestions(suggestionList,id,suggestions,status,()=>refocus(id,'pick'));li.append(suggestionList);
-const input=document.createElement('input');input.dataset.role='new';input.maxLength=MAXLEN;input.autocomplete='off';
+const input=document.createElement('input');input.className='ui-input';input.dataset.role='new';input.maxLength=MAXLEN;input.autocomplete='off';
 input.placeholder='New tag';input.setAttribute('aria-label','New tag for '+who);
 const entry=document.createElement('div');entry.className='tag-row';li.append(entry);entry.append(input);
 const add=()=>{const value=input.value.trim().replace(/\\s+/g,' ');
@@ -989,7 +989,7 @@ if(!batchMode)return;
 const chips=$('tag-batch-tags'),focused=chips.contains(document.activeElement)?document.activeElement.dataset.tagKey:null;
 chips.replaceChildren();
 for(const t of all){
-const b=document.createElement('button'),key=tagKey(t);b.type='button';b.className='tag-choice';b.dataset.tagKey=key;
+const b=document.createElement('button'),key=tagKey(t);b.type='button';b.className='ui-chip tag-choice';b.dataset.tagKey=key;
 b.textContent=t;styleTagChoiceCheck(b);
 b.setAttribute('aria-pressed',String(batchTags.has(key)));
 b.addEventListener('click',()=>{if(!batchTags.delete(key))batchTags.add(key);
@@ -1157,7 +1157,8 @@ if(r.bottom<=0||r.top>=window.innerHeight)continue;
 const ghost=li.cloneNode(true);ghost.removeAttribute('data-contact-id');
 ghost.inert=true;ghost.setAttribute('aria-hidden','true');ghost.classList.add('tag-exit');
 for(const el of ghost.querySelectorAll('[id]'))el.removeAttribute('id');
-Object.assign(ghost.style,{top:r.top+window.scrollY+'px',left:r.left+window.scrollX+'px',width:r.width+'px',height:r.height+'px'});
+for(const [name,value] of Object.entries({top:r.top+window.scrollY,left:r.left+window.scrollX,width:r.width,height:r.height}))
+ghost.style.setProperty('--ghost-'+name,value+'px');
 document.body.append(ghost);
 const motion=ghost.animate([{opacity:1},{opacity:0,transform:'translateY(-6px)'}],{duration:160,easing:'ease-out'});
 motion.onfinish=motion.oncancel=()=>ghost.remove();

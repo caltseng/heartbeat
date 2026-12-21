@@ -6,6 +6,10 @@
 
 - Labeled rings count back from the build day. Darker shading marks more recent contact, and circle rims match their ring's hue. Source freshness is on **Sources**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
+- **Group chats** hides groups; members keep their rings. Finding a group or opening
+  its link shows just that group until you leave the selection. A Reach out link
+  to a group-only person also shows their group if only one matches the chart filters.
+  The filter setting is shared across open tabs.
 - Last contact counts one-to-one chats, shared groups, and group emails. If two chats share a date, Connections names the later chat when it knows both times.
 
 ## Finding and selecting people
@@ -33,14 +37,14 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows three suggestions; **See all** opens the **Reach out** tab.
-Cards name the last contact, for example **Contacted Nov 13 in Investing**.
-Groups use a member's own date when known, the room date otherwise. Smaller groups delay reminders, not snoozes.
+Home shows three suggestions at most. **See all** opens **Reach out** (up to
+18 cards). **Show more** adds another batch. No saved history? Look in **People**.
+Cards show the last contact. Groups use the member's date if known, otherwise
+the group's date. Smaller groups delay reminders, not snoozes.
 
-- **Mark reached out** pauses suggestions for a month.
-- **Snooze** for a week, month or quarter. Both actions offer household choices.
-- Restore people under **Excluded people**.
-- **Undo** reverses your last choice.
+- **Mark reached out** pauses for a month; **Snooze** for a week, month or quarter.
+  Both offer household choices.
+- **Excluded people** lets you restore someone. **Undo** restores the original card slot.
 
 Choices survive [refreshes](refresh.md) without sending messages or changing history.
 Synthetic previews: **Sources → Reach-out backup → Download backup**.

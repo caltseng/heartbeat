@@ -276,7 +276,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(html, /data-workspace-page="home"[^]*id="home-greeting"/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   const [household] = queue.candidates;
-  assert.equal(reachOutQueue(queue, {}, '2026-04-08')[0].review.a, 'Not suggested');
+  assert.deepEqual(reachOutQueue(queue, {}, '2026-04-08'), []);
   assert.equal(reachOutQueue({ ...queue, candidates: [{ ...household, members: household.members.map(member => member.id === 'a'
     ? { ...member, direct: [{ ...member.direct[0], day: '2026-03-24' }] } : member) }] }, {}, '2026-04-08')[0].review.a,
   'Usual-contact review');
@@ -348,7 +348,7 @@ test('a Facebook Accounts Center archive reaches the published Messenger filter 
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
-  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="chip">[^<]*<svg[^>]*><use href="#badge-messenger"/);
+  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="ui-chip ui-chip-plain">[^<]*<svg[^>]*><use href="#badge-messenger"/);
   assert.doesNotMatch(html, /data-platform-filter value="instagram"/);
   assert.match(fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8'),
     /Facebook Accounts Center candidate export/);
@@ -428,17 +428,17 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);
   for (const [platform, label] of [['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger']]) {
-    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="chip"><svg[^>]*><use href="#badge-${platform}"`));
+    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="ui-chip ui-chip-plain"><svg[^>]*><use href="#badge-${platform}"`));
   }
   const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
   const sheetCard = sources.match(/<article[^>]* id="source-google-sheets"[^]*?<\/article>/)[0];
   assert.match(sheetCard, new RegExp(`Last refresh <time datetime="${time}">`));
-  assert.match(sheetCard, /<summary>How to refresh<\/summary>[^]*?<ol class="import-steps">/);
-  assert.match(sheetCard, /<summary>Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
+  assert.match(sheetCard, /<summary class="ui-disclosure">How to refresh<\/summary>[^]*?<ol class="import-steps">/);
+  assert.match(sheetCard, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
   assert.match(sources, /Instagram native exports/);
   assert.match(sources, /WhatsApp saved exports/);
-  assert.match(activity, /<summary>WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
+  assert.match(activity, /<summary class="ui-disclosure">WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
   assert.doesNotMatch(html + activity + sources, new RegExp(marker));
   const runChecks = runBrowserChecks(t);
   runChecks?.(path.join(folder, 'export-filter-browser.html'), `
@@ -541,7 +541,7 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
   const people = fs.readFileSync(path.join(path.dirname(published.entry), 'people.html'), 'utf8');
-  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
+  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="ui-chip ui-chip-plain"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
   assert.match(people, /Contacted Mar 28(?:, 2026)? in a GroupMe group/);
   assert.doesNotMatch(people, /not one-to-one|Last one-to-one/);
@@ -715,6 +715,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(clean.status.textContent, '');
   assert.equal(clean.bridge.get(pause.target).value, snooze);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
+  for (const { members } of queue.candidates) for (const member of members)
+    member.direct = [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }];
   assert.equal(reachOutQueue(queue, {}, date)[0].household.methods.length, 1);
   const [row] = reachOutQueue(queue, {}, date, {}, { excluded: flags(clean.bridge) });
   assert.equal(row.label, 'Synthetic B');
@@ -750,7 +752,8 @@ test('a failed browser write cannot pause a household member; only matching rege
   assert.match(browser({ ...base, operations: [unequal], heads: [unequal] }, storage).status.textContent, /Some choices conflict/);
   const data: ReachOutData = { namespace: workbookId, timeZone: 'UTC', storeBacked: true,
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
-      id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
+      id, name: id, samples: [], filters: [], methods: [],
+      direct: [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }], tags: ['Fixture tag'] })) }] };
   const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
   assert.deepEqual(row.review, { b: 'Reconnect idea' });
   assert.deepEqual(row.members.map(member => member.id), ['b']);
@@ -783,8 +786,8 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   assert.equal(regenerated.status.textContent, '');
   const reachPage = fs.readFileSync(path.join(folder, 'reach-out.html'), 'utf8');
   const queue: ReachOutData = pageData(reachPage, 'reach-out-data');
-  assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
-  assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
+  assert.equal(reachOutQueue(queue, {}, '2026-04-30').length, 1);
+  assert.equal(reachOutQueue(queue, {}, '2026-04-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
@@ -847,6 +850,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   assert.equal(browser(acceptedLegacy, legacy).status.textContent, '');
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
+  queue.candidates[0].members[0].direct = [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }];
   const { bridge } = browser(acknowledgements, new Map());
   function suggestions(now: string) {
     class Element {
@@ -863,7 +867,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
     }
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: () => new Element() })]]);
-    class Clock extends Date { constructor() { super(now); } }
+    class Clock extends Date { constructor(value: string | number = now) { super(value); } }
     vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element, location: { hash: '' },
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),

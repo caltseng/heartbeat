@@ -3,22 +3,19 @@ import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '.
 import { icon } from './workspace-ui.ts';
 import { SHEET_MERGE_SCRIPT, SHEET_MERGE_STYLE } from './sheet-merge-ui.ts';
 
-// Recent saves, Undo and household editing work only through the Sheet helper, so the helper adds them to the pages it
-// serves. Published files stay within their size budget and never carry controls that can't work from disk.
+// Add Sheet saves and household editing only on pages served by the helper.
 const SAVES_BUTTON = `<button type="button" class="ui-icon-button ui-ghost app-saves-open" aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button>`;
-const SAVES_DIALOG = `<dialog class="app-dialog" id="app-saves" aria-labelledby="app-saves-title">
-<div class="app-dialog-heading"><h2 id="app-saves-title">Recent saves</h2>
-<button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
+const SHEET_SAVES = `<section class="app-sheet-saves" hidden>
 <p class="muted">Recent Sheet changes saved by the helper.</p>
-<ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></dialog>`;
+<ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></section>`;
 const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
 <button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
 <div class="app-household-view"></div>
-<form class="app-household-form" hidden><label>Household name<input name="name" maxlength="120" required autocomplete="off"></label>
+<form class="app-household-form" hidden><label>Household name<input class="ui-input" name="name" maxlength="120" required autocomplete="off"></label>
 <fieldset><legend>Members</legend><div class="ui-chip-list app-household-members"></div>
-<input type="search" class="app-household-search" aria-label="Add a member by name" placeholder="Add a member by name" autocomplete="off">
+<input type="search" class="ui-input app-household-search" aria-label="Add a member by name" placeholder="Add a member by name" autocomplete="off">
 <div class="app-household-results"></div></fieldset>
-<label>Notes<textarea name="notes" maxlength="2000" rows="3" placeholder="For example, children's names"></textarea></label>
+<label>Notes<textarea class="ui-input" name="notes" maxlength="2000" rows="3" placeholder="For example, children's names"></textarea></label>
 <div class="app-household-actions"><button type="submit" class="ui-button ui-primary">${icon('check')}Save</button>
 <button type="button" class="ui-button app-household-cancel">Cancel</button></div></form>
 <p class="app-household-status muted" role="status"></p></section>`;
@@ -37,8 +34,6 @@ export const HELPER_UI_STYLE = `textarea:focus-visible{outline:2px solid var(--a
 .app-household-form label{display:grid;gap:var(--space-1);font-weight:600}
 .app-household-form fieldset{display:grid;gap:var(--space-2);margin:0;padding:0;border:0;min-width:0}
 .app-household-form legend{font-weight:600;padding:0;margin-bottom:var(--space-1)}
-.app-household-form textarea{width:100%;font:inherit;color:inherit;resize:vertical;border:1px solid var(--line);
-border-radius:var(--radius-input);padding:var(--space-3);background:var(--surface)}
 .app-household-members .ui-chip{padding-right:2px}.app-household-members .ui-chip>span{overflow-wrap:anywhere}
 .app-household-members .ui-icon-button{width:24px;min-height:24px}
 .app-household-results .ui-row{min-height:40px}
@@ -60,7 +55,7 @@ function el(tag,value,cls){const node=document.createElement(tag);if(value)node.
 function reveal(node,show){node.hidden=!show;}
 const syncLabel=sync.querySelector(':scope>span'),savedSheetLabel=syncLabel.textContent;
 sync.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_BUTTON)});
-document.body.insertAdjacentHTML('beforeend',${JSON.stringify(SAVES_DIALOG)});
+$('#app-saves').insertAdjacentHTML('beforeend',${JSON.stringify(SHEET_SAVES)});
 detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.stringify(HOUSEHOLD)});
 // Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
@@ -128,8 +123,8 @@ function legacyHouseholdStatus(){
  if(!window.heartbeatSaving&&!$('[data-tag-sheet-mode]'))syncLabel.textContent=savingHousehold?'Saving to Sheet…':
   householdFailed?'Household save not confirmed':savedSheetLabel;
 }
-const savesDialog=$('#app-saves'),savesList=savesDialog.querySelector('.app-saves-list'),savesStatus=savesDialog.querySelector('.app-saves-status');
-let savesReturn=null;
+const savesDialog=$('#app-saves'),sheetSaves=savesDialog.querySelector('.app-sheet-saves'),
+savesList=sheetSaves.querySelector('.app-saves-list'),savesStatus=sheetSaves.querySelector('.app-saves-status');
 async function drawSaves(){
  let saves;
  try{saves=(await helperCall('/v1/saves')).saves;}
@@ -159,12 +154,13 @@ async function drawSaves(){
  }));
  if(!saves.length&&!savesStatus.textContent)savesStatus.textContent='Nothing saved yet.';
 }
-if(savesOpen)savesOpen.onclick=()=>{
- savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();
+if(savesOpen)savesOpen.onclick=()=>window.heartbeatOpenRecentSaves(savesOpen);
+savesDialog.addEventListener('heartbeat-recent-saves-open',()=>{
+ sheetSaves.hidden=!helperReady;
+ if(!helperReady)return;
+ savesStatus.textContent='';savesList.replaceChildren();
  void drawSaves().then(()=>sheetStatus(false));
-};
-savesDialog.querySelector('[data-close]').onclick=()=>savesDialog.close();
-savesDialog.addEventListener('close',()=>{savesReturn?.focus();savesReturn=null;});
+});
 const household=detail.querySelector('.app-household'),householdView=household.querySelector('.app-household-view');
 const householdForm=household.querySelector('.app-household-form'),householdStatus=household.querySelector('.app-household-status');
 const householdEdit=household.querySelector('.app-household-edit'),memberList=household.querySelector('.app-household-members');
@@ -293,7 +289,7 @@ function contactAdd(area,person){
  const wrap=el('div','','app-contact-add-wrap'),add=el('button','Add','ui-button app-contact-add');wrap.dataset.key=person.key;add.type='button';
  add.setAttribute('aria-label','Add contact info for '+person.name);
  const form=el('form','','app-contact-form');form.hidden=true;form.noValidate=true;
- const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.name=name;input.type=type;
+ const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.className='ui-input';input.name=name;input.type=type;
   input.autocomplete=auto;input.maxLength=254;wrapper.append(input);return wrapper;};
  const save=el('button','Save','ui-button ui-primary'),cancel=el('button','Cancel','ui-button'),buttons=el('div','','app-contact-actions');
  save.type='submit';cancel.type='button';buttons.append(save,cancel);

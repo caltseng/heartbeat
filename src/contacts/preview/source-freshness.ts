@@ -68,7 +68,7 @@ function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 's
   const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
     usable.length ? ' · retrieval dates unknown' : '';
-  return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a href="${href}">Sources</a></p>`;
+  return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a class="ui-link" href="${href}">Sources</a></p>`;
 }
 
 type SourceCard = {
@@ -136,11 +136,11 @@ ${evidence.length ? `<p class="source-date">${latest ? `Last refresh <time datet
     'Last refresh unknown'}</p>` : ''}
 <div class="source-next" data-source-next${'next' in state ? '' : ' hidden'}>${'next' in state ? state.next : ''}</div>
 <div class="source-card-footer">
-${guide ? `<details class="source-disclosure"><summary>${evidence.length ? 'How to refresh' : 'How to import'}</summary>
+${guide ? `<details class="source-disclosure"><summary class="ui-disclosure">${evidence.length ? 'How to refresh' : 'How to import'}</summary>
 <ol class="import-steps">${guide.steps.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol>
-${guide.id === 'whatsapp' ? `<a class="source-guide-link" href="${GUIDE_URL}#whatsapp-setup">WhatsApp setup guide</a>` : ''}</details>` :
-    `<a class="source-guide-link" href="${GUIDE_URL}">Import guide</a>`}
-${evidence.length ? `<details class="source-disclosure"><summary>Technical details</summary>
+${guide.id === 'whatsapp' ? `<a class="ui-link source-guide-link" href="${GUIDE_URL}#whatsapp-setup">WhatsApp setup guide</a>` : ''}</details>` :
+    `<a class="ui-link source-guide-link" href="${GUIDE_URL}">Import guide</a>`}
+${evidence.length ? `<details class="source-disclosure"><summary class="ui-disclosure">Technical details</summary>
 <p><strong>${coverage}</strong> coverage. ${escape(gap)}</p>
 ${evidence.map(source => sourceDetails(source, builtAt, zone, notes[source.source])).join('')}</details>` : ''}
 </div></article>`;
@@ -155,9 +155,9 @@ function importSourceSection(sources: FreshnessSource[], builtAt: string, timeZo
   return `<section class="source-overview" id="data-sources" aria-labelledby="sources-heading">
 <h2 id="sources-heading">Saved sources</h2>
 ${saved.length ? grid(saved) : `<div class="panel"><p class="ui-empty">${icon('db')}No saved sources yet. Choose a source below to get started.</p></div>`}
-${missing.length ? `<details class="panel source-more"><summary>Sources you can add</summary>${grid(missing)}</details>` : ''}
-<details class="panel source-more"><summary>Import guide</summary>
-<p>${escape(IMPORT_INTRO)} <a href="${GUIDE_URL}">Read the full import guide</a>.</p></details>
+${missing.length ? `<details class="panel source-more"><summary class="ui-disclosure">Sources you can add</summary>${grid(missing)}</details>` : ''}
+<details class="panel source-more"><summary class="ui-disclosure">Import guide</summary>
+<p>${escape(IMPORT_INTRO)} <a class="ui-link" href="${GUIDE_URL}">Read the full import guide</a>.</p></details>
 </section>`;
 }
 

@@ -22,12 +22,12 @@ aria-expanded="false" aria-controls="connection-tag-editor" hidden>${icon('tag')
 <div id="connection-tags" class="app-tags ui-chip-list"></div>
 ${reviewLink}<span id="connection-tag-hint" class="muted" hidden></span></section>
 ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
-<label for="connection-tag-filter">Find a tag</label>
-<input id="connection-tag-filter" type="search" autocomplete="off">
-<p class="muted">On a tag button, press 1–9 to toggle a choice.</p>
+<label class="connection-tag-search">Find a tag
+<input class="ui-input" id="connection-tag-filter" type="search" autocomplete="off"></label>
+<template id="connection-tag-check">${icon('check')}</template>
 <div id="connection-tag-choices" class="tag-choices" role="group" aria-label="Tag choices"></div>
 <div id="connection-tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
-${storeBacked ? '' : `<label id="connection-tag-faith-row" class="tag-faith" hidden><input type="checkbox" id="connection-tag-faith"> Christian</label>
+${storeBacked ? '' : `<label id="connection-tag-faith-row" class="tag-faith" hidden><input class="ui-check" type="checkbox" id="connection-tag-faith"> Christian</label>
 <p id="connection-tag-faith-hint" class="muted" hidden>To mark Christian here, add the Christian column in Tag first.</p>`}
 <p id="connection-tag-create-note" class="muted" hidden></p>
 <div class="tag-actions">
@@ -41,7 +41,7 @@ ${mode === 'triage' ? '' : storeBacked ? '<a class="ui-button" href="sources.htm
   mode === 'selection' ? '<a class="ui-button" href="triage.html">Review changes in Tag</a>' :
   `<button type="button" id="connection-tag-download" class="ui-button" aria-describedby="connection-tag-download-privacy">Prepare Sheet changes</button>
 <p id="connection-tag-download-privacy" class="muted">May include private choices.</p>`}
-${storeBacked || mode !== 'chart' ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
+${storeBacked || mode !== 'chart' ? '' : `<details><summary class="ui-disclosure">Sheet helper</summary>${sheetSyncBanner()}</details>`}
 </div><p id="${mode === 'triage' ? 'selection-tag-status' : 'tag-status'}" class="muted app-action-status" role="status"></p>` : ''}`;
 }
 
@@ -138,11 +138,13 @@ choiceBox.replaceChildren();
 const matching=pending?[pending.tag]:[...tagChoices.values()].filter(tag=>tagKey(tag).includes(filter));
 for(const [i,tag] of matching.entries()){
 const key=tagKey(tag),button=document.createElement('button');
-button.type='button';button.className='tag-choice';button.dataset.tagKey=key;button.disabled=completed||!!pending?.busy;
-button.textContent=pending&&!pending.busy?'Retry '+tag:i<9?(i+1)+' '+tag:tag;
+button.type='button';button.className='ui-chip tag-choice tag-choice-check';button.dataset.tagKey=key;button.disabled=completed||!!pending?.busy;
+const label=document.createElement('span');label.textContent=pending&&!pending.busy?'Retry '+tag:tag;
+button.append($('connection-tag-check').content.cloneNode(true),label);
 button.setAttribute('aria-label',tag);button.setAttribute('aria-pressed',String(mine.has(key)));
 if(i<9)button.setAttribute('aria-keyshortcuts',String(i+1));
 markInheritedChoice(button,inherited.get(key));markSuggestedChoice(button,suggested.get(key));
+button.title=[label.textContent,button.title,i<9?'Shortcut: '+(i+1):''].filter(Boolean).join(' - ');
 button.addEventListener('click',()=>toggleTag(tag));
 choiceBox.append(button);if(key===focus)button.focus({preventScroll:true});
 }

@@ -21,7 +21,8 @@ const sources = {
   gmail: ['Gmail', 'Refresh the saved Gmail metadata.']
 } satisfies Record<Platform, [string, string]>;
 const platforms = Object.keys(sources) as Platform[];
-const emptyCounts = () => ({ exactParticipantPhone: 0, groupMemberDate: 0, emailMemberDate: 0, unappliedReviewDecision: 0 });
+const emptyCounts = () => ({ exactParticipantPhone: 0, groupMemberDate: 0, emailMemberDate: 0, unappliedReviewDecision: 0,
+  unappliedParticipantApproval: 0 });
 type Counts = ReturnType<typeof emptyCounts>;
 type Miss = { source: Platform; person: string; chat?: string; date: string };
 export interface CoverageLedger {
@@ -147,6 +148,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
   }
   for (const { miss, resolved } of disputes) missesBySource.get(miss.source)![resolved ? 'resolved' : 'unresolved']++;
   counts.unappliedReviewDecision = review ? review.stale.length + review.ambiguous.length + review.unreadable : 0;
+  counts.unappliedParticipantApproval = (graph.participantApprovals?.photoUnused ?? 0) + (graph.participantApprovals?.selfUnused ?? 0);
 
   const textThreads = observations ? new Set([
     ...observations.messages.map(row => row.threadUiId),
@@ -182,7 +184,8 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
 
 export function requireUnusedEvidence(current: Counts, baselines: readonly Counts[]): void {
   const keys = Object.keys(current) as (keyof Counts)[];
-  const increases = keys.filter(reason => baselines.some(previous => current[reason] > previous[reason]));
+  const increases = keys.filter(reason => reason !== 'unappliedParticipantApproval' &&
+    baselines.some(previous => current[reason] > previous[reason]));
   requireValue(!increases.length, `Unused evidence increased (${increases.map(reason =>
     `${reason}: ${Math.min(...baselines.map(previous => previous[reason]))} -> ${current[reason]}`).join('; ')}).`,
   'unused_evidence_increased');
@@ -196,6 +199,7 @@ export function readUnusedEvidence(file: string, dataClass: string): Counts {
   const saved = value.unusedEvidence;
   object(saved, Object.keys(counts), 'Unused evidence');
   for (const reason of Object.keys(counts) as (keyof Counts)[]) {
+    if (reason === 'unappliedParticipantApproval' && !(reason in saved)) continue;
     const count = saved[reason];
     requireValue(typeof count === 'number' && Number.isSafeInteger(count) && count >= 0, 'Invalid unused evidence count.');
     counts[reason] = count;

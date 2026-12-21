@@ -12,6 +12,7 @@ import { deflateSync } from 'node:zlib';
 import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
+import { participantApprovalKey, promoteParticipantApprovals } from '../model/participant-approvals.ts';
 import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
 import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
 import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
@@ -107,7 +108,7 @@ test('only people with one-to-one chats are eligible for a focused line', () => 
   const model = connectionModel({ observations: { messages: [{ threadUiId: 'text', inferredLocalDate: null, requestedWindowMembership: 'unknown' }] },
     muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
   const panel = connectionsPanel(model);
-  const controls = [...panel.matchAll(/<input type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
+  const controls = [...panel.matchAll(/<input class="ui-check" type="checkbox" data-line-filter value="([^"]+)"( checked)?>([^<]*)/g)];
   assert.deepEqual(controls.map(([, type, checked, label]) => [type, !!checked, label]), [['direct', true, 'Show lines for one-to-one chats']]);
   const snapshot = network(model);
   assert.deepEqual(snapshot.edges.map(edge => [edge.source, edge.target, edge.role]),
@@ -226,10 +227,81 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 `);
 });
 
+test('the Group chats toggle hides group chats, keeps their members as people and persists', t => {
+  const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
+  assert.match(page, /<button type="button" class="ui-toggle" id="group-chat-filter" aria-pressed="true" title="Show group chats on the chart"><svg [^]*?<\/svg>Group chats<\/button>/);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-chat-filter-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(dashboard, page);
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+let phase=0,baseline;const checks={},KEY='heartbeat.showGroupChats.v1';
+frame.onload=async()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,map=doc.getElementById('connections-map');
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const toggle=doc.getElementById('group-chat-filter'),older=doc.getElementById('older-filter');
+const ada=model.nodes.find(n=>n.label==='<b>Ada</b> Fixture'),member=model.nodes.find(n=>n.label==='Name Only');
+const node=id=>map.querySelector('[data-network-node="'+id+'"]');
+const drawn=()=>[...map.querySelectorAll('[data-network-node]')].map(el=>el.dataset.networkNode).sort().join(' ');
+const groupsShown=()=>model.groups.filter(g=>node(g.id)||map.querySelector('[data-network-label-node="'+g.id+'"]')).length;
+const pressed=()=>toggle.getAttribute('aria-pressed');
+if(phase===0){
+if(!older.checked)older.click();
+if(pressed()==='false')toggle.click();
+checks.accessible=toggle.tagName==='BUTTON'&&toggle.textContent==='Group chats'&&pressed()==='true';
+checks.onByDefault=groupsShown()===model.groups.length&&!node(member.id)&&!!node(ada.id);
+baseline=drawn();
+toggle.focus();toggle.click();
+checks.off=pressed()==='false'&&groupsShown()===0&&!map.querySelector('.gn-member-connector')&&doc.activeElement===toggle;
+checks.peopleStay=!!node(ada.id)&&!!node(member.id);
+checks.saved=win.localStorage.getItem(KEY)==='false';
+const search=doc.getElementById('connection-search');
+search.value='Name Only';search.dispatchEvent(new win.Event('input',{bubbles:true}));
+checks.search=!!node(member.id)&&groupsShown()===0;
+search.value='';search.dispatchEvent(new win.Event('input',{bubbles:true}));
+node(member.id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.panel=doc.getElementById('connection-name').textContent==='Name Only';
+doc.getElementById('connection-clear').click();
+phase=1;win.location.reload();return;
+}
+checks.persisted=pressed()==='false'&&groupsShown()===0&&!!node(member.id);
+const group=model.groups[0],name=doc.getElementById('connection-name'),clear=doc.getElementById('connection-clear');
+const temporarilyRevealed=()=>pressed()==='false'&&win.localStorage.getItem(KEY)==='false'&&
+  groupsShown()===1&&node(group.id)&&name.textContent===group.label;
+const search=doc.getElementById('connection-search');
+search.value=[...search.list.options].find(option=>option.dataset.nodeId===group.id)?.value??'';
+search.dispatchEvent(new win.Event('input',{bubbles:true}));
+search.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+checks.findRevealsOnlySelection=!!temporarilyRevealed();
+clear.click();
+await Promise.resolve();
+checks.clearHidesTemporaryGroup=groupsShown()===0;
+win.location.hash='connection='+encodeURIComponent(group.id);
+await new Promise(resolve=>win.addEventListener('hashchange',resolve,{once:true}));
+checks.linkRevealsOnlySelection=!!temporarilyRevealed()&&doc.activeElement===name;
+clear.click();
+await Promise.resolve();
+win.localStorage.setItem(KEY,'true');
+win.dispatchEvent(new win.StorageEvent('storage',{key:KEY,newValue:'true',storageArea:win.localStorage}));
+checks.storageSync=pressed()==='true'&&groupsShown()===model.groups.length&&!node(member.id);
+win.localStorage.setItem(KEY,'false');
+win.dispatchEvent(new win.PageTransitionEvent('pageshow',{persisted:true}));
+checks.pageshowSync=pressed()==='false'&&groupsShown()===0&&!!node(member.id);
+toggle.click();
+checks.restored=pressed()==='true'&&drawn()===baseline&&groupsShown()===model.groups.length&&win.localStorage.getItem(KEY)==='true';
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+`);
+});
+
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
-  assert.match(page, /<summary>About this data<\/summary>[^]*Reading the chart[^]*Rings show how long ago you were last in touch/);
+  assert.match(page, /<summary class="ui-disclosure">About this data<\/summary>[^]*Reading the chart[^]*Rings show how long ago you were last in touch/);
   assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-guide" aria-label="Close chart guide" title="Close chart guide"><svg /);
   assert.match(page, /id="graph-provenance"[^]*Partial history/);
   assert.match(page, /<button type="button" class="ui-icon-button ui-ghost" data-dismiss="graph-provenance" aria-label="Close data notes" title="Close data notes"><svg /);
@@ -268,8 +340,8 @@ checks.noOverlayKey=!doc.querySelector('.gn-band-key')&&
 checks.summary=doc.querySelector('#connection-ring-summary li')!==null&&!doc.getElementById('hidden-people').open;
 for(const width of [320,375,797,1280]){frame.style.width=width+'px';
 const fg=css(doc.body).color,family=css(doc.body).fontFamily;
-checks['controls'+width]=['.graph-tools .chip','#connection-search','.gn-controls button','#connection-count','#connection-same'].every(s=>size(s)==='12.5px')&&
-  ['.chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
+checks['controls'+width]=['.graph-tools .ui-chip','#connection-search','.gn-controls button','#connection-count','#connection-same'].every(s=>size(s)==='12.5px')&&
+  ['.graph-tools .ui-chip','#connection-search','.gn-controls button'].every(s=>css(doc.querySelector(s)).fontFamily===family);
 checks['roles'+width]=[...doc.querySelectorAll('h3')].every(h=>css(h).fontSize==='16px'&&css(h).fontWeight==='700')&&size('h2')==='20px'&&size('h1')==='24px'&&
   [...doc.querySelectorAll('.muted,.notice')].every(el=>css(el).fontSize==='12.5px')&&size('body')==='14px';
 checks['buttons'+width]=zoom.every(b=>css(b).color===fg);
@@ -1627,7 +1699,7 @@ test('browser shows compact person details across combine, hide and business cho
       { timestamp: now, direction: 'sent', from: 'owner@example.invalid',
         to: ['shared-a@example.invalid', 'shared-b@example.invalid'], cc: [] }
     ] } });
-  assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
+  assert.match(workspace.activity, /<select class="ui-select" id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.connections);
   const unzonedSource = { ...instagram, records: [{ ...instagram.records[0], reportedChatId: 'ig-unzoned',
     participants: [{ name: 'Unzoned Fixture', id: 'ig-unzoned' }] }] };
@@ -2076,7 +2148,7 @@ test('workspace pages embed the approved responsive brand and favicon without co
     fs.readFileSync(path.join(REPO_ROOT, 'docs', 'assets', `heartbeat-${name}-embedded.webp`)).toString('base64');
   const icon = embedded('icon'), wordmark = embedded('wordmark');
   for (const [page, html] of Object.entries(pages)) {
-    const brand = html.match(/<a class="app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
+    const brand = html.match(/<a class="ui-link app-brand" href="dashboard.html"><picture>[^]*?<\/picture><\/a>/)?.[0];
     assert.ok(brand, page);
     assert.equal(brand.match(/<source media="\(max-width: 899px\)" srcset="data:image\/webp;base64,([^"]+)"/)?.[1], icon, page);
     assert.equal(brand.match(/<img src="data:image\/webp;base64,([^"]+)"[^>]* alt="Heartbeat home">/)?.[1], wordmark, page);
@@ -2175,7 +2247,7 @@ test('named and unnamed groups share display labels without changing chat or per
   const uncaptioned = network(original).nodes.filter(node => node.role === 'thread');
   assert.ok(uncaptioned.every(node => node.mapLabel === undefined));
   assert.ok(uncaptioned.flatMap(node => node.group.members).every(member => member.label !== 'Owner Fixture'));
-  const selfLinks = new Map([['messenger|group-2|0', 'Name Only']]);
+  const selfLinks = new Map([[participantApprovalKey('messenger', 'group-2', 'Name Only', 0), 'Name Only']]);
   const withoutSelfSlot = connectionModel({ observations: null, muse: [source], photos: null, timeZone: 'UTC', selfLinks });
   assert.equal(withoutSelfSlot.chats[2].label, 'Members unknown');
   assert.equal(original.chats[2].label, 'Name Only');
@@ -2224,13 +2296,13 @@ test('every platform chip has a bounded icon and an accessible source name', () 
   platforms.forEach((platform, index) => {
     const icon = `<svg[^>]*\\bwidth="\\d+"[^>]*\\bheight="\\d+"[^>]*aria-hidden="true"><use href="#badge-${platform}"/></svg>`;
     assert.ok(chips[index][1].includes(`value="${platform}" aria-label="${labels[index]}" checked`));
-    assert.match(chips[index][2], new RegExp(`^<span class="chip">${icon}<span>0</span></span>$`));
+    assert.match(chips[index][2], new RegExp(`^<span class="ui-chip ui-chip-plain">${icon}<span>0</span></span>$`));
     assert.equal(html.split(`id="badge-${platform}"`).length - 1, 1, 'one shared source definition per badge');
   });
   assert.equal(connectionsPanel({ ...model, nodes: [] }), '');
 });
 
-test('owner-confirmed photo links attach faces to ID-less participants only where confirmed', t => {
+test('owner-confirmed photo links attach faces only where confirmed', t => {
   const folder = tempFolder(t, 'photo-links-synthetic-');
   const file = path.join(folder, 'links.json');
   const link = { source: 'messenger', reportedChatId: 'group-2', participantIndex: 0, participantName: 'Name Only',
@@ -2246,15 +2318,93 @@ test('owner-confirmed photo links attach faces to ID-less participants only wher
   assert.equal(confirmed[0].ring, 'today', 'the joined person keeps their latest shared activity');
   assert.equal(model.nodes.filter(node => node.label === 'Name Only' && node.photo === null).length, 1, 'unconfirmed same name stays separate');
   write([{ ...link, participantName: 'Someone Else' }]);
-  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
-    photoLinks: readPhotoLinks(file, 'synthetic', photos) }), /no longer matches/);
+  assert.equal(connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) }).participantApprovals.photoUnused, 1);
   write([{ ...link, participantIndex: 9 }]);
-  assert.throws(() => connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
-    photoLinks: readPhotoLinks(file, 'synthetic', photos) }), /no matching/);
+  assert.equal(connectionModel({ observations: null, muse: [muse()], photos, timeZone: 'UTC',
+    photoLinks: readPhotoLinks(file, 'synthetic', photos) }).participantApprovals.photoUsed, 1);
   write([{ ...link, profileReference: 'https://www.facebook.com/unsaved' }]);
   assert.throws(() => readPhotoLinks(file, 'synthetic', photos), /saved photo/);
   write([link], { photosInputDigest: 'y' });
   assert.throws(() => readPhotoLinks(file, 'synthetic', photos), /different photo manifest/);
+});
+
+test('photo and self approvals follow participants across refreshes and keep unresolved approvals', t => {
+  const folder = tempFolder(t, 'participant-approvals-synthetic-');
+  const photoFile = path.join(folder, 'photo.json'), selfFile = path.join(folder, 'self.json');
+  type Participant = { name: string; id: string | null };
+  const subject: Participant = { name: 'Photo Fixture', id: null }, owner: Participant = { name: 'Owner Fixture', id: null };
+  const approval = { source: 'messenger', reportedChatId: 'approved', participantIndex: 0 };
+  const write = (file: string, value: object) => fs.writeFileSync(file, JSON.stringify(value));
+  const header = { schemaVersion: 1, dataClass: 'synthetic', confirmedAt: now };
+  write(photoFile, { ...header, kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', links: [
+    { ...approval, participantName: subject.name, profileReference: 'https://www.facebook.com/ada.fixture' }
+  ] });
+  write(selfFile, { ...header, kind: 'owner-confirmed-self-slots', museInputDigest: 'a'.repeat(64), slots: [
+    { ...approval, participantIndex: 1, participantName: owner.name }
+  ] });
+  const build = (participants: Participant[], chatId = 'approved', selfIds?: string[], otherParticipants?: Participant[]) =>
+    connectionModel({ observations: null, photos, timeZone: 'UTC', buildAt: now,
+      photoLinks: readPhotoLinks(photoFile, 'synthetic', photos), selfLinks: readSelfLinks(selfFile, 'synthetic'),
+      muse: [{ source: 'messenger', retrievedAt: now, ...(selfIds ? { selfIds } : {}),
+        records: [{ chatType: 'group', reportedChatId: chatId, reportedLatestSentAt: now, participants },
+          ...(otherParticipants ? [{ chatType: 'one_to_one', reportedChatId: 'other', reportedLatestSentAt: now,
+            participants: otherParticipants }] : [])] }] });
+  const counts = (graph: ReturnType<typeof build>) => {
+    const { photoUsed, photoUnused, selfUsed, selfUnused } = graph.participantApprovals;
+    return [photoUsed, photoUnused, selfUsed, selfUnused];
+  };
+  const original = build([subject, owner]);
+  const reordered = build([owner, subject]);
+  assert.deepEqual(counts(reordered), [1, 0, 1, 0]);
+  assert.equal(reordered.nodes.find(node => node.label === subject.name)?.photo, photoName);
+  assert.ok(!reordered.nodes.some(node => node.label === owner.name));
+
+  const identified = [{ ...owner, id: '100001' }, { ...subject, id: '100002' }];
+  const refreshed = build(identified, 'approved', ['100001']);
+  assert.deepEqual(counts(refreshed), [1, 0, 1, 0], 'the now-redundant self approval still counts');
+  const portrait = (graph: ReturnType<typeof build>) => graph.nodes.find(node => node.photo === photoName)?.portraitKey;
+  assert.ok(portrait(original));
+  assert.equal(portrait(refreshed), portrait(original), 'Wrong photo and Undo keep the same portrait key');
+  assert.equal(refreshed.selfHidden, 0);
+  assert.equal(build(identified).selfHidden, 1, 'a newly identified owner is hidden even without a native self claim');
+  assert.deepEqual(counts(build([{ ...subject, name: 'New Photo' }, { ...owner, name: 'New Owner' }])), [0, 1, 0, 1]);
+  assert.deepEqual(counts(build([subject, owner, subject, owner])), [0, 1, 0, 1], 'position cannot disambiguate namesakes');
+  assert.deepEqual(counts(build([subject, owner], 'another-chat')), [0, 1, 0, 1]);
+  assert.throws(() => build(identified, 'approved', ['100002']), /confirmed self link conflicts/);
+  assert.throws(() => build([...identified].reverse(), 'approved', ['100002']), /confirmed photo link conflicts/);
+  assert.throws(() => build([subject, { ...owner, id: '100003' }], 'approved', ['100001'], [identified[0]]),
+    /confirmed self link conflicts/, 'comparable owner evidence applies even when the owner is in a different chat');
+
+  const promoted = refreshed.participantApprovals.promoted;
+  for (const [file, field, ids] of [[photoFile, 'links', promoted.photo], [selfFile, 'slots', promoted.self]] as const) {
+    const originalBytes = fs.readFileSync(file);
+    const saved = promoteParticipantApprovals(originalBytes, field, ids);
+    assert.ok(saved);
+    assert.ok(!originalBytes.includes('participantId'));
+    write(file, saved);
+  }
+  assert.deepEqual(counts(build(identified.map(person => ({ ...person, name: `Renamed ${person.name}` })))), [1, 0, 1, 0]);
+
+  const other: Participant = { name: 'Alternate Fixture', id: null };
+  write(photoFile, { ...header, kind: 'owner-confirmed-photo-links', photosInputDigest: 'x', links: [
+    { ...approval, participantName: subject.name, profileReference: 'https://www.facebook.com/ada.fixture' },
+    { ...approval, reportedChatId: 'other', participantName: other.name, profileReference: 'https://www.facebook.com/ada.fixture' }
+  ] });
+  const mixed = build(identified, 'approved', ['100001'], [other]);
+  assert.deepEqual(counts(mixed), [2, 0, 1, 0]);
+  assert.equal(mixed.nodes.length, 1);
+  assert.equal(mixed.nodes[0].chats.length, 2);
+  assert.equal(portrait(mixed), portrait(original), 'a partially identified roster keeps the approved portrait');
+  assert.throws(() => build(identified, 'approved', ['100001'], [{ ...other, id: '100003' }]),
+    /confirmed photo link conflicts/, 'an approval cannot bridge distinct reported IDs through one portrait');
+  assert.throws(() => build(identified, 'approved', ['100001'], [
+    { name: 'Reported by ID', id: '100002' },
+    { name: 'Reported by profile', id: 'https://www.facebook.com/ada.fixture' }
+  ]), /confirmed photo link would join distinct participants/,
+  'an approved pairing cannot collapse two reported slots in an unapproved roster');
+  assert.throws(() => build(identified, 'approved', ['100001'], [{ name: 'Reported by ID', id: '100002' }, other]),
+    /confirmed photo link would join distinct participants/, 'a photo-derived account key is also subject to the roster guard');
 });
 
 test('positional business identities are scoped to the exact capture without a time zone', () => {
@@ -2408,9 +2558,14 @@ test('Connections hides older bands until toggled, searched or selected, without
   person.ring = 'unknown';
   person.lastActivity = null;
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
-    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', '2026-11-26T01:00:00.000Z');
+    'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\nOlder Member,group@example.invalid\n'),
+  'synthetic', '2026-11-26T01:00:00.000Z');
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
-  const { connections: html, reachOut } = renderWorkspace({ graph, snapshot, observations: null, suggestions: [] });
+  const olderMember = graph.nodes.find(n => n.label === 'Older Member');
+  olderMember.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === olderMember.label).sourceKey;
+  const activityGraph = { ...graph, chats: graph.chats.map(chat => person.chats.includes(chat.id)
+    ? { ...chat, latest: '2026-09-01' } : chat) };
+  const { connections: html, reachOut } = renderWorkspace({ graph, activityGraph, snapshot, observations: null, suggestions: [] });
   assert.ok(Buffer.byteLength(html) < 512 * 1024);
   const pages = new Map([
     ['/connections.html', html], ['/reach-out.html', reachOut],
@@ -2605,12 +2760,49 @@ search.dispatchEvent(new Event('change'));`);
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
     const suggestions = await openPage(browser, `${origin}/reach-out.html`, 797, 900);
     const { result: links, exceptionDetails } = await browser.send('Runtime.evaluate', {
-      returnByValue: true, expression: `['Today Person','Undated Person'].map(label=>
-document.querySelector('summary[aria-label="Details for '+label+'"]').parentElement
-  .querySelector('[data-reach-out-connection]')?.getAttribute('href')??null)`
+      returnByValue: true, expression: `(() => {
+const details=label=>document.querySelector('summary[aria-label="Details for '+label+'"]');
+return {namesake:!!details('Today Person'),linked:details('Undated Person')?.parentElement
+  .querySelector('[data-reach-out-connection]')?.getAttribute('href')};
+})()`
     }, suggestions.sessionId);
     assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-    assert.deepEqual(links.value, [null, `connections.html#connection=${encodeURIComponent(person.id)}`]);
+    assert.deepEqual(links.value, { namesake: false, linked: `connections.html#connection=${encodeURIComponent(person.id)}` });
+    const { result: clicked, exceptionDetails: clickError } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, expression: `(() => {
+const details=document.querySelector('summary[aria-label="Details for Older Member"]').parentElement;
+details.open=true;
+const link=details.querySelector('[data-reach-out-connection]');
+localStorage.setItem('heartbeat.showGroupChats.v1','false');
+link.click();
+return link.getAttribute('href');
+})()`
+    }, suggestions.sessionId);
+    assert.equal(clickError, undefined, JSON.stringify(clickError));
+    const memberLink = `connections.html#connection=${encodeURIComponent(olderMember.id)}`;
+    assert.equal(clicked.value, memberLink);
+    let opened: unknown;
+    for (const until = Date.now() + 15_000; Date.now() < until && !opened;) {
+      const { result } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, expression: `(() => {
+if(location.href!==${JSON.stringify(`${origin}/${memberLink}`)}||document.readyState!=='complete')return null;
+const model=JSON.parse(document.getElementById('connections-data').textContent);
+const map=document.getElementById('connections-map');
+return {
+  selected:document.getElementById('connection-name').textContent,
+  groups:model.groups.filter(group=>map.querySelector('[data-network-node="'+group.id+'"]')).map(group=>group.label),
+  toggle:document.getElementById('group-chat-filter').getAttribute('aria-pressed'),
+  preference:localStorage.getItem('heartbeat.showGroupChats.v1')
+};
+})()`
+      }, suggestions.sessionId);
+      opened = result?.value;
+      if (!opened) await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.deepEqual(opened, { selected: 'Older Member', groups: ['Older Circle'], toggle: 'false', preference: 'false' });
+    await browser.send('Runtime.evaluate', {
+      expression: "localStorage.removeItem('heartbeat.showGroupChats.v1')"
+    }, suggestions.sessionId);
     await browser.send('Target.closeTarget', { targetId: suggestions.targetId });
     const reveal = `location.hash=${JSON.stringify(`#connection=${encodeURIComponent(person.id)}`)};
 dispatchEvent(new HashChangeEvent('hashchange'));`;
@@ -2626,7 +2818,7 @@ dispatchEvent(new HashChangeEvent('hashchange'));`;
     const beforeBusiness = await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();${fit}${zoom}
       map.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));click(id);`);
     assert.equal(beforeBusiness.selected, 'Undated Person');
-    const afterBusiness = await measure("const button=doc.getElementById('connection-business');button.focus();button.click();");
+    const afterBusiness = await measure("const button=doc.getElementById('connection-business');button.closest('details').open=true;button.focus();button.click();");
     assert.equal(afterBusiness.count, 2);
     assert.equal(afterBusiness.placed['Undated Person'], undefined);
     assert.equal(afterBusiness.selected, null);
@@ -2791,9 +2983,10 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const missing = path.join(folder, 'missing');
   assert.equal((await invoke(missing, [oldest.links])).status, 1, 'partial positional link lists are rejected');
   assert.deepEqual(fs.readdirSync(missing), []);
-  fs.writeFileSync(middle.links, JSON.stringify({ ...middle.linksValue, links: [{
-    ...middle.linksValue.links[0], participantName: 'Different Fixture'
-  }] }));
+  const [adaLink, boLink] = oldest.linksValue.links;
+  fs.writeFileSync(oldest.links, JSON.stringify({ ...oldest.linksValue, links: [
+    { ...adaLink, profileReference: boLink.profileReference }, boLink
+  ] }));
   const conflict = path.join(folder, 'conflict');
   assert.equal((await invoke(conflict)).status, 1, 'conflicting decisions cannot silently overwrite one another');
   assert.deepEqual(fs.readdirSync(conflict), []);
@@ -2878,14 +3071,18 @@ test('photo-link review proposes unique exact-name pairs, and only approved numb
     photoLinks: readPhotoLinks(links, 'private', readProfilePhotos(photosFile, 'private')) });
   const ada = model.nodes.filter(node => node.photo === photoName);
   assert.equal(ada.length, 1);
-  assert.deepEqual(ada[0].chats.length, 2, 'approved pairings join one person across chats');
+  assert.equal(ada[0].chats.length, 1, 'a duplicate name remains unresolved even at its old position');
   assert.equal(model.nodes.filter(node => node.label === 'Bo Fixture')[0].photo, null);
   const csv = path.join(folder, 'fixture.csv'), output = path.join(folder, 'preview-out');
   fs.writeFileSync(csv, 'Name\nFixture\n'); fs.mkdirSync(output);
   importContactCSV({ input: csv, output, museFiles: [museFile], photosFile, timeZone: 'UTC', photoLinksFile: links });
-  const imported = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8')).profilePhotos;
+  const receipt = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+  const imported = receipt.profilePhotos;
   assert.match(imported.linkRule, /owner-confirmed/);
   assert.deepEqual([imported.ownerConfirmedLinks.links, imported.ownerConfirmedLinks.inputDigest], [2, hash(fs.readFileSync(links))]);
+  assert.deepEqual(receipt.participantApprovals, { photoUsed: 1, photoUnused: 1, selfUsed: 0, selfUnused: 0 });
+  const ledger = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'coverage-ledger.json'), 'utf8'));
+  assert.equal(ledger.unusedEvidence.unappliedParticipantApproval, 1);
   assert.deepEqual(fs.readFileSync(path.join(output, 'preview', 'photo-links.original.json')), fs.readFileSync(links));
 });
 
@@ -2923,8 +3120,8 @@ test('self review hides only owner-approved same-name slots from the graph', t =
   const stale = JSON.parse(fs.readFileSync(self, 'utf8'));
   fs.writeFileSync(self, JSON.stringify({ ...stale, museInputDigest: 'e'.repeat(64) }));
   const again = path.join(folder, 'preview-again'); fs.mkdirSync(again);
-  assert.throws(() => importContactCSV({ input: csv, output: again, museFiles: [museFile], timeZone: 'UTC',
-    selfLinksFile: self }), /different Muse snapshot/);
+  const rebuilt = importContactCSV({ input: csv, output: again, museFiles: [museFile], timeZone: 'UTC', selfLinksFile: self });
+  assert.deepEqual(rebuilt.approvalCounts, { photoUsed: 0, photoUnused: 0, selfUsed: 2, selfUnused: 0 });
 });
 
 test('owner name rule hides every exact-name participant in any snapshot', t => {
@@ -3622,8 +3819,8 @@ test('a confirmed person never carries two different photos', () => {
   const separateChats = chain([['one', 'Ada', null], ['two', 'other@example.invalid', null]]);
   const dropped: string[] = [];
   const refreshed = connectionModel({ observations: null, timeZone: 'UTC', contacts, muse: [separateChats], photos: two, peopleLinks: { people: [reviewed] },
-    photoLinks: new Map([['messenger|one|0', { name: 'Ada', key: 'user:one.fixture' }],
-      ['messenger|two|0', { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
+    photoLinks: new Map([[participantApprovalKey('messenger', 'one', 'Ada', 0), { name: 'Ada', key: 'user:one.fixture' }],
+      [participantApprovalKey('messenger', 'two', 'other@example.invalid', 0), { name: 'other@example.invalid', key: 'user:two.fixture' }]]) },
   { onSheetConflict: person => { dropped.push(person.displayName); } });
   assert.deepEqual(dropped, ['Ada Fixture']);
   assert.deepEqual(refreshed.nodes.map(node => node.photo).filter(Boolean).sort(), [photoName, other].sort());
@@ -3639,13 +3836,14 @@ test('a confirmed person never carries two different photos', () => {
   assert.deepEqual(droppedProfile, ['Ada Fixture']);
   const viaPhoto = chain([['c1', 'Ada', null], ['c2', 'Ada', 'https://www.facebook.com/one.fixture'],
     ['c3', 'Ada L', 'https://www.facebook.com/one.fixture'], ['c4', 'Ada L', null]]);
-  const photoLink = new Map([['messenger|c4|0', { name: 'Ada L', key: 'user:two.fixture' }]]);
+  const photoLink = new Map([[participantApprovalKey('messenger', 'c4', 'Ada L', 0), { name: 'Ada L', key: 'user:two.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaPhoto], photos: two, timeZone: 'UTC',
     photoLinks: photoLink, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
     'a first-name match cannot bridge distinct photo pairings through a shared profile');
   const viaLink = chain([['d1', 'Ada', null], ['d2', 'Ada', '33333'], ['d3', 'Ada L', null],
     ['d4', 'Ada L', 'https://www.facebook.com/other.fixture']]);
-  const shared = new Map([['messenger|d1|0', { name: 'Ada', key: 'user:pp.fixture' }], ['messenger|d3|0', { name: 'Ada L', key: 'user:pp.fixture' }]]);
+  const shared = new Map([[participantApprovalKey('messenger', 'd1', 'Ada', 0), { name: 'Ada', key: 'user:pp.fixture' }],
+    [participantApprovalKey('messenger', 'd3', 'Ada L', 0), { name: 'Ada L', key: 'user:pp.fixture' }]]);
   assert.deepEqual(connectionModel({ observations: null, muse: [viaLink], photos: null, timeZone: 'UTC',
     photoLinks: shared, selfLinks: sameName }).nodes.map(n => n.chats.length).sort(), [1, 1, 2],
     'a full-name match cannot override a distinct username in a confirmed pairing');

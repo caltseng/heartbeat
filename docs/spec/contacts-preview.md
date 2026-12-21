@@ -138,7 +138,7 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Named groups are labeled on the plot or in its attached Group names strip when space is tight, with compact counts (`+` minimum, `?` unknown). Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Hover and picker labels include names, chat type or source, and “Contacted” dates (or “Contact date unknown”), not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Person focus highlights straight links to their groups and, when one-to-one lines are enabled, to You. No lines connect map marks to the label key below the chart. Group focus dims nonmembers and connects members. |
+| CP-05 | [Filters][before-filters] | Search/source/group-chat/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Person focus highlights straight links to their groups and, when one-to-one lines are enabled, to You. No lines connect map marks to the label key below the chart. Group focus dims nonmembers and connects members. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request at any width; filters can refit. Edits and older-contact toggles preserve pan/zoom even if rings disappear. Deselecting clears only the inspector. Links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
@@ -227,20 +227,14 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 ## Profile photos and owner links
 
 Portrait priority: exact Google account, GroupMe member, then Facebook account
-or confirmed pairing. Names, households and group photos don't assign portraits.
-An obvious identity join retains portraits already tied to a joined source
-account, unless the joined accounts have different portraits. The private
-`contact-import.json` manifest reports person and portrait counts by activity ring.
-A Gmail name match can add mail to an existing person without replacing their
-source-backed portrait, including one tied to the same verified contact.
-The new mailbox cannot supply a portrait, but can still make a Google photo
-match ambiguous. A name rule that adds Gmail does not make unobserved saved
-email aliases eligible for a portrait.
-The build counts shared files or bytes and uses initials unless one pairing is
-confirmed. **Wrong photo** follows the portrait account across rebuilds and
-contact links, including the **Linked** section in Review links. **Undo** restores
-it through the helper. Originals stay unchanged.
-Windows builds add 96 and 192 px JPEG thumbnails.
+or approved pairing. Names, households and group photos don't assign portraits.
+Joins preserve account portraits unless they disagree. Gmail name matches add
+mail, not portraits or eligibility for unobserved aliases, and can make Google
+photo matches ambiguous. Shared files or bytes yield initials unless one pairing
+is approved. **Wrong photo** follows the portrait account across rebuilds and
+contact links; **Undo** restores it. Originals stay unchanged. Windows builds
+add 96 and 192 px JPEG thumbnails. `contact-import.json` counts people and
+portraits by activity ring.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -249,8 +243,12 @@ npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Pairing drift fails; later rounds preserve approvals. `contacts:self-links`
-hides approved owner slots or exact owner-name matches.
+Within each source chat, approvals follow reported ID or unique exact name, not
+position. An approved portrait can bridge unambiguous account aliases across
+chats. Unmatched approvals remain saved; see **Review links**. Conflicts fail
+the build. When a unique match gains an ID, reuse the derived
+`photo-links*.stable.json` or `self-links.stable.json` on refresh to survive
+renames. `contacts:self-links` also supports exact owner-name rules.
 See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
@@ -289,26 +287,26 @@ without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
-Home (three cards) starts with a due regular, then a long-lost tie when available.
-**See all** groups regulars, long-lost ties, and other suggestions; Connections
-otherwise shows five.
+Home (up to three cards) starts with a due regular, then a long-lost tie.
+**See all** opens **Reach out**: up to 18 ranked suggestions across both kinds.
+**Show more** appends batches without moving existing cards.
 
 Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
 days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
 groups, tags, and households outrank large-group-only ties, used as fallback.
-Other suggestions: ≥30 days, tags without dates, or saved methods (weekly rotation).
-Skip self, hidden, business, excluded and paused people. Use eligible household
-members only; shared methods require everyone.
+Other suggestions need ≥30 days since saved contact; a tag or method alone
+doesn't qualify. Undated contacts stay in People.
+Skip self, hidden, business, excluded and paused people. Show eligible household
+members only; shared methods require everyone. Partial legacy households use individual cards.
 
-Cards show cadence and the latest [contact date and source](#chat-recency-groups-and-the-connections-map)
-without match details. All groups count for recency, not cadence; newer groups
-delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
-**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
-**More** selects members, excludes, marks businesses, and shows dates and details.
-Cross-fade replacements in place and focus their first action without scrolling.
-Collapse only trailing empty slots. Undo restores the original slot and focus.
-Reopening See all shows any split household suggestions deferred to avoid moving cards.
-Announce changes and respect reduced motion.
+Cards show cadence and [last contact](#chat-recency-groups-and-the-connections-map)
+without match details. Groups count toward recency, not cadence, delaying suggestions
+14 days (≤6 members), seven (7–12), zero (13+).
+**Reached out** pauses one month; **Snooze** offers one week, one month or three months.
+**More** scopes household actions, excludes, marks businesses, and shows details.
+Cross-fade replacements in place; focus the first action without scrolling.
+Collapse only trailing vacancies. Undo restores slot and focus. Announce changes
+and respect reduced motion.
 
 The helper autosaves choices with shared status; other private copies are read-only.
 Synthetic backups: **Sources → Reach-out backup → Download backup**; restore via

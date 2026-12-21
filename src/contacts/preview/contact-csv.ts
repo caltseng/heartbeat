@@ -11,6 +11,7 @@ import { contactPhotoFor } from './connection-network.ts';
 import { photoThumbnails } from './photo-thumbnails.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
+import { promoteParticipantApprovals } from '../model/participant-approvals.ts';
 import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
@@ -215,7 +216,7 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'protected metadata and optional local photos; chat overlap uses exact chat or participant IDs, and a name-only duplicate is hidden only when it adds no distinct events or group photo; names never establish photo identity; the native input stays in the protected run' })),
       profilePhotos: photos ? { inputDigest: photos.inputDigest, saved: photos.photos.length, linked: linkedFacebookPhotos.length,
         directory: linkedFacebookPhotos.length ? 'photos' : null,
-        linkRule: photoLinks ? 'exact Facebook profile reference, or owner-confirmed name pairing for listed participant slots'
+        linkRule: photoLinks ? 'exact Facebook profile reference, or owner-confirmed participant ID or exact name in the same chat'
           : 'exact Facebook profile reference only',
         ownerConfirmedLinks: photoLinks ? { file: photoLinkRecords.length === 1 ? photoLinkRecords[0].file : null,
           inputDigest: photoLinkRecords.length === 1 ? photoLinkRecords[0].inputDigest : hash(JSON.stringify(photoLinkRecords.map(record => record.inputDigest))),
@@ -281,6 +282,17 @@ function publishContactPreview(preview: ContactPreview) {
   const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
   const staging = path.join(folder, '.staging');
+  const approvals = preview.graph.participantApprovals;
+  const migrations = new Map<string, object>();
+  const migrate = (file: string, original: Buffer, field: 'links' | 'slots', ids: ReadonlyMap<string, string | null>) => {
+    const updated = promoteParticipantApprovals(original, field, ids);
+    if (updated) migrations.set(file.replace('.original.json', '.stable.json'), updated);
+  };
+  if (approvals) {
+    for (const round of photoRounds) if (round.links)
+      migrate(round.linksFile, round.links.originalBytes, 'links', approvals.promoted.photo);
+    if (selfLinks) migrate('self-links.original.json', selfLinks.originalBytes, 'slots', approvals.promoted.self);
+  }
   fs.mkdirSync(staging);
   let published = false;
   try {
@@ -293,6 +305,7 @@ function publishContactPreview(preview: ContactPreview) {
       if (round.links) fs.writeFileSync(path.join(staging, round.linksFile), round.links.originalBytes, { flag: 'wx', mode: 0o600 });
     }
     if (selfLinks) fs.writeFileSync(path.join(staging, 'self-links.original.json'), selfLinks.originalBytes, { flag: 'wx', mode: 0o600 });
+    for (const [file, migrated] of migrations) publish(path.join(staging, file), migrated);
     for (const [file, bytes] of gmailOriginals(preview)) fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
     const providedLinks = preview.reviewEdits?.merged ? preview.reviewEdits.inputPeopleLinks : peopleLinks;
@@ -333,11 +346,14 @@ function publishContactPreview(preview: ContactPreview) {
     if (preview.memberCandidates) publish(path.join(staging, 'messages-member-candidates.json'), preview.memberCandidates);
     if (preview.gmailComparison) publish(path.join(staging, GMAIL_COVERAGE_FILE), gmailCoverageFile(preview.gmailComparison.merged));
     publish(path.join(staging, COVERAGE_LEDGER), preview.coverageLedger);
-    publish(path.join(staging, 'contact-import.json'), contactImportManifest(preview));
+    const approvalCounts = approvals && { photoUsed: approvals.photoUsed, photoUnused: approvals.photoUnused,
+      selfUsed: approvals.selfUsed, selfUnused: approvals.selfUnused };
+    publish(path.join(staging, 'contact-import.json'), { ...contactImportManifest(preview),
+      ...(approvalCounts && { participantApprovals: approvalCounts, stableApprovalFiles: [...migrations.keys()] }) });
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
     return { file: path.join(folder, 'preview', 'dashboard.html'), contacts: snapshot.contacts.length, exitCode: 2,
-      duplicatePortraitFiles: preview.graph.photoCoverage?.duplicatePortraitFiles ?? 0,
+      duplicatePortraitFiles: preview.graph.photoCoverage?.duplicatePortraitFiles ?? 0, approvalCounts,
     datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel,
     autoJoinedByReason: snapshot.sheet ? preview.graph.nameMatches?.byReason ?? {} : null,
     sheetDuplicates: preview.graph.nameMatches?.sheetDuplicates?.length ?? 0 };
@@ -354,6 +370,7 @@ function publishContactPreview(preview: ContactPreview) {
       for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file), 'muse-messenger.original.json', 'muse-instagram.original.json',
               ...(whatsapp?.batches ?? []).map(batch => batch.file),
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
+              ...migrations.keys(),
               'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
               REVIEWED_PEOPLE_LINKS_FILE, REVIEW_EDITS_FILE,
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
@@ -392,6 +409,12 @@ export function main() {
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     process.stdout.write(`Portrait files with conflicting person assignments: ${result.duplicatePortraitFiles}.\n`);
+    if (result.approvalCounts) {
+      const { photoUsed, photoUnused, selfUsed, selfUnused } = result.approvalCounts;
+      if (photoUsed || photoUnused || selfUsed || selfUnused)
+        process.stdout.write(`Approved links: ${photoUsed} photo and ${selfUsed} self applied; ` +
+          `${photoUnused + selfUnused} could not be matched.${photoUnused || selfUnused ? ' Review links.' : ''}\n`);
+    }
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     if (result.reviewEdits) {

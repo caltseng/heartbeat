@@ -323,8 +323,8 @@ test('saved review ranks observed days and evidence without joining namesakes or
   assert.ok(rows.every(row => row.label !== owner && row.label !== 'Owner Fixture'));
   assert.ok(contacts.every(contact => contact.id !== 'owner'));
   assert.equal(f.triage()[0].id, 'older');
-  assert.ok(f.reach().includes('same-b'));
-  assert.ok(f.reach().includes('groupme-direct'), 'unconfirmed GroupMe activity does not reach the Sheet contact');
+  assert.ok(!f.reach().includes('same-b'), 'an unresolved namesake has no saved contact history');
+  assert.ok(!f.reach().includes('groupme-direct'), 'unconfirmed GroupMe activity does not reach the Sheet contact');
   assert.equal(f.graph().nodes.find(node => node.id === first.id).sheetContactKey, undefined);
   const groupMe = rows.find(row => row.label === 'GroupMe Direct');
   assert.deepEqual(groupMe.members, [{ source: 'groupme', userId: '12' }]);

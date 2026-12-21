@@ -125,11 +125,11 @@ export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCo
     const contents = `${icon(entry.icon)}${entry.label}${suffix}`;
     return `${entry.page === 'activity' ? '<li class="app-nav-label">Data</li>' : ''}<li>${disabled ?
       `<span class="app-nav-unavailable" aria-disabled="true" title="Tagging needs a saved Sheet">${contents}</span>` :
-      `<a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
+      `<a class="ui-link" href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
   }).join('');
   const brand = dashboardBrand();
   return `<header class="app-sidebar"><div class="app-brand-row">
-<a class="app-brand" href="dashboard.html"><picture>
+<a class="ui-link app-brand" href="dashboard.html"><picture>
 <source media="(max-width: 899px)" srcset="${brand.icon}" width="274" height="252">
 <img src="${brand.wordmark}" width="486" height="90" alt="Heartbeat home">
 </picture></a><span class="app-mobile-title">${current}</span>
@@ -142,11 +142,13 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
     '<button id="workspace-save-ack" class="ui-button" type="button" aria-describedby="workspace-save-warning" hidden>Acknowledge</button>' : ''}</div></header>`;
 }
 
-export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const workspaceFind = () => `<button type="button" class="ui-button app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const workspaceHeadActions = () => `<div class="app-head-actions">${workspaceFind()}
+<button type="button" class="ui-icon-button ui-ghost" data-business-saves aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button></div>`;
 export const pageHeading = (title: string, subtitle: string) =>
   `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
 export const PORTRAIT_STYLE = `[data-portrait-hidden] > img{display:none!important}
-.portrait-action:not([hidden]){display:flex;align-items:center;gap:var(--space-2)}`;
+.portrait-action:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}`;
 export const PORTRAIT_SCRIPT = `(()=>{
 const prefix='heartbeat.wrongPhoto.v1:';
 const portraitKeys=new Map(JSON.parse(document.getElementById('workspace-data').textContent).portraitKeys);
@@ -201,8 +203,13 @@ export const workspaceDetails = (page: WorkspacePage, editor = '') => `<aside cl
 </aside><dialog class="app-dialog" id="app-search" aria-labelledby="app-search-title">
 <div class="app-dialog-heading"><h2 id="app-search-title">Find anyone</h2>
 <button type="button" class="ui-icon-button" data-close aria-label="Close search" title="Close">${icon('x')}</button></div>
-<input type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
+<input class="ui-input" type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
 <div id="app-results"></div><p class="muted" id="app-search-status" role="status"></p></dialog>
+<dialog class="app-dialog" id="app-saves" aria-labelledby="recent-saves-title">
+<div class="app-dialog-heading"><h2 id="recent-saves-title">Recent saves</h2>
+<button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
+<ul class="recent-save-list" aria-label="Business choices"></ul>
+<p class="recent-save-status muted" role="status"></p></dialog>
 <dialog class="app-dialog app-sheet" id="app-mobile-details" aria-label="Selection details"></dialog>
 <div id="app-inspector-cache" hidden>${selectionPanel({
     id: page === 'people' ? 'contact-inspector' : 'workspace-selection',
@@ -214,7 +221,7 @@ ${editor || '<section class="app-tags" hidden></section>'}
 <section class="app-platforms" hidden></section><section class="app-chats" hidden></section>
 <section class="app-members" hidden></section>
 <div class="app-selection-extra" hidden><p id="selected-household" hidden></p>
-<p id="selected-activity" hidden></p><details><summary>Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
+<p id="selected-activity" hidden></p><details><summary class="ui-disclosure">Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
 <a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>`
   })}</div>`;
 
@@ -299,6 +306,35 @@ const sourceMarks={Gmail:['@','gmail'],Messenger:['M','messenger'],Instagram:['I
 let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true, loadingPeople=!!connectionsReady, edits;
 let selectionExtra=null, selectionPath=[], shownMembers=[];
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
+const recentSaves=$('#app-saves'),recentButton=$('[data-business-saves]');
+const recentList=recentSaves.querySelector('.recent-save-list'),recentStatus=recentSaves.querySelector('.recent-save-status');
+let recentReturn=null;
+function drawBusinessSaves(){
+ const preferences=window.heartbeatChartPreferences,saves=preferences?.recentBusinessSaves()??[];
+ if(recentButton)recentButton.hidden=!saves.length;
+ if(!recentSaves.open)return;
+ recentList.replaceChildren(...saves.map(save=>{
+   const item=el('li','','recent-save'),title=el('strong',save.name+(save.on?' marked as business':' marked not a business'),'ui-ellipsis');
+   title.title=title.textContent;
+   const undo=el('button','','ui-icon-button ui-ghost');undo.type='button';undo.title='Undo';
+   undo.setAttribute('aria-label','Undo: '+title.textContent);undo.dataset.workspaceEdit='';
+   undo.innerHTML=${JSON.stringify(icon('undo'))};
+   undo.onclick=()=>{
+     if(!preferences.undoBusinessSave(save)){recentStatus.textContent='Could not undo the business choice. It may have changed.';return;}
+     recentStatus.textContent='Business choice undone.';recentSaves.querySelector('[data-close]').focus();
+   };
+   item.append(title,undo);return item;
+ }));
+}
+window.heartbeatOpenRecentSaves=from=>{
+ recentReturn=from;recentStatus.textContent='';recentSaves.showModal();drawBusinessSaves();
+ recentSaves.dispatchEvent(new Event('heartbeat-recent-saves-open'));
+};
+if(recentButton)recentButton.onclick=()=>window.heartbeatOpenRecentSaves(recentButton);
+recentSaves.querySelector('[data-close]').onclick=()=>recentSaves.close();
+recentSaves.addEventListener('close',()=>{returnFocus(recentReturn);recentReturn=null;});
+document.addEventListener('heartbeat-business-saves',drawBusinessSaves);
+drawBusinessSaves();
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
 if(item.photo){const img=el('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.src=item.photo;node.append(img);window.heartbeatPortrait.mark(node,item.key);}
@@ -594,7 +630,7 @@ else if(selection?.members){
 if(search.open)drawSearch();drawHome();}
 const recentData=$('#home-recent-data');if(recentData)recent=JSON.parse(recentData.textContent);
 refresh();document.addEventListener('heartbeat-chart-identities',refresh);
-const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
+const finishLoadingPeople=()=>{loadingPeople=false;refresh();drawBusinessSaves();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',refresh);
 document.addEventListener('heartbeat-created-contacts',refresh);

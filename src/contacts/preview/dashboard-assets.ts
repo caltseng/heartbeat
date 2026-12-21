@@ -21,7 +21,7 @@ const days=data.days.map(date=>({date,count:inside.filter(m=>m.inferredLocalDate
 const maximum=Math.max(1,...days.map(day=>day.count));const plot=document.getElementById('timeline');plot.replaceChildren();
 for(const day of days){const cell=document.createElement('div');cell.className='timeline-day';
 const value=document.createElement('span');value.textContent=day.count;value.className='bar-value';
-const bar=document.createElement('div');bar.className='bar';bar.style.height=(day.count/maximum*140)+'px';bar.setAttribute('aria-label',day.date+': '+day.count+' observed messages; total unknown');
+const bar=document.createElement('div');bar.className='bar';bar.style.setProperty('--bar-height',(day.count/maximum*140)+'px');bar.setAttribute('aria-label',day.date+': '+day.count+' observed messages; total unknown');
 const label=document.createElement('span');label.textContent=day.date.slice(5);label.className='day-label';
 cell.append(value,bar,label);plot.append(cell);}
 document.getElementById('empty-chart').hidden=inside.length>0;

@@ -95,7 +95,7 @@ export function activitySummary(rows: ActivityRow[], zone: string,
     const inner = `<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${photo ? ` data-photo="${escape(photo)}" data-person-portrait="${escape(row.contactKey)}"` : ''}>${escape(initials(row.name))}</span>
 <span class="activity-copy"><strong title="${escape(row.name)}">${escape(row.name)}</strong><small>${PLATFORMS[row.platform]} · Direct chat${row.nameMatched && !row.exactName ? ' · matched by name' : ''}</small></span>${time}`;
     return `<li class="activity-entry" data-activity-source="${row.platform}"${row.businessTag ? ` data-activity-business="${escape(row.businessTag)}"` : ''}>${row.contactKey ?
-      `<button type="button" class="activity-person" data-person="${escape(row.contactKey)}">${inner}</button>` : `<div class="activity-person">${inner}</div>`}</li>`;
+      `<button type="button" class="ui-row activity-person" data-person="${escape(row.contactKey)}">${inner}</button>` : `<div class="activity-person">${inner}</div>`}</li>`;
   };
   const content = [...days].map(([day, dayRows], index) => {
     const peers = new Map<string, ActivityRow>(), others = new Map<Platform, Set<string>>();
