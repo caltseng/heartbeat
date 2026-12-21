@@ -316,10 +316,10 @@ if(more)names.push(more+(named.length?' more':'')+' group chat'+(more===1?'':'s'
 items(list,names);details.append(summary,list);return details;}
 function quickActivity(p){
 if(!p.activity)return 'Last contact unknown';
-const {day,asOf,source,group,nameMatched}=p.activity;
+const {day,asOf,source,group,nameMatched,exactName}=p.activity;
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC',
 ...(day.slice(0,4)!==asOf.slice(0,4)&&{year:'numeric'})}).format(new Date(day));
-return (group?'Contacted in a group':nameMatched?'Possible contact':'Contacted')+' '+date+' on '+source;}
+return (group?'Contacted in a group':nameMatched&&!exactName?'Possible contact':'Contacted')+' '+date+' on '+source;}
 const repeatTags=()=>lastCompletion&&lastCompletion.id!==shown&&done(lastCompletion.id)&&reviewRevision(lastCompletion.id)===lastCompletion.revision?
 explicit(lastCompletion.id):[];
 const preparedPeople=new Map();

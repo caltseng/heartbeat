@@ -217,7 +217,7 @@ function workspaceActivity(options: DashboardOptions) {
     const activity = activityByContact.get(contact.id);
     if (activity?.group && prefersSharedActivity(activity, sharedByContact.get(contact.sourceKey)))
       sharedByContact.set(contact.sourceKey, { day: activity.day, source: activity.source,
-        ...(activity.nameMatched && { nameMatched: true as const }) });
+        ...(activity.nameMatched && !activity.exactName && { nameMatched: true as const }) });
   }
   const directActivity: ReachOutDisplay['directActivity'] = Object.create(null);
   for (const row of activityData) {

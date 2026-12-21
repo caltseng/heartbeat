@@ -481,9 +481,9 @@ const stateText=id=>{const s=draftState(id),synced=syncText(id);return unsaved.h
 s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
 needsDone(id)?'Not finished':'Not yet in the Sheet';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
-const {day,source,group,nameMatched}=p.activity;
+const {day,source,group,nameMatched,exactName}=p.activity;
 return (group?'Contacted in a group chat':'Last contacted')+' on '+source+': '+day+
-(nameMatched?' · matched by name':'');};
+(nameMatched&&!exactName?' · matched by name':'');};
 // Named group chats newest first, then a count of the rest.
 const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');
 if(!names.length&&!p.sharedMore)return '';

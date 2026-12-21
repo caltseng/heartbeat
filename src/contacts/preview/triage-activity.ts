@@ -7,7 +7,7 @@ import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
-interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true }
+interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true; exactName?: true }
 interface TriageActivity extends ActivityBasis { days: number }
 const SHARED_ACTIVITY_LABEL = 'Contacted in a group chat';
 
@@ -132,8 +132,8 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
       rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
-        ...((whatsapp ? whatsappNameMatches : nameMatches).get(member)?.has(chat.id) &&
-          !(whatsapp ? whatsappExact : exact).get(member)?.has(chat.id) && { nameMatched: true as const }) });
+        ...((whatsapp ? whatsappNameMatches : nameMatches).get(member)?.has(chat.id) && { nameMatched: true as const }),
+        ...((whatsapp ? whatsappExact : exact).get(member)?.has(chat.id) && { exactName: true as const }) });
       evidence.set(id, rows);
     }
   }

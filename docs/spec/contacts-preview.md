@@ -255,34 +255,25 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 
 ## People across chats and sources
 
-[Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
-join unique full names or [obvious variants](../../AGENTS.md#owner-rules) unless
-blocked; **Joined automatically** offers **Not the same**.
-Every build compares label-free names and Sheet Name details across the saved
-sources. Activity and generated chat labels use the Sheet name for joined
-people; explicit chat titles and original review evidence stay unchanged.
-**Review links** lists potentially duplicate Sheet rows under **Merge rows**.
-**Sources** reports remaining shared identities that have no separation decision.
-`contacts:people-links` suggests same-name slots without IDs and shared contact addresses:
+[Every build](contacts-identity-review.md#separate-offline-preview-candidate-review)
+compares label-free names, obvious variants, Sheet Name details and normalized
+addresses across saved sources. Joined people use Sheet names without changing
+explicit chat titles. **Joined automatically** offers **Not the same**;
+**Merge rows** lists possible Sheet duplicates by Contact ID.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-Save a rule:
+Save or remove (`--not-same`) a rule:
 
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Name rules and exported confirmations link across sources unless email, phone
-or rejections conflict. Chats and dates follow; groups stay shared.
-Confirmed links leave the queue and counts. Under **Linked**, **Unlink** marks a
-link pending. Rebuild to apply it; **Undo unlink** cancels.
-Remove rules with `--not-same`.
-Exact links survive. No chaining, owner names or separated names.
-See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
-[`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
+Rules and confirmations preserve exact links and shared groups. Conflicts,
+owner names, chaining and separations block links. **Unlink** queues removal;
+**Undo unlink** cancels before rebuilding.
 
 ## Businesses
 

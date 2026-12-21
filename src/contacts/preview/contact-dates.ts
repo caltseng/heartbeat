@@ -64,7 +64,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
       const size = whatsapp ? whatsappSizes?.get(identity) ?? null : activity.size;
       add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
-        ...(node?.nameMatchedChats?.includes(chat.id) && !node.exactNameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
     if (chat.memberDatesOnly) continue;
     let at = chat.latest;
@@ -81,7 +81,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       if (!key || dated.has(key)) continue;
       dated.add(key);
       add(key, { day, at: dayOnly ? null : at, snapshot: chat.asOf, size, ...where,
-        ...(node?.nameMatchedChats?.includes(chat.id) && !node.exactNameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
   }
   for (const rows of byContact.values()) rows.sort((a, b) => b.day.localeCompare(a.day) ||

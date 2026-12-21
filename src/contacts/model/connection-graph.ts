@@ -163,7 +163,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     linkEvidence, reviewAccounts, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
       byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
     nameJoinReasons: new Map<string, NameMatchReason>(),
-    nameJoinVariants: new Map<string, { label: string; refs: string[] }>(),
+    nameJoinVariants: new Map<string, NonNullable<GraphNode['autoJoinVariants']>>(),
     mergedPhotoConflicts: new Set<string>(),
     mergedHiddenRoots: new Set<string>(),
     reviewedSheetOrigins: new Map<string, string>(),
@@ -1441,7 +1441,6 @@ function joinExplicitNames(context: ConnectionContext) {
 
 function savedRosterContact(context: ConnectionContext, name: string | null) {
   if (!name) return null;
-  if (context.contactEmailKey === mailboxKey && capturedPhoneKey(name)) return context.phoneContact.each(name);
   const phone = normalized('phone', name), email = emailKey(name);
   return phone ? context.contactFor('phone', phone) : email ? context.contactFor('email', email) : null;
 }
@@ -1973,7 +1972,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
       held.add(root);
       clusters.set(current, held);
     }
-    type Offer = { roots: Set<string>; name: string; label: string; reason: NameMatchReason };
     const offers = new Map<SavedContact, Map<string, Offer[]>>();
     for (const [current, roots] of clusters) {
       const held = [...roots].map(root => facts.get(root));
@@ -2045,8 +2043,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
         for (const offer of accepted) nameMatches.keptApart.add(offer.label);
         continue;
       }
-      joinVariant(result.roots, result.added, contact,
-        accepted.length === 1 ? accepted[0].reason : accepted.map(offer => offer.reason).sort()[0], accepted[0].label);
+      joinVariant(result.roots, result.added, contact, accepted);
       nameMatches.autoJoined++;
     }
     const activeNames = new Map([...sheetNames].flatMap(([name, rows]) => {
@@ -2056,7 +2053,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     findSheetDuplicates(activeNames, byToken, contact =>
       eligible(contact) && !heldApart.has(comparableName(contact.displayName)));
   }
-  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, reason: NameMatchReason, label: string) {
+  type Offer = { roots: Set<string>; name: string; label: string; reason: NameMatchReason };
+  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, offers: Offer[]) {
     const currents = [...new Set([...roots].map(find))];
     const root = currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
       currents.find(key => personOf.has(key)) ?? currents[0];
@@ -2076,11 +2074,13 @@ function joinUniqueFullNames(context: ConnectionContext) {
     personOf.set(root, contact.displayName);
     context.sameNameJoined.add(root);
     // The variant reason replaces any same-name reason, so the owner sees why the names differ.
-    recordReason(root, reason);
-    // Not the same separates only the chat entries this join added, so earlier joins to the contact stay.
-    const joined = [...added].flatMap(key => entriesByRoot.get(key) ?? []);
-    context.nameJoinVariants.set(root, { label: joined.find(entry => comparableName(entry.label) === label)?.label ?? label,
-      refs: joined.flatMap(entry => entry.member ? [memberRef(entry.member)] : []) });
+    recordReason(root, offers[0].reason);
+    const variants = offers.map(({ roots, label, reason }) => {
+      const joined = [...roots].flatMap(key => entriesByRoot.get(key) ?? []);
+      return { label: joined.find(entry => comparableName(entry.label) === label)?.label ?? label,
+        reason, refs: joined.flatMap(entry => entry.member ? [memberRef(entry.member)] : []) };
+    });
+    context.nameJoinVariants.set(root, [...variants, ...currents.flatMap(key => context.nameJoinVariants.get(key) ?? [])]);
   }
   // Sheet rows that are obviously one person are flagged for the owner; the Sheet itself is never changed.
   function findSheetDuplicates(sheetNames: Map<string, SavedContact[]>, byToken: Map<string, Set<string>>,
@@ -2171,11 +2171,7 @@ function joinSheetAliasRoots(context: ConnectionContext, projectedParents?: Map<
       const reason = context.nameJoinReasons.get(key);
       if (reason && !context.nameJoinReasons.has(root)) context.nameJoinReasons.set(root, reason);
       const variant = context.nameJoinVariants.get(key);
-      if (variant) {
-        const current = context.nameJoinVariants.get(root);
-        context.nameJoinVariants.set(root, current ?
-          { label: current.label, refs: [...new Set([...current.refs, ...variant.refs])] } : variant);
-      }
+      if (variant) context.nameJoinVariants.set(root, [...context.nameJoinVariants.get(root) ?? [], ...variant]);
     }
     return joined;
   };
@@ -2248,10 +2244,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
         node.inferredSheetLink = true;
         node.autoJoinReason = context.nameJoinReasons.get(key) ?? 'same-name';
         const variant = context.nameJoinVariants.get(key);
-        if (variant) {
-          node.autoJoinLabel = variant.label;
-          node.autoJoinRefs = variant.refs;
-        }
+        if (variant) node.autoJoinVariants = variant;
       }
       node.editKey = sheetKeys.get(key);
     }
@@ -2327,8 +2320,10 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   const resolvedLabels = new Map<string, Map<string, string | null>>();
   for (const { key, chat, label, name } of entries) {
     const node = nodes.get(find(key));
-    const canonical = savedBy.get(node.sheetContactKey)?.displayName;
+    const contact = node.sheetContactKey ? savedBy.get(node.sheetContactKey) : undefined;
+    const canonical = contact?.sheet ? contact.displayName : undefined;
     if (canonical) {
+      if (node.label !== canonical && node.identityLabel === undefined) node.identityLabel = node.label;
       node.label = canonical;
       node.initials = initials(canonical);
       if (chat.kind === 'one-to-one' && chat.members.length === 1) chat.label = canonical;
@@ -2344,6 +2339,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     if (!generated) continue;
     if (!labels) continue;
     const canonical = generated.names.map(name => labels.get(name) ?? name);
+    if (canonical.every((name, index) => name === generated.names[index])) continue;
     row.label = groupChatLabel(null, canonical, generated.total);
     row.initials = groupInitials(null, canonical);
   }

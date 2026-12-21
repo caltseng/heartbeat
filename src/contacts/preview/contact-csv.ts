@@ -81,8 +81,7 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     }));
   const contactActivity = snapshot.sheet ? activityFor(activity) : [];
   const noActivityContactKeys = new Set(contactActivity.flatMap(([key, row]) => row ? [] : [key]));
-  const exactNameContacts = new Set(graph.nodes.filter(node => node.exactNameMatchedChats?.length).map(node => node.sheetContactKey));
-  const matchedActivities = contactActivity.filter(([key, row]) => row && (row.nameMatched || exactNameContacts.has(key)));
+  const matchedActivities = contactActivity.filter(([, row]) => row?.nameMatched);
   let gainedActivity = 0;
   if (matchedActivities.length) {
     const exact = exactGraph();

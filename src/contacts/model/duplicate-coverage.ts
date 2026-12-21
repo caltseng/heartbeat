@@ -71,7 +71,7 @@ function duplicateCoverage(input: FieldCoverageInput, model: ConnectionModel) {
     const person = { node, sheet: row, ref: { nodeId: node.id, sources: [...sources].sort(),
       ...(row ? { sheetContactKey: row.sourceKey } : {}), ...(rosterKeys ? { rosterKeys: rosterKeys.sort() } : {}) } };
     if (!node.hidden) visible.push(person);
-    const name = node.naming === 'named' ? fullNameKey(node.label) : null, sheetName = fullNameKey(row?.displayName);
+    const name = node.naming === 'named' ? fullNameKey(node.identityLabel ?? node.label) : null, sheetName = fullNameKey(row?.displayName);
     for (const key of new Set([name, sheetName])) add(key, person);
     if (name) addChartName(name, person);
   }

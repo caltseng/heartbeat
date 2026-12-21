@@ -1109,9 +1109,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       ['Priya S. Natarajan', 'Priya Natarajan', 'middle-name']] as const).map(([label, name, reason], index) => ({
       person: `example-auto-${index}`, contact: `example-contact-${index}`, label, contactName: name, reason,
       text: nameMatchReasonText(reason, label, name) })),
-    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'], reason: 'middle-name', obvious: true,
+    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'], rowIds: ['c-amara', 'c-amara-2'], reason: 'middle-name', obvious: true,
       text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') },
-    { names: ['Rowan Chen', 'Rowan Chen'], reason: 'same-name', obvious: false, text: 'Same name' }] };
+    { names: ['Rowan Chen', 'Rowan Chen'], rowIds: ['c-rowan-1', 'c-rowan-2'], reason: 'same-name', obvious: false, text: 'Same name' }] };
   const sourcesAutoJoin = save('polish-sources-auto-join',
     renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC',
       autoJoins, remainingIdentityPairs: autoJoins.duplicates.length }).sources);
@@ -1293,7 +1293,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sourcesAutoJoin, name: 'sources-auto-join', script: `const section=document.getElementById('joined-automatically');
       if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.querySelector('a[href="link-people.html#merge-rows"]'))
         throw Error("Missing Joined automatically section");
-      ${show('#joined-automatically')}` },
+      ${show('#joined-automatically')}
+      if(innerWidth===390)window.scrollBy(0,-100);` },
     { page: reviewMergeRows, name: 'review-merge-rows', script: `const rows=document.getElementById('merge-rows');
       if(!rows||!rows.textContent.includes('Likely duplicate:')||!rows.textContent.includes('Needs review:'))
         throw Error("Missing duplicate review states");

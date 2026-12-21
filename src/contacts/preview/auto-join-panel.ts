@@ -33,8 +33,9 @@ ${summary.duplicates.length ? `<p><a href="${LINK_PEOPLE_FILE}#merge-rows">Revie
 function mergeRowsSection(duplicates: AutoJoinSummary['duplicates'] = []) {
   if (!duplicates.length) return '';
   return `<section class="panel" id="merge-rows"><h2>Merge rows</h2>
-<p>Compare these Sheet rows. Merge them in the Sheet only if they describe the same person.</p>
-<ul class="auto-join-list">${duplicates.map(item => `<li><div><span>${escape(item.names[0])} and ${escape(item.names[1])}</span>
+<p>Find the rows by Contact ID. Merge them in the Sheet only if they describe the same person.</p>
+<ul class="auto-join-list">${duplicates.map(item => `<li><div><span>${item.names.map((name, index) =>
+    `${escape(name)} (${escape(item.rowIds[index])})`).join(' and ')}</span>
 <small class="muted">${item.obvious ? 'Likely duplicate: ' : 'Needs review: '}${escape(item.text)}</small></div></li>`).join('')}</ul></section>`;
 }
 
