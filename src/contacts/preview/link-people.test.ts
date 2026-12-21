@@ -235,6 +235,31 @@ test('Sheet review drops an approval when its target acquires the owner address'
   assert.deepEqual(f.review(output).savedPeople, decision.people);
 });
 
+test('a Sheet rename retains a stable confirmation without relaxing address ownership', t => {
+  const f = fixture(t), review = f.review(), contact = f.target('groupme-direct');
+  const row = review.rows.find(row => row.label === 'GroupMe Direct');
+  const decision = linkPeopleFile(review, [{ person: row.key, contact, kind: 'confirmed' }], now);
+  const peopleLinksFile = f.save('approved.json', decision);
+  const sheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  const target = sheet.tabs[0].values.find(row => row[0] === 'groupme-direct');
+  target[1] = 'Renamed Fixture';
+  const rebuild = (name: string) => {
+    const output = f.output(name);
+    importContactCSV({ ...f.options, sheetFile: f.save(`${name}.json`, sheet), reviewedSheetFile: f.options.sheetFile,
+      peopleLinksFile, output });
+    return output;
+  };
+  const renamed = rebuild('renamed');
+  assert.deepEqual(f.review(renamed).reviewAttention, []);
+  assert.ok(f.graph(renamed).nodes.some(node => node.sheetContactKey === contact && node.confirmed && node.label === target[1]));
+  const other = sheet.tabs[0].values.find(row => row[0] === 'groupme-shared');
+  other[3].push(...target[3]);
+  const conflict = rebuild('address-conflict');
+  assert.deepEqual(f.review(conflict).people, []);
+  assert.deepEqual(f.review(conflict).reviewAttention, [{ kind: 'Confirmation', label: 'GroupMe Direct', reason: 'conflict' }]);
+  assert.deepEqual(linkPeopleFile(f.review(conflict), [], now).people, decision.people);
+});
+
 test('an unrelated Sheet edit preserves a manual link to an unchanged shared address', t => {
   const f = fixture(t, true), review = f.review();
   const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
@@ -1224,6 +1249,47 @@ test('v3 review migration requires the original evidence and preserves both deci
   assert.ok(f.graph(reopened.output).nodes.some(node => node.sheetContactKey === directTarget && node.confirmed));
 });
 
+test('an independent group in a migrated v3 confirmation survives the loss of another group', t => {
+  const f = fixture(t), contact = f.target('groupme-direct');
+  const peer = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));
+  peer.records[0].participants[0].name = 'Native Review Peer';
+  const peerFile = f.save('named-peer.json', peer);
+  const options = { ...f.options, nativeMetaFiles: [peerFile, f.options.nativeMetaFiles[1]] };
+  const before = f.output('before-v3');
+  importContactCSV({ ...options, output: before });
+  const review = f.review(before);
+  const direct = review.rows.find(row => row.label === 'GroupMe Direct');
+  const native = review.rows.find(row => row.members[0].source === 'instagram');
+  const v3 = { ...v3Review(review), people: [{ displayName: direct.label,
+    members: [{ source: 'google-contacts', sourceKey: contact }, ...direct.members, ...native.members] }] };
+  const upgraded = f.output('upgraded');
+  importContactCSV({ ...options, peopleLinksFile: f.save('v3-groups.json', v3), output: upgraded });
+  const migratedFile = path.join(upgraded, 'preview', 'people-links.json');
+  const migrated = JSON.parse(fs.readFileSync(migratedFile, 'utf8'));
+  assert.equal(migrated.people[0].together.length, 2);
+  const changed = f.output('group-removed');
+  importContactCSV({ ...options, nativeMetaFiles: [peerFile], peopleLinksFile: migratedFile, output: changed });
+  const after = f.review(changed), linked = f.graph(changed).nodes.find(node => node.sheetContactKey === contact);
+  assert.ok(linked?.confirmed && linked.platforms.includes('instagram'));
+  assert.deepEqual(after.reviewAttention, [{ kind: 'Confirmation', label: direct.label, reason: 'missing-person' }]);
+  assert.deepEqual(after.people[0].identity.accounts, native.identity.accounts);
+  assert.deepEqual(after.applied, [0]);
+  const unrelated = after.rows.find(row => row.label === 'Group Fixture');
+  const next = linkPeopleFile(after, [{ person: unrelated.key, contact: f.target('group'), kind: 'confirmed' }], now);
+  assert.deepEqual(next.people[0], migrated.people[0]);
+  const restored = f.output('group-restored');
+  importContactCSV({ ...options, peopleLinksFile: f.save('reexported.json', next), output: restored });
+  assert.deepEqual(f.review(restored).reviewAttention, []);
+  assert.deepEqual(f.graph(restored).nodes.find(node => node.sheetContactKey === contact)?.platforms.sort(), ['groupme', 'instagram']);
+  const current = after.rows.find(row => row.confirmedMatch === 'review' && row.identity.accounts.includes(native.identity.accounts[0]));
+  assert.ok(current);
+  const reversed = linkPeopleFile(after, [{ person: current.key, contact, kind: 'rejected' }], now);
+  assert.deepEqual(reversed.people[0].identity.accounts, direct.identity.accounts);
+  const separated = f.output('surviving-link-reversed');
+  importContactCSV({ ...options, peopleLinksFile: f.save('reversed.json', reversed), output: separated });
+  assert.deepEqual(f.graph(separated).nodes.find(node => node.sheetContactKey === contact)?.platforms, ['groupme']);
+});
+
 test('saved review pairs survive more Gmail activity and updated name rules and hold only a vanished identity', (t: TestContext) => {
   const f = fixture(t), review = f.review();
   const confirmed = review.rows.find(row => row.label === 'Group Fixture');
@@ -1311,6 +1377,31 @@ test('adding a Sheet anchor preserves prior approvals already bound through exac
   const rebuilt = f.output('legacy-rebuilt');
   importContactCSV({ ...f.options, museFiles: [museFile], peopleLinksFile: f.save('legacy-export.json', file), output: rebuilt });
   assert.equal(f.triage(rebuilt).find(row => row.id === 'older').activity.day, '2026-11-23');
+});
+
+test('an absent carried legacy approval does not prevent newer confirmations from rebuilding', t => {
+  const f = fixture(t), contact = f.target('groupme-direct');
+  const { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint } = f.review().inputs;
+  const legacy = { schemaVersion: 2, dataClass: 'private', kind: 'owner-confirmed-people-links',
+    confirmedAt: now, inputs: { contactsInputDigest, gmailInputDigest, sheetIdentityFingerprint },
+    people: [{ displayName: 'GroupMe Direct', members: [{ source: 'google-contacts', sourceKey: contact },
+      { source: 'groupme', userId: '12' }] }] };
+  const before = f.output('legacy-present');
+  importContactCSV({ ...f.options, peopleLinksFile: f.save('legacy.json', legacy), output: before });
+  const data = f.review(before), row = data.rows.find(row => row.label === 'Group Fixture'), target = f.target('group');
+  const exported = linkPeopleFile(data, [{ person: row.key, contact: target, kind: 'confirmed' }], now);
+  assert.equal(exported.people[0].carriedLegacy, true);
+  assert.equal(exported.people[0].identity.accounts.length, 1);
+  const { identity: _, ...oldCarried } = exported.people[0];
+  for (const [name, file] of [['stable', exported], ['older', { ...exported, people: [oldCarried, exported.people[1]] }]] as const) {
+    const output = f.output(name);
+    importContactCSV({ ...f.options, nativeMetaFiles: [f.options.nativeMetaFiles[0]],
+      peopleLinksFile: f.save(`${name}.json`, file), output });
+    const rebuilt = f.review(output);
+    assert.deepEqual(rebuilt.reviewAttention, [{ kind: 'Confirmation', label: 'GroupMe Direct', reason: 'missing-person' }]);
+    assert.ok(f.graph(output).nodes.some(node => node.sheetContactKey === target && node.confirmed));
+    assert.deepEqual(linkPeopleFile(rebuilt, [], now).people, file.people);
+  }
 });
 
 test('rejecting a suggestion preserves untouched legacy GroupMe approvals without grandfathering extensions', (t: TestContext) => {

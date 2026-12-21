@@ -34,6 +34,8 @@ only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 Version 4 pairs conversation accounts (or saved chat and participant evidence,
 never name alone) with a Sheet Contact ID. Refreshes preserve choices.
 **Saved links to check** lists missing, split or conflicting pairs individually.
+A Sheet rename keeps the link. Accounts confirmed together stay together;
+separately confirmed links to the same contact can still apply on their own.
 
 Upgrade v3 by rebuilding with the original inputs and `--people-links "<old-file>"`.
 Heartbeat verifies the old binding, preserves the original and writes

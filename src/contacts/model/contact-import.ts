@@ -379,10 +379,11 @@ function loadContactImport(options: ContactImportOptions) {
   if (peopleLinks) {
     let resolved = peopleLinks;
     if (peopleLinks.stableReview) {
-      savedPeople = peopleLinks.people;
       savedRejections = peopleLinks.rejections;
-      const { people, rejections, attention } = stablePeopleReview(peopleLinks, withoutReview, imported.snapshot.contacts,
-        imported.retainsMemberAddress);
+      const retainsAddress = imported.retainsMemberAddress;
+      const { people, rejections, attention, savedPeople: saved } = stablePeopleReview(peopleLinks, withoutReview, imported.snapshot.contacts,
+        retainsAddress && ((key, address) => retainsAddress(key, address, false)));
+      savedPeople = saved;
       reviewAttention.push(...attention);
       resolved = { ...peopleLinks, people, rejections };
       imported.peopleLinks = resolved;

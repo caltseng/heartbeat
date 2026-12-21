@@ -3,7 +3,7 @@ import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
-import { reviewPersonKey } from '../model/people-review.ts';
+import { reviewPersonKey, withReviewIdentity } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
@@ -129,25 +129,34 @@ graph: ConnectionModel, localPhotos = false) {
       if (key && mailbox) { names.add(key); headers.set(mailbox, names); }
     }
   }
-  // Keep the rules for untouched v1/v2 approvals; extending one requires the dashboard's stricter review.
-  const people = (peopleLinks?.people ?? []).map(person => !peopleLinks?.reviewEvidenceDigest && !peopleLinks?.stableReview ?
-    { ...person, carriedLegacy: true as const } : person);
-  const persisted = savedPeople ?? people;
   const accountsByRef: Record<string, string> = Object.create(null);
   for (const { accounts } of linkEvidence?.values() ?? []) for (const [member, account] of accounts) {
     const ref = memberRef(member);
     accountsByRef[ref] = !Object.hasOwn(accountsByRef, ref) || accountsByRef[ref] === account ? account : null;
   }
-  const active = new Set(people.map(person => person.identity ?? memberGroupKey(person.members.map(memberRef))));
-  const applied = persisted.flatMap((person, index) => active.has(person.identity) ||
-    active.has(memberGroupKey(person.members.map(memberRef))) ? [index] : []);
+  // Keep the rules for untouched v1/v2 approvals; extending one requires the dashboard's stricter review.
+  const people = (peopleLinks?.people ?? []).map(person => withReviewIdentity(
+    peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest ? person : { ...person, carriedLegacy: true },
+    member => accountsByRef[memberRef(member)], sourceGroups));
+  const persisted = savedPeople ?? people;
+  const groupsOf = (person: typeof people[number]) => person.identity ? person.together ?? [person.identity.accounts] : [];
+  const pairKey = (person: typeof people[number], accounts: string[]) => {
+    const contact = person.members.find(member => member.source === 'google-contacts')?.sourceKey;
+    return JSON.stringify([memberGroupKey(accounts), contact]);
+  };
+  const active = new Set(people.flatMap(person => groupsOf(person).map(group => pairKey(person, group))));
+  const applied: number[] = [];
   const previousByAccount = new Map<string, number[]>();
-  for (const index of applied) for (const key of persisted[index].identity?.accounts ??
-    persisted[index].members.filter(member => member.source !== 'google-contacts').map(memberRef)) {
-    const indexes = previousByAccount.get(key) ?? [];
-    indexes.push(index);
-    previousByAccount.set(key, indexes);
-  }
+  persisted.forEach((person, index) => {
+    const groups = groupsOf(person).filter(group => active.has(pairKey(person, group)));
+    if (!groups.length) return;
+    applied.push(index);
+    for (const key of groups.flat()) {
+      const indexes = previousByAccount.get(key) ?? [];
+      indexes.push(index);
+      previousByAccount.set(key, indexes);
+    }
+  });
   const previousFor = (members: Iterable<ChartMember>, accounts: Iterable<string> = []) =>
     [...new Set([...accounts, ...[...members].map(memberRef)].flatMap(key => previousByAccount.get(key) ?? []))];
   const boundPrevious = contacts.map(contact => previousFor((byContact.get(contact.key) ?? []).flatMap(node =>
@@ -344,8 +353,21 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     if (!row) continue;
     for (const index of row.previous) {
       const p = people[index];
-      if (anchors[index] === decision.contact &&
-        (!p.identity || p.identity.accounts.every(account => row.identity.accounts.includes(account)))) reversed.add(index);
+      if (anchors[index] !== decision.contact || !p.identity) continue;
+      const groups = p.carriedLegacy ? [p.identity.accounts] : p.together ?? [p.identity.accounts];
+      const remaining = groups.filter(group => group.some(account => !row.identity.accounts.includes(account)));
+      if (remaining.length === groups.length) continue;
+      if (!remaining.length) reversed.add(index);
+      else {
+        const accounts = remaining.flat().sort();
+        const members = p.members.filter(member => {
+          const known = data.accountsByRef[ref(member)];
+          return !known || accounts.includes(known);
+        });
+        // Unavailable members' refs are retained; the account keys decide which groups can apply.
+        people[index] = { ...p, members: members.length >= 2 ? members : p.members,
+          identity: { accounts }, together: remaining.length > 1 ? remaining : undefined };
+      }
     }
   }
   const absorbed = new Set(reversed);
@@ -381,12 +403,16 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     const accounts = new Set(row.identity.accounts);
     const members = new Map(row.members.map(member => [ref(member), member]));
     for (const i of prior) {
-      for (const member of people[i].members) if (member.source !== 'google-contacts') {
-        const key = ref(member), account = data.accountsByRef[key];
-        if (!account) throw new Error('An earlier link is missing its source account.');
-        if (!accounts.has(account)) { groups.push([account]); accounts.add(account); }
-        members.set(key, member);
+      const saved = people[i].identity;
+      const current = saved && data.people.find(p => p.identity?.accounts.length === saved.accounts.length &&
+        p.identity.accounts.every(account => saved.accounts.includes(account)) &&
+        p.members.find(m => m.source === 'google-contacts')?.sourceKey === anchors[i]);
+      if (!current?.identity) throw new Error('An earlier link is missing its source account.');
+      for (const group of current.together ?? [current.identity.accounts]) {
+        const added = group.filter(account => !accounts.has(account));
+        if (added.length) { groups.push(added); added.forEach(account => accounts.add(account)); }
       }
+      for (const member of current.members) if (member.source !== 'google-contacts') members.set(ref(member), member);
       absorbed.add(i);
     }
     for (const key of members.keys()) mailboxReviewRefs.delete(key);

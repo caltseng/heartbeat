@@ -20,6 +20,14 @@ function reviewPersonKey(accounts: Iterable<string>, sourceGroups?: ReadonlyMap<
   return { person: memberGroupKey(keys), accounts: keys, ...(groups.size > 1 ? { together: [...groups.values()] } : {}) };
 }
 
+function withReviewIdentity(person: ConfirmedPerson, accountOf: (member: ChartMember) => string | null | undefined,
+  sourceGroups?: ReadonlyMap<string, string>): ConfirmedPerson {
+  if (person.identity) return person;
+  const { accounts, together } = reviewPersonKey(person.members.flatMap(member =>
+    member.source === 'google-contacts' ? [] : [accountOf(member) ?? reviewAccountKey(member)]), sourceGroups);
+  return { ...person, identity: { accounts }, ...(together ? { together } : {}) };
+}
+
 function reviewIndex(graph: ConnectionModel) {
   const byRef = new Map<string, { account: string; node: string } | null>();
   const byAccount = new Map<string, { nodes: Set<string>; members: Map<string, ChartMember> }>();
@@ -53,16 +61,10 @@ function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, appli
   mailboxReviewRefs: Set<string>) {
   const before = reviewIndex(baseline), after = reviewIndex(applied);
   const sourceGroups = groupsByAccount(before.byAccount);
-  const people = links.people.map(person => {
-    const accounts = person.members.flatMap(member => {
-      if (member.source === 'google-contacts') return [];
-      const ref = memberRef(member);
-      const known = before.byRef.has(ref) ? before.byRef.get(ref) : after.byRef.get(ref);
-      return [known?.account ?? reviewAccountKey(member)];
-    });
-    const key = reviewPersonKey(accounts, sourceGroups);
-    return { ...person, identity: { accounts: key.accounts }, ...(key.together ? { together: key.together } : {}) };
-  });
+  const people = links.people.map(person => withReviewIdentity(person, member => {
+    const ref = memberRef(member);
+    return (before.byRef.has(ref) ? before.byRef.get(ref) : after.byRef.get(ref))?.account;
+  }, sourceGroups));
   const rejections = (links.rejections ?? []).map(rejection => {
     const known = after.byLegacyKey.has(rejection.person) ? after.byLegacyKey.get(rejection.person) : before.byLegacyKey.get(rejection.person);
     return known ? { ...rejection, ...reviewPersonKey(known.accounts, sourceGroups), label: known.label } : rejection;
@@ -82,7 +84,8 @@ function reviewSourceGroups(graph: ConnectionModel) {
 
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts: readonly SavedContact[],
   retainsAddress?: (key: string, address: string | null) => boolean) {
-  const { byAccount } = reviewIndex(graph);
+  const { byAccount, byRef } = reviewIndex(graph);
+  const sourceGroups = groupsByAccount(byAccount);
   const byContact = new Map(contacts.map(contact => [contact.sourceKey, contact]));
   const attention: ReviewAttention[] = [];
   function identityProblem(accounts: readonly string[]): ReviewAttention['reason'] | undefined {
@@ -90,27 +93,57 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
     const nodes = new Set(accounts.flatMap(account => [...byAccount.get(account).nodes]));
     return nodes.size === 1 ? undefined : 'split-person';
   }
-  const people = links.people.flatMap(person => {
-    if (!person.identity) return [person];
+  const savedPeople = links.people.map(person => {
+    if (person.identity) return person;
+    const accounts = new Map<ChartMember, string>();
+    for (const member of person.members) if (member.source !== 'google-contacts') {
+      const ref = memberRef(member), account = byRef.get(ref)?.account;
+      const current = byAccount.get(account)?.members.get(ref);
+      if (!current || 'participantName' in member &&
+        (!('participantName' in current) || current.participantName !== member.participantName)) return person;
+      accounts.set(member, account);
+    }
+    return withReviewIdentity(person, member => accounts.get(member), sourceGroups);
+  });
+  const people = savedPeople.flatMap(person => {
     const anchors = person.members.filter(member => member.source === 'google-contacts');
-    const contact = anchors.length ? byContact.get(anchors[0].sourceKey) : null;
-    let reason = anchors.some(anchor => !byContact.get(anchor.sourceKey)?.displayName) ? 'missing-contact' as const :
-      (person.together ?? [person.identity.accounts]).map(identityProblem).find(Boolean);
-    const originals = new Set(person.members.map(memberRef));
-    const members = reason ? [] : person.identity.accounts.map(account => {
-      const current = byAccount.get(account).members;
-      return [...current].find(([ref]) => originals.has(ref))?.[1] ?? current.values().next().value;
-    });
-    if (!reason && retainsAddress && contact && anchors.some(anchor => members.some(member => {
-      const address = member.source === 'gmail' ? member.address :
-        'participantName' in member ? member.participantName : null;
-      return !retainsAddress(anchor.sourceKey, address);
-    }))) reason = 'conflict';
-    if (reason) {
-      attention.push({ kind: 'Confirmation', label: person.displayName, reason });
+    const contact = byContact.get(anchors[0]?.sourceKey);
+    if (anchors.length && !contact?.displayName) {
+      attention.push({ kind: 'Confirmation', label: person.displayName, reason: 'missing-contact' });
       return [];
     }
-    return [{ ...person, displayName: contact?.displayName ?? person.displayName, members: [...anchors, ...members] }];
+    if (!person.identity) {
+      attention.push({ kind: 'Confirmation', label: person.displayName, reason: 'missing-person' });
+      return [];
+    }
+    const originals = new Set(person.members.map(memberRef));
+    const groups = person.together ?? [person.identity.accounts];
+    const problems: ReviewAttention['reason'][] = [];
+    const active = groups.flatMap(accounts => {
+      const reason = identityProblem(accounts);
+      if (reason) { problems.push(reason); return []; }
+      const members = accounts.map(account => {
+        const current = byAccount.get(account).members;
+        return [...current].find(([ref]) => originals.has(ref))?.[1] ?? current.values().next().value;
+      });
+      if (retainsAddress && contact && members.some(member => !retainsAddress(contact.sourceKey,
+        member.source === 'gmail' ? member.address : 'participantName' in member ? member.participantName : null))) {
+        problems.push('conflict');
+        return [];
+      }
+      return [{ accounts, members }];
+    });
+    // A legacy rule was approved as one explicit join; only independent Sheet decisions can apply in part.
+    if (problems.length && person.carriedLegacy) {
+      attention.push({ kind: 'Confirmation', label: person.displayName, reason: problems[0] });
+      return [];
+    }
+    for (const reason of problems) attention.push({ kind: 'Confirmation', label: person.displayName, reason });
+    if (!active.length) return [];
+    return [{ ...person, displayName: contact?.displayName ?? person.displayName,
+      members: [...anchors, ...active.flatMap(group => group.members)],
+      identity: active.length === groups.length ? person.identity : { accounts: active.flatMap(group => group.accounts) },
+      together: active.length > 1 ? active.map(group => group.accounts) : undefined }];
   });
   const rejections = (links.rejections ?? []).filter(rejection => {
     const contact = byContact.get(rejection.contact);
@@ -120,12 +153,12 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
       label: rejection.label ?? contact?.displayName ?? 'Saved contact', reason });
     return !reason;
   });
-  return { people, rejections, attention };
+  return { people, rejections, attention, savedPeople };
 }
 
 function confirmationConflict(person: ConfirmedPerson): ReviewAttention {
   return { kind: 'Confirmation', label: person.displayName, reason: 'conflict' };
 }
 
-export { confirmationConflict, migrateReviewLinks, reviewPersonKey, reviewSourceGroups, stablePeopleReview };
+export { confirmationConflict, migrateReviewLinks, reviewPersonKey, reviewSourceGroups, stablePeopleReview, withReviewIdentity };
 export type { ReviewAttention };

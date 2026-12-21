@@ -677,6 +677,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   function joinPerson(person: typeof people[number], detectMailboxOnly = false) {
     const anchor = person.members.find(member => member.source === 'google-contacts');
     const reviewed = workspaceReview && person.carriedLegacy !== true;
+    const reviewedAnchor = reviewed || peopleLinks?.stableReview;
     const hold = () => {
       requireValue(onSheetConflict, 'A saved link no longer matches its source accounts.');
       onSheetConflict(person);
@@ -687,8 +688,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       const entry = byRef.get(memberRef(member));
       return isNativeOwner(entry) && !literalOwner.emails.has(emailKey(entry.name));
     })) return true;
-    if (detectMailboxOnly && (!anchor || !reviewed)) return false;
-    if (reviewed && anchor) {
+    if (detectMailboxOnly && (!anchor || !reviewedAnchor)) return false;
+    if (reviewedAnchor && anchor) {
       const target = contacts?.find(contact => contact.sourceKey === anchor.sourceKey);
       const allowed = target && reviewContactAllowed(target, context.selfLinks?.ownerName, context.hiddenNames, owner);
       if (!allowed && detectMailboxOnly && target?.displayName === person.displayName &&
@@ -735,9 +736,9 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
         if (!roots.includes(root)) continue;
         if (entry.photo) photos.add(entry.photo.file);
         if (anchor && entry.member) {
-          if ((reviewed || onSheetConflict && !peopleLinks?.stableReview) && entry.platform !== 'groupme') {
+          if ((reviewedAnchor || onSheetConflict && !peopleLinks?.stableReview) && entry.platform !== 'groupme') {
             const owners = addressOwners.get(observedAddress(entry.name, context.contactEmailKey));
-            if (owners && !owners.has(anchor.sourceKey) && (reviewed || owners.size === 1)) conflictingAddress = true;
+            if (owners && !owners.has(anchor.sourceKey) && (reviewedAnchor || owners.size === 1)) conflictingAddress = true;
             const literal = literalOwners?.get(observedAddress(entry.name));
             if (literal && !literal.has(anchor.sourceKey)) conflictingLiteral = true;
           }
