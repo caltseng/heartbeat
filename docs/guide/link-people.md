@@ -1,28 +1,25 @@
 # Review links
 
-Suggested Sheet matches come first. Each group starts with recent one-to-one chats.
+Suggested Sheet matches come first, with recent one-to-one chats atop each group.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
-- **Same person** confirms a match. **None of these** rejects suggestions and
-  visible search results; **Undo** restores them together.
-- **Add to Sheet** opens the Sheet. **Find in Sheet** finds other saved names.
-  **Not someone I track** hides people here and from reach-out suggestions.
-  Restore under **People you don't track**. Snapshot-only identities don't carry over.
-- **Later** (or **Skip** for suggestions) defers until reload. Reopen under **For later**.
-- **Preview exact matches** shows links you can confirm together. **Undo all exact matches** reverses the batch.
+- **Same person** confirms. **None of these** rejects suggestions and visible results; **Undo** restores both.
+- **Add to Sheet** opens it; **Find in Sheet** searches saved names.
+  **Not someone I track** hides people here and in Reach out. Restore under
+  **People you don't track**. Exclusions for snapshot-only identities don't carry over.
+- **Later** (suggestions: **Skip**) defers until reload. Reopen under **For later**.
+- **Preview exact matches** offers batch confirmation; **Undo all exact matches** reverses it.
 - **Download reviewed links** saves `people-links.json` for `--people-links "<that file>"`.
   Keep it private: it may contain contact details.
 
-Drafts don't edit the Sheet. Use **Show all people** to undo drafts.
-Excluded drafts aren't exported; restore exclusions before undoing a batch.
-The count includes links needing a decision.
+Drafts don't edit the Sheet. Undo with **Show all people**.
+Exports omit excluded drafts; restore exclusions before undoing a batch.
+Only undecided links count.
 
 ## Same person or not
 
-Namesakes, exceptions and conflicts prevent full-name matches. With the same
-surname, nicknames and first-name prefixes of at least three letters suggest
-links. Email, phone and photo rank higher; shared groups never suggest links
-on their own. Gmail ignores dots and `+` suffixes.
-For chart-only choices, see [Connections](connections.md#same-person-choices).
-For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).
+Namesakes, exceptions and conflicts prevent full-name matches. Matching surnames
+with nicknames or first-name prefixes (three letters minimum) suggest links.
+Email, phone and photo rank higher; shared groups alone aren't enough. Gmail ignores dots and `+` suffixes.
+See [chart-only choices](connections.md#same-person-choices) and [other review files](../spec/contacts-preview.md#people-across-chats-and-sources).
