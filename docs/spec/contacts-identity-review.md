@@ -45,8 +45,10 @@ classification, and verifies writes. Prior name rules, reviewed links and name,
 email and phone matches follow the surviving row without changing saved
 decisions or source accounts. Undo restores each row's links. Hidden activity
 stays hidden, and people in distinct slots of the same chat roster stay
-separate. Previously shared phones or a binding to the merged owner can
-suspend a Messages approval without deleting it.
+separate. Previously shared phones or a row that gains an owner address can
+suspend a Messages approval without deleting it. When the Sheet has room,
+helper merges record which mailboxes were copied, distinguishing them from
+mailboxes already on the survivor.
 
 ## Request and workflow
 

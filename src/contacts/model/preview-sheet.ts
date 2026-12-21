@@ -1,9 +1,10 @@
 import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './contact-data.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
+  MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
   isBlankCell, parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
-import { capturedPhoneKey, emailKey, mailboxKey, phoneResolver } from '../core/identity.ts';
+import { capturedPhoneKey, emailKey, mailboxKey, phoneResolver, type SavedContact } from '../core/identity.ts';
 import { memberEvidenceDigest, type MessagesMemberBinding, type MessagesMemberLinks } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionOptions, TextObservations } from './connection-types.ts';
@@ -23,11 +24,11 @@ function records(tabs: SheetWorkbook['tabs'], title: string, required: string[])
   });
 }
 
-function mergePhoneKeys(cell: unknown): string[] | undefined {
+function mergeAddressKeys(cell: unknown, keyOf: (value: string) => string | null, method: 'phone' | 'mailbox'): string[] | undefined {
   if (isBlankCell(cell)) return undefined;
-  const message = 'Invalid merged Sheet phone evidence.';
+  const message = `Invalid merged Sheet ${method} evidence.`;
   const keys: unknown = typeof cell === 'string' ? parseJSON(cell, () => new CollectionError('invalid_input', message)) : cell;
-  requireValue(Array.isArray(keys) && keys.length <= 500 && keys.every(key => typeof key === 'string' && capturedPhoneKey(key) === key),
+  requireValue(Array.isArray(keys) && keys.length <= 500 && keys.every(key => typeof key === 'string' && keyOf(key) === key),
     message);
   return keys;
 }
@@ -107,17 +108,31 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     row.addresses.some(({ type, value }) => type === 'phone' && capturedPhoneKey(value)))
     .map(row => row.sheet.fields[MERGED_INTO_COLUMN]));
   for (const { id, sheet } of all) {
-    const keys = mergePhoneKeys(sheet.fields[MERGE_INHERITED_PHONES_COLUMN]);
+    const keys = mergeAddressKeys(sheet.fields[MERGE_INHERITED_PHONES_COLUMN], capturedPhoneKey, 'phone');
     if (keys !== undefined || inheritedFrom.has(id)) sheet.inheritedPhoneKeys = keys ?? null;
   }
+  const inheritedMailboxKeys = new Map<string, Set<string>>();
+  for (const row of all) {
+    if (!targets.has(row.id)) continue;
+    const parent = byId.get(String(row.sheet.fields[MERGED_INTO_COLUMN]));
+    const mailboxes = new Set(row.addresses.filter(address => address.type === 'email')
+      .map(address => mailboxKey(address.value)).filter(key => key !== null));
+    // Older merges did not distinguish copied from shared mailboxes. That ambiguity can only hold a link.
+    const added = mergeAddressKeys(row.sheet.fields[MERGE_ADDED_MAILBOXES_COLUMN], mailboxKey, 'mailbox') ?? mailboxes;
+    const keys = inheritedMailboxKeys.get(parent.id) ?? new Set<string>();
+    for (const key of added) if (mailboxes.has(key)) keys.add(key);
+    if (keys.size) inheritedMailboxKeys.set(parent.id, keys);
+  }
+  for (const [id, keys] of inheritedMailboxKeys) byId.get(id).sheet.inheritedMailboxKeys = [...keys].sort();
   const contacts = all.filter(contact => !targets.has(contact.id));
   const aliases = all.flatMap(({ id, sourceKey, personId, displayName, addresses, sheet }) => {
     const targetId = targets.get(id);
     if (targetId === undefined) return [];
-    const sharedPhoneKeys = mergePhoneKeys(sheet.fields[MERGE_SHARED_PHONES_COLUMN]);
+    const sharedPhoneKeys = mergeAddressKeys(sheet.fields[MERGE_SHARED_PHONES_COLUMN], capturedPhoneKey, 'phone');
     return [{ id, sourceKey, personId, displayName, addresses, targetId,
       ...(sheet.inheritedPhoneKeys === undefined ? {} : { inheritedPhoneKeys: sheet.inheritedPhoneKeys }),
-      ...(sharedPhoneKeys === undefined ? {} : { sharedPhoneKeys }) }];
+      ...(sharedPhoneKeys === undefined ? {} : { sharedPhoneKeys }),
+      ...(sheet.inheritedMailboxKeys === undefined ? {} : { inheritedMailboxKeys: sheet.inheritedMailboxKeys }) }];
   });
   for (const { id, personId, sheet: { householdId } } of all) if (householdId !== null) {
     const survivor = byId.get(targets.get(id));
@@ -132,9 +147,11 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   // Owner categorization tags are not identity evidence, so tagging never invalidates reviewed links.
   const identityFields = (fields: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(fields).filter(([key, value]) => key !== FRIENDSHIP_TAGS_COLUMN && key !== MERGED_INTO_COLUMN &&
+      key !== MERGE_ADDED_MAILBOXES_COLUMN &&
       ((key !== MERGE_INHERITED_PHONES_COLUMN && key !== MERGE_SHARED_PHONES_COLUMN) || !isBlankCell(value))));
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
-    contacts: contacts.map(contact => ({ id: contact.id, fields: identityFields(contact.sheet.fields) }))
+    contacts: contacts.map(contact => ({ id: contact.id, fields: identityFields(contact.sheet.fields),
+      ...(contact.sheet.inheritedMailboxKeys === undefined ? {} : { inheritedMailboxKeys: contact.sheet.inheritedMailboxKeys }) }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     ...(aliases.length ? { aliases: [...aliases].sort((a, b) => a.id.localeCompare(b.id)) } : {}),
     householdFields, households: Object.fromEntries(Object.entries(households).map(([id, household]) =>
@@ -213,10 +230,15 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
   }
   const owner = messagesOwner(modelContacts, selfLinks, observations?.threads, phone,
     sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts)?.values(), selfLinks?.ownerName));
-  const originals = new Map([...snapshot.contacts, ...aliases].map(row => [row.sourceKey, {
+  const originalContact = (row: Pick<PreviewContact, 'sourceKey' | 'displayName' | 'addresses'>, mailboxes?: string[]): SavedContact => ({
     sourceKey: row.sourceKey, displayName: row.displayName, sheet: { householdId: null },
-    addresses: row.addresses.filter(({ type, value }) => type !== 'phone' || !inherited.get(row.sourceKey)?.includes(capturedPhoneKey(value)))
-  }]));
+    addresses: row.addresses.filter(({ type, value }) => type === 'phone' ? !inherited.get(row.sourceKey)?.includes(capturedPhoneKey(value)) :
+      type !== 'email' || !mailboxes?.includes(mailboxKey(value)))
+  });
+  const originals = new Map([
+    ...snapshot.contacts.map(row => [row.sourceKey, originalContact(row, row.sheet?.inheritedMailboxKeys)] as const),
+    ...aliases.map(row => [row.sourceKey, originalContact(row, row.inheritedMailboxKeys)] as const)
+  ]);
   const originalContacts = [...originals.values()], originalPhone = phoneResolver(originalContacts);
   const originalOwner = messagesOwner(originalContacts, selfLinks, observations?.threads, originalPhone);
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));

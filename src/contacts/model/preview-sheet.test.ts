@@ -338,6 +338,48 @@ test('a Sheet merge keeps a jointly approved source group together across a shar
   verify(old.sourceKey);
 });
 
+test('a Sheet merge keeps a v4 approval for a Gmail address and its original row name match', t => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[0].push('merged_into');
+  rows[1][1] = 'Robert Alder';
+  rows[2][1] = 'Morgan Finch';
+  const [old, survivor] = project(value).contacts;
+  const gmail = readGmailMetadata(savedInputs(t).gmail, 'private');
+  const muse: MuseSource[] = [{ source: 'messenger', selfOmitted: true, retrievedAt: now, records: [
+    { chatType: 'one_to_one', reportedChatId: 'fixture-chat', participants: [{ name: old.displayName, id: null }],
+      reportedLatestSentAt: asOf }
+  ] }];
+  const build = (peopleLinks?: PeopleLinks) => contactSnapshotGraph({
+    snapshot: project(value), observations: null, gmail, muse, peopleLinks, collectLinkEvidence: true, timeZone: 'UTC'
+  });
+  const before = build();
+  const { members, accounts } = before.linkEvidence.get(before.nodes.find(node => node.sheetContactKey === old.sourceKey).id);
+  const stable = [...new Set(accounts.values())].sort();
+  assert.equal(stable.length, 2);
+  const approval: PeopleLinks = { stableReview: true, people: [{
+    displayName: old.displayName, members: [{ source: 'google-contacts', sourceKey: old.sourceKey }, ...members],
+    identity: { accounts: stable }
+  }] };
+  const verify = (contactKey: string) => {
+    const review = stablePeopleReview(approval, build(), sheetContactsBy(project(value), 'sourceKey'));
+    assert.deepEqual(review.attention, []);
+    assert.equal(review.people.length, 1);
+    const result = build({ ...approval, people: review.people });
+    const confirmed = result.nodes.filter(node => node.confirmed);
+    assert.deepEqual(confirmed.map(node => node.sheetContactKey), [contactKey]);
+    assert.ok(stable.every(account => [...result.linkEvidence.get(confirmed[0].id).accounts.values()].includes(account)));
+  };
+  verify(old.sourceKey);
+  const survivorEmails = rows[2][3] as unknown[];
+  rows[1][9] = survivor.id;
+  rows[2][3] = [...survivorEmails, ...JSON.parse(String(rows[1][3]))];
+  assert.equal(build().nodes.length, 1);
+  verify(survivor.sourceKey);
+  rows[1][9] = '';
+  rows[2][3] = survivorEmails;
+  verify(old.sourceKey);
+});
+
 test('a Sheet merge keeps a prior namesake unlinked and retired-row activity hidden', t => {
   const value = fixture(), rows = value.tabs[0].values;
   rows[0].push('merged_into');
@@ -375,7 +417,8 @@ test('Review links does not offer the owner under a Sheet merge survivor name', 
   const { selfLinks } = nameRule(t, []);
   Object.assign(selfLinks, { ownerName: 'robert alder' });
   const targets = () => {
-    const input = { snapshot: project(value), selfLinks, observations: null, timeZone: 'UTC', peopleLinks: null,
+    const input: Parameters<typeof prepareLinkPeople>[0] & { timeZone: string } =
+      { snapshot: project(value), selfLinks, observations: null, timeZone: 'UTC', peopleLinks: null,
       gmail: null, gmailNames: null, googlePhotos: null, mailboxReviewRefs: new Set<string>(),
       linkReviewEvidence: { reviewEvidenceDigest: 'fixture', contactsInputDigest: 'fixture', gmailInputDigest: null,
         sheetIdentityFingerprint: 'fixture' } };

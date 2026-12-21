@@ -145,7 +145,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     sheetAliases, sheetAliasNames, sheetAliasAddresses, mergedOwner,
     originalMemberKeys: options.originalMemberKeys, originalPeople: options.originalPeople,
     googleAttached, gmailHidden, sameAsUnjoined: 0, contactFor, contactEmailKey, phoneContact: phoneResolver(contacts ?? []),
-    textContactKeys: new Map<SavedContact, string>(), textNamePhones: new Map<string, readonly string[]>(),
+    textContactKeys: new Map<SavedContact, Map<string, string>>(), textNamePhones: new Map<string, readonly string[]>(),
     messagesRoster: new Map<string, { entryKey: string; chatId: string }>(),
     memberLinks, separateRosterSlots, usedMemberLinks: new Set<number>(), participantIdentities,
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
@@ -512,24 +512,34 @@ function collectTextEntries(context: ConnectionContext) {
     context.textThreadChats.set(thread, chat.id);
     const people = linked ? [{ contact: linked.contact, via: exact ? 'direct' as const : 'reviewedDirect' as const, phone: linked.phone }] :
       members?.linked ?? [];
+    const personKeys = new Map<SavedContact, string>();
     if (reviewed && !exact) context.directIdentities.linkedByReview++;
     for (const person of people) {
-      // One saved contact is one Messages person, whether linked by a one-to-one text or as an observed group member.
-      const name = person.contact.displayName.trim();
-      const key = textContactKeys.get(person.contact) ?? `messages|contact|${textContactKeys.size + 1}`;
-      textContactKeys.set(person.contact, key);
+      const { contact, phone } = person, name = contact.displayName.trim();
+      const origins = new Set(members?.originalKeys.get(contact));
+      if (reviewed?.originalKey) origins.add(reviewed.originalKey);
+      if (phone && phoneContact.each(phone) === contact) {
+        const alias = context.sheetAliasAddresses.get(contact)?.get(`phone:${capturedPhoneKey(phone)}`);
+        if (alias) origins.add(alias.sourceKey);
+      }
+      // Preserve original rows through name matching; final coalescing joins the compatible roots.
+      const original = origins.size === 1 ? [...origins][0] : contact.sourceKey;
+      const keys = textContactKeys.get(contact) ?? new Map<string, string>();
+      const first = keys.values().next().value;
+      const key = keys.get(original) ?? (first ? `${first}|${keys.size + 1}` : `messages|contact|${textContactKeys.size + 1}`);
+      keys.set(original, key);
+      textContactKeys.set(contact, keys);
+      personKeys.set(contact, key);
       context.businessKeys.set(key, JSON.stringify(['messages', person.contact.sourceKey]));
       if (person.contact.business) context.businessAnchors.add(key);
       add(key, name, 'messages', chat, person.via === 'direct' ? 'phone' : person.via === 'reviewedDirect' ? 'reviewedDirect' :
         person.via === 'phone' ? 'memberPhone' : 'reviewed',
         null, null, person.phone, name);
       if (person.contact.sheet) context.sheetAnchors.set(key, person.contact.sourceKey);
-      const origins = members?.originalKeys.get(person.contact);
-      if (origins?.size || reviewed?.originalKey) {
-        const keys = context.memberSheetOrigins.get(key) ?? new Set<string>();
-        for (const sourceKey of origins ?? []) keys.add(sourceKey);
-        if (reviewed?.originalKey) keys.add(reviewed.originalKey);
-        context.memberSheetOrigins.set(key, keys);
+      if (context.sheetAliasNames.has(contact)) {
+        const originalKeys = context.memberSheetOrigins.get(key) ?? new Set<string>();
+        for (const sourceKey of origins.size ? origins : [original]) originalKeys.add(sourceKey);
+        context.memberSheetOrigins.set(key, originalKeys);
       }
     }
     if (unlinked) {
@@ -539,7 +549,7 @@ function collectTextEntries(context: ConnectionContext) {
     }
     for (const { slots, label, phones, contact } of roster) {
       const keys = slots.map(slot => messagesRosterKey(evidence?.scope, evidence?.sourceThreadUiId ?? thread, slot));
-      const key = keys[0], entryKey = contact ? textContactKeys.get(contact) : key;
+      const key = keys[0], entryKey = contact ? personKeys.get(contact) : key;
       for (const rosterKey of keys) context.messagesRoster.set(rosterKey, { entryKey, chatId: chat.id });
       if (contact) continue;
       add(key, label, 'messages', chat, 'roster', null);
@@ -657,11 +667,20 @@ function collectGmailEntries(context: ConnectionContext) {
       const contactKey = provider ? contactAddressKey : mailboxKey;
       const shownIndex = provider && shownByEmail ? shownByEmail : shownByMailbox;
       const keys = new Set(contact.addresses.filter(a => a.type === 'email').map(a => contactKey(a.value)).filter(Boolean));
-      const card = [...keys].flatMap(key => shownIndex.get(key) ?? []).sort((a, b) => a - b)
-        .map(order => `gmail|${shown[order]}`);
-      // A text conversation linked to this exact saved contact is the same person as its listed addresses.
-      if (card.length && context.textContactKeys.has(contact)) card.push(context.textContactKeys.get(contact));
-      if (card.length > 1) contactCards.push(card);
+      const cards = new Map<string, string[]>();
+      for (const order of [...keys].flatMap(key => shownIndex.get(key) ?? []).sort((a, b) => a - b)) {
+        const address = shown[order];
+        const alias = context.sheetAliasAddresses.get(contact)?.get(`email:${mailboxKey(address)}`);
+        const original = alias?.sourceKey ?? contact.sourceKey;
+        const card = cards.get(original) ?? [];
+        card.push(`gmail|${address}`);
+        cards.set(original, card);
+      }
+      for (const [original, card] of cards) {
+        const text = context.textContactKeys.get(contact)?.get(original);
+        if (text) card.push(text);
+        if (card.length > 1) contactCards.push(card);
+      }
     }
   }
   context.gmailHidden = gmailHidden;
@@ -750,7 +769,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
           'A confirmed contact link no longer matches the selected contact snapshot.');
         // Validate approvals against their original row before combining the survivor's independent links.
         if (mergedReview) return [...reviewOrigins.get(member.sourceKey) ?? []].map(find);
-        const textKey = context.textContactKeys.get(contact);
+        const textKey = context.textContactKeys.get(contact)?.get(contact.sourceKey);
         return entries.filter(entry => {
           if (entry.key === textKey || context.sheetAnchors.get(find(entry.key)) === member.sourceKey) return true;
           return exactContactForEntry(context, entry)?.sourceKey === member.sourceKey;
@@ -897,6 +916,10 @@ function entryAddressKeys(context: ConnectionContext, entry: ConnectionContext['
 }
 
 function originalSheetAlias(context: ConnectionContext, entry: ConnectionContext['entries'][number], contact: SavedContact | undefined) {
+  if (entry.platform === 'messages') {
+    const origins = context.memberSheetOrigins.get(entry.key);
+    return origins?.size === 1 ? context.sheetAliases?.get([...origins][0]) : undefined;
+  }
   const addresses = context.sheetAliasAddresses.get(contact);
   if (!addresses?.size) return undefined;
   const matches = new Set(entryAddressKeys(context, entry).filter(key => addresses.has(key)).map(key => addresses.get(key)));
@@ -914,6 +937,7 @@ function sheetOriginsByRoot(context: ConnectionContext) {
   for (const [key, sourceKey] of context.reviewedSheetOrigins) add(key, sourceKey);
   for (const [key, sources] of context.memberSheetOrigins) for (const source of sources) add(key, source);
   for (const entry of context.entries) {
+    if (context.memberSheetOrigins.has(entry.key)) continue;
     const contact = exactContactForEntry(context, entry);
     if (!context.sheetAliasNames.has(contact)) continue;
     add(entry.key, originalSheetAlias(context, entry, contact)?.sourceKey ?? contact.sourceKey);
@@ -1161,7 +1185,7 @@ function contactsByConnectionRoot(context: ConnectionContext) {
     matches.set(root, contacts);
   };
   for (const [root, contact] of context.contactAnchors) bind(context.find(root), contact);
-  for (const [contact, key] of context.textContactKeys) bind(context.find(key), contact);
+  for (const [contact, keys] of context.textContactKeys) for (const key of keys.values()) bind(context.find(key), contact);
   for (const [root, key] of context.sheetAnchors) bind(context.find(root), byKey.get(key));
   for (const entry of context.entries) bind(context.find(entry.key), exactContactForEntry(context, entry));
   return matches;
