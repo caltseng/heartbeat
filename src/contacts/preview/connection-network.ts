@@ -141,9 +141,11 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
 
 export function connectionPhotoURLs(model: ConnectionModel, local = false) {
   const mime: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', webp: 'image/webp' };
-  return new Map(model.linkedPhotos.flatMap(({ file, bytes }) => {
+  // Pages show the 96 px thumbnail when the build made one; the original photo stays beside it.
+  return new Map(model.linkedPhotos.flatMap(photo => {
+    const { file, bytes } = model.photoThumbnails?.get(photo.file)?.small ?? photo;
     const type = mime[file.slice(-4)];
-    return type ? [[file, local ? `photos/${encodeURIComponent(file)}` : `data:${type};base64,${bytes.toString('base64')}`] as const] : [];
+    return type ? [[photo.file, local ? `photos/${encodeURIComponent(file)}` : `data:${type};base64,${bytes.toString('base64')}`] as const] : [];
   }));
 }
 
