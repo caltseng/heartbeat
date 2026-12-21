@@ -82,8 +82,11 @@ read-back and reconciliation.
 ## Friendship tags
 
 **Quick tag**: [shared drafts and Undo](contacts-identity-review.md#friendship-tags).
-Hints never assign tags/faith. Cards show portraits, contacts, group chats,
+Hints never assign tags/faith. Cards show portraits, group chats,
 related tags and Sheet status.
+
+**Contact info** (Quick tag, side panel): Sheet emails/phones, postal under
+**Address**; helper **Add**, undoable.
 
 ## Saved People identity source and per-build review
 

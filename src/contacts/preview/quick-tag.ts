@@ -1,14 +1,5 @@
 import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
-import { contactMethodIcon } from './contact-method-icon.ts';
 import { icon } from './workspace-ui.ts';
-
-// The triage script must contain no URL text; reuse the namespace of a control icon.
-const SVG_NAMESPACE = /(['"`])http:\/\/www\.w3\.org\/2000\/svg\1/;
-const QUICK_ICON_SOURCE = (() => {
-  const source = contactMethodIcon.toString();
-  if (!SVG_NAMESPACE.test(source)) throw new Error('contactMethodIcon no longer names the SVG namespace');
-  return source.replace(SVG_NAMESPACE, "document.querySelector('#quick-undo svg').namespaceURI");
-})();
 
 const QUICK_TAG_STYLE = `
 #quick-tag{--control:44px;--icon-button:44px;position:relative;overflow-wrap:anywhere}
@@ -35,8 +26,10 @@ scrollbar-gutter:stable;overflow-anchor:none}
 #quick-avatar{--avatar-size:56px}
 .quick-recognition{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-top:var(--space-2)}
 #quick-details{flex:1;min-width:0}
-.quick-methods,.quick-methods li{display:flex;flex-wrap:wrap;gap:var(--space-1);list-style:none;padding:0;margin:0}
-.quick-methods svg{width:17px;height:17px}
+#quick-contact:empty{display:none}#quick-contact{margin-bottom:var(--space-2);max-inline-size:36rem}
+#quick-contact .ci-row,#quick-contact .ci-postal>summary{min-height:28px}
+#quick-contact .ci-value{font-size:var(--text-small)}
+#quick-tag #quick-contact .ui-icon-button{--icon-button:28px;width:28px;min-height:28px}
 .quick-flags{display:flex;gap:var(--space-1);margin-inline-start:auto}
 .quick-flag[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
 .quick-flag .quick-on{display:none;position:absolute;inset:auto 3px 3px auto;width:12px;height:12px}
@@ -94,8 +87,10 @@ body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
 #quick-tag{--quick-banner-space:0px}
 main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
 .quick-card-body{block-size:calc(clamp(160px,40dvh - 84px - var(--quick-banner-space),378px) - var(--quick-action-row,0px))}
+#quick-contact{margin:var(--space-2) 0 0}
 .quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
+#quick-tag #quick-contact .ui-icon-button{width:44px;min-height:44px}
 }
 @media(max-width:575px){
 /* Reserve space when decision buttons wrap below the icon controls. */
@@ -134,7 +129,7 @@ ${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Spa
 <div class="quick-person"><span id="quick-avatar" class="ui-avatar" aria-hidden="true"></span>
 <div><h2 id="quick-name" tabindex="-1"></h2><p id="quick-activity" class="muted"></p></div>
 <button class="ui-icon-button" type="button" id="quick-look" title="View contact details" aria-label="View contact details">${icon('users')}</button></div>
-<div id="quick-card-body" class="quick-card-body">
+<div id="quick-card-body" class="quick-card-body"><div id="quick-contact"></div>
 <div class="quick-recognition"><div id="quick-details"></div>
 <div class="quick-flags" role="group" aria-label="Contact markers">
 ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-faith" aria-keyshortcuts="C">${icon('cross')}${flagCheck()}</button>` : ''}
@@ -308,19 +303,11 @@ $('quick-review').hidden=ready||waiting;
 $('quick-conflicts').hidden=!ids.some(hasConflict);
 }
 const pruneHistory=()=>{historyQuick=historyQuick.filter(({u})=>!u||undo.includes(u));};
-const contactMethodIcon=${QUICK_ICON_SOURCE};
 const quickLine=(text,className='muted')=>{const line=document.createElement('p');line.className=className;line.textContent=text;return line;};
-function quickMethods(p,name){
-const list=document.createElement('ul');list.id='quick-methods';list.className='quick-methods';
-list.setAttribute('aria-label','Contact methods');
-for(const method of p.saved??[]){
-if(!method.links.length)continue;
-const li=document.createElement('li');
-for(const link of method.links){const a=document.createElement('a');a.href=link.href;a.dataset.quickMethod=link.label;a.className='ui-icon-button';
-a.append(contactMethodIcon(link.label));a.setAttribute('aria-label',link.label+' '+name+' ('+method.value+')');
-a.title=link.label+' '+method.value;li.append(a);}
-list.append(li);}
-return list.childElementCount?list:null;}
+// Every saved email, phone and postal address as readable text, with Email, Text, Call and Copy actions.
+function quickContact(p,name){
+return window.heartbeatContactInfo?.render({methods:p.saved??[],postal:p.postal??[]},name,
+{empty:false,label:'Contact info for '+name})??null;}
 function quickChats(p){
 const named=(p.shared??[]).map(i=>data.sharedChats[i]),more=p.sharedMore??0,count=named.length+more;
 if(!count)return null;
@@ -344,7 +331,7 @@ if(preparedPeople.has(id))return preparedPeople.get(id);
 const p=byId.get(id),name=p.name||'Unnamed contact';
 const recognition={
 name,initials:tagInitials(p),
-activity:quickActivity(p),image:null,methods:quickMethods(p,name),chats:quickChats(p)};
+activity:quickActivity(p),image:null,contact:quickContact(p,name),chats:quickChats(p)};
 if(p.photo){
 // Lists use the 96 px thumbnail; the larger Quick tag portrait uses its 192 px sibling.
 const image=new Image();image.alt='';image.src=p.photo.replace(/\\.96\\.jpg$/,'.192.jpg');
@@ -421,7 +408,7 @@ if(showRecap){preparedPeople.clear();recap(businesses);if(focus)$('quick-finish'
 const action=needsQuickDone(id)?'Done':'Next';
 if(doneButton.textContent!==action)doneButton.replaceChildren(action==='Done'?doneIcon:nextIcon,action);
 $('quick-skip').disabled=back!==null;
-const person=prepareQuickPerson(id),{name,image,activity,methods,chats}=person,mine=explicit(id);
+const person=prepareQuickPerson(id),{name,image,activity,contact,chats}=person,mine=explicit(id);
 rememberTags(id);
 $('quick-name').textContent=$('quick-name').title=name;
 $('quick-look').setAttribute('aria-label','View details for '+name);
@@ -452,8 +439,10 @@ if(acceptFocused&&acceptButton.hidden&&!focus)doneButton.focus({preventScroll:tr
 const notice=$('quick-suggestion-status');
 notice.textContent=keywordError||evidenceError||(suggestions===null?'Suggestions could not be read. Reload to try again.':'');
 notice.hidden=!notice.textContent;
-const details=$('quick-details'),chatSlot=$('quick-chat-slot');
-if(details.firstElementChild!==methods)details.replaceChildren(...(methods?[methods]:[]));
+const details=$('quick-contact'),chatSlot=$('quick-chat-slot');
+if(details.firstElementChild!==contact)details.replaceChildren(...(contact?[contact]:[]));
+// Phones keep the first tag choice in view: contact info follows the tag picker there and leads the card body elsewhere.
+if(matchMedia('(max-width:899px)').matches)$('quick-household-offer').after(details);else $('quick-card-body').prepend(details);
 if(chatSlot.firstElementChild!==chats){if(chats)chats.open=false;chatSlot.replaceChildren(...(chats?[chats]:[]));}
 quickChips(id,suggestions);
 fillHouseholdOffer($('quick-household-offer'),'quick',quickHousehold,()=>$('quick-name').focus({preventScroll:true}));

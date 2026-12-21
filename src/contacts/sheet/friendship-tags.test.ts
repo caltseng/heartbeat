@@ -19,6 +19,7 @@ import { renderStoreDashboard } from '../preview/store-dashboard.ts';
 import { DECISION_TRANSFER_SCRIPT } from '../preview/decision-transfer-panel.ts';
 import { FRESHNESS_SCRIPT } from '../preview/source-freshness.ts';
 import { PORTRAIT_SCRIPT, WORKSPACE_SCRIPT } from '../preview/workspace-ui.ts';
+import { CONTACT_INFO_SCRIPT } from '../preview/contact-info.ts';
 import { FRIENDSHIP_TAGS_SCRIPT } from '../preview/friendship-tag-script.ts';
 import { ACCEPT_TAG_CONFIDENCE, rankTagSuggestions } from '../preview/tag-suggestions.ts';
 import type { TagSuggestionGroup } from '../preview/tag-suggestions.ts';
@@ -744,9 +745,9 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   assert.match(page, /id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab"/);
   assert.ok(page.indexOf('<nav id="app-nav"') < page.indexOf('id="tag-page"'), 'shared navigation precedes the main content');
   assert.ok(!page.includes('</script><b>x</b>'));
-  const pinned = [PORTRAIT_SCRIPT, DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
+  const pinned = [CONTACT_INFO_SCRIPT, PORTRAIT_SCRIPT, DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT, TRIAGE_SYNC_SCRIPT, FRESHNESS_SCRIPT, WORKSPACE_SCRIPT]
     .map(script => `'sha256-${crypto.createHash('sha256').update(script).digest('base64')}'`);
-  assert.deepEqual(scriptHashes(page), pinned, 'only pinned workspace and triage scripts run');
+  assert.deepEqual(scriptHashes(page), pinned, 'only pinned workspace, contact info and triage scripts run');
   assert.ok(csp(page).startsWith(`default-src 'none'; script-src ${[...pinned].sort().join(' ')}; `) &&
     csp(page).includes(`connect-src 'self' ${TRIAGE_SYNC_ORIGIN};`), 'triage may connect only to the Sheet helper or its own origin');
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
@@ -1643,10 +1644,21 @@ frame.onload=async()=>{
    [...$('quick-tag').querySelectorAll('a,button,select')].filter(e=>e.getClientRects().length)
      .every(e=>e.getBoundingClientRect().height>=44&&e.getBoundingClientRect().right<=doc.documentElement.clientWidth);
  await go(()=>click('tag-quick-link'));
- const email=$('quick-methods').querySelector('a[href="mailto:ada@example.invalid"]');
+ const contact=$('quick-contact'),email=contact.querySelector('a[href="mailto:ada@example.invalid"]');
+ const values=[...contact.querySelectorAll('.ci-value')];
  checks.portrait=name()==='Ada Fixture'&&$('quick-avatar').textContent==='AF'&&$('quick-avatar').querySelector('img')?.src===${JSON.stringify(photo)};
- checks.emailAction=!!email&&email.getAttribute('aria-label')==='Email Ada Fixture (ada@example.invalid)'&&!!email.querySelector('svg.contact-method-icon')&&
-   !$('quick-methods').textContent.trim();
+ checks.emailAction=!!email&&email.getAttribute('aria-label')==='Email Ada Fixture (ada@example.invalid)'&&!!email.querySelector('svg')&&
+   !email.textContent.trim();
+ checks.contactValuesVisible=values.map(value=>value.textContent).join('|')===${JSON.stringify(ada.addresses.map(a => a.value).join('|'))}&&
+   values.every(value=>value.title===value.textContent&&value.getClientRects().length>0)&&
+   contact.querySelectorAll('[data-contact-copy]').length===values.length&&
+   contact.compareDocumentPosition($('quick-name'))===doc.DOCUMENT_POSITION_PRECEDING;
+ let copied=null;
+ Object.defineProperty(win.navigator,'clipboard',{configurable:true,value:{writeText:async text=>{copied=text;}}});
+ const copy=contact.querySelector('[data-contact-copy="ada@example.invalid"]');
+ copy.click();await new Promise(resolve=>setTimeout(resolve,50));
+ checks.copyConfirms=copied==='ada@example.invalid'&&contact.querySelector('.ci-toast')?.textContent==='Copied'&&
+   contact.querySelector('[role=status]').textContent==='Copied'&&copy.getAttribute('aria-label')==='Copy ada@example.invalid';
  checks.lastContact=$('quick-activity').textContent==='Last talked Nov 30 on Messages';
  const chats=$('quick-chats'),chatSummary=chats.querySelector('summary');
  checks.chatsCollapsed=!chats.open&&chatSummary.textContent==='In 7 group chats';
@@ -1660,7 +1672,7 @@ frame.onload=async()=>{
  click('quick-faith');checks.flagOff=$('quick-faith').getAttribute('aria-pressed')==='false'&&$('quick-faith').title.includes(' off ');
  checks.width797=fits();frame.style.width='320px';checks.width320=fits();frame.style.width='797px';
  click('quick-skip');
- checks.skipButtonAdvances=name()==='Cy <b>Fixture</b>'&&skip('contact-a')==='1'&&!$('quick-chats')&&!$('quick-methods');
+ checks.skipButtonAdvances=name()==='Cy <b>Fixture</b>'&&skip('contact-a')==='1'&&!$('quick-chats')&&!$('quick-contact').querySelector('[data-contact-kind]');
  checks.noTags=$('quick-tag-line').textContent==='No tags chosen'&&$('quick-accept').hidden;
  key('z');checks.undoRestoresCard=name()==='Ada Fixture'&&skip('contact-a')===null;
  $('tag-sync-banner').dataset.state='ready';
