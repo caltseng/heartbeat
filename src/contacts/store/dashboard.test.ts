@@ -287,7 +287,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
-    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 7);
+    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 8);
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });

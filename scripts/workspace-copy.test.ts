@@ -66,7 +66,7 @@ test('workspace copy stays plain across pages and after editing actions', async 
         failures.push(...problems.map(text => `${name} (${state}): ${text}`));
       };
       await check('initial');
-      if (name === 'home' || name === 'connections') {
+      if (name === 'home' || name === 'reach-out') {
         assert.equal(await evaluate(`(() => {
           const button = document.querySelector('#reach-out-list [data-reach-out-done]');
           button?.click();

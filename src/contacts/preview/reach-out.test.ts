@@ -18,7 +18,6 @@ import { renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
-import { FRESHNESS_SCRIPT } from './source-freshness.ts';
 import { sheetBusinessChoices } from './chart-preferences.ts';
 
 const now = '2026-12-18T12:00:00.000Z', today = '2026-12-18';
@@ -1019,9 +1018,9 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
   });
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  for (const [name, script] of [['dashboard.html', STORE_REACH_OUT_SCRIPT], ['connections.html', FRESHNESS_SCRIPT]] as const)
-    fs.writeFileSync(path.join(folder, name), pages[name].replace(script, clock + script)
-      .replace(scriptHash(script), scriptHash(clock + script)));
+  for (const name of ['dashboard.html', 'reach-out.html'] as const)
+    fs.writeFileSync(path.join(folder, name), pages[name].replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+      .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
 const done='[data-reach-out-done]';
@@ -1031,9 +1030,8 @@ const homeBoth=homeDone.textContent==='Mark both reached out';
 home.querySelector('.reach-out-more summary').click();
 home.querySelector('fieldset input').click();
 const homeNarrowed=homeDone.textContent==='Mark reached out (1)'&&homeDone.getAttribute('aria-label')==='Mark reached out to B Fixture';
-frame.onload=async()=>{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
-await win.heartbeatConnectionsReady;
 const bridge=win.heartbeatDecisions;
 const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
 const visible=el=>el?.checkVisibility()&&el.getBoundingClientRect().height>=32;
@@ -1065,35 +1063,16 @@ const householdDetails=[...details.querySelectorAll('li')].every(el=>el.checkVis
 details.innerText.includes('Email (Home): a@example.invalid')&&details.innerText.includes('Email (Home): alternate@example.invalid')&&
 details.innerText.includes('Shared household methods')&&details.innerText.includes('Email (Household): home@example.invalid')&&
 details.innerText.includes('B Fixture')&&details.innerText.includes('No saved phone or email.');
-const map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
-const control=label=>[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent===label);
-const camera=()=>{
-  const scene=map.querySelector('[data-network-node="you"]').parentElement;
-  const {a,d,e,f}=scene.getScreenCTM(),{left,top}=scene.ownerSVGElement.getBoundingClientRect();
-  return [a,d,e-left,f-top];
-};
-if(!older.checked)older.click();
-control('Fit map').click();
-const fitted=camera();control('Zoom in').click();
-const zoomed=camera();
-map.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
-const panned=camera(),unchanged=()=>camera().every((value,i)=>Math.abs(value-panned[i])<0.01);
-const movedCamera=zoomed[0]>fitted[0]&&panned[2]!==zoomed[2];
 find('button[aria-label="Mark as business: A Fixture"]').click();
-const businessCamera=unchanged();
 const chart=()=>JSON.parse(bridge.get(['chart']).value);
-const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(excludeB)&&
-doc.getElementById('business-list').textContent.includes('A Fixture');
+const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(excludeB);
 undo();
 const businessUndo=chart().business.length===0&&!!find(excludeA)&&!!find(excludeB);
 more();scope(1);win.dispatchEvent(new win.Event('focus'));snooze();find(later).click();
-const snoozeCamera=unchanged();
 const snoozed=bridge.get(target('a'))?.action==='snooze'&&JSON.parse(bridge.get(target('a')).value).until==='2027-03-18'&&!bridge.get(target('b'));
 undo();more();scope(0);find(done).click();
-const reachedCamera=unchanged();
 const reached=bridge.get(target('b'))?.action==='reached_out'&&bridge.get(target('a'))?.value===null;
 undo();more();find(excludeA).click();
-const excludeCamera=unchanged();
 const exclusion=['reach-exclusion','a'];
 const excludedOnlyA=bridge.get(exclusion)?.action==='exclude'&&!bridge.get(['reach-exclusion','b'])&&!!find(excludeB)&&!find(excludeA);
 const excludedMethodsHidden=!find('.reach-out-method-links a');
@@ -1109,9 +1088,9 @@ doc.querySelector('[data-reach-out-restore="a"]').click();
 doc.dispatchEvent(new win.Event('visibilitychange'));
 const restoredScope=[...card().querySelectorAll('fieldset input')].map(input=>input.checked).join(',')==='false,true';
 finishBrowserCheck({homeBoth,homeNarrowed,labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
-  narrowedScope,remainingCanBeChosen,restoredScope,movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
+  narrowedScope,remainingCanBeChosen,restoredScope});
 };
-frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'connections.html')).href)};
+frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'reach-out.html')).href)};
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
 });

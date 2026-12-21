@@ -698,7 +698,7 @@ ${CONTACT_METHOD_STYLE}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
 .reach-out-item,.reach-out-exiting{padding:12px;row-gap:4px}}
 @media(max-width:360px){
-body[data-workspace-page="connections"]>main{padding-inline:8px}
+body[data-workspace-page="reach-out"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
 @media(prefers-reduced-motion:reduce){.reach-out-panel *{transition:none}}`;
 

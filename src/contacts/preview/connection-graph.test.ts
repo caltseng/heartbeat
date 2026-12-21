@@ -2391,10 +2391,10 @@ test('Connections hides older bands until toggled, searched or selected, without
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
     'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', '2026-11-26T01:00:00.000Z');
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
-  const html = renderDashboard({ graph, snapshot,
-    observations: null, suggestions: [] });
+  const { connections: html, reachOut } = renderWorkspace({ graph, snapshot, observations: null, suggestions: [] });
   assert.ok(Buffer.byteLength(html) < 512 * 1024);
   fs.writeFileSync(dashboard, html);
+  fs.writeFileSync(path.join(path.dirname(dashboard), 'reach-out.html'), reachOut);
   const rebuilt = path.join(path.dirname(dashboard), 'rebuilt.html');
   fs.writeFileSync(rebuilt, html.replace('<title>Heartbeat', '<title>Rebuilt Heartbeat'));
   const rebuiltUrl = pathToFileURL(rebuilt).href;
@@ -2564,11 +2564,17 @@ search.dispatchEvent(new Event('change'));`);
     assert.equal(olderOff.placed['Undated Person'], undefined);
     assertCamera(olderOff.camera, hoverCamera.camera, 'hiding older contacts');
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
-    const reveal = `
-const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;
-const chartLink=label=>[...details(label).querySelectorAll('a')].find(link=>link.textContent==='View in Connections');
-if(chartLink('Today Person'))throw new Error('An unlinked namesake has a Connections link');
-details('Undated Person').open=true;chartLink('Undated Person').click();`;
+    const suggestions = await openPage(browser, pathToFileURL(path.join(path.dirname(dashboard), 'reach-out.html')).href, 797, 900);
+    const { result: links, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, expression: `['Today Person','Undated Person'].map(label=>
+document.querySelector('summary[aria-label="Details for '+label+'"]').parentElement
+  .querySelector('[data-reach-out-connection]')?.getAttribute('href')??null)`
+    }, suggestions.sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    assert.deepEqual(links.value, [null, `connections.html#connection=${encodeURIComponent(person.id)}`]);
+    await browser.send('Target.closeTarget', { targetId: suggestions.targetId });
+    const reveal = `location.hash=${JSON.stringify(`#connection=${encodeURIComponent(person.id)}`)};
+dispatchEvent(new HashChangeEvent('hashchange'));`;
     assert.equal((await measure(reveal)).selected, 'Undated Person');
     const cleared = await measure("doc.getElementById('connection-clear').click();");
     assert.equal(cleared.selected, null);
