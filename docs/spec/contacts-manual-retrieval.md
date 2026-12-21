@@ -13,28 +13,22 @@ Exit 2 is usable partial output; only an approved real trial proves a handoff.
 
 ## Capability canary, bulk retrieval and closeout
 
-Before content access, verify fields, stable IDs, cursors and omissions. Sign-in,
-schemas, operation names, browser requests and Muse prose/JSON don't prove
-enumeration. Require structured records with provenance; otherwise report
-unknown/partial coverage or unsupported capability. Never widen fields or switch
-routes. Content access requires the [bounded processor exception](../privacy.md#bounded-processor-access-exception),
-which approves only disclosed inputs for this run, not saved content, other
-sources or schedules.
+Verify fields, stable IDs, cursors and omissions before access. Only structured
+records with provenance prove enumeration; otherwise report unknown/partial
+coverage or unsupported capability. Don't widen fields or switch routes.
+Content access requires the [bounded processor exception](../privacy.md#bounded-processor-access-exception).
 
-After approval, follow a selected response through immutable private bytes, versioned
-adapter, validated handoff and saved projection. Require a non-excluded row with
-provider-qualified ID and observed metadata. Preserve unknown time, direction,
-account binding and missing fields. Empty/exclusion-only is inconclusive; stop before bulk.
+Canary one non-excluded, provider-qualified row from immutable private bytes
+through adapter, validated handoff and projection. Empty/exclusion-only is
+inconclusive. Bulk requires a passing canary and unchanged bounds/budgets.
+Preserve IDs, dates, labels, selected headers, unknowns and provenance; use
+native adapters instead of truncating. Separate originals, projections and
+receipts; reject content and credentials.
 
-Bulk requires a passing canary and unchanged bounds/budgets. Keep raw captures
-immutable outside Git, projections and receipts separate. Never truncate to fit
-legacy DTOs: use the native envelope's adapter. Preserve IDs, timestamps, labels,
-selected headers, provenance, exclusions and unknowns. Reject content/credentials.
-
-Seal each source receipt with retrieval time, fields, raw digest, bounds, cursor/page,
-overlap/dedup evidence, budgets, exclusions and gaps. Blocked/incomplete isn't empty.
-Reconcile delivery/bytes before retry; retain receipts/watermarks. Advance only
-after contract-valid complete traversal; partial cursors aid recovery, not completeness.
+Record retrieval time, fields, digest, bounds, cursors/pages, overlap/dedup,
+budgets, exclusions and gaps. Reconcile delivery/bytes before retry. Retain
+receipts/watermarks; advance only after valid complete traversal. Partial
+cursors aid recovery, not completeness.
 
 ## Recurring retrieval
 
@@ -62,28 +56,18 @@ historical membership or activity.
 
 ### Default group-name request for supplemental retrievals
 
-For Google Messages, include group chat display names in the default bounded
-field/approval proposal when the selected route actually exposes them. For
-Messenger and Instagram via Muse, do not request or imply support for group names or membership under metadata-only
-rules until an actual field-selective route is verified; the documented
-participants/admin helpers are writes, not membership reads. The historical
-Muse recency/group route used snippet/body-bearing payloads and is not an allowed
-metadata-only fallback.
+Request available group names and membership for Google Messages through the
+approved browser or [owner-run Muse phone route](#google-messages-via-muse).
+Per-run approval is required. Use null for missing group names; never invent
+them. Names must be nonblank, at most 200 characters, with at most 100 members
+per group. No direct titles in browser handoffs; no bodies, snippets, subjects
+or attachments in either output. This does not expand `ManualRun`.
 
-Where a verified route supports names, explicitly request them only after
-per-run approval, with null when unnamed/unavailable; do not invent them. They
-attach only to declared group chats/threads within the per-batch budget and are
-optional. Request names that are nonblank and at most 200 characters, with at
-most 100 member names per group. Saved shapes (`muse-reported-chat-recency` and
-`bounded-ui-metadata-observations`) are validated in
-[`messages-observations.ts`](../../src/contacts/links/messages-observations.ts); runnable
-examples: [`contact-csv.test.ts`](../../src/contacts/preview/contact-csv.test.ts).
-These saved-data shapes establish local projection behavior only; they do not
-prove that a provider exposes the fields under metadata-only retrieval.
-
-Exclude one-to-one titles from the browser handoff. Bodies, snippets, email
-subjects and attachments are excluded from both routes. These steps do not
-expand `ManualRun`. For the saved Muse text input, see [the steps below](#google-messages-via-muse).
+Messenger and Instagram's Muse routes exposed content; don't request groups or
+membership under metadata-only approval. Their participant/admin helpers write.
+[`messages-observations.ts`](../../src/contacts/links/messages-observations.ts)
+validates saved shapes; [fixtures](../../src/contacts/preview/contact-csv.test.ts)
+prove projection, not provider capability.
 
 General-purpose real `ManualRun` handoffs are **not currently importable**; see the
 [synthetic-only importer gate](../privacy.md#existing-importer-enforcement-synthetic-only).
@@ -160,31 +144,21 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
 
 ### Google Messages via Muse
 
-1. Approve the date range, fields and private save location for this run. In
-   Muse on your device, ask for Google Messages SMS and RCS chat names, whether
-   each chat is one-to-one or a group, participant names and phone numbers when
-   reported, and each chat's latest date. Stop if the result includes message
+1. Approve the window, fields, budget and private destination. On your phone,
+   ask Muse for SMS/RCS chat names and kind, participants' names and numbers,
+   and the latest date in either direction. Stop if the output contains message
    text, snippets or attachments.
-2. Save the metadata JSON outside Git. Use schema version `1`, `dataClass:
-   private`, `kind: muse-reported-chat-recency`, `source: text-messages`,
-   `coverage: partial`, a retrieval timestamp (`retrievedAt`), the
-   `requestedPeriod` and explicit `gaps`. Each record has `chatType` (`direct`
-   or `group`), `reportedChatId` (or `null`), optional `chatName`, `participants`
-   (with `name` and `id` or `phone` when reported; `id` can carry an
-   international phone number), `reportedLatestSentAt`
-   (the newest message in either direction, as a calendar day, ISO timestamp
-   with an offset, or `null`) and
-   `nativeEvidenceVerified` (the report's own flag, not independent
-   verification). Leave missing names, numbers and dates as `null`.
-3. Save each phone's report separately and add one `--muse "<texts.json>"`
-   flag per file to `npm run contacts:csv --`. Keep every saved `--observations`
-   browser batch. Heartbeat keeps all originals and uses the latest reported
-   day for unambiguous matches, including the same kind and complete phone
-   roster across Muse files. Existing browser participants and reviewed links
-   are kept. Chat names alone do not link to a person. Sources shows each
-   file's scan notes and the dated gaps supported by all Muse files. A read
-   gap leaves activity unknown; it does not mean no one texted. The report
-   does not add message history or direction.
+2. Save private v1 `muse-reported-chat-recency`, source `text-messages`, with
+   `retrievedAt`, `requestedPeriod`, `coverage: partial` and `gaps`.
+   Include `chatType`, nullable `reportedChatId` and `groupName`, `participants`,
+   `reportedLatestSentAt` and `nativeEvidenceVerified` (the report's own flag).
+   Use `null` for missing values. Keep timestamp offsets; participant `id` can be
+   an international phone number.
+3. Keep each phone's JSON outside Git; repeat `--muse "<texts.json>"` in
+   `npm run contacts:csv --`. Keep all browser `--observations` inputs. Matching
+   threads use the newest day without replacing saved participants or decisions.
+   Sources lists each phone's notes and shared gaps. Gaps mean unknown activity,
+   not zero texts; missing short-code numbers leave those chats unlinked.
 
 ### Google clients
 
@@ -261,23 +235,17 @@ Count and exclude owner-muted groups; deleted stubs aren't activity.
 
 ### Muse
 
-Muse uses external inference/telemetry and needs per-run cloud approval.
-Recency/group reads expose snippets and bodies; a metadata-only route is
-unverified, not auth-failed. Participant/admin helpers write, not read.
-Only the [bounded exception](../privacy.md#bounded-processor-access-exception)
-can allow content access. Reconcile unconfirmed delivery before retry.
+Approve inference/telemetry per run. Meta recency can expose bodies;
+only the [bounded exception](../privacy.md#bounded-processor-access-exception)
+allows that access. Text recency follows the [phone route](#google-messages-via-muse)
+and counts either direction; native Meta sent-time evidence remains owner-sent.
+Partial recency proves neither counts nor complete history.
 
-The [preview contract](contacts-preview.md#chat-recency-groups-and-the-connections-map)
-defines accepted recency envelopes. V2 account and role evidence must be null,
-text or an object containing only `source`; remaining references only
-`nativeChatId`. Partial recency proves neither counts nor complete history.
-Project only explicit owner-sent time; never auto-bind identities.
-
-Prefer one private JSON via native Download for already delivered replies,
-correlating request/reply IDs, owner and head evidence with fixed bounds and
-checkpoints; make no new reads. Verify exact envelopes, IDs and payloads, not
-labels. Hash downloaded file and displayed code separately; line endings may
-differ. Cached consolidation and projection do not prove fresh collection.
+V2 role/account evidence allows null, text or `{source}`; remaining references
+only `nativeChatId`. Prefer one private native JSON Download for delivered
+replies; verify request/reply IDs, scope and exact payloads without new reads.
+Hash file and displayed code separately; line endings may differ. Reconcile
+unconfirmed delivery before retrying. Cached packaging doesn't prove fresh reads.
 
 ### Current profile pictures
 

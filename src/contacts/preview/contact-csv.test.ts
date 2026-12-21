@@ -982,7 +982,8 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   const fixture = museTextFixture([
     museTextRecord(null, 'direct', '2026-12-06T23:30:00-05:00', [{ name: 'Bo Fixture', id: '+12025550100' }]),
     museTextRecord(null, 'group', '2026-12-08', [{ id: '+12025550101' }], 'Fixture Circle'),
-    ...Array.from({ length: 99 }, () => museTextRecord(null, 'direct', null, [{ name: null, id: null }], '12345'))
+    museTextRecord(null, 'direct', '2026-12-07', [{ name: null, id: null }]),
+    ...Array.from({ length: 98 }, () => museTextRecord(null, 'direct', null, [{ name: null, id: null }], '12345'))
   ], 'private');
   const original = JSON.stringify(fixture);
   fs.writeFileSync(file, original);
@@ -1006,7 +1007,9 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   const node = (name: string) => model.nodes.find(person => person.label === name);
   assert.equal(node('Ada Fixture')?.lastActivity, '2026-12-06', 'exact phone wins and the report keeps its Eastern calendar day');
   assert.equal(node('Bo Fixture')?.lastActivity, '2026-12-08', 'a group-only contact still has a last contact day');
-  assert.equal(model.chats.filter(chat => chat.kind === 'text' && !chat.members.length).length, 99);
+  const unlinked = model.chats.filter(chat => chat.kind === 'text' && !chat.members.length);
+  assert.equal(unlinked.length, 99);
+  assert.deepEqual(unlinked.flatMap(chat => chat.latest ? [chat.latest] : []), ['2026-12-07']);
 });
 
 test('Two Muse text reports reconcile the same browser slots without overwriting reviewed members', t => {

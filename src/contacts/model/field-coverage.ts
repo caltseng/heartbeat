@@ -67,6 +67,8 @@ const tally = (): Tally => ({ raw: { total: 0, present: 0 }, chart: { total: 0, 
 type Tallies = Record<CoverageField, Tally>;
 const tallies = () => Object.fromEntries(FIELDS.map(field => [field, tally()])) as Tallies;
 const named = (name: string | null | undefined) => displayNaming(name) === 'named';
+const recencyCoverageSource = (source: GraphRecency['source'], viaMuse: boolean): CoverageSource =>
+  source === 'text-messages' ? 'muse-text-messages' : viaMuse && source !== 'groupme' ? `muse-${source}` : source;
 
 // One item's journey: whether the raw input carried the field, whether the chart shows it, and whether the chart has the item.
 function note(row: Tally, raw: boolean, chart: boolean | null) {
@@ -84,7 +86,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
   const bySource = new Map<CoverageSource, { card: string; rows: Tallies }>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const muse = sourceIndex < input.museCount;
-    const id = (muse ? `muse-${source.source}` : source.source) as CoverageSource;
+    const id = recencyCoverageSource(source.source, muse);
     const text = source.source === 'text-messages';
     const entry = bySource.get(id) ?? { card: text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
     bySource.set(id, entry);
@@ -394,7 +396,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
   }
   input.graphMuse.forEach((source, sourceIndex) => {
-    const id = (sourceIndex < input.museCount ? `muse-${source.source}` : source.source) as CoverageSource;
+    const id = recencyCoverageSource(source.source, sourceIndex < input.museCount);
     source.records.forEach((record, recordIndex) =>
       check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), source.source === 'text-messages' ?
         record.reportedLatestSentAt?.slice(0, 10) : record.reportedLatestSentAt));
@@ -439,7 +441,7 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
   const nameMojibake: FieldCoverageReport['nameMojibake'] = [];
   for (const [index, source] of input.graphMuse.entries()) {
     if (source.source === 'groupme') continue;
-    const id = index < input.museCount ? `muse-${source.source}` as const : source.source;
+    const id = recencyCoverageSource(source.source, index < input.museCount);
     let participantNames = 0, groupNames = 0;
     for (const record of source.records) {
       participantNames += record.participants.filter(member => hasNameMojibake(member.name)).length;
