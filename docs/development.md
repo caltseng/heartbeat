@@ -59,7 +59,7 @@ See the [Windows quarantine registry](../.github/quarantine.json).
 ## README screenshots
 
 Follow the [UI language](design/ui-language.md) and [polish checklist](design/polish-checklist.md).
-After preview changes, regenerate and review the 2x README set in `docs/assets/screenshots/`:
+Regenerate and review the 2x README set (`docs/assets/screenshots/`) only when README pages change; otherwise use a polish mode below:
 
 ```powershell
 npm run docs:screenshots

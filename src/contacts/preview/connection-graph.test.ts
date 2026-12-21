@@ -227,6 +227,55 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 `);
 });
 
+test('the Group chats toggle hides group chats, keeps their members as people and persists', t => {
+  const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
+    observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
+  assert.match(page, /<button type="button" class="ui-toggle" id="group-chat-filter" aria-pressed="true" title="Show group chats on the chart"><svg [^]*?<\/svg>Group chats<\/button>/);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'group-chat-filter-synthetic-');
+  const dashboard = path.join(folder, 'dashboard.html'), harness = path.join(folder, 'browser.html');
+  fs.writeFileSync(dashboard, page);
+  runChecks(harness, `
+const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:1000px';
+let phase=0,baseline;const checks={},KEY='heartbeat.showGroupChats.v1';
+frame.onload=()=>{
+const doc=frame.contentDocument,win=frame.contentWindow,map=doc.getElementById('connections-map');
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const toggle=doc.getElementById('group-chat-filter'),older=doc.getElementById('older-filter');
+const ada=model.nodes.find(n=>n.label==='<b>Ada</b> Fixture'),member=model.nodes.find(n=>n.label==='Name Only');
+const node=id=>map.querySelector('[data-network-node="'+id+'"]');
+const drawn=()=>[...map.querySelectorAll('[data-network-node]')].map(el=>el.dataset.networkNode).sort().join(' ');
+const groupsShown=()=>model.groups.filter(g=>node(g.id)||map.querySelector('[data-network-label-node="'+g.id+'"]')).length;
+const pressed=()=>toggle.getAttribute('aria-pressed');
+if(phase===0){
+if(!older.checked)older.click();
+if(pressed()==='false')toggle.click();
+checks.accessible=toggle.tagName==='BUTTON'&&toggle.textContent==='Group chats'&&pressed()==='true';
+checks.onByDefault=groupsShown()===model.groups.length&&!node(member.id)&&!!node(ada.id);
+baseline=drawn();
+toggle.focus();toggle.click();
+checks.off=pressed()==='false'&&groupsShown()===0&&!map.querySelector('.gn-member-connector')&&doc.activeElement===toggle;
+checks.peopleStay=!!node(ada.id)&&!!node(member.id);
+checks.saved=win.localStorage.getItem(KEY)==='false';
+const search=doc.getElementById('connection-search');
+search.value='Name Only';search.dispatchEvent(new win.Event('input',{bubbles:true}));
+checks.search=!!node(member.id)&&groupsShown()===0;
+search.value='';search.dispatchEvent(new win.Event('input',{bubbles:true}));
+node(member.id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+checks.panel=doc.getElementById('connection-name').textContent==='Name Only';
+doc.getElementById('connection-clear').click();
+phase=1;win.location.reload();return;
+}
+checks.persisted=pressed()==='false'&&groupsShown()===0&&!!node(member.id);
+toggle.click();
+checks.restored=pressed()==='true'&&drawn()===baseline&&groupsShown()===model.groups.length&&win.localStorage.getItem(KEY)==='true';
+finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);
+`);
+});
+
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
