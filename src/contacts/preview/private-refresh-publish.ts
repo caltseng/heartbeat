@@ -15,7 +15,8 @@ export const REFRESH_PAGES = [...REQUIRED_PAGES.slice(0, -1), ...OPTIONAL_PAGES,
 // Older recovery journals could record an absent Review links page.
 const mayBeAbsentInRecovery = (name: string) =>
   name === LINK_PEOPLE_FILE || OPTIONAL_PAGES.includes(name) || OPTIONAL_DATA.includes(name);
-const PHOTO = /^photos\/(?:profile|google|native)-photo-[a-f0-9]{64}\.(?:jpg|png|webp)$/;
+// Saved photos and their 96 px and 192 px avatar thumbnails.
+const PHOTO = /^photos\/(?:profile|google|native)-photo-[a-f0-9]{64}(?:\.(?:96|192))?\.(?:jpg|png|webp)$/;
 const isAsset = (name: string) => REFRESH_PAGES.includes(name) || OPTIONAL_DATA.includes(name) || PHOTO.test(name);
 const STATE_BYTES = 16 * 1024 * 1024;
 const GENERATION = 'private-refresh-generation.json';
