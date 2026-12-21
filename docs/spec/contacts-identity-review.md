@@ -8,22 +8,21 @@ No live acquisition, aggregation, rendering or note editing.
 ## Separate offline preview candidate review
 
 [Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
-never writes Sheet or canonical identities when linking a conversation.
+links conversations without changing Sheet or canonical identities.
 
-Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
-plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
+Unique Sheet mailboxes bind. Gmail/Googlemail fold local-part case, dots and
+plus suffixes; stored addresses and other domains stay unchanged. Refresh checks
 shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
 
-Full names fold case, accents, punctuation and parentheticals, even for ID-less
-entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
-IDs, address or household conflicts, and owner exceptions block joins. Exact
-chat overlaps retain IDs; Instagram folder usernames are hashed.
+Full names fold case, accents, punctuation and parentheticals, including ID-less
+and Muse/native entries. Distinct profiles, shared chats, competing Sheet IDs,
+address/household conflicts and exceptions block joins. Exact chat overlaps keep
+IDs; Instagram usernames from folders are hashed.
 
-Confirmed other names join one Sheet contact across sources unless email,
-phone or rejection conflicts.
-Group rosters stay shared. **Not the same** and rebuilding reverse
-name links; exact links survive. Inferred links say “matched by name.” Gmail
-Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
+Confirmed aliases join across sources absent email, phone or rejection conflicts.
+Rosters stay shared. **Not the same** and rebuilding reverse name links, not exact
+links. Inferred links say “matched by name.” Gmail Triage uses owner-sent dates.
+Wrapped and tags stay unchanged.
 
 The private gate checks pairs, separations, Reach out gaps (including Messages
 rosters), joins and nicknames. Missing eligible name activity fails;
@@ -34,20 +33,10 @@ only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ### Merging duplicate Sheet rows
 
-The authenticated Sheet helper offers a separate, explicit merge for duplicate
-Contact Details rows. It rereads the reviewed cells before writing, requires a
-choice for conflicting explicit Christian statuses, keeps the more complete row
-(earlier on ties), and combines detail arrays, source rows and tags. Original
-values and household references on the other row stay in place. Its `merged_into`
-cell points to the surviving Contact ID. Refresh resolves these references
-before rendering or counting contacts and keeps both rows' explicit household
-memberships. Missing targets and cycles are invalid.
-
-The helper records exact prior entered values before writing and checks the
-updated rows by reading them back. Undo restores both rows' entered cell values
-after verifying the same rows and their related aliases; a newly added
-`merged_into` header remains. Merges and Undo do not access other private sources
-or automatically rebuild the dashboard.
+The authenticated helper unions details, sources and tags and verifies read-back.
+`merged_into` points to the survivor, which inherits both rows' households.
+Dangling references and cycles fail. Undo restores unchanged rows' entered
+values, leaving the header.
 
 ## Request and workflow
 
