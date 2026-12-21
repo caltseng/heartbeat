@@ -912,7 +912,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
           names:controls(card).map(el=>el.getAttribute('aria-label'))};
       })()`);
       const { heights, ...controls } = compact;
-      assert.ok(heights.every(height => height > 0 && height <= 185), `${width}px collapsed cards: ${heights}`);
+      assert.ok(heights.every(height => height > 0 && height <= 184), `${width}px collapsed cards: ${heights}`);
       assert.deepEqual(controls, { alignedMethods: true, alignedControls: true,
         names: [`Mark reached out to ${punctuatedName}`, `Snooze ${punctuatedName}`, `More options for ${punctuatedName}`] },
       `${width}px compact controls`);

@@ -696,7 +696,7 @@ ${CONTACT_METHOD_STYLE}
 #reach-out-status:empty,#reach-out-backup-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
-.reach-out-item,.reach-out-exiting{padding:12px;row-gap:4px}}
+.reach-out-item,.reach-out-exiting{padding:11px 12px;row-gap:4px}}
 @media(max-width:360px){
 body[data-workspace-page="reach-out"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}

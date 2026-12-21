@@ -2629,7 +2629,6 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     assert.equal(afterHide.focus, 'connection-search');
     assertCamera(afterHide.camera, beforeHide.camera, 'excluding the selected person from the chart');
 
-    const chain = path.join(path.dirname(dashboard), 'chain.html');
     const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({
       ...graph.nodes.find(node => node.label === today.name), id: `combine-${i}`, label: `Combine ${i}`, ring,
       editLabel: undefined, businessTag: undefined, reportedOn: [], chats: []
@@ -2639,12 +2638,12 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     assert.equal(sameNameGroups.length, 2);
     const unlinkedGroups = graph.chats.filter(chat => sameNameGroups.some(node => node.groupChat === chat.id))
       .map<GraphChat>(chat => ({ ...chat, membersKnown: false, members: [] }));
-    fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
+    pages.set('/chain.html', renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
       snapshot, observations: null, suggestions: [] }));
     const tags = chainNodes.map(node => chartTag(node.label));
     const edits = JSON.stringify({ hide: [], show: [], combine: [[tags[0], tags[1]], [tags[1], tags[2]]] });
     await measure(`localStorage.setItem('heartbeat.chartEdits.v1',${JSON.stringify(edits)});older.click();`);
-    await browser.navigate(`${pathToFileURL(chain).href}#connection=combine-0`, sessionId);
+    await browser.navigate(`${origin}/chain.html#connection=combine-0`, sessionId);
     const combined = await measure('');
     assert.equal(combined.selected, 'Combine 2');
     assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);
