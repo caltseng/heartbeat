@@ -1,4 +1,5 @@
 import { jsonForHtml } from '../core/lib.ts';
+import { readTrackingChoices } from './tracking-choice.ts';
 import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
@@ -67,6 +68,7 @@ const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.
 const reachOutActivity=${reachOutActivity.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
+const readTrackingChoices=${readTrackingChoices.toString()};
 const reachOutBlockedMethods=${reachOutBlockedMethods.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -392,10 +394,13 @@ if(row.members.length>1)action.textContent=label+': '+member.name;
 action.dataset.reachOutBusiness='';return action;}
 let excludedIds=new Set(),blockedMethods=new Set(),decisionExclusionsReadable=true;
 const cardScopes=new Map();
+let untrackedPeople=new Set();
 function readDecisionExclusions(){
 let heads=[];
 decisionExclusionsReadable=true;
-try{heads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');}
+try{heads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');
+const tracking=new Set(readTrackingChoices(data.trackingScope,data.trackingUpgrades).flatMap(choice=>choice.members));
+untrackedPeople=new Set(people.filter(member=>member.trackingKeys?.some(key=>tracking.has(key))).map(member=>member.id));}
 catch(e){decisionExclusionsReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
 excludedIds=new Set(heads.map(op=>op.target[1]));
 blockedMethods=reachOutBlockedMethods(data,excludedIds);
@@ -408,8 +413,8 @@ byHousehold=new Map(data.candidates.filter(c=>c.household).map(c=>[c.household.i
 const active=(transfer?transfer.all():[]).filter(op=>['person','household'].includes(op.target[0])&&op.value!==null)
 .map(op=>({target:op.target,zone:op.zone,state:JSON.parse(op.value)}));
 const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(target[1])?.household.membership)===JSON.stringify(target[2]);
-const paused=new Set(active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
-.flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3]));
+const paused=new Set([...untrackedPeople,...active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
+.flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3])]);
 const expanded=!compact&&location.hash==='#reach-out-heading';
 const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),
 ...(compact||expanded?{limit:Infinity}:{})}):[];

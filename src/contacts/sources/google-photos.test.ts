@@ -237,6 +237,18 @@ test('a chat-only correction key follows the account across reordered nodes and 
   assert.equal(joined.nodes.find(node => node.photo === filename)?.portraitKey, before.portraitKey);
 });
 
+test('off-chart accounts still block copies of a portrait on another account', () => {
+  const photo = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest };
+  const model = connectionModel({ observations: null,
+    photos: { inputDigest: 'fixture', photos: [photo, { ...photo, key: 'id:123457', file: 'other-copy.png' }] },
+    muse: [{ source: 'messenger', records: [{ chatType: 'direct', reportedChatId: 'fixture',
+      participants: [{ id: '123456', name: 'Ada Fixture' }], reportedLatestSentAt: now }] }]
+  });
+  assert.equal(model.nodes.length, 1);
+  assert.equal(model.nodes[0].photo, null);
+  assert.equal(model.photoCoverage.duplicatePortraitFiles, 2);
+});
+
 test('distinct profiles sharing a contact address keep only their own platform photos', t => {
   const { read } = fixture(t);
   const address = 'ada@example.invalid', ids = ['123456', '123457'];
