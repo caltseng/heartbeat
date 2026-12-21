@@ -77,7 +77,7 @@ export function activitySummary(rows: ActivityRow[], zone: string,
   const entry = (row: ActivityRow) => {
     const photo = row.contactKey ? photoFor?.(row.contactKey) : undefined;
     const time = row.at ? `<time datetime="${escape(row.at)}" title="${escape(formatInstant(row.at, zone))}">${escape(timeOfDay.format(new Date(row.at)))}</time>` : '';
-    const inner = `<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${photo ? ` data-photo="${escape(photo)}"` : ''}>${escape(initials(row.name))}</span>
+    const inner = `<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${photo ? ` data-photo="${escape(photo)}" data-person-portrait="${escape(row.contactKey)}"` : ''}>${escape(initials(row.name))}</span>
 <span class="activity-copy"><strong title="${escape(row.name)}">${escape(row.name)}</strong><small>${PLATFORMS[row.platform]} · Direct chat${row.nameMatched ? ' · matched by name' : ''}</small></span>${time}`;
     return `<li class="activity-entry" data-activity-source="${row.platform}"${row.businessTag ? ` data-activity-business="${escape(row.businessTag)}"` : ''}>${row.contactKey ?
       `<button type="button" class="activity-person" data-person="${escape(row.contactKey)}">${inner}</button>` : `<div class="activity-person">${inner}</div>`}</li>`;

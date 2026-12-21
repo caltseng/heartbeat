@@ -4,7 +4,7 @@ import { contactSuggestions, withoutChristianStatus } from '../model/contact-dat
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
-import { autoJoinSummary, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+import { autoJoinSummary, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
@@ -47,7 +47,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const exactGraph = () => contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true });
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
-    suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
+    suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview ? linkPeopleQueueRows(linkReview.rows).map(row => row.id) : undefined,
     linkPeopleCount: suggested, autoJoins,
     friendshipTagCatalogue: tagCatalogue?.tags,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
@@ -203,7 +203,7 @@ function contactImportManifest(preview: ContactPreview) {
         eligibleConnections: googlePhotos.connections.filter(connection => connection.photo !== null).length,
         linked: linkedGooglePhotos.length, directory: linkedGooglePhotos.length ? 'photos' : null,
         assets: linkedGooglePhotos.map(photo => ({ file: photo.file, sha256: photo.digest })),
-        linkRule: 'unique exact normalized email/phone only; CONTACT before PROFILE; no default photos; Google before GroupMe before Facebook; ambiguous evidence stays unattached',
+        linkRule: 'account PROFILE photos with unique exact normalized email/phone only; no default photos; Google before GroupMe before Facebook; ambiguous evidence stays unattached',
         coverage: 'partial' } : null,
       ownerConfirmedSelf: selfLinks ? { file: 'self-links.original.json', inputDigest: selfLinks.inputDigest,
         museInputDigest: selfLinks.museInputDigest ?? null, confirmedAt: selfLinks.confirmedAt,
@@ -299,6 +299,7 @@ function publishContactPreview(preview: ContactPreview) {
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
     return { file: path.join(folder, 'preview', 'dashboard.html'), contacts: snapshot.contacts.length, exitCode: 2,
+      duplicatePortraitFiles: preview.graph.photoCoverage?.duplicatePortraitFiles ?? 0,
     datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel,
     autoJoinedByReason: snapshot.sheet ? preview.graph.nameMatches?.byReason ?? {} : null,
     sheetDuplicates: preview.graph.nameMatches?.sheetDuplicates?.length ?? 0 };
@@ -341,6 +342,7 @@ export function main() {
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
+    process.stdout.write(`Portrait files with conflicting person assignments: ${result.duplicatePortraitFiles}.\n`);
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     // Counts only; names stay in the private output.

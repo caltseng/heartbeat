@@ -89,6 +89,71 @@ test('directory backfill follows cadence and reconnects without borrowing group 
   assert.equal(JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]), before);
 });
 
+test('Reach out uses participation dates without counting group messages as one-to-one cadence', () => {
+  const people = [...'abcdef'].map(id => contact(id, ['Fixture friends']));
+  const [small, large, recent, groupOnly, rosterOnly, newerDirect] = people;
+  const f = fixture(people);
+  const group = (person: PreviewContact, day: string, size: number) => {
+    const at = `${day}T19:00:00.000Z`, chat = f.addChat(person, 'group', at, 'messenger');
+    delete chat.memberDatesUnknown;
+    chat.groupActivity = { size, snapshot: today, members: [[chat.members[0], at]] };
+    f.graph.namedGroupChats = new Set([...(f.graph.namedGroupChats ?? []), chat.id]);
+  };
+  for (const person of [small, large, recent]) f.addChat(person, 'one-to-one', '2021-12-01T19:00:00.000Z', 'instagram');
+  group(small, '2026-11-13', 4);
+  group(large, '2026-11-13', 45);
+  group(recent, '2026-12-10', 45);
+  group(groupOnly, '2026-10-01', 5);
+  group(groupOnly, '2026-12-18', 5);
+  f.addChat(rosterOnly, 'group', '2026-12-17');
+  f.addChat(newerDirect, 'one-to-one', '2026-12-10T19:00:00.000Z', 'instagram').asOf = today;
+  group(newerDirect, '2026-10-01', 4);
+  const data = f.prepare();
+  for (const storeBacked of [false, true]) {
+    const queue = reachOutQueue({ ...data, storeBacked }, {}, today, {}, { limit: 10, viewedAt: Date.parse(now) });
+    assert.deepEqual(queue.map(row => row.members[0].id), [groupOnly, large, rosterOnly].map(person => person.sourceKey));
+    assert.match(queue[0].evidence, /group chat.*2026-10-01/);
+    assert.match(queue[1].evidence, /group chat.*2026-11-13/);
+    assert.equal(queue[1].members[0].direct[0].day, '2021-12-01');
+    assert.doesNotMatch(queue[2].evidence, /2026-12-17/);
+    const decisions = { [queue[1].id]: { kind: 'snoozed' as const, on: '2026-12-08', until: '2026-12-22' } };
+    assert.ok(!reachOutQueue({ ...data, storeBacked }, decisions, today).some(row => row.id === queue[1].id));
+  }
+});
+
+test('workspace lists and inspector keep a recent named group and older one-to-one date separate', t => {
+  const [friend, groupOnly] = ['friend', 'peer'].map(id => contact(id));
+  const f = fixture([friend, groupOnly]);
+  const direct = f.addChat(friend, 'one-to-one', '2021-12-04T18:00:00.000Z', 'instagram');
+  const chat = f.addChat(friend, 'group', '2026-11-15T18:00:00.000Z', 'messenger');
+  const otherChat = f.addChat(groupOnly, 'group', '2026-10-01T18:00:00.000Z', 'messenger');
+  for (const [room, at] of [[chat, '2026-11-13T18:00:00.000Z'], [otherChat, '2026-10-01T18:00:00.000Z']] as const) {
+    delete room.memberDatesUnknown;
+    room.groupActivity = { size: 4, snapshot: today, members: [[room.members[0], at]] };
+  }
+  chat.label = 'Fixture Book Club';
+  f.graph.namedGroupChats = new Set([chat.id]);
+  f.graph.nodes.find(node => node.id === direct.members[0]).platforms = ['instagram', 'messenger'];
+  const pages = renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [], timeZone: 'UTC' });
+  assert.match(pages.dashboard, /One-to-one and shared group activity/);
+  assert.match(pages.people, /Last in a group chat Nov 13 · Messenger · Fixture Book Club[^]*?Last one-to-one Dec 4, 2021 · Instagram/);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'heartbeat-group-contact-'), file = path.join(folder, 'dashboard.html');
+  fs.writeFileSync(file, pages.dashboard);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
+frame.onload=()=>{
+const doc=frame.contentDocument,rows=[...doc.querySelectorAll('#home-recent button')];
+rows[0].click();
+const details=[...doc.querySelectorAll('.app-last-talk .contact-date-line')].map(line=>line.textContent);
+finishBrowserCheck({home:rows.length===2&&rows[0].textContent.includes('Fixture Book Club')&&
+  rows[1].textContent.includes('Last in a group chat')&&!rows[1].textContent.includes('Last one-to-one'),
+  inspector:details.length===2&&details[0].startsWith('Last in a group chat')&&details[1].startsWith('Last one-to-one')});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+});
+
 test('directory backfill rotates by week without reshuffling survivors after removal', () => {
   const people = [...'abcdefghijkl'].map(id => contact(id));
   const f = fixture(people), links: SelfLinks = new Map();
@@ -156,6 +221,43 @@ test('native direct history uses marked UTC fallback without a configured calend
     nativeUtcDaysByChat: new Map([[chat.id, new Set(['2026-11-03', '2026-11-01'])]]) } });
   assert.deepEqual(data.candidates[0].members[0].direct.map(({ day, utcFallback }) => [day, utcFallback]),
     [['2026-11-03', true], ['2026-11-01', true]]);
+});
+
+test('a recent UTC direct timestamp prevents an older group chat from triggering Reach out', () => {
+  const person = contact('linked', ['Fixture friend']);
+  const f = fixture([person]);
+  f.graph.timeZone = undefined;
+  const direct = f.addChat(person, 'one-to-one', '2026-12-18T00:05:00Z', 'instagram');
+  direct.asOf = today;
+  const groupAt = '2026-10-01T12:00:00Z', group = f.addChat(person, 'group', groupAt, 'messenger');
+  delete group.memberDatesUnknown;
+  group.groupActivity = { size: 4, snapshot: today, members: [[group.members[0], groupAt]] };
+  const data = prepareReachOut({ snapshot: f.saved, graph: f.graph, observations: null });
+  const localDay = '2026-12-17';
+  assert.equal(data.candidates[0].members[0].direct[0].utcFallback, true);
+  for (const storeBacked of [false, true]) {
+    const queue = { ...data, storeBacked };
+    assert.equal(reachOutQueue(queue, {}, localDay, {}, { viewedAt: Date.parse('2026-12-18T00:04:00Z') }).length, 1);
+    assert.equal(reachOutQueue(queue, {}, localDay, {}, { viewedAt: Date.parse('2026-12-18T00:06:00Z') }).length, 0);
+  }
+});
+
+test('a SQLite household suggests and exposes methods only for eligible members', () => {
+  const [overdue, recent] = ['overdue', 'recent'].map(id => contact(id, ['Fixture friends'], 'home'));
+  const f = fixture([overdue, recent]);
+  const old = f.addChat(overdue, 'one-to-one', '2026-10-01', 'instagram');
+  const at = '2026-12-15T12:00:00Z', shared = f.addChat(recent, 'group', at, 'messenger');
+  delete shared.memberDatesUnknown;
+  shared.groupActivity = { size: 4, snapshot: today, members: [[shared.members[0], at]] };
+  const data = f.prepare(), [candidate] = data.candidates;
+  const membership = candidate.members.map(member => member.id).sort();
+  const household = { id: 'home', membership, methods: candidate.members[1].methods };
+  const [row] = reachOutQueue({ ...data, storeBacked: true, candidates: [{ ...candidate, household }] },
+    {}, today, {}, { viewedAt: Date.parse(now) });
+  assert.equal(row.label, overdue.displayName);
+  assert.deepEqual(row.members.map(member => [member.id, member.direct[0].day]), [[overdue.sourceKey, old.latest]]);
+  assert.deepEqual(row.review, { [overdue.sourceKey]: 'Reconnect idea', [recent.sourceKey]: 'Not suggested' });
+  assert.deepEqual(row.household, { ...household, methods: [] });
 });
 
 test('reach-out uses exact chart classification before a directory name fallback', () => {
@@ -268,7 +370,11 @@ test('explicit self phones and unknown source zones do not become reach-out cand
   f.observations.threads.push({ threadUiId: 'owner-slot', kind: 'direct', idKind: 'local',
     participants: [{ key: 'owner', phones: [people[0].addresses[1].value], isSelf: true }] });
   f.graph.timeZone = null;
-  assert.equal(reachOutQueue(f.prepare(), {}, today)[0].category, 'directory');
+  const unknown = f.prepare();
+  for (const storeBacked of [false, true]) {
+    const queue = { ...unknown, storeBacked };
+    assert.equal(reachOutQueue(queue, {}, today, {}, { viewedAt: Date.parse(now) })[0].category, 'directory');
+  }
   f.graph.timeZone = 'America/Los_Angeles';
   const rows = reachOutQueue(f.prepare(), {}, today);
   assert.equal(rows.length, 1); assert.equal(rows[0].members[0].id, people[1].sourceKey);
@@ -584,6 +690,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   const photo = 'fixture.png', bytes = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   f.graph.nodes[0].photo = photo;
+  f.graph.contactPhotos = new Map([[f.graph.nodes[0].sheetContactKey!, photo]]);
   f.graph.linkedPhotos.push({ key: 'fixture', file: photo, bytes, digest: hash(bytes) });
   const household = f.prepare().candidates.find(candidate => candidate.members.length === 5);
   assert.ok(household, 'Fixture must have a household');

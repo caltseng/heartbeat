@@ -7,7 +7,7 @@ import { verifyGraphiti } from '../core/renderer-pin.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 
-type ChartNode = NetworkNode & { mapLabel?: string; mapCaption?: string; pickerLabel?: string; rosterLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
+type ChartNode = NetworkNode & { mapLabel?: string; pickerLabel?: string; rosterLabel?: string; initials?: string; badges?: NetworkIconBadge[]; avatar?: string; group?: NetworkGroupPresentation };
 type Snapshot = NetworkSnapshot<ChartNode, NetworkEdge, NetworkObservation>;
 type GroupRoster = { chat: GraphChat; members: readonly GraphNode[]; named: boolean };
 export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform => ({
@@ -54,7 +54,6 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     const label = record.label || (thread ? 'Unnamed chat' : 'Unnamed person');
     const roster = record.groupChat ? rosters.get(record.groupChat) : undefined;
     let group: NetworkGroupPresentation | undefined;
-    let mapCaption: string | undefined;
     let rosterLabel: string | undefined;
     if (roster) {
       const { chat, members } = roster;
@@ -64,7 +63,6 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       const rosterDetail = chat.membersKnown === false ? listed : unlinked === undefined ? `${listed} listed` :
         `${listed} linked, ${unlinked === null ? 'number of unlinked members unknown' : `${unlinked} not linked`}`;
       const { text, wording } = memberCount(chat);
-      if (roster.named) mapCaption = wording;
       const countPill = { text, accessibleLabel: `Group chat, ${wording.toLowerCase()}` };
       rosterLabel = listed === wording && unlinked === undefined ? rosterDetail : `${wording} · ${rosterDetail}`;
       group = {
@@ -92,7 +90,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       ...(thread ? { initials: record.initials } : {}),
       badges: badgesFor(record),
       avatar: thread ? undefined : avatarFor(record),
-      group, mapCaption, rosterLabel
+      group, rosterLabel
     });
     usedBands.add(record.ring);
     // Only one-to-one people get a center route; Graphiti draws it only while that person is focused.
@@ -126,7 +124,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     },
     nodeShape: 'circle',
     presentNode(node) {
-      return { label: node.mapLabel, caption: node.mapCaption, showLabel: node.group ? node.mapLabel !== undefined : undefined,
+      return { label: node.mapLabel, showLabel: node.group ? node.mapLabel !== undefined : undefined,
         initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges,
         group: node.group && { ...node.group, showCountCaption: false } };
     },
@@ -154,10 +152,31 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
+function exactGroupDatesForChart(model: ConnectionModel) {
+  if (!model.exactGroupActivityByChat?.size) return [];
+  const byContact = new Map<string, [chatId: string, at: string, size: number, snapshot: string | null][]>();
+  for (const chat of model.chats) {
+    const evidence = model.exactGroupActivityByChat.get(chat.id);
+    if (chat.kind !== 'group' || chat.unresolved || !evidence) continue;
+    for (const [key, at] of evidence.members) {
+      const dates = byContact.get(key) ?? [];
+      dates.push([chat.id, at, evidence.size, evidence.snapshot]);
+      byContact.set(key, dates);
+    }
+  }
+  return model.nodes.flatMap(node => {
+    const key = node.sheetContactKey ?? model.groupContactKeys?.get(node.id);
+    const dates = key && !node.isOwner ? byContact.get(key) : undefined;
+    return dates ? [[node.id, dates] as const] : [];
+  });
+}
+
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
   const photos = connectionPhotoURLs(model, localPhotos);
+  const exactGroupDates = exactGroupDatesForChart(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(exactGroupDates.length ? { exactGroupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

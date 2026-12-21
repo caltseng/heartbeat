@@ -11,6 +11,7 @@ import { contactName } from './contact-name.ts';
 import { dashboardBrand } from './dashboard-assets.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
+import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -34,6 +35,7 @@ const ICONS = {
   edit: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-3-3L5 17z"/><path d="m14.5 6.5 3 3"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
+  previous: '<path d="M19 12H5m7-7-7 7 7 7"/>',
   bolt: '<path d="M13 2.5 4.5 13.5H12L11 21.5l8.5-11H12z"/>',
   skip: '<path d="M5 4l12 8L5 20zM19 4v16"/>',
   undo: '<path d="m9 5-5 5 5 5M4 10h11a5 5 0 0 1 0 10h-3"/>',
@@ -79,13 +81,15 @@ export function workspaceGroups(graph: ConnectionModel,
 
 export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow[] = [], {
   reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
-  groups = []
+  groups = [], portraitKeys, groupDates
 }: {
   reviewCount?: number; photoFor?: (key: string) => string | undefined;
   connectionsByContact?: ReadonlyMap<string, string>; addressNames?: ReadonlyMap<string, string>;
   untaggableIds?: ReadonlySet<string>;
   storeBacked?: boolean;
   groups?: ReturnType<typeof workspaceGroups>;
+  portraitKeys?: ReadonlyMap<string, string>;
+  groupDates?: ReadonlyMap<string, readonly GroupContactDate[]>;
 } = {}) {
   const direct = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.direct && row.contactKey) {
@@ -93,12 +97,13 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     if (!rows.some(prior => prior.platform === row.platform)) rows.push(row);
     direct.set(row.contactKey, rows);
   }
-  return { reviewCount, storeBacked, groups, people: snapshot.contacts.map(contact => {
+  return { reviewCount, storeBacked, groups, portraitKeys, people: snapshot.contacts.map(contact => {
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
       taggable: !!contact.sheet && !untaggableIds?.has(contact.id), business: chartTag('', key), connection: connectionsByContact?.get(key),
-      chats: (direct.get(key) ?? []).map(row => ({ day: row.day, source: PLATFORMS[row.platform] })) };
+      groupDate: groupDates?.get(key)?.[0],
+      chats: (direct.get(key) ?? []).map(row => ({ day: row.day, at: row.at, source: PLATFORMS[row.platform], nameMatched: row.nameMatched })) };
   }) };
 }
 export type WorkspaceChrome = ReturnType<typeof workspaceChrome>;
@@ -136,6 +141,46 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const pageHeading = (title: string, subtitle: string) =>
   `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
+export const PORTRAIT_STYLE = `[data-portrait-hidden] > img{display:none!important}
+.portrait-action:not([hidden]){display:flex;align-items:center;gap:var(--space-2)}`;
+export const PORTRAIT_SCRIPT = `(()=>{
+const prefix='heartbeat.wrongPhoto.v1:';
+const portraitKeys=new Map(JSON.parse(document.getElementById('workspace-data').textContent).portraitKeys);
+const storedKey=key=>prefix+(portraitKeys.get(key)??key);
+const hidden=key=>!!key&&localStorage.getItem(storedKey(key))==='1';
+function mark(badge,key){
+ if(key)badge.dataset.personPortrait=key;
+ else delete badge.dataset.personPortrait;
+ badge.toggleAttribute('data-portrait-hidden',hidden(key));
+ return badge;
+}
+function refresh(){
+ for(const badge of document.querySelectorAll('[data-person-portrait]'))mark(badge,badge.dataset.personPortrait);
+ document.dispatchEvent(new Event('heartbeat-portraits'));
+}
+function action(panel,key,photo){
+ const button=panel.querySelector('[data-wrong-photo]'),row=button.parentElement;
+ const removed=hidden(key),available=!!(key&&photo&&window.heartbeatEditStore);
+ row.hidden=!available;
+ button.disabled=available&&window.heartbeatEditStore.mode()!=='connected';
+ button.textContent=removed?'Undo':'Wrong photo';
+ button.setAttribute('aria-label',removed?'Undo photo removal':'Wrong photo');
+ button.onclick=()=>{
+   const status=row.querySelector('[role=status]');
+   try{
+     if(removed)localStorage.removeItem(storedKey(key));
+     else localStorage.setItem(storedKey(key),'1');
+   }catch(error){status.textContent=error.message;return;}
+   refresh();
+   status.textContent=removed?'Photo restored.':'Photo removed.';
+ };
+}
+window.heartbeatPortrait={hidden,mark,action};
+window.addEventListener('storage',event=>{if(event.key===null||event.key.startsWith(prefix))refresh();});
+window.addEventListener('heartbeat-edit-store',refresh);
+refresh();
+})();`;
+
 export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
   id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
 }) {
@@ -143,6 +188,7 @@ export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', 
 ${before}<div class="app-dialog-heading"><span id="${avatarId}" class="app-selection-avatar" aria-hidden="true"></span>
 <div><h2 id="${nameId}" tabindex="-1"></h2><p id="${summaryId}" class="muted app-last-talk"></p></div>
 <button type="button"${closeId ? ` id="${closeId}"` : ''} class="ui-icon-button ui-ghost" data-close aria-label="${closeLabel}" title="${closeLabel}">${icon('x')}</button></div>
+<div class="portrait-action" hidden><button type="button" class="ui-button app-selection-link" data-wrong-photo>Wrong photo</button><span class="muted" role="status"></span></div>
 ${body}</section>`;
 }
 
@@ -171,11 +217,14 @@ ${editor || '<section class="app-tags" hidden></section>'}
 export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
   // Keep the offline search index compact; it travels with every standalone page.
-  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats }) =>
+  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats, groupDate }) =>
     [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
-      chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
+      chats.map(({ day, source, nameMatched, at }) => groupDate?.day === day && at ? [day, source, nameMatched ?? null, at] :
+        nameMatched ? [day, source, nameMatched] : [day, source]), connection ?? null, photo,
+      ...(groupDate ? [groupDate] : [])]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
+    ...(chrome.portraitKeys?.size ? { portraitKeys: [...chrome.portraitKeys] } : {}),
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
       ...(chrome.storeBacked ? { storeBacked: true } : { retrievedAt: snapshot.sheet.retrievedAt }) } : null,
     sources
@@ -201,13 +250,15 @@ function personTags(person){
  return confirmedSheetTags(saved,retrieved)??person.tags;
 }
 const dashboardChartKey=${dashboardChartKey.toString()};
-const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo])=>
- ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source])=>({day,source})),connection,photo}));
+const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,groupDate])=>
+ ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source,nameMatched,at])=>({day,source,nameMatched,at})),connection,photo,groupDate}));
 const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+const contactDateLines=${contactDateLines.toString()};
+const today=new Intl.DateTimeFormat('en-US',{year:'numeric',timeZone:data.timeZone||'UTC'}).format(new Date());
 const packedConnections=!!$('#connections-bundle'), connectionsReady=window.heartbeatConnectionsReady;
 const detail=cache.querySelector('.app-selection'), groups=new Map(data.groups.map(group=>[group.id,group]));
 const groupsByRoute=new Map(data.groups.filter(group=>group.route).map(group=>[group.route,group]));
@@ -222,7 +273,7 @@ let selectionExtra=null, selectionPath=[], shownMembers=[];
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
-if(item.photo){const img=el('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.src=item.photo;node.append(img);}
+if(item.photo){const img=el('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.src=item.photo;node.append(img);window.heartbeatPortrait.mark(node,item.key);}
 node.setAttribute('aria-hidden','true');return node;}
 function row(person,sub,tail){
 const button=el('button','','ui-row');button.type='button';const title=el('strong',person.name,'ui-ellipsis');title.title=person.name;
@@ -314,7 +365,11 @@ function showSelection(item,from,extra=null,returning=false){
    portrait.append(...(faces.length?faces:[item]).map(member=>avatar(peopleByKey.get(member.key)??member)));
  }
  detail.querySelector('.app-selection-avatar').replaceChildren(portrait);
- detail.querySelector('.app-last-talk').textContent=last?.day?
+ detail.querySelector('[data-wrong-photo]').parentElement.querySelector('[role=status]').textContent='';
+ window.heartbeatPortrait.action(detail,group?null:item.key,item.photo);
+ const summary=detail.querySelector('.app-last-talk');
+ if(!group&&item.groupDate)summary.replaceChildren(...contactDateLines(last,item.groupDate,today).map(line=>el('span',line,'contact-date-line')));
+ else summary.textContent=last?.day?
   (group?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:
   group?'No saved activity date':'No saved contact date';
  const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
@@ -430,7 +485,10 @@ const shown=recent.filter(([key])=>people.has(key)).slice(0,5);
 if(JSON.stringify(shown)===list.dataset.shown)return;
 list.dataset.shown=JSON.stringify(shown);
 list.replaceChildren(...shown.map(([key,day,source])=>{
-const person=people.get(key), button=row(person,source,date.format(new Date(day)));
+const person=people.get(key), button=person.groupDate?row(person):row(person,source,date.format(new Date(day)));
+if(person.groupDate){
+ const copy=button.querySelector('.ui-row-copy');
+ copy.append(...contactDateLines(person.chats[0],person.groupDate,today).map(line=>el('small',line,'contact-date-line')));}
 button.onclick=()=>{const current=visiblePeople.find(item=>item.key===key);if(current)selectPerson(current,button);};return button;}));
 reveal($('#home-recent-empty'),!shown.length);}
 }
@@ -486,6 +544,7 @@ const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',refresh);
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
+document.addEventListener('heartbeat-portraits',()=>{if(selection)window.heartbeatPortrait.action(detail,selection.members?null:selection.key,selection.photo);});
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');
 if(initialInspector)showInspector(initialInspector);
 const greeting=$('#home-greeting');

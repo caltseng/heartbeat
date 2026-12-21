@@ -13,11 +13,12 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT } from '../src/contacts/core/lib.ts';
+import { hash, REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { loadContactImport } from '../src/contacts/model/contact-import.ts';
 import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
+import type { GraphRecency } from '../src/contacts/links/native-meta-inputs.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
@@ -391,7 +392,7 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
 
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
-  if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
+  if ($('quick-card').hidden || undo.disabled || !$('quick-notice').hidden || !$('tag-toast').hidden) {
     throw new Error('Quick tag did not advance with a single visible Undo action.');
   }
   const y = scrollY;
@@ -529,7 +530,8 @@ function tagPolishShots(page: string): Shot[] {
     if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
     bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
       '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
-    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+    if (${kind === 'saved'} ? !$('quick-notice').hidden : $('quick-notice').hidden ||
+        !$('quick-message').textContent.includes('The Sheet changed.')) {
       throw new Error('Missing fictional Sheet result.');
     }
   `;
@@ -548,6 +550,58 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-previous', `${complete}
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      $('quick-skip').click();
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      const previous = $('quick-previous');
+      previous.click();
+      if (previous.disabled || $('quick-done').textContent !== 'Next' || document.activeElement !== $('quick-name')) {
+        throw new Error('Quick tag did not reopen the skipped card.');
+      }
+      const target = previous.getBoundingClientRect();
+      if (innerWidth < 900 && Math.min(target.width, target.height) < 44) {
+        throw new Error('The Previous touch target is too small.');
+      }
+      if (document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2)?.closest('button') !== previous) {
+        throw new Error('Previous is not reachable on the historical card.');
+      }
+    `, '#quick-card'],
+    ['tag-quick-save-failure', `${quick}
+      const done = $('quick-done');
+      const doneRect = () => done.getBoundingClientRect();
+      const isAvailable = (button, {left, top, right, bottom} = button.getBoundingClientRect()) =>
+        left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+        document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === button;
+      const before = doneRect();
+      const beforeAvailable = isAvailable(done, before);
+      const originalScroll = scrollY;
+      const store = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('heartbeat.friendshipTagReview.v1:')) throw new DOMException('Fictional quota', 'QuotaExceededError');
+        return store.call(this, key, value);
+      };
+      done.click();
+      Storage.prototype.setItem = store;
+      const after = doneRect();
+      if (!beforeAvailable || !isAvailable(done, after) || scrollY !== originalScroll ||
+          ['left', 'top', 'right', 'bottom'].some(edge => Math.abs(before[edge] - after[edge]) > 1)) {
+        throw new Error('Done did not remain visible and reachable during the fictional save failure: ' +
+          JSON.stringify({before, beforeAvailable, after, afterAvailable: isAvailable(done, after), originalScroll, scrollY}));
+      }
+      if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
+          !isAvailable($('quick-retry')) || !isAvailable($('quick-open')) ||
+          $('workspace-save-label').textContent !== '1 change not saved') {
+        throw new Error('Missing fictional save failure actions.');
+      }
+      const chip = $('quick-chips').querySelector('button');
+      const {top, bottom} = chip.getBoundingClientRect();
+      const body = $('quick-card-body').getBoundingClientRect();
+      if (top < body.top || bottom > body.bottom || !isAvailable(chip)) {
+        throw new Error('The first tag is clipped or unreachable during the fictional save failure: ' +
+          JSON.stringify({top, bottom, bodyTop: body.top, bodyBottom: body.bottom}));
+      }
+    `],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -790,6 +844,16 @@ function quickTagStateShots(folder: string): Shot[] {
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });
+        if (${width === 390 && file === 'no-tags'}) {
+          const chip = card.querySelector('#quick-chips button');
+          const {left, top, width, height, bottom} = chip.getBoundingClientRect();
+          const bodyBottom = $('quick-card-body').getBoundingClientRect().bottom;
+          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+          if (bottom > bodyBottom || hit?.closest('button') !== chip) {
+            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile: ' +
+              JSON.stringify({top, bottom, bodyBottom, hit: hit?.tagName, hitId: hit?.id}));
+          }
+        }
         const { top, bottom } = card.getBoundingClientRect();
         const header = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
         const scrollWidth = document.documentElement.scrollWidth;
@@ -866,8 +930,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+  const baseline: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
-    const data = change(JSON.parse(html.match(reviewData)[2]));
+    const data = change(baseline);
     const count = pendingLinkSuggestions(data).suggested;
     return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
@@ -930,6 +995,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') }] };
   const sourcesAutoJoin = save('polish-sources-auto-join',
     renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC', autoJoins }).sources);
+  const newChoice = baseline.rows.flatMap(row => row.inferredTarget === undefined ? row.choices
+    .filter(choice => !choice.blocked && !baseline.rejections.some(rejection =>
+      rejection.person === row.key && rejection.contact === baseline.contacts[choice.contact].key))
+    .map(choice => ({ row, choice })) : [])[0];
+  if (!newChoice) throw new Error('Missing fictional unlinked review choice');
+  const { row, choice } = newChoice, contact = baseline.contacts[choice.contact];
+  const unlinked = reviewWith('polish-review-unlinked', data => ({ ...data, rows: [{ ...row, choices: [choice] }] }));
+  const linked = reviewWith('polish-review-linked', data => ({ ...data,
+    rows: [{ ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] }] }));
+  const rejected = reviewWith('polish-review-rejected', data => ({ ...data, rows: [{ ...row, choices: [choice] }],
+    rejections: [...data.rejections, { person: row.key, contact: contact.key }] }));
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -961,6 +1037,20 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
+    { page: unlinked, name: 'review-links-unlinked', script: `
+      if(!document.querySelector('#link-rows [data-confirm]')||!document.querySelector('.link-question')?.textContent.startsWith('Who is '))
+        throw Error('Missing unlinked review question or action');` },
+    { page: linked, name: 'review-links-linked', script: `
+      const panel=document.getElementById('link-linked'),item=document.getElementById(${json(row.id)});
+      if(panel.hidden||panel.open||!panel.contains(item)||document.querySelector('#link-rows .link-question')||
+        item.querySelector('.link-status-chip')?.textContent!=='Linked'||!item.querySelector('.link-unlink'))
+        throw Error('Expected a collapsed Linked section with status and Unlink, outside the question queue');
+      panel.open=true;` },
+    { page: rejected, name: 'review-links-rejected', script: `
+      const card=document.getElementById(${json(row.id)});
+      if(!card?.querySelector('.link-question')?.textContent.startsWith('No Sheet match suggested for ')||
+        card.querySelector('[data-confirm]'))
+        throw Error('Rejected contact is still offered as a match');` },
     { page: recovery, name: 'save-recovery-legacy-copy',
       init: `localStorage.setItem('heartbeat.friendshipTagDraft.v1:'+JSON.stringify(['example-sheet','Contacts','c-tomas']),
         JSON.stringify({base:[],tags:['Climbing gym']}));`,
@@ -1109,16 +1199,30 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
 
 async function captureHelper(output: string) {
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
-  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const maya = snapshot.contacts.find(contact => contact.id === 'c-maya');
+  if (!maya) throw new Error('Missing fictional photo owner');
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
+  const photo = { key: 'synthetic', file: 'portrait.png', bytes, digest: hash(bytes) };
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  graph.linkedPhotos.push(photo);
+  graph.contactPhotos = new Map([[maya.sourceKey, photo.file]]);
+  graph.contactPortraitKeys = new Map([[maya.sourceKey, 'synthetic-portrait-account']]);
+  const pages = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], timeZone: 'UTC' });
+  const portraitTag = renderTriagePage({
+    snapshot: { ...snapshot, contacts: [{ ...maya, sheet: { ...maya.sheet, friendshipTags: [] } }] },
+    graph, observations: null, photoFor: () => `data:image/png;base64,${bytes.toString('base64')}`
+  });
   const privatePages = new Map([
     ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
-    ['/triage.html', renderTriagePage({ snapshot, observations: null })]
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/portrait-tag.html', portraitTag]
   ].map(([name, html]) => [name, withHelperUI(html)] as const));
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
   const household = { id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
     notes: 'Ask about the neighborhood garden.' };
+  const portraitKey = 'heartbeat.wrongPhoto.v1:synthetic-portrait-account';
+  let portraitEdit: string | null = null;
   let revision = 1;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
@@ -1128,13 +1232,28 @@ async function captureHelper(output: string) {
     switch (`${req.method} ${url.pathname}`) {
       case `GET ${EDIT_STORE_PATH}`:
         res.end(json({ kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION, revision, imported: [],
-          entries: !url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {},
+          entries: {
+            ...(!url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {}),
+            ...(portraitEdit === null ? {} : { [portraitKey]: portraitEdit })
+          },
           changes: {} }));
         break;
       case `POST ${EDIT_STORE_IMPORT_PATH}`:
         req.resume(); res.end(json({ revision, added: 0, kept: 0, already: false, unchanged: 0, skipped: 0, skippedKeys: [] })); break;
-      case `POST ${EDIT_STORE_PATH}`:
-        req.resume(); res.end(json({ ok: true, revision: ++revision })); break;
+      case `POST ${EDIT_STORE_PATH}`: {
+        req.setEncoding('utf8');
+        let body = '';
+        req.on('data', (chunk: string) => { body += chunk; });
+        req.on('end', () => {
+          const edit = JSON.parse(body);
+          if (edit.key === portraitKey) {
+            if (edit.expected !== portraitEdit) { res.writeHead(409); res.end(json({ current: portraitEdit, revision })); return; }
+            portraitEdit = edit.value;
+          }
+          res.end(json({ ok: true, revision: ++revision }));
+        });
+        break;
+      }
       case 'GET /v1/status':
         res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true })); break;
       case 'GET /v1/saves':
@@ -1185,6 +1304,44 @@ async function captureHelper(output: string) {
         if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
       })()`
     });
+    const wrongPhotoShot = (width: number, height: number) =>
+      shot('people.html', 'wrong-photo', width, height, `
+        const select=doc=>[...doc.querySelectorAll('.contact-select')].find(row=>row.dataset.person==='c-maya').click();
+        select(document);
+        const button=await wait('[data-wrong-photo]'),badge=$('#selected-avatar [data-person-portrait]');
+        await badge.querySelector('img').decode();
+        if(button.textContent==='Undo')button.click();
+        if(button.disabled||button.textContent!=='Wrong photo'||badge.hasAttribute('data-portrait-hidden'))
+          throw Error('Wrong photo is not available for a saved portrait');
+        button.click();
+        if(button.textContent!=='Undo'||!badge.hasAttribute('data-portrait-hidden'))throw Error('Portrait was not removed');
+        const fresh=document.createElement('iframe');fresh.hidden=true;fresh.src='people.html';
+        await new Promise(resolve=>{fresh.onload=resolve;document.body.append(fresh);});
+        if(!fresh.contentDocument.querySelector('[data-person-portrait]').hasAttribute('data-portrait-hidden'))
+          throw Error('A freshly opened page showed the removed portrait');
+        fresh.remove();
+        const checkTagPortraits=async hidden=>{
+          const tag=document.createElement('iframe');tag.hidden=true;tag.src='portrait-tag.html';
+          await new Promise(resolve=>{tag.onload=resolve;document.body.append(tag);});
+          try{
+            const doc=tag.contentDocument;
+            const check=async (selector,label)=>{
+              const avatar=await until(()=>doc.querySelector(selector),label);
+              await avatar.querySelector('img').decode();
+              if(avatar.hasAttribute('data-portrait-hidden')!==hidden||
+                (tag.contentWindow.getComputedStyle(avatar.querySelector('img')).display==='none')!==hidden)
+                throw Error(label+' did not follow the saved portrait correction');
+            };
+            await check('[data-contact-id="c-maya"] .tag-avatar','Tag portrait');
+            doc.getElementById('tag-quick-link').click();
+            await check('#quick-avatar[data-id="c-maya"]','Quick Tag portrait');
+          }finally{tag.remove();}
+        };
+        ${width >= 900 ? 'await checkTagPortraits(true);' : ''}
+        button.click();
+        if(button.textContent!=='Wrong photo'||badge.hasAttribute('data-portrait-hidden'))throw Error('Undo did not restore the portrait');
+        ${width >= 900 ? 'await checkTagPortraits(false);' : ''}
+        button.click();`);
     const reachOutShot = (width: number, height: number, confirmation = false) =>
       shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
         const done=await wait('#reach-out-list [data-reach-out-done]');
@@ -1210,6 +1367,7 @@ async function captureHelper(output: string) {
           throw Error('Reach out evidence is outside the visible viewport');`);
     await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
       reachOutShot(width, height),
+      wrongPhotoShot(width, height),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');
@@ -1400,7 +1558,7 @@ async function captureHelper(output: string) {
 
 const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
-function syntheticGroupConnections(dense = true) {
+function syntheticGroupConnections(dense = true, named = true) {
   const owner = { name: 'Example Owner', id: '100001' };
   const records: MuseRecency['records'] = [];
   (dense ? ['30', '26', '20', '09'] : ['30']).forEach((day, ring) => {
@@ -1415,7 +1573,7 @@ function syntheticGroupConnections(dense = true) {
     }));
     for (let i = 0; i < (dense ? 4 : 1); i++) records.push({
       chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
-      groupName: ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
+      groupName: !named ? undefined : ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
         : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
       participants: [owner, ...people.slice(i, 12 - i)]
     });
@@ -1423,6 +1581,29 @@ function syntheticGroupConnections(dense = true) {
   const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
   return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
     muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
+}
+
+function syntheticSharedContact(month = '11') {
+  const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
+  snapshot.contacts = snapshot.contacts.filter(contact => contact.id === 'c-elena');
+  const owner = { name: 'Example Owner', id: '100001' };
+  const peer = { name: 'elena@example.com', id: '100002' };
+  const stamp = `2026-${month}-13T18:00:00.000Z`;
+  const recency: GraphRecency[] = [
+    { source: 'instagram', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
+      chatType: 'one_to_one', reportedChatId: '100010', reportedLatestSentAt: '2021-12-04T18:00:00.000Z',
+      nativeEvidenceVerified: false, participants: [owner, peer]
+    }] },
+    { source: 'messenger', retrievedAt: RETRIEVED, selfIds: [owner.id], gaps: [], records: [{
+      chatType: 'group', reportedChatId: '100011', reportedLatestSentAt: `2026-${month}-15T18:00:00.000Z`,
+      nativeEvidenceVerified: false, participants: [owner, { name: 'Ellie', id: '100004' }, { name: 'Owen Brooks', id: '100003' }],
+      groupName: 'Riverside Book Club', unmatchedGroupParticipation: { participants: [owner, peer, { name: 'Owen Brooks', id: null }],
+        evidence: { size: 3, members: [[1, stamp]] }, snapshot: RETRIEVED }
+    }] }
+  ];
+  const graph = connectionModel({ contacts: snapshot.contacts, observations: null, muse: recency, timeZone: 'UTC' });
+  return renderWorkspace({ snapshot: { ...snapshot, dataClass: 'synthetic' }, graph,
+    observations: null, suggestions: [], timeZone: 'UTC' });
 }
 
 export async function main() {
@@ -1465,6 +1646,12 @@ export async function main() {
       fs.writeFileSync(preview('connections-empty.html'), renderWorkspace({ snapshot, observations: null, suggestions: [] }).connections);
       fs.writeFileSync(preview('connections-dense.html'), syntheticGroupConnections());
       fs.writeFileSync(preview('connections-long-name.html'), syntheticGroupConnections(false));
+      fs.writeFileSync(preview('connections-count-pill.html'), syntheticGroupConnections(false, false));
+      const shared = syntheticSharedContact();
+      fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
+      fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
+      fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
+      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').connections);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -1500,6 +1687,72 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
+      const hasSharedDates = (selector: string, month = 'Nov') => `{
+        const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
+        if (lines.length !== 2 || !lines[0].startsWith(${json(`Last in a group chat ${month} 13`)}) ||
+          !lines[0].includes('Messenger · Riverside Book Club') || !lines[1].startsWith('Last one-to-one Dec 4') ||
+          !lines[1].includes('Instagram')) throw new Error('Shared contact dates did not render: ' + lines.join(' / '));
+      }`;
+      const sharedInspector = interact(`
+        ${hasSharedDates('#home-recent .contact-date-line')}
+        click(pick('#home-recent .ui-row', 'Elena Petrova'));
+        for (let i = 0; i < 4; i++) await nextFrame();
+        const panel = $(innerWidth >= 1360 ? '.app-side' : '#app-mobile-details[open]');
+        if (!panel || document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth + 1) {
+          throw new Error('Shared contact details overflow the viewport');
+        }
+        ${hasSharedDates('.app-selection:not([hidden]) .app-last-talk .contact-date-line')}
+        if (innerWidth === 390) {
+          const footer = panel.querySelector('#selected-connection:not([hidden])');
+          await Promise.all(panel.getAnimations().map(animation => animation.finished));
+          footer.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+          const bounds = panel.getBoundingClientRect(), action = footer.getBoundingClientRect();
+          if (action.top < bounds.top || action.bottom > Math.min(innerHeight, bounds.bottom) + 1) {
+            throw new Error('Shared contact details footer cannot be reached');
+          }
+          panel.scrollTop = 0;
+        }
+      `);
+      const sharedReachOut = interact(`
+        await window.heartbeatConnectionsReady;
+        const card = $('#reach-out-list .reach-out-item');
+        ${hasSharedDates('#reach-out-list .reach-out-age', 'Oct')}
+        card.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const lines = [...card.querySelectorAll('.reach-out-age')];
+        if (lines.some(line => line.scrollWidth > line.clientWidth + 1 || !line.checkVisibility()) ||
+          document.documentElement.scrollWidth > innerWidth) throw new Error('Shared contact Reach out dates are clipped');
+      `);
+      const sharedDirectory = interact(`
+        ${hasSharedDates('.contact-last .contact-date-line')}
+        const lineCount = [...document.querySelectorAll('.contact-last .contact-date-line')].reduce((total, line) => {
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          return total + range.getClientRects().length;
+        }, 0);
+        if (document.documentElement.scrollWidth > innerWidth || lineCount > 4) {
+          throw new Error('Shared contact dates do not fit comfortably in the directory');
+        }
+      `);
+      const sharedConnection = inspect(`
+        const messenger = $('[data-platform-filter][value="messenger"]'), older = $('#older-filter');
+        if (!older.checked) {
+          older.checked = true;
+          older.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        messenger.checked = false;
+        messenger.dispatchEvent(new Event('change', { bubbles: true }));
+        chart('nodes', 'Elena Petrova');
+        await nextFrame();
+        if (!$('#connection-summary').textContent.startsWith('Last talked') ||
+          $('#connection-summary').textContent.includes('Riverside Book Club')) {
+          throw new Error('Connections showed group activity from a filtered source');
+        }
+        messenger.checked = true;
+        messenger.dispatchEvent(new Event('change', { bubbles: true }));
+        if ($('#connection-detail').hidden) chart('nodes', 'Elena Petrova');
+        await nextFrame();
+        ${hasSharedDates('#connection-summary .contact-date-line')}
+      `);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
       const chartPerson = `
         const name = 'Maya Rivera';
@@ -1533,6 +1786,12 @@ export async function main() {
           $('#app-mobile-details').open) {
           throw new Error('Group fan must remain available before opening details');
         }`);
+      const checkCounts = `
+        const counts = [...document.querySelectorAll('#connections-map .gn-record-secondary')].filter(el => el.checkVisibility());
+        if (!counts.length || counts.some(el => el.scrollWidth > el.clientWidth)) {
+          throw new Error('Expected visible, unclipped member counts');
+        }
+      `;
       const denseChart = (zoom: 'fit' | 'out' | 'in') => interact(`
         const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
         if ($('.gn-controls').getBoundingClientRect().bottom > map.getBoundingClientRect().top) {
@@ -1542,7 +1801,7 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') return;
+        if (${json(zoom)} === 'fit') { ${checkCounts} return; }
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
@@ -1554,15 +1813,30 @@ export async function main() {
         await nextFrame();
         const after = shape.getBoundingClientRect().width;
         if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
+        ${checkCounts}
       `);
       const longGroupName = interact(`
         const block = [...document.querySelectorAll('#connections-map [data-network-label-node]')]
           .find(el => el.checkVisibility() && el.firstElementChild.textContent === ${json(DENSE_GROUP_NAME)});
-        if (!block || !/members?$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
+        if (!block || !/^\\d+$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
           block.scrollWidth > block.clientWidth) {
-          throw new Error('Expected the full group name and count together');
+          throw new Error('Expected the group name and count inside one caption');
         }
+        ${checkCounts}
         block.scrollIntoView({ block: 'nearest' });
+      `);
+      const countPill = interact(`
+        const map = $('.gn-map'), shape = $('.gn-thread .gn-node-shape');
+        map.scrollIntoView({ block: 'end' });
+        const before = shape.getBoundingClientRect();
+        map.dispatchEvent(new WheelEvent('wheel', { deltaY: -240, cancelable: true, bubbles: true,
+          clientX: before.left + before.width / 2, clientY: before.top + before.height / 2 }));
+        await nextFrame();
+        const pill = $('.gn-count-pill:not([hidden])');
+        const box = pill?.getBoundingClientRect();
+        if (!box || !pill.checkVisibility() || box.top < 0 || box.bottom > innerHeight) {
+          throw new Error('Expected a visible count pill on the zoomed unnamed group');
+        }
       `);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
@@ -1570,6 +1844,10 @@ export async function main() {
         });
         return [
           shot('dashboard', 'home'),
+          shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
+          shot('shared-contact-people', 'shared-contact-directory', sharedDirectory),
+          shot('shared-contact-connections', 'shared-contact-connections', `${checkConnections};${sharedConnection}`),
+          shot('shared-contact-reach-out', 'shared-contact-reach-out', sharedReachOut),
           ...(width === 390 ? [shot('dashboard', 'home-recent',
             `document.querySelector('#home-recent-heading').closest('section').scrollIntoView({block:'center'});`)] : []),
           shot('dashboard', 'home-person', homePerson), shot('dashboard', 'home-group', homeGroup),
@@ -1577,6 +1855,7 @@ export async function main() {
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
           shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
+          shot('connections-count-pill', 'connections-count-pill', `${checkConnections};${countPill}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),

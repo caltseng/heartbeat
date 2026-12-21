@@ -12,7 +12,7 @@ import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
-import { FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
 import { groupTagChartData, groupTagData, groupTagPanel, groupTagReviewData, GROUP_TAG_STYLE } from './group-tag-panel.ts';
 import { TRIAGE_SYNC_SCRIPT } from './triage-sync-client.ts';
 import { WORKSPACE_SAVING_SCRIPT } from './workspace-saving.ts';
@@ -27,6 +27,7 @@ import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, formatInstan
 import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
+import { savedGroupDates } from './contact-dates.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
@@ -41,6 +42,7 @@ import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELIN
 import { peopleDirectory, PEOPLE_SCRIPT, PEOPLE_STYLE } from './people-directory.ts';
 import { homePage } from './workspace-home.ts';
 import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, workspaceFind, workspaceDetails, workspaceData, WORKSPACE_SCRIPT,
+  PORTRAIT_SCRIPT, PORTRAIT_STYLE,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
 
@@ -134,7 +136,7 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
   // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
   const owner = snapshot.dataClass === 'private';
   const saveStatus = owner;
-  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), ...scripts,
+  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), PORTRAIT_SCRIPT, ...scripts,
     ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
     ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
@@ -147,7 +149,7 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
     connections ? `<div class="connections-heading"><h1 id="graph-heading">Connections</h1><div>${updated}<a href="sources.html">Sources</a></div></div>` :
       customHeading ?? pageHeading(title, intro);
   const css = `${BASE_STYLE}
-${PROFILE_BADGE_STYLE}
+${PROFILE_BADGE_STYLE}${PORTRAIT_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
 ${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
@@ -188,16 +190,17 @@ function workspaceActivity(options: DashboardOptions) {
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
   const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations);
+  const groupDates = savedGroupDates(activityGraph, snapshot.importedAt);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
-    photoFor, connectionsByContact, addressNames: graph.addressNames,
-    groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
+    photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
+    groupDates, groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
-    directIndex, chartIndex, business });
+    directIndex, chartIndex, business, groupDates });
   const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
@@ -213,7 +216,7 @@ function workspaceActivity(options: DashboardOptions) {
       ...(row.nameMatched && { nameMatched: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
-  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact,
+  return { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
     photoFor, chrome, groupTagging, reachOutDisplay: { directActivity, sharedActivity: Object.fromEntries(sharedByContact) } };
 }
 
@@ -227,7 +230,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
     sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
-  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
+  const { graph, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);
   const coverage = options.coverage ?? namingCoverage(snapshot, graph, identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph),
@@ -280,7 +283,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const inlineTagData = (data: string) => data ? `<script id="friendship-tag-data" type="application/json">${data}</script>` : '';
   const selectionTagData = inlineTagData(options.friendshipTagProposals == null ? tagData :
     connectionTagData({ ...tagOptions, proposals: null }));
-  const inlineScripts = tagEditor ? [FRIENDSHIP_TAGS_SCRIPT] : [];
+  const inlineScripts = tagEditor ? [INLINE_FRIENDSHIP_TAGS_SCRIPT] : [];
   const connectionBody = `${reviewNotice}${hasGraph ? connectionsPanel(graph, false, reviewLink, !!groupTagging?.groups.length, tagEditor) :
     `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
 <p>Your chats will appear here after you add a source with conversation data.</p>
@@ -328,6 +331,7 @@ ${observations ? `<p>${linkedTexts ?
       'No verified participant-number link was captured for one-to-one text conversations.')}
 ${linkedGroups ? 'Messages group rosters show current members and shared group activity, not one-to-one contact.' : ''}</p>` : ''}`,
     body: `${reviewNotice}${peopleDirectory(snapshot, activityData, directIndex.activityNodesByContact, zone, {
+      groupDates,
     triageActivityByContact: snapshot.sheet ? activityByContact : undefined, connectionsByContact, photoFor,
     addressNames: graph.addressNames })}
 <section class="panel people-duplicates"><h2>Possible duplicates</h2>
@@ -449,7 +453,8 @@ function renderTriagePage(options: TriageOptions): string {
   return pageShell({ page: 'triage', title: 'Tag', snapshot, sources, reachActions: options.reachActions,
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
-      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames })),
+      { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames,
+        portraitKeys: graph.contactPortraitKeys })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '<p>These contacts come from the saved Sheet. Check the sidebar to see whether a change has reached the Sheet.</p>',
     style: `${FRIENDSHIP_TAGS_STYLE}${GROUP_TAG_STYLE}${transfer ? DECISION_TRANSFER_STYLE : ''}`,

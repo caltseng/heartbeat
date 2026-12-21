@@ -30,7 +30,7 @@ import { photoLinkCandidates, confirmPhotoLinks } from '../links/photo-links.ts'
 import { selfLinkCandidates, confirmSelfLinks, saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { chartTag, indexDirectContacts } from './reach-out.ts';
-import { linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+import { linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -828,6 +828,7 @@ const pill=()=>map.querySelector('.gn-count-pill[data-network-count-pill="${grou
 const shape=()=>map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
 const sourceBadge=()=>map.querySelector('[data-network-badges="${group.id}"] [data-network-badge]');
 const intersectsBoxes=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+const visible=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
 const center=box=>(box.left+box.right)/2;
 const frame=()=>new Promise(r=>requestAnimationFrame(r));
 const fit=()=>all('.gn-controls button',document).find(b=>b.textContent==='Fit map').click();
@@ -858,12 +859,12 @@ ${body}})()` }, sessionId);
     for (const width of [797, 320]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
       for (const [url, count, accessible, detail, unlinked] of [
-        [linked, '14 members', '14 members · 12 members linked, 2 not linked', '14 members · 12 members listed', '2 other members not named'],
-        [partial, 'At least 12 members', 'At least 12 members', 'At least 12 members · 12 members listed', 'The total number of members is unknown.'],
-        [unknown, 'Member count unknown', 'Member count unknown · Members not linked yet', 'Member count unknown · Members not linked yet', ''],
-        [unlistable, '3 members', '3 members · Members not linked yet', '3 members · Members not linked yet', '3 other members not named'],
+        [linked, '14', '14 members · 12 members linked, 2 not linked', '14 members · 12 members listed', '2 other members not named'],
+        [partial, '12+', 'At least 12 members', 'At least 12 members · 12 members listed', 'The total number of members is unknown.'],
+        [unknown, '?', 'Member count unknown · Members not linked yet', 'Member count unknown · Members not linked yet', ''],
+        [unlistable, '3', '3 members · Members not linked yet', '3 members · Members not linked yet', '3 other members not named'],
         [unnamed, '12', '12 members listed', '12 members', ''],
-        [listed, '12 members', '12 members listed', '12 members', '']
+        [listed, '12', '12 members listed', '12 members', '']
       ]) {
         await browser.navigate(url, sessionId);
         assert.deepEqual(await evaluate(`const older=document.querySelector('#older-filter');
@@ -871,13 +872,15 @@ if(!older.checked)older.click();
 fit();
 await frame();
 const blocks=paired().map(el=>{
-  const box=el.getBoundingClientRect(),range=document.createRange();
-  range.selectNodeContents(el);
+  const box=el.getBoundingClientRect();
   const connector=map.parentElement.querySelector('[data-network-label-for="${group.id}"]');
-  return {name:el.firstElementChild.textContent,count:el.querySelector('.gn-record-secondary')?.textContent,
+  const count=el.querySelector('.gn-record-secondary');
+  return {name:el.firstElementChild.textContent,count:count?.textContent,clipped:count?.scrollWidth>count?.clientWidth,
     anchored:el.matches('li')?!!connector&&connector.getAttribute('visibility')!=='hidden':painted(el),
-    clipped:[...range.getClientRects()].some(r=>r.width>0&&(r.left<box.left-1||r.right>box.right+1||
-      r.left<0||r.right>document.documentElement.clientWidth))};
+    outside:[...el.children].some(row=>{
+      const r=row.getBoundingClientRect();
+      return r.left<box.left-1||r.right>box.right+1||r.left<0||r.right>document.documentElement.clientWidth;
+    })};
 });
 await zoom(-240);await zoom(-120);
 const badge=pill();
@@ -886,7 +889,7 @@ const standalone=badge&&painted(badge)&&!intersectsBoxes(badge.getBoundingClient
 fit();
 await frame();
 return {blocks,standalone,separate:!!map.querySelector('.gn-caption-count'),pills:all('.gn-count-pill').length};`),
-        { blocks: url === unnamed ? [] : [{ name: group.label, count, anchored: true, clipped: false }],
+        { blocks: url === unnamed ? [] : [{ name: group.label, count, clipped: false, anchored: true, outside: false }],
           standalone: url === unnamed ? count : null, separate: false, pills: url === unnamed ? 1 : 0 },
         `group labels at ${width}px`);
         assert.equal(await evaluate(`return map.querySelector('[data-network-node="${group.id}"] title').textContent.includes(${JSON.stringify(accessible)});`), true);
@@ -919,7 +922,7 @@ const zoomedOut=shape().width<size,outLabels=paired().map(el=>el.lastElementChil
 fit();
 await frame();
 return {zoomedIn,zoomedOut,inLabels,outLabels};`);
-      assert.deepEqual(zoomed, { zoomedIn: true, zoomedOut: true, inLabels: ['12 members'], outLabels: ['12 members'] },
+      assert.deepEqual(zoomed, { zoomedIn: true, zoomedOut: true, inLabels: ['12'], outLabels: ['12'] },
         `label pairs at both zoom levels at ${width}px`);
       const multi = ['10,124,255', '197,34,31'];
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
@@ -944,7 +947,7 @@ return {x:rect.left+rect.width/2,y:rect.top+rect.height/2};`);
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...anchor }, sessionId);
       await evaluate(waitForMemberPreview);
       assert.equal(await evaluate("return map.querySelector('.gn-group-focus').getAttribute('aria-description');"),
-        '12 members');
+        'Group chat, 12 members');
       const memberRows = `const members=all('button[data-network-member]'),photos=all('.gn-member-face img');
 const rects=members.map(b=>b.getBoundingClientRect());
 const intersects=(a,b)=>Math.hypot(a.left-b.left,a.top-b.top)<(a.width+b.width)/2-.1;
@@ -964,7 +967,76 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
       assert.equal(await evaluate("return all('.gn-edge-line').length;"), 0, `${width}px: no lines from You at rest`);
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
       assert.deepEqual(await evaluate("await zoom(-240);await zoom(-120);return paired().map(el=>el.lastElementChild.textContent);"),
-        ['12 members'], `restored pair at ${width}px`);
+        ['12'], `restored pair at ${width}px`);
+    }
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await browser.navigate(listed, sessionId);
+      const scan = `
+const captionSelector='.gn-caption,.gn-record-overflow,.gn-band-overflow .gn-band-pill,.gn-member-name,.gn-fan-overflow,.gn-count-pill';
+const scanCaptions=()=>{
+  const captions=all(captionSelector,map.parentElement).filter(visible);
+  const splits=[], breakingStyles=[], clippedCounts=[];
+  const range=document.createRange();
+  for(const caption of captions){
+    const count=caption.querySelector('.gn-record-secondary');
+    if(count&&count.scrollWidth>count.clientWidth)clippedCounts.push(count.textContent);
+    const walker=document.createTreeWalker(caption,NodeFilter.SHOW_TEXT);
+    for(let text=walker.nextNode();text;text=walker.nextNode()){
+      const style=getComputedStyle(text.parentElement);
+      if(style.overflowWrap!=='normal'||style.wordBreak!=='normal')breakingStyles.push(text.data);
+      for(const word of text.data.matchAll(/\\S+/gu)){
+        range.setStart(text,word.index);range.setEnd(text,word.index+word[0].length);
+        const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+        if(rects.some(r=>Math.abs(r.top-rects[0].top)>.5))splits.push(word[0]);
+      }
+    }
+  }
+  return {captions:captions.length,splits,breakingStyles,clippedCounts};
+};`;
+      const check = (state: string, result: { captions: number; splits: string[]; breakingStyles: string[]; clippedCounts: string[] }) => {
+        assert.ok(result.captions > 0, `${width}x${height} ${state}: expected visible captions`);
+        assert.deepEqual(result.splits, [], `${width}x${height} ${state}: words split across lines`);
+        assert.deepEqual(result.breakingStyles, [], `${width}x${height} ${state}: caption allows arbitrary breaks`);
+        assert.deepEqual(result.clippedCounts, [], `${width}x${height} ${state}: clipped member counts`);
+      };
+      const { states, sizes, ellipsis, memberNames } = await evaluate<{
+        states: Parameters<typeof check>[1][];
+        sizes: number[];
+        ellipsis: boolean;
+        memberNames: number;
+      }>(`${scan}
+fit();await frame();
+const sizes=[shape().width],states=[scanCaptions()];
+const ellipsis=paired().some(el=>{
+  const name=el.firstElementChild,style=getComputedStyle(name);
+  return name.scrollWidth>name.clientWidth&&style.textOverflow==='ellipsis'&&style.overflowX==='hidden';
+});
+for(const delta of [-120,-240]){
+  await zoom(delta);
+  sizes.push(shape().width);states.push(scanCaptions());
+}
+fit();await frame();
+map.querySelector('[data-network-node="${group.id}"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+${waitForMemberPreview}
+return {states:[...states,scanCaptions()],sizes,ellipsis,
+  memberNames:all('.gn-caption-member,.gn-member-name').filter(visible).length};`);
+      states.forEach((result, i) => check(['fit', 'zoom 1', 'zoom 2', 'member fan'][i], result));
+      assert.ok(sizes[0] < sizes[1] && sizes[1] < sizes[2], `${width}px: expected three camera scales, got ${sizes}`);
+      assert.ok(ellipsis && memberNames > 0, `${width}px: expected a truncated group title and visible fan names`);
+      if (width === 390) {
+        await browser.navigate(unnamed, sessionId);
+        const mobile = await evaluate<{ diameter: number; count: string | null; overlaps: string[]; scan: Parameters<typeof check>[1] }>(`${scan}
+fit();await frame();await zoom(-240);await zoom(-120);
+const badge=pill(),box=badge.getBoundingClientRect();
+const overlaps=all(captionSelector+', [data-network-badge]',map.parentElement)
+  .filter(el=>el!==badge&&visible(el)&&intersectsBoxes(el.getBoundingClientRect(),box)).map(el=>el.className);
+return {diameter:shape().width,count:painted(badge)?badge.textContent:null,overlaps,scan:scanCaptions()};`);
+        assert.ok(mobile.diameter >= 24, `expected room for the pill at 390px, got ${mobile.diameter}px`);
+        assert.equal(mobile.count, '12', 'zooming around an unnamed group keeps its pill in view');
+        assert.deepEqual(mobile.overlaps, [], 'member pill must clear every visible caption and badge');
+        check('zoomed member pill', mobile.scan);
+      }
     }
   });
 });
@@ -1756,7 +1828,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script(?: id="graphiti-renderer")?>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 7, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
+  assert.equal(hashes.length, 8, 'Graphiti, its adapter, portrait corrections, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
   assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));
@@ -2313,10 +2385,11 @@ test('private preview copies only exactly linked photos beside the dashboard', t
   const folder = tempFolder(t, 'connection-preview-synthetic-');
   const input = path.join(folder, 'fixture.csv'), output = path.join(folder, 'output'), photoDir = path.join(folder, 'photos');
   fs.writeFileSync(input, 'Name\nFixture\n'); fs.mkdirSync(output); fs.mkdirSync(photoDir);
-  const unlinked = `profile-photo-${'c'.repeat(64)}.png`;
-  fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, unlinked), png);
+  const otherPng = Buffer.concat([png, Buffer.from([1])]), otherDigest = hash(otherPng);
+  const unlinked = `profile-photo-${otherDigest}.png`;
+  fs.writeFileSync(path.join(photoDir, photoName), png); fs.writeFileSync(path.join(photoDir, unlinked), otherPng);
   const saved = manifest('private');
-  saved.profiles.push({ ...saved.profiles[0], profileReference: 'https://www.facebook.com/someone.else', file: unlinked });
+  saved.profiles.push({ ...saved.profiles[0], profileReference: 'https://www.facebook.com/someone.else', file: unlinked, digest: otherDigest });
   fs.writeFileSync(path.join(photoDir, 'profile-photos.json'), JSON.stringify(saved));
   const { gaps, retrievedAt, ...rest } = muse(['100001']);
   const museFile = path.join(folder, 'muse.private.json');
@@ -2334,7 +2407,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const folder = tempFolder(t, 'photo-rounds-synthetic-');
   const input = path.join(folder, 'contacts.csv'), museFile = path.join(folder, 'muse.json');
   fs.writeFileSync(input, 'Name\nFixture\n');
-  const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Ada Fixture'];
+  const names = ['Ada Fixture', 'Bo Fixture', 'Cy Fixture', 'Unlinked Fixture'];
   fs.writeFileSync(museFile, JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
     source: 'messenger', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic fixture'],
     records: names.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `chat-${index}`,
@@ -2378,7 +2451,7 @@ test('CSV CLI combines photo rounds with per-round links and newest retrieval wi
   const data: ReturnType<typeof connectionData> = JSON.parse(
     html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(data.photos.map(([file]) => file).sort(), expected.map(photo => photo.file).sort(),
-    'unapproved same-name slots never get a photo');
+    'unapproved slots never get a photo');
   assert.ok(!html.includes(oldest.saved.profiles[0].file), 'superseded photo is not rendered');
   assert.ok(!html.includes(middle.saved.profiles[0].file), 'last flag cannot override a newer retrieval');
   const provenance = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8')).profilePhotos;
@@ -2806,7 +2879,8 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 
 // `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
 // Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
-function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true) {
+function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true,
+  sharedAvatar = false) {
   const folder = tempFolder(t, 'same-as-sheet-synthetic-');
   const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
   const full = 'William Alder', address = 'alder@example.invalid';
@@ -2815,14 +2889,19 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   updateNameRule(rule, removed, { notSame: [nickname] }, 'synthetic', now);
   const bytes = syntheticPortrait([40, 100, 150]);
   const avatar = { file: photoName, digest: hash(bytes), bytes, key: 'fixture-avatar' };
+  const avatarPhotos = new Map([['17', avatar]]);
+  if (sharedAvatar) avatarPhotos.set('18', { ...avatar, key: '18' });
   const social = (source: MuseSource['source'], name: string, id: string | null, chatType = 'one_to_one'): MuseSource => ({
     source, retrievedAt: now, records: [{ chatType, reportedChatId: `${source}-fixture`,
       participants: [{ name, id }], reportedLatestSentAt: '2026-11-25T12:00:00Z' }]
   });
   const muse = [social('instagram', nickname, null), social('messenger', nickname, null), {
-    ...social('groupme', full, '17', 'group'), avatarPhotos: new Map([['17', avatar]])
+    ...social('groupme', full, '17', 'group'), avatarPhotos
   }];
   muse[2].records[0].groupName = 'Synthetic book club';
+  if (sharedAvatar) {
+    muse[2].records.push({ ...social('groupme', 'Robin Fixture', '18').records[0], reportedChatId: 'distinct-fixture' });
+  }
   if (bystanders) muse[1].records.push({ chatType: 'one_to_one', reportedChatId: 'messenger-bystander',
     participants: [{ name: 'Bill Alder', id: null }], reportedLatestSentAt: '2026-11-22T12:00:00Z' });
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
@@ -2857,14 +2936,24 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   } };
 }
 
+test('a name-linked GroupMe account still blocks its duplicate portrait on another account', t => {
+  const { build, rule, full } = sheetNicknameFixture(t, undefined, false, true, true);
+  const graph = build(rule);
+  const sheetPerson = graph.nodes.find(node => node.label === full);
+  const otherAccount = graph.nodes.find(node => node.label === 'Robin Fixture');
+  assert.equal(sheetPerson?.photo, null);
+  assert.equal(otherAccount?.photo, null);
+  assert.equal(graph.photoCoverage.duplicatePortraitFiles, 1);
+});
+
 test('an obvious Sheet nickname joins every source automatically without turning group activity into direct activity', t => {
   const { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review } = sheetNicknameFixture(t);
   const before = build(base);
   const joined = (graph: ConnectionModel) => {
     assert.equal(graph.nodes.length, 1);
     const [person] = graph.nodes;
-    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.photo, person.lastActivity],
-      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], photoName, '2026-11-25']);
+    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.lastActivity],
+      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], '2026-11-25']);
     assert.deepEqual(person.chats, graph.chats.map(chat => chat.id));
     assert.ok(graph.chats.every(chat => chat.members.length === 1 && chat.members[0] === person.id));
     assert.equal(graph.groups.length, 1);
@@ -2878,6 +2967,7 @@ test('an obvious Sheet nickname joins every source automatically without turning
   assert.equal(before.nameMatches.byReason.nickname, 1);
   const ruled = build(rule);
   joined(ruled);
+  assert.equal(ruled.nodes[0].photo, null, 'a name rule does not establish a portrait pairing');
   assert.deepEqual(build(removed).nodes, build(base).nodes, 'removing the rule restores the original joins');
   assert.deepEqual(build(rule, undefined, undefined, true).nodes, build(base, undefined, undefined, true).nodes,
     'the exact-only identity graph ignores name rules');
@@ -2892,9 +2982,9 @@ test('an obvious Sheet nickname joins every source automatically without turning
   assert.ok(row.choices.some(choice => !choice.blocked), 'the automatic join has a separation choice');
   assert.equal(pendingLinkSuggestions(draft).suggested, 0, 'an automatic join is listed but is not pending');
   const pages = renderWorkspace({ snapshot, graph: before, observations: null, suggestions: [],
-    linkPeopleIds: draft.rows.map(row => row.id), linkPeopleCount: pendingLinkSuggestions(draft).suggested });
+    linkPeopleIds: linkPeopleQueueRows(draft.rows).map(row => row.id), linkPeopleCount: pendingLinkSuggestions(draft).suggested });
   for (const page of ['connections', 'people'] as const) assert.doesNotMatch(pages[page], /links need a look/);
-  assert.match(pages.connections, /id="link-person"/, 'the automatic join remains reachable for separation');
+  assert.equal(linkPeopleQueueRows(draft.rows).some(candidate => candidate.id === row.id), false, 'automatic joins are not in the question queue');
   const rejected = writeLinks('separated', linkPeopleFile(draft, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
   assert.deepEqual(rejected.people, []);
   const apart = build(rule, rejected);
@@ -2904,6 +2994,8 @@ test('an obvious Sheet nickname joins every source automatically without turning
   assert.deepEqual(build(base, rejected).nodes, apart.nodes, 'the saved rejection also prevents the nickname rule from rejoining the sources');
   const ruleReview = review(ruled, rule), ruleRow = ruleReview.rows.find(row => row.label === full);
   assert.equal(ruleRow.confirmedMatch, 'rule');
+  assert.equal(linkPeopleQueueRows(ruleReview.rows).some(candidate => candidate.id === ruleRow.id), false,
+    'name-rule links are not in the question queue');
   const rejectedRule = writeLinks('rejected-rule', linkPeopleFile(ruleReview,
     [{ person: ruleRow.key, contact: sourceKey, kind: 'rejected' }], now));
   assert.deepEqual(build(rule, rejectedRule).nodes, apart.nodes, 'a rule can be rejected without a prior manual link');
@@ -3159,8 +3251,9 @@ test('a confirmed person never carries two different photos', () => {
   const chain = (rows: [string, string, string | null][]) => ({ source: 'messenger' as const, retrievedAt: now, gaps: ['Synthetic gap'],
     records: rows.map(([chat, name, id]) => ({ chatType: 'group' as const, reportedChatId: chat, reportedLatestSentAt: now,
       nativeEvidenceVerified: false as const, participants: [{ name, id }] })) });
+  const otherBytes = Buffer.concat([png, Buffer.from('second fictional photo')]);
   const two = { inputDigest: 'x', photos: [{ key: 'user:one.fixture', file: photoName, bytes: png, digest: hash(png) },
-    { key: 'user:two.fixture', file: other, bytes: png, digest: hash(png) }] };
+    { key: 'user:two.fixture', file: other, bytes: otherBytes, digest: hash(otherBytes) }] };
   const contacts = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,other@example.invalid\n'), 'synthetic', now).contacts;
   const reviewed: PeopleLinks['people'][number] = { displayName: 'Ada Fixture', members: [
     { source: 'google-contacts' as const, sourceKey: contacts[0].sourceKey },

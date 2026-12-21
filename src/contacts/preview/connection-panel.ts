@@ -9,6 +9,7 @@ import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from '.
 import { GROUP_TAG_CHART_SOURCE, groupTagEditor } from './group-tag-panel.ts';
 import { avatarTone, icon, selectionPanel } from './workspace-ui.ts';
 import { connectionTagEditor } from './connection-tag-editor.ts';
+import { contactDateLines } from './contact-dates.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -26,11 +27,22 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
 const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
+if(model.storeBacked)for(const node of model.nodes)if(node.sheetContactKey===null)node.sheetContactKey=node.editKey;
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
+const exactGroupDates=new Map(model.exactGroupDates);
+const portraitURLs=new Map(photos);
+const portraitKey=n=>n.portraitKey??n.id;
+function syncPortraits(){
+ for(const n of model.nodes){if(!n.photo||!portraitURLs.has(n.photo))continue;
+ if(window.heartbeatPortrait?.hidden(portraitKey(n)))photos.delete(n.photo);
+ else photos.set(n.photo,portraitURLs.get(n.photo));}
+}
+syncPortraits();
 ${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
+const contactDateLines=${contactDateLines.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
@@ -178,11 +190,11 @@ let T=target;
 for(const n of people){if(n===target)continue;
 const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
-const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
 const sheetContactKey=T.sheetContactKey??n.sheetContactKey;
+const keepPortrait=!sheetContactKey||T.sheetContactKey===sheetContactKey;
 // A browser-only combine cannot verify an identity for Sheet edits.
 const inferredSheetLink=sheetContactKey&&![T,n].every(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
-const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:keepPortrait?T.photo:null,photoSource:keepPortrait?T.photoSource:undefined,portraitKey:portraitKey(T),legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 observedNameTags:[...new Set([...(n.observedNameTags??[]),...(T.observedNameTags??[])])],
 addressKeys:[...new Set([...(n.addressKeys??[]),...(T.addressKeys??[])])],sheetAddressKeys:T.sheetAddressKeys??n.sheetAddressKeys,sharedName:n.sharedName||T.sharedName,
@@ -330,6 +342,8 @@ const badge=profileBadge(n.initials,n.groupChat?null:photos.get(n.photo));
 badge.classList.add('ui-avatar','ui-tone-'+avatarTone(n.label));
 if(n.groupChat){const portrait=groupPortrait(groupMembers(chats.get(n.groupChat)),photos,n,'detail-portrait-'+n.id);if(portrait)badge.append(portrait);}
 document.getElementById('connection-avatar').replaceChildren(badge);
+if(changed)detail.querySelector('[data-wrong-photo]').parentElement.querySelector('[role=status]').textContent='';
+window.heartbeatPortrait?.action(detail,n.groupChat?null:portraitKey(n),portraitURLs.get(n.photo));
 const sources=document.getElementById('connection-platforms');
 sources.replaceChildren();
 for(const {platform,label} of icons){
@@ -340,7 +354,26 @@ if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+ro
 const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
-summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.groupChat?'Last active ':'Last seen in a group chat '):
+const ids=new Set(n.connectionIds??[n.id]);
+const shared=n.groupChat?[]:history.flatMap(({chat,nameMatched})=>
+ !chat.unresolved&&chat.groupActivity?chat.groupActivity.members.filter(([id])=>ids.has(id)).map(([,at])=>
+  ({at,chat,nameMatched,size:chat.groupActivity.size,snapshot:chat.groupActivity.snapshot})):[]);
+if(!n.groupChat)for(const id of ids)for(const [chatId,at,size,snapshot] of exactGroupDates.get(id)??[]){
+ const chat=chats.get(chatId);
+ if(!selectedSources||selectedSources.has(chat.platform))shared.push({at,chat,size,snapshot});
+}
+const groupDate=shared.sort((a,b)=>b.at.localeCompare(a.at)||a.size-b.size).flatMap(({at,chat,nameMatched,snapshot})=>{
+ if(!(Date.parse(at)<=Date.now()))return [];
+ const local=Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
+ const day=local.year+'-'+local.month+'-'+local.day;
+ return snapshot&&day>snapshot?[]:[{day,at,source:platformLabel.get(chat.platform),
+ groupName:namedGroupChats.has(chat.id)?chat.label:null,nameMatched}];
+})[0];
+if(groupDate){
+ const other=direct&&{...direct,at:direct.dayOnly?null:direct.chat.latest,source:platformLabel.get(direct.chat.platform)};
+ summary.replaceChildren(...contactDateLines(other,groupDate,today).map(line=>{
+  const span=document.createElement('span');span.className='contact-date-line';span.textContent=line;return span;}));
+}else summary.textContent=!latest?'No dated messages':(direct?'Last talked ':group?(n.groupChat?'Last active ':'Last seen in a group chat '):
 'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')'+
 (latest.nameMatched?' · matched by name on '+platformLabel.get(latest.chat.platform):'');
 if(changed){lastPerson=active;about.open=false;
@@ -743,6 +776,7 @@ window.addEventListener('storage',event=>{
 if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Sources remain available.';throw error;}
+document.addEventListener('heartbeat-portraits',()=>{syncPortraits();filter();});
 window.heartbeatRefreshChart=refreshChartEdits;
 window.heartbeatOpenGraphPerson=(id,from)=>{
  id=livePersonId(id);
@@ -758,7 +792,7 @@ new MutationObserver(paintMembers).observe(host,{childList:true,subtree:true});
 }
 const embedded=[...photos].filter(([,uri])=>uri.startsWith('data:'));
 if(embedded.length)Promise.all(embedded.map(async ([file,uri])=>{const image=new Image();image.src=uri;
-try{await image.decode();}catch{photos.delete(file);}})).then(()=>filter());
+try{await image.decode();}catch{photos.delete(file);portraitURLs.delete(file);}})).then(()=>filter());
 })();`;
 const CONNECTIONS_SCRIPT = connectionsScript();
 
@@ -801,8 +835,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-grid{position:relative}
 #connections-map .gn-controls{justify-content:flex-end;gap:4px}
 #connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
-#connections-map .gn-caption:not(.gn-caption-band,.gn-caption-record)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
-#connections-map .gn-record-overflow{overflow-wrap:anywhere}
+#connections-map :is(.gn-map,.gn-band-overflow){overflow-wrap:normal;word-break:normal}
+#connections-map :is(.gn-caption>span,.gn-record-overflow>span,.gn-band-overflow>.gn-band-pill){display:block;overflow:hidden;overflow-wrap:normal;white-space:nowrap;text-overflow:ellipsis}
 #connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 #connections-map .gn-controls button:hover{background:var(--sunken)}
 #connections-map .gn-controls button:active{background:var(--accent-line)}

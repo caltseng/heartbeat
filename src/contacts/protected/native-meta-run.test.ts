@@ -11,6 +11,8 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
+import { connectionData } from '../preview/connection-network.ts';
+import { savedGroupDates } from '../preview/contact-dates.ts';
 import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
 import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
@@ -475,6 +477,66 @@ test('secure storage matches approved names after normalization but never guesse
   assert.ok(messenger.limitations.includes('self_unidentified'));
 });
 
+test('secure storage records a shared date only for the owner and unambiguous group authors', windows, async t => {
+  const record = (threadId: string, messages: [string, number][]) => ({
+    participants: ['Owner', 'Friend  Peer', 'Silent Member'], threadId, threadName: 'DO-NOT-KEEP-TITLE',
+    threadType: 'RegularGroup', messages: messages.map(([senderName, day]) =>
+      ({ senderName, timestamp: millis(day), type: 'text', text: 'DO-NOT-KEEP-BODY' }))
+  });
+  const bytes = fixtureZip([
+    { name: 'Group_1.json', data: JSON.stringify(record('paired', [['Owner', 6], ['Not On Roster', 10]])) },
+    { name: 'Group_2.json', data: JSON.stringify(record('paired', [['Friend  Peer', 8], ['Friend Peer', 9]])) },
+    { name: 'NoOwner_1.json', data: JSON.stringify(record('no-owner-message', [['Friend  Peer', 8]])) },
+    { name: 'OldOwner_1.json', data: JSON.stringify(record('earlier-shared-date', [['Owner', 2], ['Friend  Peer', 8]])) }
+  ]);
+  const fixture = rehearsal(t, [{ profile: 'messenger-secure-storage-v1', bytes, self: { names: ['Owner'] } }]);
+  await fixture.run();
+  const file = path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json');
+  const native = readNativeMetaInput(file, 'synthetic', NOW);
+  const projected = new Map(native.records.map(row => [row.reportedChatId, row]));
+  assert.deepEqual(projected.get('paired').groupParticipation, { size: 3, members: [[0, new Date(millis(6)).toISOString()]] });
+  assert.deepEqual(projected.get('earlier-shared-date').groupParticipation, { size: 3, members: [[0, new Date(millis(2)).toISOString()]] });
+  assert.equal(projected.get('no-owner-message').groupParticipation, undefined);
+  assert.equal(projected.get('paired').directEvents, undefined);
+  assert.doesNotMatch(fixture.everything(), /DO-NOT-KEEP-TITLE|DO-NOT-KEEP-BODY|Not On Roster/);
+});
+
+test('saved Meta exports repair display names without rewriting attribution or the archive', windows, async t => {
+  const emoji = 'Fixture \u{1f49a}', cjk = '\u6d4b\u8bd5 Fixture', accent = 'Caf\u00e9 Fixture';
+  const escaped = (name: string) => Buffer.from(name).toString('latin1');
+  const raw = (value: unknown) => JSON.stringify(value).replace(/[\u0080-\u00ff]/g,
+    ch => `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`);
+  const messenger = fixtureZip([{ name: 'Fixture_1.json', data: raw({
+    threadName: 'Fixture', participants: ['Owner', escaped(emoji)],
+    messages: [{ senderName: escaped(emoji), timestamp: millis(1), type: 'text' },
+      { senderName: emoji, timestamp: millis(2), type: 'text' }]
+  }) }]);
+  const instagram = fixtureZip([{ name: 'messages/inbox/group-fixture/message_1.json', data: raw({
+    title: 'Fixture', participants: ['Owner', escaped(cjk), escaped(accent), 'Correct \u00c5se \u{1f600}'].map(name => ({ name })),
+    messages: [{ sender_name: escaped(cjk), timestamp_ms: millis(1) }]
+  }) }]);
+  const fixture = rehearsal(t, [
+    { profile: 'messenger-secure-storage-v1', bytes: messenger, self: { names: ['Owner'] } },
+    { profile: 'instagram-accounts-center-v1', bytes: instagram, self: { names: ['Owner'] } }
+  ]);
+  await fixture.run();
+  const file = path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json');
+  const [record] = readNativeMetaInput(file, 'synthetic', NOW).records;
+  const participants: typeof record.participants = [{ name: emoji, id: null }];
+  assert.deepEqual(record.participants, participants);
+  assert.deepEqual(record.directEvents, [[millis(1), 'incoming']]);
+  const [group] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
+  assert.deepEqual(group.participants.map(member => member.name), [cjk, accent, 'Correct \u00c5se \u{1f600}']);
+  assert.deepEqual(fs.readFileSync(path.join(fixture.root, 'export-0.zip')), messenger);
+
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  saved.records[0].participants[0].name = escaped(emoji);
+  const savedFile = path.join(fixture.root, 'saved-projection.json');
+  fs.writeFileSync(savedFile, raw(saved));
+  assert.deepEqual(readNativeMetaInput(savedFile, 'synthetic', NOW).records[0], record);
+  assert.equal(fs.readFileSync(savedFile, 'utf8'), raw(saved));
+});
+
 test('secure storage repairs display names without merging distinct attribution names', windows, async t => {
   const bytes = fixtureZip([{ name: 'Direct_1.json', data: JSON.stringify({
     participants: ['Lee Ann', 'Friend  Peer'], threadName: 'Fixture',
@@ -860,6 +922,74 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
     })) }]);
   assert.deepEqual(groups.graph.flatMap(source => source.records.map(chat => [chat.reportedChatId, chat.groupPhoto?.file])),
     [['muse-group', pictures[0].file], ['other-group', pictures[1].file]]);
+  const groupAt = '2026-11-21T00:00:00.000Z';
+  const groupInput: NativeMetaInput = { ...native, records: [{ ...native.records[1], reportedChatId: 'muse-group',
+    participants: roster, groupParticipation: { size: 3, members: [[0, groupAt]] } }] };
+  const savedGroup = { ...muse[0].records[1], groupName: 'Fixture Book Club',
+    participants: [muse[0].records[0].participants[1], roster[1], roster[0]] };
+  const remapped = mergeNativeMeta([{ ...muse[0], records: [savedGroup] }], [groupInput]);
+  assert.deepEqual(remapped.graph[0].records[0].groupParticipation?.members, [[2, groupAt]]);
+  assert.equal(remapped.graph[0].records[0].groupName, 'Fixture Book Club');
+  assert.equal(remapped.graph[1].records.length, 0);
+  const idLessRoster = roster.map(({ name }): { name: string; id: null } => ({ name, id: null }));
+  const savedMessenger: MuseRecency['records'][number] = {
+    ...savedGroup, groupName: null, reportedLatestSentAt: '2026-11-01T00:00:00.000Z'
+  };
+  const nativeMessenger = { ...groupInput.records[0], participants: idLessRoster, groupName: 'Fixture Book Club',
+    groupPhoto: pictures[0].file, reportedLatestSentAt: groupAt };
+  const unresolved = mergeNativeMeta([{ ...muse[0], source: 'messenger', records: [savedMessenger] }],
+    [{ ...groupInput, source: 'messenger', profile: 'messenger-secure-storage-v1', records: [nativeMessenger],
+      photos: new Map([[pictures[0].file, pictures[0]]]) }]);
+  const [mergedGroup] = unresolved.graph[0].records;
+  assert.deepEqual(unresolved.overlap.get('messenger'), { exactChatId: 1, participantIds: 0, sameNames: 0, shown: 0 });
+  assert.equal(mergedGroup.groupParticipation, undefined);
+  assert.deepEqual(mergedGroup.unmatchedGroupParticipation, { participants: idLessRoster,
+    evidence: nativeMessenger.groupParticipation, snapshot: groupInput.retrievedAt });
+  assert.equal(mergedGroup.reportedLatestSentAt, groupAt);
+  assert.deepEqual(mergedGroup.participants, savedMessenger.participants);
+  const model = connectionModel({ observations: null, muse: unresolved.graph });
+  assert.deepEqual(model.chats.map(chat => [chat.label, chat.groupPhoto, chat.groupActivity]),
+    [['Fixture Book Club', pictures[0].file, undefined]]);
+  const contacts = [
+    { sourceKey: 'ann', displayName: 'Ann Fixture', addresses: [{ type: 'email', value: 'ann@example.test' }] },
+    { sourceKey: 'bo', displayName: 'Bo Fixture', addresses: [{ type: 'phone', value: '+12025550123' }] },
+    { sourceKey: 'first', displayName: 'First Fixture', addresses: [{ type: 'email', value: 'shared@example.test' }] },
+    { sourceKey: 'second', displayName: 'Second Fixture', addresses: [{ type: 'email', value: 'shared@example.test' }] },
+    { sourceKey: 'named', displayName: 'Named Fixture', addresses: [] },
+    { sourceKey: 'owner', displayName: 'Owner Fixture', addresses: [{ type: 'email', value: 'owner@example.test' }] }
+  ];
+  const withAuthors: NativeMetaInput = { ...groupInput, source: 'messenger', profile: 'messenger-secure-storage-v1', records: [{
+    ...nativeMessenger,
+    participants: ['ann@example.test', '+1 (202) 555-0123', 'shared@example.test', 'Named Fixture', 'owner@example.test']
+      .map((name): { name: string; id: null } => ({ name, id: null })),
+    groupParticipation: { size: 6, members: [[0, groupAt], [1, groupAt], [2, groupAt], [3, groupAt], [4, groupAt]] }
+  }], photos: new Map([[pictures[0].file, pictures[0]]]) };
+  const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner', ownerAddresses: ['owner@example.test'] });
+  const activityModel = (muse: MuseRecency[]) => connectionModel({ observations: null, contacts,
+    selfLinks, timeZone: 'America/Los_Angeles', exactIdentitiesOnly: true, muse: mergeNativeMeta(muse, [withAuthors]).graph });
+  const nativeOnly = activityModel([]);
+  const deduped = activityModel([{ ...muse[0], source: 'messenger', records: [savedMessenger] }]);
+  const exactDates = savedGroupDates(deduped, withAuthors.retrievedAt);
+  const expected = { day: '2026-11-20', at: groupAt, snapshot: '2026-11-30', size: 6,
+    source: 'Messenger', groupName: 'Fixture Book Club' };
+  assert.deepEqual(exactDates, new Map([['ann', [expected]], ['bo', [expected]]]));
+  assert.deepEqual(exactDates, savedGroupDates(nativeOnly, withAuthors.retrievedAt));
+  assert.deepEqual(deduped.chats.map(chat => [chat.kind, chat.label, chat.groupPhoto]),
+    [['group', 'Fixture Book Club', pictures[0].file]]);
+  assert.deepEqual(deduped.nodes.map(node => node.label).sort(), ['Ann', 'Bo']);
+  assert.equal(deduped.exactContactKeysByChat?.size, 0);
+  const withDirect = activityModel([
+    { ...muse[0], records: [{ ...muse[0].records[0], participants: [
+      { name: 'ann@example.test', id: null }, muse[0].records[0].participants[1]
+    ] }] },
+    { ...muse[0], source: 'messenger', records: [savedMessenger] }
+  ]);
+  const chart = connectionData(withDirect);
+  const ann = chart.nodes.find(node => node.label === 'Ann Fixture');
+  const club = chart.chats.find(chat => chat.kind === 'group');
+  assert.ok(ann && club);
+  assert.deepEqual(chart.exactGroupDates, [[ann.id, [[club.id, groupAt, expected.size, expected.snapshot]]]]);
+  assert.ok(!ann.chats.includes(club.id) && !club.members.includes(ann.id));
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
 

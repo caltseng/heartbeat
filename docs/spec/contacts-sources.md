@@ -68,11 +68,11 @@ vCard/Takeout are unsupported; search is no snapshot.
   private pending ledger, **not auto-applied to CONTACTS-021**; later
   omission never clears it. Each cycle writes an immutable handoff, then
   atomically replaces `google-acquisition.json`; failures keep the last-good
-  generation; orphan handoffs stay. A checkpoint is
+  generation and orphan handoffs. A checkpoint is
   staged evidence, not an imported revision.
-- A complete validated traversal may report a complete current contact-only
-  identity snapshot with null temporal bounds, not activity, deleted contacts
-  or other accounts. Exit **0** only then.
+- Only a complete validated traversal may report a current contact-only identity
+  snapshot (null temporal bounds; no activity, deleted contacts or other accounts)
+  and exit **0**.
 
 ### Saved Google photo display
 
@@ -81,87 +81,85 @@ Owner-run retrieval needs separate account, address/photo fields, budget and
 external-output approval and doesn't enable 012.
 
 - Validate sibling `google-photo-<sha256>` rasters for containment, digest,
-  size and signature, not authenticity. Ignore defaults. Ambiguous preferred
-  photos don't fall back within Google.
+  size and signature, not authenticity. Ignore defaults and address-book
+  `CONTACT` photos; only a single account `PROFILE` photo is eligible.
 - A saver may use only observed HTTPS `*.googleusercontent.com` URLs without
   cookies/credentials, with bounded time/size and allowlisted redirects. Each
-  new retrieval saves `retrievedAt`; omitted values stay unknown, never inferred.
-- Unique exact email/phone from the same connection only; CONTACT beats PROFILE.
-  No name, image, face, country-code or Gmail alias inference. Shared/conflicting
-  targets and anonymous text threads stay unattached; photos never merge people.
+  new retrieval saves `retrievedAt`; omitted values stay unknown.
+- Match unique exact email/phone only when both fields preserve Google's
+  `metadata.source` as matching `sourceType: PROFILE` and `sourceId`.
+  Legacy bundles lack proof. No name, image, country-code or alias inference;
+  conflicting targets stay unattached and photos never merge people.
 - Manifests, metadata and images stay private, outside Git, PRs, CI and
   [agent-app artifact stores](../privacy.md#agent-app-artifact-stores).
 
 ## Email metadata (013/014)
 
-Gmail API `gmail.metadata`, connector `gmail-metadata-v1`,
-[`email.ts`](../../src/contacts/sources/email.ts). Non-Gmail accounts are
-unsupported; pick no other provider. Metadata policy authorizes
-no MBOX/content, broader scopes or browser reuse.
+[`email.ts`](../../src/contacts/sources/email.ts): Gmail only, `gmail.metadata`
+scope, `gmail-metadata-v1` connector. This route authorizes no MBOX, content,
+broader scopes or browser reuse.
 
-- `messages.list` cannot take `q` under this scope: filter sent time locally;
-  never stop at old dates. Drafts are excluded; spam/trash are listed.
-- Unexpected fields, subjects/snippets/bodies/MIME, malformed senders or
-  unsupported Date forms fail the **entire page**, which stays pending until
-  input repair or reviewed parser extension.
-- One account/message ID is one event with all recipient roles. Thread IDs are
-  not rosters; RFC Message-ID is not a cross-account key; never substitute
-  `internalDate` or import time for sent time.
-- Self addresses are explicit; hidden BCC and absent headers stay unknown.
-  Thread kind defaults to unknown; direct needs reviewed complete-roster
-  evidence. List/precedence headers mean bulk, Auto-Submitted means automated;
-  interpersonal needs explicit `interpersonalIds`, never labels.
-- Resume binds policy/period/self/review/page size; only `maxPages` may change.
-  Invalid continuation sets `resyncRequired`: rescan without `previous`.
-  401/403 before observations is `requires_setup`.
-- Always **partial**, exit 2 or 1, never 0. History sync, deletion and label
-  reconciliation need separate review with CONTACTS-021/032; label changes are
-  never messages.
+- No `messages.list` query: filter sent time locally without stopping at older
+  dates. Exclude drafts; include spam/trash.
+- Unexpected fields, content/MIME, malformed senders or unsupported dates reject
+  the page; fix input or review parser changes before retrying.
+- Key events by account/message ID and keep recipient roles. Thread IDs aren't
+  rosters; RFC IDs aren't cross-account keys. No `internalDate` or import-time
+  fallback. Explicit self addresses; absent headers and hidden BCC stay unknown.
+- Thread kind defaults unknown. Direct requires reviewed complete rosters.
+  List/precedence means bulk; Auto-Submitted means automated. Interpersonal
+  classification requires `interpersonalIds`, not labels.
+- Resume binds policy/period/self/review/page size; only `maxPages` changes.
+  `resyncRequired`: drop `previous` and rescan; 401/403 before observations
+  means `requires_setup`.
+- Partial only (exit 2 or 1). History sync, deletion and label reconciliation
+  need CONTACTS-021/032 review; label changes aren't messages.
 
 ### Official `gwscli` metadata retrieval
 
-Separately authorized:
-[`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts). gwscli
-1.0.6 has no `payload.headers` and rejects `--fields`. Newest
-month first, it runs `gmail search_threads --query "after:YYYY/MM/DD
-before:YYYY/MM/DD" --pageSize 50 --view THREAD_VIEW_IDS_ONLY` (the default
-adds subjects/snippets), following cursors; each page's threads get `gmail
-get_thread --messageFormat METADATA_ONLY` (never `PLAIN_TEXT`) before the next
-search. Reruns read known unexpanded threads first, newest first, and report
-threads found/read/left and minimum further runs.
+Approve [`contacts:gmail-gwscli`](../../src/contacts/sources/gmail-gwscli.ts) separately.
+No `payload.headers` or `--fields` in 1.0.6. People mail only, via
+`gmail search_threads --pageSize 50 --view THREAD_VIEW_METADATA_ONLY`:
 
-Subjects, snippets or bodies stop the run unsaved; other responses save verbatim.
-`gmail-gwscli-metadata.json` records account, window, cursors, threads and digests.
-Retry failed searches twice before older months; stop after two consecutive failed
-months. Reruns share their folder's call/time budget.
+- Sent: `{in:sent from:me} after:YYYY/MM/DD before:YYYY/MM/DD -category:promotions -category:social -category:updates -category:forums -in:spam -in:trash`
+- `--sheet` addresses (no businesses or owner), batched within 1000 characters: `{from:a to:a from:b to:b} <same window and exclusions>`
 
-With separate approval, `--seed-from` continues a stopped run in an empty sibling
-folder for the same account/window. Keep earlier folders unchanged: continuations
-verify saved search/thread responses, link ledgers by digest and save only new
-discoveries and expansion changes. Merges reject missing or changed predecessors.
-Exit 2 lists complete/partial/missing months. Unreadable threads remain gaps;
-after two failures, continuations retry them after other discoveries and pending
-searches. A cursorless full page is capped; never retry `omittedContent`, including
-via MBOX, Muse, broader APIs or other accounts.
+Newest first, only the first thread showing each address gets `gmail get_thread
+--messageFormat METADATA_ONLY`: one read per person. Long threads (summaries
+show five messages) hiding a matched address are read. Run-chain threads are
+never reread; `--saved-gmail` ones only when search shows a newer message.
+Ordering by latest activity can leave a date one thread stale.
 
-Pass those files, or their parent folder, as repeatable `--gmail`: digests are
-verified; IDs, `date` (never `internalDate`), labels, sender and To/Cc/Bcc are
-read. Runs merge by message ID, keeping older messages; losing threads, names or
-latest date versus any run, `--gmail-previous` build or published
-`gmail-coverage.json` (refresh reads it) fails unless `--gmail-remove`. `SENT` or the account as sender means sent;
-other senders, received. Drafts and out-of-window messages are exclusions;
-subject, snippet or body fields fail the import.
+Content stops the run unsaved; responses save verbatim with digests in
+`gmail-gwscli-metadata.json`. Retry search twice; stop after two consecutive
+failures. The report gives threads per query type, contacts covered, reads saved
+versus the full people and old plans, and runs left. Approve `--seed-from`
+separately: empty sibling folder, unchanged predecessors verified by digest.
+Exit 2 lists unfinished work. Never retry `omittedContent`, including via Takeout.
+
+Repeat `--gmail` with ledgers or their parent folder. Merge by message ID,
+keeping older evidence. Losing threads, names or latest date against saved
+inputs, `--gmail-previous` or `gmail-coverage.json` fails unless `--gmail-remove`.
+Use `date`, not `internalDate`; keep labels and sender/To/Cc/Bcc. SENT or the
+account as sender means sent; other senders mean received. Exclude drafts and
+out-of-window messages; reject content.
+
+### Local Gmail Takeout import
+
+[Separately approved offline import](../import-data.md#google-takeout-no-gmail-api-calls):
+From/To/Cc display names, Date, labels and IDs only; drafts excluded, coverage
+partial. Decimal `X-GM-MSGID`/`X-GM-THRID` map to Gmail hex IDs. Otherwise RFC
+Message-ID matches only Takeout copies; mbox digest/position matches exact
+replay. Never join by thread, date or participants alone. Conflicting thread
+IDs stop the merge.
 
 ### Gmail names
 
-Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; gwscli
-runs read `addressDisplayNames` (object or list) with provenance `gwscli parsed
-RFC 5322 header names`, never rebuilding headers; entries for addresses not on
-the message are dropped and counted. The latest human name wins. Google
-Contacts names (`gwscli people search_contacts`)
-in a private `--gmail-names` file (`gmail-address-names`) win. A
-signed-out Contacts scope is a gap: run
-`gwscli auth login people search_contacts` once.
+Native v2 saves From/To/Cc names in `headerNames`. gwscli reads
+`addressDisplayNames` with its original provenance; count and drop names for
+addresses absent from the message. Latest human name wins unless
+`--gmail-names` supplies a Google Contacts name. For a signed-out Contacts
+scope use `gwscli auth login people search_contacts`.
 
 ## Text messages (015/016)
 
@@ -211,7 +209,7 @@ camelCase and root `<thread>_N.json`. Instagram uses snake_case and
 `archived_threads`, `message_requests`, `filtered_threads`, `e2ee_cutover`.
 The ZIP reader checks either-header-flagged data descriptors against the
 central directory and selected entries' decompressed CRC-32.
-No extraction or media reads; no raw paths, titles, keys or content.
+No extraction, media reads, raw paths, titles, keys or content.
 Invalid shards fail atomically; coverage unknown.
 
 Direct evidence requires `Regular`, two reviewed members, account-bound self
@@ -226,33 +224,32 @@ stay import-local.
 ranks one lineage per person/platform/account by direct days, observation time
 and lexical ID. Both Facebook profiles project to Messenger without union;
 counts are lower bounds; alternatives disclose overlap.
-Compatibility requires separately authorized real canaries.
-Private Instagram and Messenger archives open only through the
+Compatibility requires separately authorized real canaries;
+private Instagram/Messenger archives open only via the
 [protected native Meta run](#protected-native-meta-run).
 
 ## WhatsApp (019/020)
 
 Personal iOS Export Chat Without Media TXT, Heartbeat grammar
 `whatsapp-ios-txt-metadata-v1`, [`whatsapp.ts`](../../src/contacts/sources/whatsapp.ts);
-no app version or owner platform is certified. Business APIs do not supply
-personal history; Web/companion/bridges are not selected. Without Media still
-contains content; exports must respect disabled export/privacy settings.
+no app version or owner platform is certified. Business APIs lack personal history;
+Web/companion/bridges aren't selected. Without Media still contains content; respect
+disabled export/privacy settings.
 
-- Exact day-first 24-hour header grammar, validated across the whole file.
-  Reviewed contiguous line spans cover every record; senders match the full
-  reviewed label with no colon or name heuristics. Only message kind emits
-  activity.
+- Exact day-first 24-hour header grammar, validated across the file. Reviewed
+  contiguous line spans cover every record; senders match the full reviewed label
+  without colon or name heuristics. Only message kind emits activity.
 - TXT has no offset: each export or row needs IANA zone evidence; current phone
-  zone or file time is not historical evidence. DST folds need an explicit
-  offset; gaps, ambiguity or unverified clocks fail the whole acquisition.
+  zone or file time isn't historical evidence. DST folds need an explicit offset;
+  gaps, ambiguity or unverified clocks fail the acquisition.
 - Event IDs are `<archive-ref>:record:<ordinal>` before exclusions. Exactly one
   self; direct is exactly self and peer; group events keep empty recipients.
 - The registry reserves original bytes plus account/archive/scope before
-  publication; replay exact inputs to finish an interrupted run, never clear the
+  publication; replay exact inputs to finish an interrupted run and never clear the
   reservation. The handoff snapshot pins profile/thread/archive and digests;
   changed bytes, line endings, ledgers or connectors fail `snapshot_conflict`.
-- Primary-phone exports are not linked-device or server history; reported
-  export caps are unverified. Coverage is always unknown/null-bounded.
+- Primary-phone exports aren't linked-device or server history; reported export
+  caps are unverified. Coverage is unknown/null-bounded.
 
 ### Saved exports in Connections
 
@@ -261,13 +258,12 @@ WhatsApp TXT + ledger → `contacts:whatsapp` → `contacts:collect` →
 [`migrateLegacy`](../../src/contacts/store/legacy-migration.ts) on digest-pinned `collection.json`
 → [thread activity](../../src/contacts/store/whatsapp-chart.ts), never direct correspondence;
 conflicting archive pins are omitted. Both feed `contacts:store-dashboard publish` with
-a selected Sheet v2 directory. [PR 188](https://github.com/caltseng/heartbeat/pull/188)
-demonstrates synthetic filters, not owner imports.
+a selected Sheet v2 directory.
 
 ### Protected adoption handoff
 
 The [saved-file preview](contacts-preview.md) (`contacts:csv`, `contacts:refresh`)
-reads only [protected run](#protected-native-meta-run) outputs for native imports.
+reads native imports only from [protected run](#protected-native-meta-run) outputs.
 Muse is separate. `contacts:retrieve-save` saves a projected ManualRun, not a
 ZIP/TXT conversion or store import. Never relabel native bytes.
 
@@ -278,23 +274,22 @@ ZIP/TXT conversion or store import. Never relabel native bytes.
 | Candidate profile | Fixtures only. WhatsApp device/producer unknown, not unsupported or empty. |
 | Approved canary | Reviewed activation (native Meta only) and fresh owner approval for pinned inputs; no owner pass. |
 | Imported | Committed private receipt matching source/account/profile, input and canary; absent for both. |
-| Displayed | Trace eligible provenance to an actual chart/filter and Sources entry in the selected dashboard. Labels, empty charts and rehearsals don't count. |
+| Displayed | Eligible provenance reaches a real chart/filter and Sources entry in the selected dashboard; labels, empty charts and rehearsals don't count. |
 
 Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
---source whatsapp --input-state not-provided` (one line). For a reported input use
-`provided`, optionally `--profile <identifier>`; missing, unidentified, unsupported and
-candidate are distinct from the **disabled** private operation (exit 2). Optional
-`--machine`/`--root` assess the destination only. No path to an archive or approval
-is accepted. Hold exact-source/input decisions in a local operational child, not
-the Captain; never start another export.
+--source whatsapp --input-state not-provided`; use `provided` (optionally `--profile <identifier>`)
+for a reported input. Missing, unidentified, unsupported and candidate differ from the
+**disabled** private operation (exit 2). `--machine`/`--root` assess only the destination;
+archive and approval paths are rejected. Hold source/input decisions in a local
+operational child, not the Captain; never start another export.
 
 **Next gate (WhatsApp and store routes):** owner authorization under
 [CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy); personal WhatsApp also
 needs first-source approval and reviewed producer support. Until then
 `private_v2_workflow_disabled` and `private_collection_disabled` stop every route except the
-[protected native Meta run](#protected-native-meta-run), whose pre-access checks are the
+[protected native Meta run](#protected-native-meta-run), whose pre-access checks set the
 pattern. Store runs must also pin thread, window, ledgers and last-good generation, enforce
-ceilings, follow the evidence rules above and never restore purged evidence
+ceilings, follow the rules above and never restore purged evidence
 ([recovery](../architecture.md#synthetic-sqlite-foundation),
 [purge limits](contacts-source-operations.md#sqlite-store-maintenance)).
 
@@ -332,33 +327,34 @@ Use distinct profiles. GroupMe needs the [`--groupme`](contacts-manual-retrieval
 ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
-Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first.
-It scans all readable rows in pinned archives without writes or photo fetches,
-reporting source/field/rule counts only. Exits: 0 permits repairs, 2 blocks,
-1 means request/access failure. Archive limits apply. Omit `--check` to import.
-Noncanonical, network and Git paths fail; sync/access/encryption observations are
-informational. Failed canaries write `run-failure.json`; purge recorded `.staging-*` residue.
+Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first:
+it reads pinned archives within limits, without writes or photo fetches, reporting
+source/field/rule counts. Exit 0 permits repair, 2 blocks, 1 is a request/access failure;
+omit `--check` to import. Noncanonical, network and Git paths fail; sync/access/encryption
+notes are informational. Failed canaries write `run-failure.json`; purge recorded `.staging-*` residue.
 
 `<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
-Instagram/Messenger DMs require two distinct participants, one owner (ID or
-exact name) and no group signal. Instagram checks titles; Messenger ignores them
-and compares approved participant/sender names after NFC and trimming. Three
-distinct participants or a group marker means shared-only; otherwise unknown.
-GroupMe DMs require owner/peer IDs. Direct evidence keeps verified times/direction,
-not content, sender identities or titles. IDs are native or hashed; coverage is partial.
-Display repair collapses whitespace, strips other C0/DEL controls and truncates
-to 256 with an ellipsis. Attribution is unchanged. Unusable names become null;
-slim reports and receipts count changed fields once.
+Instagram/Messenger DMs need two distinct participants including the owner (ID or
+exact name) and no group signal; Instagram checks titles, Messenger compares approved
+names after NFC/trim. Three participants or a group marker means shared-only, else
+unknown. GroupMe DMs need owner/peer IDs. Direct evidence keeps only verified
+times/direction. IDs are native or hashed; coverage is partial. Group projections add
+optional dates per authored roster slot, never sender logs or new Meta titles; display
+only [mutual participation](contacts-preview.md#connections-presentation-parity).
+Display repair collapses whitespace, strips C0/DEL controls, caps names at 256 (ellipsis)
+and nulls unusable names; attribution is unchanged; receipts count changed fields
+once. Saved Meta/Muse inputs re-decode Latin-1-escaped UTF-8 names offline;
+coverage counts leftover garble anonymously.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
 Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
 activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
-Owner-approved `allowedFields: profile_photos` caches same-thread images, not message
-media, plus bounded GroupMe CDN photos without credentials or redirects. Originals
-stay unchanged. Receipts count saved/missing and `photoAttempts` outcomes; previews list missing
-portraits. Instagram DM `thread_path` isn't a partner-photo route. Messenger secure
-storage may omit group images and has no member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
+Owner-approved `allowedFields: profile_photos` caches same-thread images and bounded
+GroupMe CDN photos (no credentials, redirects or message media); originals stay unchanged.
+Receipts count saved/missing and `photoAttempts`; previews list missing portraits.
+Instagram `thread_path` isn't a partner-photo route; Messenger secure storage may omit
+group images and lacks member photos. [Facebook friends photos](../privacy.md#owner-requested-one-round-facebook-profile-pictures)
 need separate approval; no scraping or bypass.
 
 ## GroupMe (candidate)

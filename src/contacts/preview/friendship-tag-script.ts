@@ -9,7 +9,8 @@ import { avatarTone } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
-const FRIENDSHIP_TAGS_SCRIPT = `
+// Quick tag only runs on the Tag page (`inline` is false), so pages with an inline editor omit its code.
+const friendshipTagsScript = (quickTag: string) => `
 (()=>{
 const DRAFT='heartbeat.friendshipTagDraft.v1:',FAITH='heartbeat.friendshipStatusDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
 const REVIEW='heartbeat.friendshipTagReview.v1:',reviewValues=['pending','business','done','reopened'];
@@ -75,7 +76,7 @@ const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter
 !p.proposedTags.some(tag=>retired.has(tagKey(tag)))&&typeof p.reason==='string').map(p=>[p.contactId,p]));
 const statusLine=$('tag-status');
 let statusMessage=statusLine.textContent;
-let renderQuick=()=>{};
+let renderQuick=()=>{},quickUnsaved=()=>[],retryQuickUnsaved=()=>{};
 function status(message){statusMessage=message;statusLine.textContent=message+(choiceOrderError?
 ' Tag order is kept on this page but could not be saved for reload.':'');
 const selectionStatus=$('selection-tag-status');if(selectionStatus&&!$('connection-tag-editor').hidden)
@@ -169,6 +170,14 @@ localStorage.getItem(keyOf(SKIP,id))!==null;
 function persistSkip(id,on){try{if(transfer){if(!transfer.save(['skip',id],'skip',on?'1':null))throw new Error('Skip not persisted');}
 else if(on)localStorage.setItem(keyOf(SKIP,id),'1');else localStorage.removeItem(keyOf(SKIP,id));return true;}
 catch(e){status('This browser could not save skipped contacts.');return false;}}
+function rememberSkipped(id,on){
+if(on){if(!state.skipped.includes(id))state.skipped.push(id);}
+else state.skipped=state.skipped.filter(x=>x!==id);
+}
+function setSkipped(id,on){
+if(!persistSkip(id,on))return false;
+rememberSkipped(id,on);
+return true;}
 const reviewOf=id=>reviews.get(id)?.value??null,reviewRevision=id=>reviews.get(id)?.revision??null,done=id=>reviewOf(id)==='done';
 const awaitingDone=id=>reviewOf(id)==='pending'||reviewOf(id)==='business';
 const needsDone=id=>awaitingDone(id)||inline&&reviewOf(id)==='reopened';
@@ -188,6 +197,20 @@ if(revision===null)localStorage.removeItem(key);else localStorage.setItem(key,re
 if(revision===null)reviews.delete(id);else reviews.set(id,{value:next,revision});
 return true;
 }catch{status('This browser could not save the review. Check storage or reload triage if another page changed it.');return false;}}
+function changeReviewSkip(id,on){
+// Validate the persisted review before changing its separate skip marker.
+if(!persistReview(id,reviewOf(id)))return null;
+let before;
+try{before=storedSkip(id);}
+catch{status('Could not check whether this contact was skipped.');return null;}
+if(before===on){rememberSkipped(id,on);return ()=>true;}
+if(!setSkipped(id,on))return null;
+return ()=>setSkipped(id,before);}
+function restoreDraftReview(id,value,previousDone){
+if(!persistReview(id,value))return false;
+// The restored Done has a new revision; only rebind the completion this edit replaced.
+if(value==='done'&&previousDone)previousDone.revision=reviewRevision(id);
+return true;}
 // Connections cannot finalize a private status draft it does not display.
 const hasOtherDraft=id=>{
 if(!inline||data.storeBacked)return false;
@@ -450,11 +473,15 @@ if(focused)row.querySelector('[data-role="'+focused+'"]')?.focus({preventScroll:
 function tagHousehold(){
 const plan=householdPlan();householdOffer=null;
 if(!plan||!plan.todo.length)return null;
-const start=undo.length,ids=[];let failed=0;
-for(const id of plan.todo)if(editCard(id,{add:[plan.tag]},true)==='saved')ids.push(id);else failed++;
+const start=undo.length,ids=[],failures=[];let failed=0;
+for(const id of plan.todo){
+const result=editCard(id,{add:[plan.tag]},true);
+if(result==='saved')ids.push(id);
+else{failed++;if(result==='failed')failures.push({id,text:statusMessage});}
+}
 const actions=undo.splice(start),action=actions.length?{kind:'batch',id:ids[0],actions}:null;
 if(action)undo.push(action);
-return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
+return {action,ids,failures,tag:plan.tag,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
 (failed?' '+failed+' not tagged. '+statusMessage:'')+householdSkipped(plan)};}
 const pageFocus=()=>$('tag-pager').hidden?$('tag-search'):$('tag-page-label');
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
@@ -487,8 +514,9 @@ if(changed&&draftState(target)==='conflict')return 'blocked';
 const reviewBefore=reviewOf(target);
 if(!changed&&!declining&&!unsaved.has(target)&&(business===undefined||business===(reviewBefore==='business')))return 'unchanged';
 const reviewAfter=(business??(reviewBefore==='business'))?'business':'pending';
+const previousDone=reviewBefore==='done'&&undo.findLast(u=>u.kind==='done'&&u.id===target&&u.revision===reviewRevision(target));
 if(!persistReview(target,reviewAfter))return 'failed';
-if(!pendingUndo.has(target))pendingUndo.set(target,{before,previous,reviewBefore});
+if(!pendingUndo.has(target))pendingUndo.set(target,{before,previous,reviewBefore,previousDone});
 if(declining)pendingUndo.get(target).declining=true;
 if(changed){
 const base=d&&tagChange(d)?d.base:p.tags;
@@ -504,7 +532,7 @@ pendingUndo.delete(target);}
 // A partial write that could not roll back must stay ineligible for Sheet sync.
 const restoreReview=unsaved.has(target)&&reviewBefore!=='business'?'pending':reviewBefore;
 const message=statusMessage;
-if(restoreReview!==reviewAfter&&!persistReview(target,restoreReview))
+if(restoreReview!==reviewAfter&&!restoreDraftReview(target,restoreReview,previousDone))
 status(message+' The review choice could not be restored. Reload triage before retrying.');
 }
 return saved?'saved':'failed';
@@ -614,18 +642,18 @@ function previousDraftAction(id,before){
 const latest=undo.findLast(u=>u.kind==='draft'&&u.id===id||u.kind==='batch'&&u.actions.some(a=>a.id===id));
 const prior=latest?.kind==='batch'?latest.actions.findLast(a=>a.id===id):latest,written=syncState(id)?.written;
 return prior&&(undoKey(prior)===before||before===null&&written===undoKey(prior))?prior:null;}
-function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id),declining=false){
+function recordDraftUndo(id,before,previous,reviewBefore=reviewOf(id),declining=false,previousDone=null){
 const after=snapshot(id);
 const reviewAfter=reviewOf(id);
 if(before!==after||reviewBefore!==reviewAfter||declining)
-undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter,declining});}
+undo.push({kind:'draft',id,before:before===null?null:JSON.parse(before),after,previous,reviewBefore,reviewAfter,previousDone,declining});}
 function saveCard(id,options){
 if(waitForReadback(id))return false;
 const pending=pendingUndo.get(id);
 if(!persistDraft(id,{...options,declined:pending?.declining||declinedDefault.has(id)}))return false;
-if(pending){const {before,previous,reviewBefore,declining}=pending;
+if(pending){const {before,previous,reviewBefore,declining,previousDone}=pending;
 pendingUndo.delete(id);
-recordDraftUndo(id,before,previous,reviewBefore,declining);}
+recordDraftUndo(id,before,previous,reviewBefore,declining,previousDone);}
 return true;
 }
 function select(id){if(id!==current){leave();current=id;}render();refocus(id,'pick');}
@@ -640,7 +668,8 @@ function tagAvatar(p){
 const avatar=document.createElement('span');avatar.className='ui-avatar tag-avatar ui-tone-'+avatarTone(p.name||'');
 avatar.setAttribute('aria-hidden','true');avatar.textContent=tagInitials(p);
 if(p.photo){const photo=document.createElement('img');photo.alt='';photo.hidden=true;
-photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);}return avatar;}
+photo.onload=()=>{photo.hidden=false;};photo.src=p.photo;avatar.append(photo);
+window.heartbeatPortrait?.mark(avatar,p.portraitContactKey);}return avatar;}
 function cloneTagIcon(key){return $('tag-card-icons').content.querySelector('[data-icon="'+key+'"] svg').cloneNode(true);}
 function styleTagChoiceCheck(button){
 button.classList.add('tag-choice-check');button.prepend(cloneTagIcon('check'));}
@@ -801,8 +830,9 @@ return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
 if(ownerStore)window.heartbeatTagSaving={
-unsaved:()=>[...unsaved],
-retryUnsaved:()=>{for(const id of unsaved)saveCard(id);render();},
+unsaved:()=>[...new Set([...unsaved,...quickUnsaved()])],
+retryUnsaved:()=>{const handled=new Set(quickUnsaved());retryQuickUnsaved();
+for(const id of unsaved)if(!handled.has(id))saveCard(id);render();},
 draftWarning:ids=>{
 if(!ids)return null;
 if(unsaved.size)return 'Keep this page open';
@@ -1054,7 +1084,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[]){
+function saveDone(id,add=[],{confirmDefault=false,unskip=false,onWriteFailure=()=>{}}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1062,32 +1092,37 @@ if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
 if(add.length&&(business||unsaved.has(id))){
 status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
-if(add.length&&defaultForAdditions(id,explicit(id),add)){
+if(add.length&&!confirmDefault&&defaultForAdditions(id,explicit(id),add)){
 if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
 return undo.at(-1);}
 return null;}
-if(unsaved.has(id)&&!saveCard(id))return null;
+if(unsaved.has(id)&&!saveCard(id)){onWriteFailure();return null;}
 let suggestionEdit;
 if(add.length){
 const result=editCard(id,{add},true);
 if(result!=='saved'){
 if(result==='blocked')status('Too many tags for this contact. Choose individual tags instead.');
+if(result==='failed')onWriteFailure();
 return null;}
 suggestionEdit=undo.at(-1);reviewBefore=reviewOf(id);
 }
 const restoreBusiness=business?businessChoice(id).change(true):null;
-if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');return null;}
-if(!persistReview(id,'done')){
+if(business&&!restoreBusiness){status('This browser could not save the business choice. Check storage or reload triage.');onWriteFailure();return null;}
+const restoreSkipped=unskip?changeReviewSkip(id,false):null;
+if((unskip&&!restoreSkipped)||!persistReview(id,'done')){
 if(restoreBusiness&&!restoreBusiness())status('Business was saved but the review was not. Reload triage before retrying.');
+if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
 if(suggestionEdit){
 const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
-else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
+else{
+status(failure+' The suggested tags could not be undone. Retry to restore your previous choices.');
+onWriteFailure(suggestionEdit);return null;}
 }
-return null;}
+onWriteFailure();return null;}
 if(suggestionEdit)undo.pop();
-const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit};
+const action={kind:'done',id,reviewBefore,revision:reviewRevision(id),restoreBusiness,draftEdit:suggestionEdit,unskip};
 undo.push(action);kept.delete(id);selected.delete(id);
 for(const listener of listeners)listener();
 return action;}
@@ -1146,14 +1181,14 @@ if(state.skipped.includes(id)){status('This contact is already skipped.');return
 try{if(storedSkip(id)){
 state.skipped.push(id);status('This contact is already skipped.');return false;}}
 catch{status('Could not check whether this contact was already skipped.');return false;}
-if(!persistSkip(id,true))return false;
-state.skipped.push(id);undo.push({kind:'skip',id});return true;}
+if(!setSkipped(id,true))return false;
+undo.push({kind:'skip',id});return true;}
 $('tag-skip')?.addEventListener('click',()=>skipContact(current));
 const undoIncludes=(u,id)=>u.kind==='business'?u.changes.some(c=>c.id===id):
 u.kind==='batch'?u.actions.some(a=>a.id===id):u.id===id;
 function restoreSkip(u){
-if(!persistSkip(u.id,false))return false;
-state.skipped=state.skipped.filter(x=>x!==u.id);status('Skip undone.');return true;}
+if(!setSkipped(u.id,false))return false;
+status('Skip undone.');return true;}
 function forgetDraftUndo(id,includeDone=false){
 for(let i=undo.length-1;i>=0;i--){
 const u=undo[i];
@@ -1168,9 +1203,14 @@ status('This contact’s review changed and was not undone.');return false;}
 if(waitForReadback(u.id)||!currentDraft(u.id))return false;
 if(u.draftEdit&&(!canEdit(u.id)||!draftRestorePath(u.draftEdit,syncState(u.id))))return false;
 if(!resumed){
-if(!persistReview(u.id,u.reviewBefore))return false;
+const restoreSkipped=u.unskip?changeReviewSkip(u.id,true):null;
+if(u.unskip&&!restoreSkipped)return false;
+if(!persistReview(u.id,u.reviewBefore)){
+if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped contact. Reload triage before retrying.');
+return false;}
 if(u.restoreBusiness&&!u.restoreBusiness()){
-persistReview(u.id,'done');status('Business could not be undone. Reload triage to check this contact.');return false;}
+persistReview(u.id,'done');if(restoreSkipped)restoreSkipped();
+status('Business could not be undone. Reload triage to check this contact.');return false;}
 if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 }
 if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;
@@ -1208,7 +1248,7 @@ else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().to
 ...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith}})};}
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
-if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
+if(u.reviewBefore!==review&&!restoreDraftReview(u.id,u.reviewBefore,u.previousDone))return false;
 if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
 status('Undone; the previous value is restored.');return true;}
 // Undo restores the previous choices unless changed in another page.
@@ -1389,7 +1429,7 @@ if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
 if(editorAvailable){${CONNECTION_TAG_EDITOR}}
-if(!inline){advance(1);render();${QUICK_TAG_SCRIPT}
+if(!inline){advance(1);render();${quickTag}
 if(groupTags){groupTags.route();window.addEventListener('hashchange',groupTags.route);}}
 function refreshInlineDrafts(key){
 const target=transfer?null:[DRAFT,REVIEW,SKIP,SAVED].map(prefix=>idOf(key,prefix)).find(id=>byId.has(id))??null;
@@ -1442,5 +1482,7 @@ refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id)
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
 })();
 `;
+const FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript(QUICK_TAG_SCRIPT);
+const INLINE_FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript('');
 
-export { FRIENDSHIP_TAGS_SCRIPT };
+export { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT };

@@ -1,4 +1,5 @@
 import { CollectionError, hashJSON } from '../core/lib.ts';
+import { repairMetaName } from '../core/meta-name.ts';
 
 export const FACEBOOK_ACCOUNTS_CENTER_PROFILE = 'facebook-accounts-center-v1';
 export const INSTAGRAM_PROFILE = 'instagram-accounts-center-v1';
@@ -125,6 +126,10 @@ export function exactName(value: unknown, shape?: NativeShape, field = 'name'): 
     if (shape) shape.normalizedNames++;
     return null;
   }
+  return boundedName(value, value, shape, field);
+}
+
+function boundedName(original: string, value: string, shape: NativeShape | undefined, field: string): string | null {
   const withoutControls = value.replace(/[\u0000-\u0008\u000e-\u001f\u007f]/g, '');
   const collapsed = withoutControls.replace(/[\p{White_Space}\uFEFF]+/gu, ' ').trim();
   if (shape) {
@@ -132,7 +137,8 @@ export function exactName(value: unknown, shape?: NativeShape, field = 'name'): 
     if (collapsed !== withoutControls) shape.issue(field, 'name_whitespace');
     if (!collapsed) shape.issue(field, 'name_empty');
     if (collapsed.length > MAX_NAME) shape.issue(field, 'name_length');
-    if (!collapsed || collapsed !== value || collapsed.length > MAX_NAME) shape.normalizedNames++;
+    if (original !== value) shape.issue(field, 'name_encoding');
+    if (!collapsed || collapsed !== original || collapsed.length > MAX_NAME) shape.normalizedNames++;
   }
   return collapsed.length > MAX_NAME
     ? `${collapsed.slice(0, MAX_NAME - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}\u2026` : collapsed || null;
@@ -153,9 +159,10 @@ function identityNameKey(value: string): string {
 }
 
 function readMetaMember(value: unknown, id: string | null, shape: NativeShape | undefined, field: string): Member {
-  const name = exactName(value, shape, field);
-  return { name, nativeId: id, ...(typeof value === 'string' && name !== null && value !== name &&
-    { identityName: identityNameKey(value) }) };
+  if (typeof value !== 'string') return { name: exactName(value, shape, field), nativeId: id };
+  const repaired = repairMetaName(value);
+  const name = boundedName(value, repaired, shape, field);
+  return { name, nativeId: id, ...(value !== name && (name !== null || repaired !== value) && { identityName: identityNameKey(value) }) };
 }
 
 export function nativeRecord(value: unknown, shape: NativeShape, field: string, code: string): Record<string, unknown> | null {
