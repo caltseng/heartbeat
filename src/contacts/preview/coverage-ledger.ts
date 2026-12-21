@@ -4,7 +4,7 @@ import { object, readPrivateFile, readPrivateJSON, publish, requireValue } from 
 import { localDate } from '../core/period.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
-import { messagesOwner } from '../model/connection-identity.ts';
+import { memberGroupKey, memberRef, messagesOwner } from '../model/connection-identity.ts';
 import { EDIT_STORE_MAX_BYTES } from '../model/triage-sync-protocol.ts';
 import { readSavedEditEntries } from '../sheet/edit-store.ts';
 import { rejectionMatches, type LinkPeopleData } from './link-people-data.ts';
@@ -70,10 +70,13 @@ function reviewCount(entries: Record<string, string>, review: LinkPeopleData | n
     if (!review) return true;
     if (decision.kind === 'rejected') return !review.activeRejections.some(saved => saved.contact === contact &&
       (saved.person === decision.person || row && rejectionMatches(saved, row)));
-    return !review.applied.some(index => {
-      const saved = review.savedPeople[index];
+    return !review.people.some(saved => {
       const anchor = saved.members.find(member => member.source === 'google-contacts')?.sourceKey;
-      return anchor && (review.contactAliases[anchor] ?? anchor) === contact && row?.previous.includes(index);
+      if (!anchor || (review.contactAliases[anchor] ?? anchor) !== contact) return false;
+      const refs = saved.members.filter(member => member.source !== 'google-contacts').map(memberRef);
+      if (memberGroupKey(refs) === decision.person) return true;
+      return row && (saved.together ?? [saved.identity?.accounts ?? []]).some(group =>
+        group.length === row.identity.accounts.length && group.every(account => row.identity.accounts.includes(account)));
     });
   }).length;
 }
@@ -91,11 +94,13 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     for (const thread of observations.threads ?? []) {
       if (thread.participantsConflicted) continue;
       const chat = chats.get(graph.textThreadChats?.get(thread.threadUiId) ?? '');
-      const linked = new Set(chat?.members.map(id => nodes.get(id)?.sheetContactKey ?? id));
+      const linked = new Set(chat?.members.map(id => nodes.get(id)?.sheetContactKey ?? graph.groupContactKeys?.get(id)));
       for (const participant of thread.participants ?? []) {
         if (owner.slot(participant)) continue;
-        const contact = resolve(participant.phones);
-        if (contact && !contact.business && !linked.has(contact.sourceKey)) counts.exactParticipantPhone++;
+        const exactContacts = new Set(participant.phones.map(resolve.each));
+        for (const contact of exactContacts) {
+          if (contact?.displayName?.trim() && !contact.business && !linked.has(contact.sourceKey)) counts.exactParticipantPhone++;
+        }
       }
     }
   }

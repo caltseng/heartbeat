@@ -59,16 +59,17 @@ test('a falling total does not hide an increase in a group or email date reason'
 });
 
 test('an exact Sheet phone in a captured group counts until that contact reaches the chart', () => {
-  const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows'];
+  const headers = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows',
+    'Household (review)'];
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture',
     retrievedAt: asOf, asOf, tabs: [{ title: 'Fixture', values: [headers,
-      ['fixture', 'Fictional Person', [], [], [{ label: 'Home', value: '+12025550100' }], [], []]] }]
+      ['fixture', 'Fictional Person', [], [], [{ label: 'Home', value: '+12025550100' }], [], [], '']] }]
   })), 'synthetic', builtAt);
   const observations: Observations = {
     period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false },
     messages: [], gaps: [], threads: [{ threadUiId: 'fixture', idKind: 'local', kind: 'group',
-      participants: [{ key: 'one', phones: ['2025550100'], isSelf: null }] }]
+      participants: [{ key: 'one', phones: ['2025550100', '2025550101'], isSelf: null }] }]
   };
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
   const [contact] = snapshot.contacts;
