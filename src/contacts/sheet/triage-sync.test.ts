@@ -333,6 +333,11 @@ test('verification-only waits behind an earlier write and respects the latest re
   const [conflict] = await sheet.helper.sync(body([reading]));
   assert.deepEqual([conflict.state, conflict.current], ['conflict',
     { tags: ['Other'], christianStatus: true, christianStatusNative: true }]);
+  sheet.values[0][TAGS] = 'Other tags';
+  const [missingTags] = await sheet.helper.sync(body([reading]));
+  assert.deepEqual([missingTags.state, missingTags.current], ['conflict',
+    { christianStatus: true, christianStatusNative: true }]);
+  sheet.values[0][TAGS] = HEADERS[TAGS];
   sheet.values[1][STATUS] = '';
   const [partlyKnown] = await sheet.helper.sync(body([reading]));
   assert.deepEqual([partlyKnown.state, partlyKnown.current],

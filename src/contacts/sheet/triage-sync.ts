@@ -496,6 +496,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         const status = currentStatusOf(row);
         const tagsKnown = tags && row.tagsNative;
         const faithKnown = faith && (status.christianStatusNative || faith.restoreBlank && status.christianStatusBlank === true);
+        const current = { ...(tagsKnown ? { tags: row.tags } : {}),
+          ...(faithKnown || faith && status.christianStatusBlank ? status : {}) };
         if (guarded && guardedBaseline(row, guarded) && (!tags || sameTags(row.tags, change.before)) &&
           hasDefaultBasis(change, row.tags, true)) {
           results.set(change.contactId, { contactId: change.contactId, state: 'not-sent', notWritten: true,
@@ -504,14 +506,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current: currentOf(row),
             message: 'The Sheet tags no longer match this Christian status draft. Check the Sheet and helper receipt.' });
         } else if (tagsKnown && !sameTags(row.tags, change.after) || faith && faithKnown && !matchesStatus(row, faith)) {
-          results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
-            current: { ...(tagsKnown ? { tags: row.tags } : {}),
-              ...(faithKnown || faith && status.christianStatusBlank ? status : {}) },
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', current,
             message: 'Review the current Sheet value before retrying.' });
         } else if (tags && !tagsKnown || faith && !faithKnown) {
-          results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
-            current: { ...(tagsKnown ? { tags: row.tags } : {}),
-              ...(faith && status.christianStatusBlank ? status : {}) },
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', current,
             message: 'This write could not be confirmed. Review the Sheet values before retrying.' });
         } else {
           results.set(change.contactId, { contactId: change.contactId, state: 'saved', observedAt, message: 'Saved to Sheet and read back.' });
