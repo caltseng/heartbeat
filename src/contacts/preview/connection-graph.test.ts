@@ -3436,11 +3436,13 @@ test('a group with per-member dates rings and lists each member by the same date
   { source: 'instagram', retrievedAt: '2026-11-12T12:00:00.000Z', records: [
     { chatType: 'one_to_one', reportedChatId: 'fixture-after-snapshot',
       reportedLatestSentAt: '2026-11-28T13:00:00.000Z', participants: [slot('Bo Fixture')],
-      directEvents: [[Date.parse('2026-11-14T12:00:00.000Z'), 'incoming']] }] }];
+      directEvents: [[Date.parse('2026-11-28T10:00:00.000Z'), 'incoming'],
+        [Date.parse('2026-11-28T13:00:00.000Z'), 'incoming']] }] }];
   const buildAt = '2026-11-28T12:00:00.000Z';
   const model = connectionModel({ observations: null, muse, timeZone: 'UTC', buildAt });
   const [ann, bo] = ['Ann Fixture', 'Bo Fixture'].map(label => model.nodes.find(node => node.label === label));
-  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2026-11-27', '2026-11-14'], 'use the newest contact even after a snapshot');
+  assert.deepEqual([ann.lastActivity, bo.lastActivity], ['2026-11-27', '2026-11-28'], 'keep eligible same-day contact when the latest event is in the future');
+  assert.equal(bo.ring, 'today');
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAnn Fixture,ann@example.invalid\nBo Fixture,bo@example.invalid\n'),
     'synthetic', now);
   for (const [node, contact] of [[ann, snapshot.contacts[0]], [bo, snapshot.contacts[1]]] as const)
@@ -3448,12 +3450,12 @@ test('a group with per-member dates rings and lists each member by the same date
   const dates = savedGroupDates(model, buildAt);
   assert.deepEqual([ann, bo].map(node => dates.get(node.sheetContactKey)?.map(row => row.day)), [['2026-11-27'], ['2026-11-13']],
     'Reach out and the detail line use the same date as the ring');
-  const reach = prepareReachOut({ snapshot, graph: model, observations: null, groupDates: dates });
+  const reach = prepareReachOut({ snapshot, graph: model, observations: null, groupDates: dates, buildAt });
   const annReach = reach.candidates.flatMap(row => row.members).find(row => row.id === ann.sheetContactKey);
   const boReach = reach.candidates.flatMap(row => row.members).find(row => row.id === bo.sheetContactKey);
   assert.equal(reachOutRecency(annReach, '2026-11-28', Date.parse(buildAt))?.latest.day, ann.lastActivity);
   assert.equal(reachOutRecency(boReach, '2026-11-28', Date.parse(buildAt))?.latest.day, bo.lastActivity);
   const { dashboard } = renderWorkspace({ snapshot, graph: model, activityGraph: model, observations: null, suggestions: [], buildAt });
-  const recent = JSON.parse(dashboard.match(/id="home-recent-data" type="application\/json">(.*?)<\/script>/)[1]);
-  assert.deepEqual(recent.map(([key, day]) => [key, day]), [[ann.sheetContactKey, ann.lastActivity], [bo.sheetContactKey, bo.lastActivity]]);
+  const recent: [string, string][] = JSON.parse(dashboard.match(/id="home-recent-data" type="application\/json">(.*?)<\/script>/)[1]);
+  assert.deepEqual(recent.map(([key, day]) => [key, day]), [[bo.sheetContactKey, bo.lastActivity], [ann.sheetContactKey, ann.lastActivity]]);
 });

@@ -194,7 +194,7 @@ function indexContactNames(contacts: readonly SavedContact[], aliases: ReadonlyM
   return index;
 }
 
-function collectMuseEntries(context: ConnectionContext) {
+function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
   const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, add, usedLinks, usedSelf } = context;
   let { selfIdentified, selfHidden } = context;
   const trace = context.fieldTrace;
@@ -222,6 +222,7 @@ function collectMuseEntries(context: ConnectionContext) {
       if (row.directEvents?.length) {
         const days = new Set<string>();
         for (const [at] of row.directEvents) {
+          if (at > buildInstant) continue;
           const instant = new Date(at).toISOString();
           const day = context.timeZone ? dayOf(instant) : instant.slice(0, 10);
           if (day) days.add(day);
@@ -2217,9 +2218,10 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   for (const chat of chats) {
     if (chat.kind !== 'one-to-one' || contactDay(chat.latest)) continue;
     const latestDay = dayOf(chat.latest);
+    const nativeEvents = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme';
     let fallback: string | null = null;
     for (const day of context.activityDatesByChat.get(chat.id) ?? []) {
-      if (day <= ringDay && day !== latestDay && (!fallback || day > fallback)) fallback = day;
+      if (day <= ringDay && (nativeEvents || day !== latestDay) && (!fallback || day > fallback)) fallback = day;
     }
     if (fallback) contactFallbackDays.set(chat.id, fallback);
   }
@@ -2403,8 +2405,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
 }
 
 function connectionModel(options: ConnectionProjectionOptions, conflicts?: ReviewConflicts): ConnectionModel {
+  const buildAt = options.buildAt ?? new Date().toISOString();
   const context = createConnectionContext(options);
-  collectMuseEntries(context);
+  collectMuseEntries(context, Date.parse(buildAt));
   collectTextEntries(context);
   collectGmailEntries(context);
   const held = joinConfirmedPeople(context, conflicts);
@@ -2414,7 +2417,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
       for (const member of person.members) if (member.source !== 'google-contacts') mailboxReviewRefs.add(memberRef(member));
     const peopleLinks = { ...options.peopleLinks, people: options.peopleLinks.people.filter(person => !held.has(person)) };
     // Recollect address evidence without the held members before validating any other approvals.
-    return connectionModel({ ...options, peopleLinks, mailboxReviewRefs }, { onSheetConflict: conflicts.onSheetConflict });
+    return connectionModel({ ...options, buildAt, peopleLinks, mailboxReviewRefs }, { onSheetConflict: conflicts.onSheetConflict });
   }
   // Keep the group's link evidence separate from display-name joins in the chart.
   const groupEvidence = groupReviewEvidence(context);
@@ -2446,7 +2449,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   }
   buildConnectionNodes(context, groupEvidence);
   const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts),
-    options.buildAt ?? new Date().toISOString());
+    buildAt);
   if (model.linkEvidence) {
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
       [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));

@@ -198,10 +198,11 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
       const platform = PLATFORMS[chat.platform];
       const attribution = nameMatchedContacts.get(chatId) === contact.sourceKey ? { nameMatched: true as const } : {};
-      const latest: ReachOutObservation[] = day !== null ?
+      const latest: ReachOutObservation[] = day !== null && (!buildDay || day <= buildDay) &&
+        (dayOnly || Date.parse(chat.latest) <= buildInstant) ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform, ...attribution }] : [];
-      return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day)
+      return [...latest, ...[...(nativeDays ?? [])].filter(date => !latest.length || date !== day)
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
