@@ -20,7 +20,8 @@ See **Saved links to check** or [upgrade older choices](../spec/contacts-identit
 Review duplicates here or in contact details. **Keep separate** hides;
 **Show kept separate** restores. **Merge rows** keeps the fuller row (earlier on
 ties). Resolve Christian conflicts. **Recent saves → Undo** also restores held
-Messages links. Rebuild after either change.
+Messages links. A merge shows at once: the other row disappears from every page,
+and the **Review links** count updates as you merge, keep separate or confirm.
 
 ## Same person or not
 

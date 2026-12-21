@@ -81,10 +81,10 @@ export function workspaceGroups(graph: ConnectionModel,
 }
 
 export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow[] = [], {
-  reviewCount, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
+  reviewCount, reviewItems, photoFor, connectionsByContact, addressNames, untaggableIds, storeBacked = false,
   groups = [], portraitKeys, duplicatePairs, groupDates
 }: {
-  reviewCount?: number; photoFor?: (key: string) => string | undefined;
+  reviewCount?: number; reviewItems?: LinkReviewItems; photoFor?: (key: string) => string | undefined;
   connectionsByContact?: ReadonlyMap<string, string>; addressNames?: ReadonlyMap<string, string>;
   untaggableIds?: ReadonlySet<string>;
   storeBacked?: boolean;
@@ -99,7 +99,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     if (!rows.some(prior => prior.platform === row.platform)) rows.push(row);
     direct.set(row.contactKey, rows);
   }
-  return { reviewCount, storeBacked, groups, portraitKeys, duplicatePairs, people: snapshot.contacts.map(contact => {
+  return { reviewCount, reviewItems, storeBacked, groups, portraitKeys, duplicatePairs, people: snapshot.contacts.map(contact => {
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
@@ -227,7 +227,7 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
       ...(groupDate || saved ? [groupDate ?? null] : []), ...(saved ? [saved] : [])];
   });
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
-    people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
+    people, groups: chrome.groups, reviewCount: chrome.reviewCount, review: chrome.reviewItems, timeZone, legacyConnectionAnchors,
     ...(chrome.portraitKeys?.size ? { portraitKeys: [...chrome.portraitKeys] } : {}),
     duplicatePairs: chrome.duplicatePairs?.length ? chrome.duplicatePairs : undefined,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
@@ -516,7 +516,8 @@ readable=!packedConnections||!!(pref&&window.heartbeatDecisions);
 if(loadingPeople||!readable)visiblePeople=[];
 else{
  edits=pref?.read();const blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
- visiblePeople=people.filter(person=>!blocked(person.business))
+ const merged=window.heartbeatSheetMerged?.ids;
+ visiblePeople=people.filter(person=>!blocked(person.business)&&!merged?.has(person.id))
   .map(person=>sheetCache?{...person,tags:personTags(person)}:person);
 }
 }catch{visiblePeople=[];readable=false;}
@@ -592,9 +593,44 @@ if(sourceTile){
   tile.querySelector('small').textContent=state.next;
   $('#home-tiles').append(tile);
  }
- reveal($('#home-attention-empty'),!sourceAlerts.length&&!data.reviewCount);
+ reveal($('#home-attention-empty'),!sourceAlerts.length&&!$('[data-review-tile]:not([hidden])'));
 }
+const readTrackingChoices=${readTrackingChoices.toString()};
+// Keeps every Review links count in step with the same saved choices the Review links page reads.
+function drawReview(){
+ const items=data.review,merges=window.heartbeatSheetMergePending;
+ if(!items&&typeof merges!=='number')return;
+ let count=data.reviewCount||0;
+ if(items)try{
+  const drafts=JSON.parse(localStorage.getItem(items.drafts)??'[]'),settled=new Set(),rejected=new Set();
+  for(const d of Array.isArray(drafts)?drafts:[]){
+   if(d?.kind==='confirmed'||d?.kind==='none')settled.add(d.person);
+   else if(d?.kind==='rejected')rejected.add(JSON.stringify([d.person,d.contact]));
+  }
+  const hidden=new Set(readTrackingChoices(items.tracking,items.upgrades).flatMap(choice=>choice.members));
+  const pref=window.heartbeatChartPreferences,edits=pref?.read();
+  count=items.fixed+items.rows.filter(([key,tag,inferred,tracking])=>!settled.has(key)&&
+   !(inferred&&rejected.has(JSON.stringify([key,inferred])))&&!(tag&&edits&&pref.businessState(edits,tag,null).active)&&
+   !tracking.some(member=>hidden.has(member))).length;
+ }catch{count=data.reviewCount||0;}
+ count+=merges||0;
+ const badge=$('[data-nav-count="link-people"]');
+ if(badge){badge.textContent=count||'';reveal(badge,!!count);}
+ const label=count+' '+(count===1?'link needs':'links need')+' a look';
+ for(const notice of document.querySelectorAll('[data-review-notice]')){
+  if(count)notice.querySelector('strong').textContent=label+'.';reveal(notice,!!count);}
+ const tile=$('[data-review-tile]');
+ if(tile){if(count){const title=tile.querySelector('strong');title.textContent=title.title=label;}reveal(tile,!!count);}
+ const empty=$('#home-attention-empty');
+ if(empty&&sourceTile)reveal(empty,!sourceAlerts.length&&!count);
+}
+drawReview();
+for(const name of ['heartbeat-chart-identities','heartbeat-review-count'])document.addEventListener(name,drawReview);
+window.addEventListener('storage',drawReview);window.addEventListener('focus',drawReview);
+document.addEventListener('heartbeat-sheet-merged',refresh);
 if(data.sheet)window.heartbeatWorkspace={data,detail,people,row,selection:()=>selection};
 })();`;
 import { sheetAliasRevision } from '../model/preview-sheet.ts';
 import type { DuplicatePair } from '../model/sheet-duplicates.ts';
+import type { LinkReviewItems } from './link-people-data.ts';
+import { readTrackingChoices } from './tracking-choice.ts';

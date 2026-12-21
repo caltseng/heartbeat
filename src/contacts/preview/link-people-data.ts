@@ -340,17 +340,35 @@ function linkPeopleQueueRows(rows: LinkRow[]): LinkRow[] {
   return rows.filter(row => !row.confirmedMatch && !row.autoJoin);
 }
 
-function pendingLinkSuggestions(data: LinkPeopleData | null) {
-  let suggested = 0, nicknameSuggestions = 0;
-  if (!data) return { suggested, nicknameSuggestions };
-  for (const row of linkPeopleQueueRows(data.rows)) {
+function pendingLinkRows(data: LinkPeopleData) {
+  return linkPeopleQueueRows(data.rows).flatMap(row => {
     const viable = row.choices.filter(choice => !choice.blocked);
     const eligible = viable.filter(choice => !data.activeRejections.some(rejected =>
       rejectionMatches(rejected, row) && rejected.contact === data.contacts[choice.contact].key));
-    if (eligible.length || row.needsDecision && !viable.length) suggested++;
+    return eligible.length || row.needsDecision && !viable.length ? [{ row, eligible }] : [];
+  });
+}
+
+function pendingLinkSuggestions(data: LinkPeopleData | null) {
+  let suggested = 0, nicknameSuggestions = 0;
+  if (!data) return { suggested, nicknameSuggestions };
+  for (const { eligible } of pendingLinkRows(data)) {
+    suggested++;
     if (eligible.some(choice => choice.evidence.some(reason => reason.startsWith(nicknameEvidencePrefix)))) nicknameSuggestions++;
   }
   return { suggested, nicknameSuggestions };
+}
+
+// The pending Review links rows every page needs to keep its count in step with the owner's saved link choices.
+type LinkReviewItems = { drafts: string; tracking: string; upgrades: Record<string, string>; fixed: number;
+  rows: [key: string, businessTag: string, inferredContact: string | null, trackingKeys: string[]][] };
+function linkReviewItems(data: LinkPeopleData | null, trackingScope: string, fixed: number): LinkReviewItems | undefined {
+  if (!data) return undefined;
+  const rows = pendingLinkRows(data).map(({ row }): LinkReviewItems['rows'][number] => [row.key, row.businessTag,
+    row.inferredTarget === undefined ? null : data.contacts[row.inferredTarget].key, row.trackingKeys ?? []]);
+  const keys = new Set(rows.flatMap(row => row[3]));
+  return { drafts: 'heartbeat.linkPeople.v1:' + data.draftScope, tracking: trackingScope, fixed, rows,
+    upgrades: Object.fromEntries(Object.entries(data.trackingUpgrades).filter(([, key]) => keys.has(key))) };
 }
 
 function addressConflict(a: string[], b: string[]): boolean {
@@ -481,6 +499,6 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople,
-  packLinkPeopleData, rejectionMatches, unpackLinkPeopleData };
-export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkRow, PackedLinkPeopleData };
+export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, linkReviewItems,
+  pendingLinkSuggestions, prepareLinkPeople, packLinkPeopleData, rejectionMatches, unpackLinkPeopleData };
+export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkReviewItems, LinkRow, PackedLinkPeopleData };

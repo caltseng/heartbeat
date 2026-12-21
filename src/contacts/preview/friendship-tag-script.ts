@@ -382,6 +382,7 @@ const effective=id=>resolve(explicit(id)).effective;
 // A proposal is offered only while the contact has no draft, so accepting it can never replace someone's edit.
 const pendingProposal=id=>state.drafts[id]||unsaved.has(id)?null:proposals.get(id)||null;
 function inQueue(p,view,businesses,shown=false){
+if(window.heartbeatSheetMerged?.ids.has(p.id))return false;
 if(view==='businesses')return businesses.has(p.id);
 if(view==='done')return done(p.id);
 if(businesses.has(p.id))return false;
@@ -1527,6 +1528,7 @@ if(ownerStore&&syncing&&!inline&&requests.size===0&&!e.key?.startsWith('heartbea
   (e.key===null||[DRAFT,FAITH,REVIEW,SAVED].some(prefix=>idOf(e.key,prefix)!==null))){refreshSheetDrafts();render();}
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
+document.addEventListener('heartbeat-sheet-merged',()=>{render();for(const listener of listeners)listener();});
 })();
 `;
 const FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript(QUICK_TAG_SCRIPT);

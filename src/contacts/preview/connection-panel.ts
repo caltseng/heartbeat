@@ -486,7 +486,8 @@ preferences.renderBusinessList(firms.map(n=>{const item=document.createElement('
 item.append(n.label+' ');const reason=document.createElement('small');reason.textContent=state.basis;item.append(reason);
 const b=document.createElement('button');b.type='button';b.className='chip';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
 item.append(b);return {label:n.label,item};}),edits,chartedTags);preferences.renderProbable(edits);}
-const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n));
+const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n))&&
+ !(n.sheetContactKey&&window.heartbeatSheetMerged?.keys.has(n.sheetContactKey));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 // Graphiti accepts data images, not file-relative URLs. Add only our published local assets to its existing marks.
 function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
@@ -784,6 +785,7 @@ if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Sources remain available.';throw error;}
 document.addEventListener('heartbeat-portraits',()=>{syncPortraits();filter();});
+document.addEventListener('heartbeat-sheet-merged',()=>filter());
 window.heartbeatRefreshChart=refreshChartEdits;
 window.heartbeatOpenGraphPerson=(id,from)=>{
  id=livePersonId(id);

@@ -28,7 +28,7 @@ import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRI
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
-import { exactLinkBatch, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
+import { exactLinkBatch, linkReviewItems, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
   type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
@@ -982,10 +982,16 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
 }
 
 const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+const workspaceDataScript = /(<script id="workspace-data" type="application\/json">)(.*?)<\/script>/;
 
 function renderReviewFixture(html: string, data: LinkPeopleData): string {
   const count = pendingLinkSuggestions(data).suggested + data.reviewAttention.length;
   return html.replace(reviewData, (_, opening: string) => `${opening}${json(packLinkPeopleData(data))}</script>`)
+    .replace(workspaceDataScript, (_, opening: string, value: string) => {
+      const workspace = JSON.parse(value);
+      if (workspace.review) workspace.review = linkReviewItems(data, workspace.review.tracking, data.reviewAttention.length);
+      return `${opening}${json({ ...workspace, reviewCount: count })}</script>`;
+    })
     .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`);
 }
 
@@ -1552,9 +1558,13 @@ async function captureHelper(output: string) {
         dialog.querySelector('[type=submit]').click();
         await until(()=>dialog.querySelector('[role=status]').textContent.includes('You can undo'), 'verified merge');
         dialog.querySelector('[data-close]').click();
-        const notice=await wait('.app-merge-notice:focus');
-        if(!notice.textContent.includes('Refresh')||inspector.open||dialog.open)
-          throw Error('Closing the merge left an open dialog or hid the refresh notice');
+        await until(()=>!dialog.open, 'closed merge review');
+        if(document.body.hasAttribute('data-sheet-merge-stale')||document.querySelector('main [inert]')||
+          [...document.querySelectorAll('.app-merge-notice')].some(node=>!node.hidden)||/Refresh your Heartbeat/.test(document.body.innerText))
+          throw Error('A saved merge must not lock the page or ask for a refresh');
+        if(!$('[data-contact] [data-person="c-maya-copy"]').closest('[hidden]'))throw Error('The merged row still shows');
+        if(inspector.open)inspector.querySelector('[data-close]').click();
+        await until(()=>!inspector.open, 'closed contact details');
         (await wait('.app-saves-open')).click();
         await wait('#app-saves[open] [aria-label="Undo: Duplicate rows merged"]');`), clips: [],
         afterCapture: async () => { sheetMerged = false; } }] : []),

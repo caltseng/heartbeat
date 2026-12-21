@@ -35,7 +35,7 @@ import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-peop
 import { sheetDuplicatePairs } from '../model/sheet-duplicates.ts';
 import { AUTO_JOIN_STYLE, autoJoinSection } from './auto-join-panel.ts';
 import { trackingScope } from './tracking-choice.ts';
-import type { AutoJoinSummary, LinkPeopleData } from './link-people-data.ts';
+import type { AutoJoinSummary, LinkPeopleData, LinkReviewItems } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { businessList, businessTransfer, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELINE_SCRIPT } from './activity-summary.ts';
@@ -78,6 +78,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   reachOutRecord?: { value: unknown };
   linkPeopleIds?: string[];
   linkPeopleCount?: number;
+  linkPeopleItems?: LinkReviewItems;
   // Automatic name joins and Sheet-internal duplicates shown on Sources.
   autoJoins?: AutoJoinSummary;
   sheetReviewReceipt?: SheetReviewReceipt;
@@ -195,7 +196,7 @@ function workspaceActivity(options: DashboardOptions) {
   const photoFor = contactPhotoFor(graph, options.localPhotos);
   const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
   const groupTagging = groupTagData(snapshot, graph);
-  const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
+  const chrome = workspaceChrome(snapshot, activityData,   { reviewCount: options.linkPeopleCount ?? 0, reviewItems: options.linkPeopleItems,
     photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
     duplicatePairs: snapshot.sheet ? sheetDuplicatePairs(snapshot.contacts.filter(contact => !ownerKeys.has(contact.sourceKey)), selfLinks) : undefined,
     groupDates, groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
