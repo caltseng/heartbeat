@@ -112,8 +112,8 @@ Below 900 px wide:
 - **Icon button:** 34 px square, radius 10, 17 px icon, tooltip and accessible
   name. Use for contact methods, snooze, more, close, edit, zoom and fit.
   "Ghost" icon buttons drop the border for less important actions.
-- **Chip:** 28 px high pill with a colour dot. Inherited tags are dashed and muted.
-  "Edit tags" is an accent-soft chip with the edit icon.
+- **Chip:** 28 px pill with a colour dot. Inherited tags are dashed and muted.
+  Selected tag choices are filled and checkmarked. "Edit tags" uses an accent-soft edit icon.
 - **Card:** surface, line border, radius 16, 16 px padding, card shadow. Card
   actions sit at the bottom.
 - **Panel:** a card with an icon title and an optional link on the right.
@@ -123,9 +123,6 @@ Below 900 px wide:
 - **Side panel:** avatar, name and "Last talked" line; contact icons left, Snooze
   and More right; a full-width "Mark reached out" button; then Tags, Where you
   talk and Chats sections; a note at the bottom.
-- **Person tag editor:** a labeled search input, toggle pills with a filled
-  checkmarked selection, and a compact Christian checkbox when available.
-  Keep keyboard shortcuts in tooltips rather than in the pill labels.
 - **Avatar:** circle with a photo or two white initials on a stable colour from the
   name. Initials are 38% of the size and never clipped. Colours: `#a76652`,
   `#607d64`, `#5a7997`, `#8b6b96`, `#937135`, `#4c7f81`, `#b05d72`, `#807563`,
