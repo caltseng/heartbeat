@@ -847,6 +847,71 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   } finally { await helper.close(); }
 });
 
+test('a Sheet merge applies in place without locking pages, and the Review links badge follows saved choices', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
+  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
+    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  values[1][2] = '[{"givenName":"Ada"}]';
+  values[2][4] = '[{"label":"Mobile","value":"+12025550110"}]';
+  values[2][TAGS] = values[2][STATUS] = '';
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+  const review = { drafts: 'heartbeat.linkPeople.v1:synthetic', tracking: 'heartbeat.tracking.synthetic:', upgrades: {}, fixed: 0,
+    rows: [['synthetic-person', '', null, []]] as [string, string, null, string[]][] };
+  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC', linkPeopleCount: 1, linkPeopleItems: review });
+  for (const page of ['dashboard', 'connections', 'people'] as const) fs.writeFileSync(path.join(folder, `${page}.html`), pages[page]);
+  fs.writeFileSync(path.join(folder, 'triage.html'), renderTriagePage({ snapshot, observations: null, timeZone: 'UTC' }));
+  const port = await helper.listen();
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    await withBrowser(async browser => {
+      const home = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      await browser.send('Target.closeTarget', { targetId: home.targetId });
+      let { sessionId } = await openPage(browser, `${origin}/people.html`, 900, 800);
+      const run = async (expression: string) => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result.value;
+      };
+      const waitFor = async (expression: string, label: string) => {
+        for (let i = 0; i < 100; i++) { if (await run(expression)) return; await new Promise(done => setTimeout(done, 50)); }
+        assert.fail(`Timed out waiting for ${label}`);
+      };
+      const badge = `(() => { const node = document.querySelector('[data-nav-count="link-people"]'); return node.hidden ? 0 : Number(node.textContent); })()`;
+      const state = `(() => ({
+        locked: document.body.hasAttribute('data-sheet-merge-stale') || !!document.querySelector('main [inert], main[inert]'),
+        notice: [...document.querySelectorAll('.app-merge-notice')].some(node => !node.hidden),
+        refreshCopy: /Sheet has changed|Refresh your Heartbeat/.test(document.body.innerText),
+        shown: [...document.querySelectorAll('.contact-select')].filter(node => !node.closest('[hidden]')).map(node => node.dataset.person)
+      }))()`;
+      await waitFor(`${badge} === 2`, 'the link and duplicate-row count');
+      await run(`document.querySelector('.contact-select[data-person="contact-a"]').click()`);
+      await waitFor(`!!document.querySelector('.app-selection .app-merge-row button.ui-primary')`, 'the duplicate rows action');
+      await run(`document.querySelector('.app-selection .app-merge-row button.ui-primary').click()`);
+      await waitFor(`!document.querySelector('#app-sheet-merge .app-merge-review').hidden`, 'the merge review');
+      await run(`(() => { const dialog = document.getElementById('app-sheet-merge');
+        dialog.querySelector('[name=samePerson]').checked = true; dialog.querySelector('[type=submit]').click(); })()`);
+      await waitFor(`/Undo this in Recent saves|You can undo/.test(document.querySelector('#app-sheet-merge [role=status]').textContent)`, 'the saved merge');
+      assert.equal(values[2][HEADERS.length], 'contact-a');
+      await run(`document.querySelector('#app-sheet-merge [data-close]').click()`);
+      await waitFor(`${badge} === 1`, 'the badge after merging');
+      assert.deepEqual(await run(state), { locked: false, notice: false, refreshCopy: false, shown: ['contact-a'] });
+      assert.equal(await run(`document.activeElement.closest('[inert]') === null && !document.getElementById('app-sheet-merge').open`), true);
+
+      await run(`localStorage.setItem(${JSON.stringify(review.drafts)}, JSON.stringify([{ person: 'synthetic-person', contact: 'synthetic-contact', kind: 'confirmed' }]));
+        window.dispatchEvent(new Event('focus'))`);
+      await waitFor(`${badge} === 0`, 'the badge after the last link is resolved');
+      ({ sessionId } = await openPage(browser, `${origin}/dashboard.html`, 900, 800));
+      await waitFor(`!!window.heartbeatSheetMerged`, 'the saved merge on another page');
+      assert.equal(await run(badge), 0);
+      assert.equal(await run(`!!document.querySelector('[data-review-tile]')`), false);
+      assert.equal(await run(`document.getElementById('home-attention-empty').hidden`), false);
+      assert.deepEqual(await run(`(() => { const s = ${state}; return [s.locked, s.notice, s.refreshCopy]; })()`), [false, false, false]);
+    });
+  } finally { await helper.close(); }
+});
+
 test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');

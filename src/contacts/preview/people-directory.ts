@@ -133,8 +133,8 @@ const term=search.value.trim().toLocaleLowerCase(),preferences=window.heartbeatC
 const onlyUntagged=untagged?.getAttribute('aria-pressed')==='true';
 let edits;try{edits=preferences.read();}catch{edits=null;}
 $('person-business-status').hidden=!!edits;
-let count=0;
-for(const row of rows){const blocked=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active;
+let count=0;const merged=window.heartbeatSheetMerged?.ids;
+for(const row of rows){const blocked=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active||!!merged?.has(row.person);
 // A person hidden as a business must not stay open in the shared panel.
 if(blocked&&row.person===selected)window.heartbeatCloseWorkspacePerson?.();
 row.el.hidden=blocked||
@@ -151,7 +151,7 @@ untagged?.addEventListener('click',()=>{untagged.setAttribute('aria-pressed',Str
 $('contact-clear').addEventListener('click',clearFilters);
 $('contact-retry').addEventListener('click',()=>update());
 window.addEventListener('storage',()=>update());window.addEventListener('focus',()=>update());
-document.addEventListener('heartbeat-chart-identities',()=>update());update();
+document.addEventListener('heartbeat-chart-identities',()=>update());document.addEventListener('heartbeat-sheet-merged',()=>update());update();
 document.addEventListener('heartbeat-selection',event=>{selected=event.detail?.id??null;
 for(const row of rows)if(row.person===event.detail?.id||row.person===event.detail?.key)row.el.setAttribute('aria-current','true');else row.el.removeAttribute('aria-current');});
 // Household and contact references join the shared person panel on this page; contact info comes from the shared panel.

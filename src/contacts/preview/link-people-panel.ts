@@ -12,7 +12,7 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice"><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
+  return count ? `<p class="notice" data-review-notice><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
 function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingScope: string) {
@@ -371,6 +371,7 @@ function skipRow(row,working,unmatched){
   if(next)focusRow(next.id);else skippedPanel.querySelector('summary').focus();
 }
 function render(edits=readChoices()){
+  document.dispatchEvent(new CustomEvent('heartbeat-review-count'));
   const restoreFocus=activeSearch?.input===document.activeElement;
   const previousSearch=activeSearch;
   activeSearch=null;

@@ -22,9 +22,7 @@ export const SHEET_MERGE_STYLE = `
 .app-merge-notice{border-inline-start:3px solid var(--accent);padding-inline-start:var(--space-3)}
 .app-merge-review fieldset{border:1px solid var(--line);border-radius:var(--radius-input);margin:0 0 var(--space-3)}
 .app-merge-confirm,.app-merge-review fieldset label{display:flex;align-items:center;gap:var(--space-2);min-height:44px}
-.app-merge-review label>input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}
-body[data-sheet-merge-stale] main>:not(.app-main-head,.app-merge-panel,.app-merge-notice),
-body[data-sheet-merge-stale] :is([data-find],.app-side,#app-search,#app-mobile-details){display:none}`;
+.app-merge-review label>input{flex:none;width:20px;height:20px;min-height:0;margin:0;accent-color:var(--accent)}`;
 
 // This script is injected only on pages served by the authenticated helper.
 export const SHEET_MERGE_SCRIPT = `
@@ -67,16 +65,8 @@ function setupSheetMerges(){
    };
    available=candidates.filter(({ids:[a,b]})=>!unavailable.has(a)&&!unavailable.has(b)&&kind(a)===kind(b));
   }catch(error){unreadable=true;}
-  const stale=!!(live?.aliasRevision&&data.sheet.aliasRevision!==live.aliasRevision);
-  const dismissMobile=stale&&!document.body.hasAttribute('data-sheet-merge-stale')&&$('#app-mobile-details')?.open;
-  document.body.toggleAttribute('data-sheet-merge-stale',stale);
-  for(const container of main.children)
-   if(!container.matches('.app-main-head,.app-merge-panel,.app-merge-notice'))container.inert=stale;
-  if(stale){
-   notice.replaceChildren(el('p','The Sheet has changed. Refresh your Heartbeat dashboard to see the current contacts.'),
-     ...(review?[]:[Object.assign(el('a','Review duplicate rows'),{href:'link-people.html'})]));
-  }else notice.textContent=unreadable?'Saved business choices could not be read.':'';
-  notice.hidden=!stale&&!unreadable;
+  notice.textContent=unreadable?'Saved business choices could not be read.':'';
+  notice.hidden=!unreadable;
   const kept=pair=>localStorage.getItem(storageKey(pair))==='yes';
   function decide(panel,pair,separate){
    try{
@@ -106,10 +96,22 @@ function setupSheetMerges(){
    panel.section.hidden=!panel.list.childElementCount;
   }
   if(review)fill(review,available,showSeparate);
-  fill(side,stale||!selected||selected.members?[]:available.filter(pair=>pair.ids.includes(selected.id)),false);
-  if(dismissMobile){
-   window.heartbeatCloseWorkspacePerson?.();
-   if(!dialog.open)notice.focus();
+  fill(side,!selected||selected.members?[]:available.filter(pair=>pair.ids.includes(selected.id)),false);
+  publish(usable&&!unreadable?available.filter(pair=>!kept(pair)).length:null);
+ };
+ // Applies a saved merge in place: views hide merged rows, and Review links counts stay live without a rebuild.
+ let mergedSignature='',pendingCount;
+ const publish=pending=>{
+  const ids=[...new Set(live?.mergedIds||[])].sort(),signature=JSON.stringify(ids);
+  if(signature!==mergedSignature){
+   mergedSignature=signature;
+   const keys=new Set(ids.flatMap(id=>{const person=people.find(item=>item.id===id);return person?[person.key]:[];}));
+   window.heartbeatSheetMerged={ids:new Set(ids),keys};
+   document.dispatchEvent(new CustomEvent('heartbeat-sheet-merged'));
+  }
+  if(pending!==pendingCount){
+   pendingCount=pending;window.heartbeatSheetMergePending=pending;
+   document.dispatchEvent(new CustomEvent('heartbeat-review-count'));
   }
  };
  async function open(pair,from){
@@ -149,11 +151,11 @@ function setupSheetMerges(){
  dialog.oncancel=event=>{if(busy)event.preventDefault();};
  dialog.onclose=()=>{
   request=null;
-  if(!notice.hidden&&document.body.hasAttribute('data-sheet-merge-stale'))notice.focus();
-  else if(returnFocus?.isConnected)returnFocus.focus();
+  if(returnFocus?.isConnected&&!returnFocus.closest('[hidden]'))returnFocus.focus();
   else if(!notice.hidden)notice.focus();
   else if(review&&!review.section.hidden)review.heading.focus();
   else if(!side.section.hidden)side.heading.focus();
+  else detail.querySelector('#selected-contact')?.focus();
   returnFocus=null;
  };
  document.addEventListener('heartbeat-selection',event=>{selected=event.detail;render();});
