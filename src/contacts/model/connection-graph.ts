@@ -106,10 +106,10 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const selfIdentified = muse.length > 0, selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: WhatsAppGroupAt;
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string | WhatsAppGroupAt;
     rosterSlots?: string[] }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: WhatsAppGroupAt,
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string | WhatsAppGroupAt,
     rosterSlots?: string[]) =>
     entries.push({ key, label, platform, chat, profile, photo, member, name, groupAt, ...(contactName ? { contactName } : {}),
       ...(gmailName ? { gmailName } : {}), ...(rosterSlots && { rosterSlots }) });
@@ -1229,6 +1229,7 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
   const byPerson = new Map<string, string>();
   const byAccount = new Map<string, Set<string>>();
   const phoneLessGroups = new Map<string, Map<string, Set<string>>>();
+  const contactsByKey = new Map((context.contacts ?? []).filter(contact => contact.sheet).map(contact => [contact.sourceKey, contact]));
   const phoneLessGroupName = ({ member, chat, name }: ConnectionContext['entries'][number]) =>
     member?.source === 'whatsapp' && !member.phone && chat.kind === 'group' ? fullNameKey(name) : null;
   for (const [root, entries] of entriesByRoot) {
@@ -1248,17 +1249,21 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
       phoneLessGroups.set(entry.chat.id, names);
     }
   }
-  return ({ person, accounts }: SavedLinkRejection) => {
+  return ({ person, accounts, contact }: SavedLinkRejection) => {
     const matched = accounts ? accounts.flatMap(account => [...byAccount.get(account) ?? []]) :
       byPerson.has(person) ? [byPerson.get(person)] : [];
     const roots = new Set(matched);
+    const target = contactsByKey.get(contact) ?? context.sheetAliases?.get(contact)?.contact;
+    const targetNames = target ? [target.displayName, ...context.sheetAliasNames.get(target) ?? []].map(fullNameKey) : [];
+    const matchesTarget = (name: string) => targetNames.some(targetName => obviousNameMatch(name, targetName));
     // Recaptures get new slot keys. A plausible repeat in the same room must not undo a rejection.
     for (const root of new Set(matched)) for (const entry of entriesByRoot.get(root)) {
       const name = phoneLessGroupName(entry);
       const account = entry.member && context.reviewAccounts?.get(entry.member);
       if (!name || accounts && (!account || !accounts.includes(account))) continue;
+      const targetMatch = matchesTarget(name);
       for (const [label, candidates] of phoneLessGroups.get(entry.chat.id) ?? []) {
-        if (label === name || obviousNameMatch(label, name) || obviousNameMatch(name, label))
+        if (obviousNameMatch(label, name) || targetMatch && matchesTarget(label))
           for (const candidate of candidates) roots.add(candidate);
       }
     }
@@ -2222,11 +2227,13 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       keys.push(exactContactForEntry(context, entry)?.sourceKey);
       exactPeers.set(entry.chat.id, keys);
     }
-    if (entry.groupAt) {
+    const { groupAt } = entry;
+    if (typeof groupAt === 'string') entry.chat.groupActivity?.members.push([node.id, groupAt]);
+    else if (groupAt) {
       const members = whatsappActivity.get(entry.chat) ?? new Map<string, WhatsAppGroupAt>();
       const prior = members.get(node.id);
-      if (!prior || entry.groupAt.day > prior.day || entry.groupAt.day === prior.day && entry.groupAt.round > prior.round)
-        members.set(node.id, entry.groupAt);
+      if (!prior || groupAt.day > prior.day || groupAt.day === prior.day && groupAt.round > prior.round)
+        members.set(node.id, groupAt);
       whatsappActivity.set(entry.chat, members);
     }
     if (node.chats.includes(entry.chat.id)) continue;

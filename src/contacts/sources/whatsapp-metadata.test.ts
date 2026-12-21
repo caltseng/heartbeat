@@ -236,7 +236,7 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   assert.ok(!apart.nodes.some(row => row.sheetContactKey === willKey && row.platforms.includes('whatsapp')));
   const recapture = (day: string, peer: Participant) => save(`web-${day}.json`, webBatch(day, [chat(group, 'group', day, [peer, self])]));
   const source = loadContactImport({ ...options, whatsappFiles: [...files, recapture('2025-02-10', will),
-    recapture('2025-02-11', { ...will, name: 'William Alder' })] });
+    recapture('2025-02-11', { ...will, name: 'Bill Alder' })] });
   const stillApart = graphFor(rejected, source);
   assert.ok(!stillApart.nodes.some(row => row.sheetContactKey === willKey && row.platforms.includes('whatsapp')));
   for (const day of ['2025-02-10', '2025-02-11'])
