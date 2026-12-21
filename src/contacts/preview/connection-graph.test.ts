@@ -2376,6 +2376,11 @@ test('photo and self approvals follow participants across refreshes and keep unr
   assert.equal(portrait(mixed), portrait(original), 'a partially identified roster keeps the approved portrait');
   assert.throws(() => build(identified, 'approved', ['100001'], [{ ...other, id: '100003' }]),
     /confirmed photo link conflicts/, 'an approval cannot bridge distinct reported IDs through one portrait');
+  assert.throws(() => build(identified, 'approved', ['100001'], [
+    { name: 'Reported by ID', id: '100002' },
+    { name: 'Reported by profile', id: 'https://www.facebook.com/ada.fixture' }
+  ]), /confirmed photo link would join distinct reported participants/,
+  'an approved pairing cannot collapse two reported slots in an unapproved roster');
 });
 
 test('positional business identities are scoped to the exact capture without a time zone', () => {

@@ -435,9 +435,25 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
     });
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }
-  // An approved pairing joins the two account keys before inferred name joins; numeric IDs sort first.
-  for (const [key, alias] of photoAliases)
-    if (key < alias) context.parent.set(`messenger|${alias}`, `messenger|${key}`);
+  if (photoAliases.size) {
+    for (const { source, records } of muse) {
+      if (source !== 'messenger') continue;
+      for (const { participants } of records) {
+        const reported = new Set<string>();
+        for (const { id } of participants) {
+          const key = participantKey(source, id);
+          if (key === null) continue;
+          const alias = photoAliases.get(key);
+          if (alias === undefined) continue;
+          requireValue(!reported.has(alias), 'A confirmed photo link would join distinct reported participants in a chat.');
+          reported.add(key);
+        }
+      }
+    }
+    // Apply the exact joins before inferred name joins; numeric IDs sort first.
+    for (const [key, alias] of photoAliases)
+      if (key < alias) context.parent.set(`messenger|${alias}`, `messenger|${key}`);
+  }
   Object.assign(context, { selfIdentified, selfHidden });
 }
 
