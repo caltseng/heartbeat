@@ -729,6 +729,8 @@ test('Fit paints plain activity labels without collisions on sparse and dense Co
   const owner = { name: 'Owner Fixture', id: '100001' };
   const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
   const labels = ['Today', '1–6 days', '7–13 days', '14–29 days', '30+ days', 'Age unknown'];
+  const tints = ['#2f5b4c', '#4f8a73', '#86b39c', '#c9a66b', '#cbbfb2', '#e3ddd4'];
+  const rims = ['#2f5b4c', '#35634f', '#48685a', '#765724', '#6c5f51', '#66625b'];
   const failures: string[] = [];
   const placements = new Set<string>();
   await withBrowser(async browser => {
@@ -802,11 +804,18 @@ const jargon=[panel.innerText,...captions,...legendEntries,...tooltipsAndNames]
   .flatMap(copy=>copy.match(/\\bsnapshots?\\b|\\bring\\s+\\d+\\b|\\bend exclusive\\b/ig)??[]);
 const legendName=host.querySelector('.gn-band-overflow').getAttribute('aria-label');
 const marks=[...map.querySelectorAll('[data-network-node]')];
+const shades=[...map.querySelectorAll('.gn-band-shading path')];
+const rimCounts=role=>${JSON.stringify(rims)}.slice(0,${expected.length}).map(rim=>
+  marks.filter(mark=>mark.classList.contains(role)&&mark.querySelector('.gn-node-shape').getAttribute('stroke')===rim).length);
 const obstructions=[...map.querySelectorAll('.gn-node-shape,.gn-caption:not(.gn-caption-band),.gn-member-face,.gn-member-name')]
   .filter(visible).map(el=>el.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
 return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn-peer')).length,
   groups:marks.filter(el=>el.classList.contains('gn-thread')).length, names:painted.map(label=>label.name).sort(),
   captions,legendEntries,legendName,summaryLabels,jargon,diagnostics,placements:painted.map(label=>label.legend?'key':'ring'),
+  tints:shades.map(shade=>shade.getAttribute('fill')),
+  shadingVisible:shades.every(shade=>visible(shade)&&Number(getComputedStyle(shade).fillOpacity)>=.3),
+  peerRims:rimCounts('gn-peer'),groupRims:rimCounts('gn-thread'),
+  centerRim:marks.find(mark=>mark.dataset.networkNode==='you').querySelector('.gn-node-shape').getAttribute('stroke'),
   legendBelowMap:!visible(overflow)||overflowBox.top>=mapBox.bottom,
   collisions:painted.filter(({rects,legend},i)=>rects.some(rect=>!legend&&obstructions.some(r=>overlaps(r,rect))||
     painted.slice(i+1).some(label=>label.rects.some(r=>overlaps(r,rect))))).map(label=>label.name) };
@@ -819,13 +828,22 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
             collisions: string[]; diagnostics: unknown;
             placements: string[];
             legendBelowMap: boolean;
+            tints: string[];
+            shadingVisible: boolean;
+            peerRims: number[];
+            groupRims: number[];
+            centerRim: string | null;
           };
           for (const placement of observedPlacements) placements.add(placement);
           try {
             assert.deepEqual(observed, {
               checked: showOlder, peers: visibleCount(peerCount), groups: visibleCount(groupCount), names: [...expected].sort(),
               captions: expected, legendEntries: expected, legendName: 'Map label key', summaryLabels: expected,
-              jargon: [], collisions: [], legendBelowMap: true
+              jargon: [], collisions: [], legendBelowMap: true,
+              tints: tints.slice(0, expected.length), shadingVisible: true,
+              peerRims: expected.map((_, i) => Math.ceil((peerCount - i) / dates.length)),
+              groupRims: expected.map((_, i) => Math.ceil((groupCount - i) / dates.length) || 0),
+              centerRim: null
             });
           } catch (error) {
             if (!(error instanceof assert.AssertionError)) throw error;
