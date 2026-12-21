@@ -817,7 +817,6 @@ transition:background-color 120ms}
 .reach-out-people{display:inline-flex;align-items:center;text-decoration:none;color:var(--reach-accent)}
 .reach-out-controls{display:flex;align-items:center;gap:6px;border-top:1px solid #f1ebe1;padding-top:6px}
 [data-workspace-page="reach-out"] .reach-out-controls{padding-top:var(--space-1)}
-html:has(body[data-workspace-page="reach-out"]){scrollbar-gutter:stable}
 .reach-out-panel [data-reach-out-done]{display:inline-flex;align-items:center;gap:6px;margin-inline-end:auto;
 color:var(--reach-accent);border-color:#cfe0d6;font-weight:600;text-align:start}
 .reach-out-panel [data-reach-out-done]:disabled{opacity:.55}

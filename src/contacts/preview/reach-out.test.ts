@@ -1260,15 +1260,18 @@ undo.click();
 await settle();
 const restored=rows()[3].dataset.reachOutId===id&&rect(rows()[3])===bounds&&
   firstAction(rows()[3])===document.activeElement&&unchanged(peers);
-const tail=rows().at(-1),others=snapshot(tail);
+const tail=rows().at(-1);
+// The tab ends at the list, so keep scroll clamping from moving the peers while it collapses.
+window.scrollTo(0,0);main.scrollTop=0;
+const others=snapshot(tail);
 snooze(tail);
 const collapsing=list.getAnimations().length>0;
 await settle();
-const collapsed=rows().length===others.length&&unchanged(others)&&list.getBoundingClientRect().height<height;
+const collapsedRows=rows().length===others.length,collapsedPeers=unchanged(others),shrunk=list.getBoundingClientRect().height<height;
 undo.click();
 await settle();
-return {scrolled:innerWidth>=900||scroll>0||mainScroll>0,preserved,restored,collapsing,collapsed,allRestored:rows().length===peers.length+1};
-})()`), { scrolled: true, preserved: true, restored: true, collapsing: true, collapsed: true, allRestored: true }, `See all ${width}px`);
+return {scrolled:innerWidth>=900||scroll>0||mainScroll>0,preserved,restored,collapsing,collapsedRows,collapsedPeers,shrunk,allRestored:rows().length===peers.length+1};
+})()`), { scrolled: true, preserved: true, restored: true, collapsing: true, collapsedRows: true, collapsedPeers: true, shrunk: true, allRestored: true }, `See all ${width}px`);
     }
     const aliases = ['u', 'v', 'w', 'x'].map(id => contact(id));
     for (const person of aliases.slice(0, 2)) person.addresses.push({ type: 'email', value: 'shared@example.invalid' });
