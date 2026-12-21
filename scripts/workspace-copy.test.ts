@@ -168,7 +168,12 @@ test('workspace copy stays plain across pages and after editing actions', async 
             !item().querySelector('.link-result').hidden;
         })()`), true, 'Missing pending unlink or its undo action');
         await check('unlink pending');
-        await evaluate(`document.getElementById(${JSON.stringify(linked.rowId)}).querySelector('.link-unlink').click()`);
+        assert.equal(await evaluate(`(() => {
+          const item = () => document.getElementById(${JSON.stringify(linked.rowId)});
+          item().querySelector('.link-unlink').click();
+          return item().querySelector('.link-unlink').textContent === 'Unlink' &&
+            item().querySelector('.link-result').hidden;
+        })()`), true, 'Undo unlink should restore the linked state');
         await check('unlink undone');
       }
       await browser.send('Target.closeTarget', { targetId });

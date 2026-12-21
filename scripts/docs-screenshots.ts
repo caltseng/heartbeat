@@ -909,7 +909,9 @@ export function fictionalReviewVariant(html: string, kind: 'unlinked' | 'linked'
     [...data.rejections, { person: row.key, contact: data.contacts[choice.contact].key }] : data.rejections;
   const item: LinkPeopleData['rows'][number] = kind === 'linked' ?
     { ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] } : { ...row, choices: [choice] };
-  return { html: renderReviewFixture(html, { ...data, rows: [item], rejections }), rowId: row.id };
+  return { html: renderReviewFixture(html, {
+    ...data, draftScope: `${data.draftScope}-${kind}`, rows: [item], rejections
+  }), rowId: row.id };
 }
 
 function sourcesReviewShots(preview: (name: string) => string): Shot[] {
