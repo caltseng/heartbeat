@@ -47,6 +47,7 @@ const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
+const contactFallbackDays=new Map(model.contactFallbackDays);
 let personHistory=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
@@ -88,6 +89,7 @@ const todayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:model.timeZone||'UTC
 const relativeFormat=new Intl.RelativeTimeFormat('en',{numeric:'auto'});
 const todayParts=Object.fromEntries(todayFormat.formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=todayParts.year+'-'+todayParts.month+'-'+todayParts.day;
+const contactDay=model.ringDay||today,buildInstant=model.buildAt?Date.parse(model.buildAt):Date.now();
 const calendarDay=day=>(day.slice(0,4)===todayParts.year?shortDay:dayFormat).format(new Date(day));
 function relativeAge(day){
 const days=(Date.parse(day)-Date.parse(today))/86400000,abs=Math.abs(days);
@@ -262,11 +264,41 @@ function historyFor(n){
 const rows=personHistory.get(n);
 return selectedSources?rows.filter(row=>selectedSources.has(row.chat.platform)):rows;
 }
+function contactHistory(n,history){
+const eligible=row=>row.day&&row.day<=contactDay&&(row.dayOnly||Date.parse(row.at??row.chat.latest)<=buildInstant);
+if(n.groupChat)return history.filter(eligible);
+const ids=new Set(n.connectionIds??[n.id]),own=new Map();
+for(const id of ids)for(const [chatId,at] of exactGroupDates.get(id)??[]){
+ const previous=own.get(chatId);
+ if(!previous||Date.parse(at)>Date.parse(previous))own.set(chatId,at);
+}
+const included=new Set(history.map(row=>row.chat.id));
+const extra=[...own.keys()].flatMap(id=>{
+ const chat=chats.get(id);
+ return included.has(id)||selectedSources&&!selectedSources.has(chat.platform)?[]:[{chat,...chatDates.get(id)}];
+});
+return [...history,...extra].flatMap(row=>{
+ const {chat}=row;
+ const fallback=contactFallbackDays.get(chat.id);
+ const latest=!eligible(row)&&fallback?{...row,day:fallback,dayOnly:true}:row;
+ if(chat.kind!=='group'&&chat.kind!=='shared-email')return [latest];
+ if(chat.unresolved)return [];
+ const at=exactChats.has(chat.id)?own.get(chat.id):chat.groupActivity?.members
+  .filter(([id])=>ids.has(id)).map(([,at])=>at).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
+ if(!at||!Number.isFinite(Date.parse(at)))return [latest];
+ const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
+ const parts=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
+ return [{...row,dayOnly,day:dayOnly?at:parts.year+'-'+parts.month+'-'+parts.day,at}];
+}).filter(eligible).sort((a,b)=>(b.day??'').localeCompare(a.day??'')||
+ Number(a.dayOnly)-Number(b.dayOnly)||
+ (Date.parse(b.at??b.chat.latest)||0)-(Date.parse(a.at??a.chat.latest)||0));
+}
 function sourceView(n){
-if(!selectedSources||n.platforms.every(p=>selectedSources.has(p)))return n;
+if(!selectedSources||n.platforms.every(p=>selectedSources.has(p))&&
+ !(n.connectionIds??[n.id]).some(id=>exactGroupDates.has(id)))return n;
 const selected=activeChats(n),platforms=n.platforms.filter(p=>selectedSources.has(p));
-const dated=historyFor(n).find(row=>row.day!==null&&(model.ringDay||row.chat.asOf!==null)&&(row.dayOnly||model.timeZone));
-const age=dated?Math.max(0,(Date.parse(model.ringDay||dated.chat.asOf)-Date.parse(dated.day))/86400000):NaN;
+const dated=contactHistory(n,historyFor(n)).find(row=>row.day!==null&&(row.dayOnly||model.timeZone));
+const age=dated?Math.max(0,(Date.parse(model.ringDay||today)-Date.parse(dated.day))/86400000):NaN;
 const idx=ringAges.findIndex(max=>age<=max),ring=idx<0?bands.at(-1):bands[idx];
 const kinds=selected.map(c=>c.kind),kind=kinds.includes('one-to-one')?'direct':kinds.includes('text')?'text':
 kinds.includes('group')||kinds.includes('shared-email')?'group':'unknown';
@@ -351,30 +383,11 @@ if(n.platforms.includes(platform)&&(!selectedSources||selectedSources.has(platfo
 const route=groupTagChart?.routes.get(n.groupChat);
 selectTagGroup(n.groupChat??null);
 if(tagMembers){tagMembers.hidden=!route;if(route)tagMembers.hash='tag-group='+route;}
-const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.unresolved);
-const latest=n.groupChat?history.find(row=>row.day):direct??history.find(row=>row.day);
-const ids=new Set(n.connectionIds??[n.id]);
-const shared=n.groupChat?[]:history.flatMap(({chat,nameMatched})=>
- chat.unresolved?[]:chat.groupActivity?chat.groupActivity.members.filter(([id])=>ids.has(id)).map(([,at])=>
-  ({at,chat,nameMatched,size:chat.groupActivity.size,snapshot:chat.groupActivity.snapshot})):
- (chat.kind==='group'||chat.kind==='shared-email')&&!exactChats.has(chat.id)&&chat.latest?
-  [{at:chat.latest,chat,nameMatched,size:chat.members.length,snapshot:chat.asOf}]:[]);
-if(!n.groupChat)for(const id of ids)for(const [chatId,at,size,snapshot] of exactGroupDates.get(id)??[]){
- const chat=chats.get(chatId);
- if(!selectedSources||selectedSources.has(chat.platform))shared.push({at,chat,size,snapshot});
-}
-const groupDate=shared.flatMap(({at,chat,nameMatched,size,snapshot})=>{
- const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
- if(!(Date.parse(at)<=Date.now()))return [];
- const local=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
- const day=dayOnly?at:local.year+'-'+local.month+'-'+local.day;
- return snapshot&&day>snapshot?[]:[{day,at:dayOnly?null:at,size,source:platformLabel.get(chat.platform),
- groupName:namedGroupChats.has(chat.id)?chat.label:null,email:chat.kind==='shared-email'||undefined,nameMatched}];
-}).sort((a,b)=>b.day.localeCompare(a.day)||(b.at?Date.parse(b.at):0)-(a.at?Date.parse(a.at):0)||a.size-b.size)[0];
-const other=direct&&{...direct,at:direct.dayOnly?null:direct.chat.latest,source:platformLabel.get(direct.chat.platform)};
-const groupWins=!n.groupChat&&!!groupDate&&(!other||groupDate.day>other.day||
- groupDate.day===other.day&&!!groupDate.at&&!!other.at&&Date.parse(groupDate.at)>Date.parse(other.at));
-const lines=groupWins?contactDateLines(other,groupDate,today).map(line=>line.replace(/( · matched by name)?$/,' ('+relativeAge(groupDate.day)+')$1')):[];
+const latest=contactHistory(n,history).find(row=>row.day);
+const groupDate=!n.groupChat&&latest&&(latest.chat.kind==='group'||latest.chat.kind==='shared-email')?{
+ day:latest.day,source:platformLabel.get(latest.chat.platform),nameMatched:latest.nameMatched,
+ groupName:namedGroupChats.has(latest.chat.id)?latest.chat.label:null,email:latest.chat.kind==='shared-email'}:null;
+const lines=groupDate?contactDateLines(null,groupDate,today).map(line=>line.replace(/( · matched by name)?$/,' ('+relativeAge(groupDate.day)+')$1')):[];
 if(lines.length)summary.replaceChildren(...lines.map(line=>{
   const span=document.createElement('span');span.className='contact-date-line';span.textContent=line;return span;}));
 else summary.textContent=!latest?'No dated messages':(n.groupChat?'Last active ':'Contacted ')+calendarDay(latest.day)+

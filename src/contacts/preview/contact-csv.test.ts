@@ -1104,7 +1104,8 @@ test('a newer conversation-list label dates each chat, its person, reach-out car
   const csv = projectGoogleCSV(bytes('Name,Phone 1 - Value\n' + ids.map((id, index) =>
     `Fixture ${id},+1202555${String(120 + index).padStart(4, '0')}`).join('\n') + '\n'), 'synthetic', '2027-01-04T05:00:00.000Z');
   const snapshot = { ...csv, contacts: csv.contacts.map((contact: SavedContact) => ({ ...contact, sheet: { householdId: null as string | null } })) } as typeof csv;
-  const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'America/Los_Angeles' });
+  const graph = connectionModel({ observations, contacts: snapshot.contacts, timeZone: 'America/Los_Angeles',
+    buildAt: '2026-12-21T20:00:00Z' });
   const chat = (id: string) => graph.chats.find(row => row.id === graph.textThreadChats.get(`${id}@capture-${id === 'jan2' || id === 'dec30' ? 2 : 1}`));
   assert.deepEqual(ids.map(id => [id, chat(id).latest, chat(id).latestFromList ?? false]), [
     ['short', '2026-12-20', true], ['long', '2026-12-17', true], ['min', '2026-12-21', true], ['clock', '2026-12-21', true],
@@ -1328,12 +1329,12 @@ test('CSV import builds one graph and reuses it for the dashboard', t => {
 
 test('dashboard reuses a supplied graph without interpreting graph inputs again', () => {
   const snapshot = projectGoogleCSV(bytes('Name\nFixture\n'), 'synthetic', now);
-  const graph = connectionModel({ observations: null, timeZone: 'UTC', muse: [{ source: 'messenger', retrievedAt: now,
+  const graph = connectionModel({ observations: null, timeZone: 'UTC', buildAt: now, muse: [{ source: 'messenger', retrievedAt: now,
     records: [{ chatType: 'one_to_one', participants: [{ name: 'Fixture', id: null }], reportedLatestSentAt: now }] }] });
   const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone,
-    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: now.slice(0, 10) });
+    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: now.slice(0, 10), buildAt: now });
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {
