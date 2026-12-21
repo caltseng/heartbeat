@@ -229,9 +229,9 @@ test('the graph is the Connections hero; capture counts, sources and people live
     const nav = html.match(/<nav id="app-nav"[^]*?<\/nav>/)[0];
     assert.equal([...nav.matchAll(/aria-current="page"/g)].length, 1, name);
     assert.deepEqual([...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
-      ['dashboard.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
+      ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
     assert.ok(!nav.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
+    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, ['dashboard', 'reachOut'].includes(name) ? 0 : 1, name);
     assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, ['dashboard', 'connections'].includes(name) ? 0 : 1, name);
     if (name === 'people' || name === 'activity') assert.match(html, /class="source-summary"><a href="sources\.html">Sources<\/a><\/p>/);
     const hasFooter = !['dashboard', 'sources'].includes(name);

@@ -33,11 +33,11 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three suggestions; **See all** opens the queue.
+Home shows three suggestions; **See all** opens the **Reach out** tab.
 Cards name the last contact, for example **Contacted Nov 13 in Investing**.
 Groups use a member's own date when known, the room date otherwise. Smaller groups delay reminders, not snoozes.
 
-- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
+- **Mark reached out** pauses suggestions for a month.
 - **Snooze** for a week, month or quarter. Both actions offer household choices.
 - Restore people under **Excluded people**.
 - **Undo** reverses your last choice.

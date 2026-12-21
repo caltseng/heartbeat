@@ -1405,7 +1405,7 @@ test('dashboard and import report retain every source pull separately from as-of
     assert.doesNotMatch(home, /id="graph-heading"/);
     const html = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
     const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
-    assert.deepEqual(report.pageFiles, ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']);
+    assert.deepEqual(report.pageFiles, ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']);
     const data = JSON.parse(html.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
     assert.deepEqual(data.sources, report.sources);
     const visible = html.match(/<section class="source-overview" id="data-sources"[^>]*>([\s\S]*?)<\/section>/)[1];

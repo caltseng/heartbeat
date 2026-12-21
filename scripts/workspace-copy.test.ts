@@ -66,7 +66,7 @@ test('workspace copy stays plain across pages and after editing actions', async 
         failures.push(...problems.map(text => `${name} (${state}): ${text}`));
       };
       await check('initial');
-      if (name === 'home' || name === 'connections') {
+      if (name === 'home' || name === 'reach-out') {
         assert.equal(await evaluate(`(() => {
           const button = document.querySelector('#reach-out-list [data-reach-out-done]');
           button?.click();
@@ -76,18 +76,7 @@ test('workspace copy stays plain across pages and after editing actions', async 
         await check('reached out');
         await evaluate(`document.getElementById('reach-out-undo').click()`);
         await check('undone');
-        if (name === 'connections') {
-          assert.equal(await evaluate(`(() => {
-            const count = document.getElementById('connection-count');
-            const before = count.textContent;
-            const filter = document.querySelector('[data-platform-filter]:checked');
-            filter?.click();
-            return !!filter && !filter.checked && count.textContent !== before;
-          })()`), true, 'Changing the source filter should redraw the chart');
-          await check('source filter changed');
-          assert.equal(await evaluate(`document.querySelector('#connections-map .gn-status').textContent`), '',
-            'An ordinary chart redraw should not announce a data update');
-        } else {
+        if (name === 'home') {
           const results = await evaluate(`(() => {
             const data = JSON.parse(document.getElementById('reach-out-data').textContent);
             const person = data.candidates.flatMap(({ members }) => members).find(member =>
@@ -124,6 +113,17 @@ test('workspace copy stays plain across pages and after editing actions', async 
             unchanged: true, ineligible: 'This person is no longer eligible.' });
           await check('inspector reach-out feedback');
         }
+      } else if (name === 'connections') {
+        assert.equal(await evaluate(`(() => {
+          const count = document.getElementById('connection-count');
+          const before = count.textContent;
+          const filter = document.querySelector('[data-platform-filter]:checked');
+          filter?.click();
+          return !!filter && !filter.checked && count.textContent !== before;
+        })()`), true, 'Changing the source filter should redraw the chart');
+        await check('source filter changed');
+        assert.equal(await evaluate(`document.querySelector('#connections-map .gn-status').textContent`), '',
+          'An ordinary chart redraw should not announce a data update');
       } else if (name === 'tag') {
         assert.equal(await evaluate(`(async () => {
           const tab = document.getElementById('tag-quick-link');

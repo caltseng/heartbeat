@@ -5,6 +5,7 @@ import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
@@ -2388,7 +2389,6 @@ test('Connections hides older bands until toggled, searched or selected, without
   const today = { name: 'Today Person', id: '200001' };
   const undated = { name: 'Undated Person', id: '200006' };
   const retrievedAt = '2026-11-25T17:00:00-08:00';
-  const dashboard = path.join(tempFolder(t, 'connections-group-rings-synthetic-'), 'dashboard.html');
   const graph = connectionModel({
     observations: null,
     timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id],
@@ -2410,13 +2410,28 @@ test('Connections hides older bands until toggled, searched or selected, without
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
     'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', '2026-11-26T01:00:00.000Z');
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
-  const html = renderDashboard({ graph, snapshot,
-    observations: null, suggestions: [] });
+  const { connections: html, reachOut } = renderWorkspace({ graph, snapshot, observations: null, suggestions: [] });
   assert.ok(Buffer.byteLength(html) < 512 * 1024);
-  fs.writeFileSync(dashboard, html);
-  const rebuilt = path.join(path.dirname(dashboard), 'rebuilt.html');
-  fs.writeFileSync(rebuilt, html.replace('<title>Heartbeat', '<title>Rebuilt Heartbeat'));
-  const rebuiltUrl = pathToFileURL(rebuilt).href;
+  const pages = new Map([
+    ['/connections.html', html], ['/reach-out.html', reachOut],
+    ['/rebuilt.html', html.replace('<title>Heartbeat', '<title>Rebuilt Heartbeat')]
+  ]);
+  const server = http.createServer((req, res) => {
+    const page = pages.get(req.url ?? '');
+    res.writeHead(page === undefined ? 404 : 200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(page);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+  }));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const origin = `http://127.0.0.1:${address.port}`;
+  const rebuiltUrl = `${origin}/rebuilt.html`;
   // Inside to outside; a band exists only while one of its marks is visible.
   const bands: [band: string, labels: string[]][] = [
     ['today', ['Today Person', 'Today Circle']], ['week', ['Week Person']], ['fortnight', ['Fortnight Circle']],
@@ -2424,7 +2439,7 @@ test('Connections hides older bands until toggled, searched or selected, without
   ];
   const groups = ['Today Circle', 'Fortnight Circle', 'Older Circle', 'Undated Circle'];
   const recent = bands.slice(0, 3);
-  const url = pathToFileURL(dashboard).href;
+  const url = `${origin}/connections.html`;
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, url, 797, 900);
     const measure = async (body: string) => {
@@ -2537,7 +2552,7 @@ search.dispatchEvent(new Event('change'));`);
     assert.equal((await measure('older.click();')).checked, false);
     const rebuiltAgain = html.replace('<body ', '<body data-rebuilt="again" ');
     assert.notEqual(rebuiltAgain, html);
-    fs.writeFileSync(rebuilt, rebuiltAgain);
+    pages.set('/rebuilt.html', rebuiltAgain);
     await browser.send('Page.navigateToHistoryEntry', { entryId: previous.id }, sessionId);
     const deadline = Date.now() + 5_000;
     for (;;) {
@@ -2548,11 +2563,16 @@ search.dispatchEvent(new Event('change'));`);
     }
     const back = await measure(fit);
     assert.equal(back.url, rebuiltUrl);
-    assert.equal(back.marker, 'again', 'Back loaded the replacement at the original path');
     assert.equal(back.storedOlder, 'false', 'the newer choice is still in profile storage');
     assert.equal(back.checked, false, 'browser history must not restore the old checked value');
     assert.equal(back.showBusinesses, false, 'the older choice must not land in another filter');
     check(back, recent, 'after restoring the rebuilt file from history');
+    // Chromium may restore the previous document from its back-forward cache.
+    await browser.navigate(url, sessionId);
+    await browser.navigate(rebuiltUrl, sessionId);
+    const fresh = await measure('');
+    assert.equal(fresh.marker, 'again', 'a fresh visit loads the replacement at the original path');
+    assert.equal(fresh.checked, false, 'the new build still uses the saved choice');
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.navigate(url, sessionId);
     const fitted = await measure(fit + "map.scrollIntoView({block:'center'});");
@@ -2583,11 +2603,17 @@ search.dispatchEvent(new Event('change'));`);
     assert.equal(olderOff.placed['Undated Person'], undefined);
     assertCamera(olderOff.camera, hoverCamera.camera, 'hiding older contacts');
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
-    const reveal = `
-const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;
-const chartLink=label=>[...details(label).querySelectorAll('a')].find(link=>link.textContent==='View in Connections');
-if(chartLink('Today Person'))throw new Error('An unlinked namesake has a Connections link');
-details('Undated Person').open=true;chartLink('Undated Person').click();`;
+    const suggestions = await openPage(browser, `${origin}/reach-out.html`, 797, 900);
+    const { result: links, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, expression: `['Today Person','Undated Person'].map(label=>
+document.querySelector('summary[aria-label="Details for '+label+'"]').parentElement
+  .querySelector('[data-reach-out-connection]')?.getAttribute('href')??null)`
+    }, suggestions.sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    assert.deepEqual(links.value, [null, `connections.html#connection=${encodeURIComponent(person.id)}`]);
+    await browser.send('Target.closeTarget', { targetId: suggestions.targetId });
+    const reveal = `location.hash=${JSON.stringify(`#connection=${encodeURIComponent(person.id)}`)};
+dispatchEvent(new HashChangeEvent('hashchange'));`;
     assert.equal((await measure(reveal)).selected, 'Undated Person');
     const cleared = await measure("doc.getElementById('connection-clear').click();");
     assert.equal(cleared.selected, null);
@@ -2627,7 +2653,6 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     assert.equal(afterHide.focus, 'connection-search');
     assertCamera(afterHide.camera, beforeHide.camera, 'excluding the selected person from the chart');
 
-    const chain = path.join(path.dirname(dashboard), 'chain.html');
     const chainNodes = (['unknown', 'week', 'today'] as const).map<GraphNode>((ring, i) => ({
       ...graph.nodes.find(node => node.label === today.name), id: `combine-${i}`, label: `Combine ${i}`, ring,
       editLabel: undefined, businessTag: undefined, reportedOn: [], chats: []
@@ -2637,12 +2662,12 @@ const edits=window.heartbeatChartEdits();undo();return {business:edits.business,
     assert.equal(sameNameGroups.length, 2);
     const unlinkedGroups = graph.chats.filter(chat => sameNameGroups.some(node => node.groupChat === chat.id))
       .map<GraphChat>(chat => ({ ...chat, membersKnown: false, members: [] }));
-    fs.writeFileSync(chain, renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
+    pages.set('/chain.html', renderDashboard({ graph: { ...graph, nodes: chainNodes, groups: sameNameGroups, chats: unlinkedGroups },
       snapshot, observations: null, suggestions: [] }));
     const tags = chainNodes.map(node => chartTag(node.label));
     const edits = JSON.stringify({ hide: [], show: [], combine: [[tags[0], tags[1]], [tags[1], tags[2]]] });
     await measure(`localStorage.setItem('heartbeat.chartEdits.v1',${JSON.stringify(edits)});older.click();`);
-    await browser.navigate(`${pathToFileURL(chain).href}#connection=combine-0`, sessionId);
+    await browser.navigate(`${origin}/chain.html#connection=combine-0`, sessionId);
     const combined = await measure('');
     assert.equal(combined.selected, 'Combine 2');
     assert.deepEqual(Object.keys(combined.placed), ['Combine 2']);

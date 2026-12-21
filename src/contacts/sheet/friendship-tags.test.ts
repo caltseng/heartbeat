@@ -2692,18 +2692,19 @@ for (const width of [797, 320]) test(`triage removes businesses from work queues
   expanded.contacts[0].displayName = snapshot.contacts[0].displayName;
   expanded.contacts[1].displayName = snapshot.contacts[1].displayName;
   expanded.contacts[2].business = 'label';
-  fs.writeFileSync(dashboard, renderDashboard({ ...options, snapshot: expanded }));
+  const expandedPages = renderWorkspace({ ...options, snapshot: expanded });
+  fs.writeFileSync(dashboard, expandedPages.connections);
+  fs.writeFileSync(path.join(folder, 'reach-out.html'), expandedPages.reachOut);
   fs.writeFileSync(people, workspace.people);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:${width}px;height:1400px';
 let phase=0;const checks={};
 const triage=${JSON.stringify(pathToFileURL(triage).href)},dashboard=${JSON.stringify(pathToFileURL(dashboard).href)};
 const people=${JSON.stringify(pathToFileURL(people).href)};
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const chartKey='heartbeat.chartEdits.v1',a='contact-a',b='contact-b',c='contact-c';
 const role=(id,name)=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
-const hasPrompt=id=>!!doc.querySelector('[data-reach-out-exclude="'+id+'"]');
 const list=$('business-list');
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
@@ -2795,10 +2796,14 @@ checks.peopleExcludesBusinesses=visibleNames.join() === 'Ben Fixture LLC';
 phase=3;frame.src=dashboard;return;
 }
 if(phase===3){
+const reach=document.createElement('iframe');reach.hidden=true;reach.src=new URL('reach-out.html',dashboard);
+await new Promise(resolve=>{reach.onload=resolve;document.body.append(reach);});
+const hasPrompt=id=>!!reach.contentDocument.querySelector('[data-reach-out-exclude="'+id+'"]');
+const refreshReach=()=>reach.contentWindow.dispatchEvent(new reach.contentWindow.Event('focus'));
 checks.crossPage=!hasPrompt(a)&&hasPrompt(b)&&!!$('connections-empty')&&
 list.textContent.includes('Ada Fixture')&&!list.textContent.includes('Ben Fixture')&&list.textContent.includes('saved contact label');
 const unmark=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Ada Fixture')).querySelector('button');
-unmark.click();
+unmark.click();refreshReach();
 checks.unmarkRestores=hasPrompt(a)&&!list.textContent.includes('Ada Fixture');
 const suggestions=$('probable-business-list');
 checks.probableStillEligible=hasPrompt(b)&&!suggestions.textContent.includes('Ben Fixture')&&
@@ -2808,8 +2813,10 @@ $('confirm-probable-businesses').click();
 const restoreNew=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Unreviewed Fixture'));
 checks.bulkConfirms=!!restoreNew&&!suggestions.children.length;
 restoreNew?.querySelector('button')?.click();
+refreshReach();
 checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Unreviewed Fixture')&&
 !suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
+reach.remove();
 phase=4;frame.src=triage;return;
 }
 $('tag-queue-done').click();role(a,'reopen').click();$('tag-queue-all').click();

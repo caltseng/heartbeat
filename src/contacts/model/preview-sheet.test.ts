@@ -530,7 +530,7 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
     retrievedAt: now, asOf, coverage: { start: null, end: null, completeness: 'unknown', basis: 'Scope unknown' } });
   const html = fs.readFileSync(path.join(preview, 'connections.html'), 'utf8');
   const page = (file: string) => fs.readFileSync(path.join(preview, file), 'utf8');
-  assert.deepEqual(report.pageFiles, ['dashboard.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
+  assert.deepEqual(report.pageFiles, ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'link-people.html']);
   assert.match(page('sources.html'), /id="source-google-sheets"[^]*?Last refresh <time/);
   assert.doesNotMatch(page('people.html'), /Unknown \(blank link\)/);
   assert.match(page('people.html'), /class="contact-household">Household: Explicit fixture household/);

@@ -263,7 +263,7 @@ type Shot = OpenPageOptions & { page: string; width: number; height: number; scr
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 export const workspacePages = {
-  home: 'dashboard.html', connections: 'connections.html', people: 'people.html',
+  home: 'dashboard.html', 'reach-out': 'reach-out.html', connections: 'connections.html', people: 'people.html',
   activity: 'activity.html', tag: 'triage.html', 'review-links': 'link-people.html', sources: 'sources.html'
 } as const;
 
@@ -1914,7 +1914,7 @@ export async function main() {
       fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
       fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
       fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
-      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').connections);
+      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').reachOut);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
