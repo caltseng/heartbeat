@@ -18,7 +18,7 @@ const now = '2026-11-27T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic raster fixture')]);
 const digest = hash(png), filename = `google-photo-${digest}.png`;
 const asset = () => ({ url: 'https://lh3.googleusercontent.com/fixture', default: false,
-  sourceType: 'CONTACT', redirectUrls: [] as string[], file: filename, sha256: digest });
+  sourceType: 'PROFILE', redirectUrls: [] as string[], file: filename, sha256: digest });
 const connection = (id = 'fixture') => ({ resourceName: `people/${id}`,
   emailAddresses: [{ value: 'ada@example.invalid' }], phoneNumbers: [{ value: '+1 (202) 555-0100' }], photos: [asset()] });
 const manifest = (dataClass = 'synthetic') => ({ schemaVersion: 1, dataClass, kind: 'google-connections-photo-assets',
@@ -36,27 +36,51 @@ const gmail = (): GmailSource => ({ account: 'owner@example.invalid',
   observations: [{ timestamp: '2026-11-26T12:00:00Z', direction: 'sent', from: 'owner@example.invalid',
     to: ['ada@example.invalid'], cc: [] }] });
 
-test('saved Google bundle validates hashes, defaults and CONTACT preference without network access', t => {
+test('only an unambiguous account PROFILE is eligible, not a local CONTACT photo', t => {
   const profileBytes = Buffer.concat([png, Buffer.from('other synthetic picture')]), profileDigest = hash(profileBytes);
   const value = manifest(), profile = { ...asset(), sourceType: 'PROFILE',
     file: `google-photo-${profileDigest}.png`, sha256: profileDigest };
-  value.connections[0].photos = [profile, asset(), { ...asset(), default: true, file: null, sha256: null }];
+  const contactPhoto = { ...asset(), sourceType: 'CONTACT' };
+  value.connections[0].photos = [profile, contactPhoto, { ...asset(), default: true, file: null, sha256: null }];
   const { read, file, folder } = fixture(t, value);
   fs.writeFileSync(path.join(folder, profile.file), profileBytes);
   const saved = read();
   assert.equal(saved.inputDigest, hash(fs.readFileSync(file)));
   assert.equal(saved.saved, 2);
   assert.equal(saved.skippedDefault, 1);
-  assert.equal(saved.connections[0].photo.file, filename);
-  value.connections[0].photos = [profile];
+  assert.equal(saved.connections[0].photo.file, profile.file);
+  value.connections[0].photos = [contactPhoto];
   fs.writeFileSync(file, JSON.stringify(value));
-  assert.equal(read().connections[0].photo.file, profile.file, 'PROFILE is a fallback');
-  value.connections[0].photos = [asset(), asset(), profile];
+  assert.equal(read().connections[0].photo, null, 'address-book picture does not establish ownership');
+  value.connections[0].photos = [asset(), profile];
   fs.writeFileSync(file, JSON.stringify(value));
-  assert.equal(read().connections[0].photo, null, 'ambiguous CONTACT photos do not fall through to PROFILE');
+  assert.equal(read().connections[0].photo, null, 'ambiguous account photos stay unattached');
   value.connections[0].photos = [{ ...asset(), default: true, file: null, sha256: null }];
   fs.writeFileSync(file, JSON.stringify(value));
   assert.equal(read().connections[0].photo, null, 'default-only connection is never attached');
+});
+
+test('a couple sharing one Google portrait file never shows the same face on both people', t => {
+  const value = manifest();
+  const partner = { ...connection('partner'), emailAddresses: [{ value: 'pat@example.invalid' }], phoneNumbers: [] };
+  value.connections.push(partner);
+  const { read, file } = fixture(t, value);
+  const contacts = [
+    { sourceKey: 'ada', displayName: 'Ada Fixture', addresses: [{ type: 'email', value: 'ada@example.invalid' }] },
+    { sourceKey: 'pat', displayName: 'Pat Fixture', addresses: [{ type: 'email', value: 'pat@example.invalid' }] }
+  ];
+  const build = () => connectionModel({ observations: null, gmail: gmail(), contacts, googlePhotos: read() });
+  const ambiguous = build();
+  assert.equal(ambiguous.photoCoverage.duplicatePortraitFiles, 1);
+  assert.equal(ambiguous.contactPhotos.size, 0);
+  assert.equal(ambiguous.nodes.find(node => node.label === 'Ada Fixture').photo, null);
+  assert.deepEqual(ambiguous.linkedPhotos, []);
+
+  partner.photos = [{ ...asset(), sourceType: 'CONTACT' }];
+  fs.writeFileSync(file, JSON.stringify(value));
+  const unambiguous = build();
+  assert.deepEqual([...unambiguous.contactPhotos], [['ada', filename]]);
+  assert.equal(unambiguous.nodes.find(node => node.label === 'Ada Fixture').photo, filename);
 });
 
 test('Google bundle rejects remote/credential/redirect, path, digest, signature and bounded-size violations', t => {

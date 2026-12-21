@@ -2864,8 +2864,8 @@ test('confirming a Sheet nickname joins every source without turning group activ
   const joined = (graph: ConnectionModel) => {
     assert.equal(graph.nodes.length, 1);
     const [person] = graph.nodes;
-    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.photo, person.lastActivity],
-      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], photoName, '2026-11-25']);
+    assert.deepEqual([person.label, person.sheetContactKey, person.platforms.slice().sort(), person.lastActivity],
+      [full, sourceKey, ['gmail', 'groupme', 'instagram', 'messenger'], '2026-11-25']);
     assert.deepEqual(person.chats, graph.chats.map(chat => chat.id));
     assert.ok(graph.chats.every(chat => chat.members.length === 1 && chat.members[0] === person.id));
     assert.equal(graph.groups.length, 1);
@@ -2876,6 +2876,7 @@ test('confirming a Sheet nickname joins every source without turning group activ
   };
   const ruled = build(rule);
   joined(ruled);
+  assert.equal(ruled.nodes[0].photo, null, 'a name rule does not establish a portrait pairing');
   assert.deepEqual(build(removed).nodes, build(base).nodes, 'removing the rule restores the original joins');
   assert.deepEqual(build(rule, undefined, undefined, true).nodes, build(base, undefined, undefined, true).nodes,
     'the exact-only identity graph ignores name rules');

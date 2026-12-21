@@ -91,8 +91,8 @@ function readGooglePhotos(file: string, dataClass: string): GooglePhotoSet {
       saved++;
       candidates.push({ source: photo.sourceType as string, photo: { key: resourceName, file: name, bytes: image, digest } });
     }
-    const preferred = candidates.some(candidate => candidate.source === 'CONTACT') ? 'CONTACT' : 'PROFILE';
-    const selected = candidates.filter(candidate => candidate.source === preferred);
+    // A CONTACT photo is assigned to an address book entry, not by the account owner.
+    const selected = candidates.filter(candidate => candidate.source === 'PROFILE');
     return { resourceName, addresses, photo: selected.length === 1 ? selected[0].photo : null };
   });
   const retrievedAt = value.retrievedAt == null ? null : instant(value.retrievedAt, 'Google photo retrieval time');

@@ -159,8 +159,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       activityNodes.length === 1 && activityNodes[0];
     // Group history adds neither positive nor competing evidence for a saved person's contact methods.
     const panelChats = panelConnection ? panelConnection.chats.filter(chatId => chartChats.get(chatId)?.kind !== 'group') : [];
-    const photo = graph.contactPhotos?.get(contact.sourceKey) ??
-      (connection && connection.sheetContactKey === contact.sourceKey ? connection.photo : null);
+    const photo = graph.contactPhotos?.get(contact.sourceKey) ?? null;
     const householdId = contact.sheet?.householdId ?? null;
     const id = legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
       householdId === null ? 'person' : 'household', householdId ?? contact.sourceKey);

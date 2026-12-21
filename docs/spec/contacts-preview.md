@@ -228,8 +228,16 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-Merged people show one portrait: Sheet/Google Contacts, then GroupMe, then
-other saved photos. Fallbacks are initials or numbered group badges.
+People show one portrait: an exact Google account photo, then an exact GroupMe
+member avatar, then a Facebook account photo or a pairing you confirmed.
+Name-only links, household membership and group images don't assign portraits.
+If the same file or image bytes are claimed by different people, the build
+counts the conflicting files and shows initials unless a single pairing was
+explicitly confirmed. Group photos stay on the group.
+
+In the person side panel, select **Wrong photo** to show initials instead.
+Heartbeat saves the choice in its helper across pages and rebuilds. **Undo**
+restores an eligible photo. The action does not change the source or the Sheet.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 

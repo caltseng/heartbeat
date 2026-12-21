@@ -136,6 +136,42 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const pageHeading = (title: string, subtitle: string) =>
   `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
+export const PORTRAIT_STYLE = '[data-portrait-hidden] > img{display:none!important}';
+export const PORTRAIT_SCRIPT = `(()=>{
+const prefix='heartbeat.wrongPhoto.v1:';
+const hidden=key=>!!key&&localStorage.getItem(prefix+key)==='1';
+function mark(badge,key){
+ if(key)badge.dataset.personPortrait=key;
+ badge.toggleAttribute('data-portrait-hidden',hidden(key));
+ return badge;
+}
+function refresh(){
+ for(const badge of document.querySelectorAll('[data-person-portrait]'))mark(badge,badge.dataset.personPortrait);
+ document.dispatchEvent(new Event('heartbeat-portraits'));
+}
+function action(panel,key,photo){
+ const button=panel.querySelector('[data-wrong-photo]'),row=button.parentElement;
+ const removed=hidden(key),available=!!(key&&photo&&window.heartbeatEditStore);
+ row.hidden=!available;
+ button.disabled=available&&window.heartbeatEditStore.mode()!=='connected';
+ button.textContent=removed?'Undo':'Wrong photo';
+ button.setAttribute('aria-label',removed?'Undo photo removal':'Wrong photo');
+ button.onclick=()=>{
+   const status=row.querySelector('[role=status]');
+   try{
+     if(removed)localStorage.removeItem(prefix+key);
+     else localStorage.setItem(prefix+key,'1');
+   }catch(error){status.textContent=error.message;return;}
+   refresh();
+   status.textContent=removed?'Photo restored.':'Photo removed.';
+ };
+}
+window.heartbeatPortrait={hidden,mark,action};
+window.addEventListener('storage',event=>{if(event.key===null||event.key.startsWith(prefix))refresh();});
+window.addEventListener('heartbeat-edit-store',refresh);
+refresh();
+})();`;
+
 export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', closeLabel = 'Close details', before = '', body }: {
   id: string; nameId: string; avatarId: string; summaryId: string; closeId?: string; closeLabel?: string; before?: string; body: string;
 }) {
@@ -143,6 +179,7 @@ export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', 
 ${before}<div class="app-dialog-heading"><span id="${avatarId}" class="app-selection-avatar" aria-hidden="true"></span>
 <div><h2 id="${nameId}" tabindex="-1"></h2><p id="${summaryId}" class="muted app-last-talk"></p></div>
 <button type="button"${closeId ? ` id="${closeId}"` : ''} class="ui-icon-button ui-ghost" data-close aria-label="${closeLabel}" title="${closeLabel}">${icon('x')}</button></div>
+<div hidden><button type="button" class="ui-button app-selection-link" data-wrong-photo>Wrong photo</button><span class="muted" role="status"></span></div>
 ${body}</section>`;
 }
 
@@ -222,7 +259,7 @@ let selectionExtra=null, selectionPath=[], shownMembers=[];
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
-if(item.photo){const img=el('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.src=item.photo;node.append(img);}
+if(item.photo){const img=el('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.src=item.photo;node.append(img);window.heartbeatPortrait.mark(node,item.key);}
 node.setAttribute('aria-hidden','true');return node;}
 function row(person,sub,tail){
 const button=el('button','','ui-row');button.type='button';const title=el('strong',person.name,'ui-ellipsis');title.title=person.name;
@@ -314,6 +351,8 @@ function showSelection(item,from,extra=null,returning=false){
    portrait.append(...(faces.length?faces:[item]).map(member=>avatar(peopleByKey.get(member.key)??member)));
  }
  detail.querySelector('.app-selection-avatar').replaceChildren(portrait);
+ detail.querySelector('[data-wrong-photo]').parentElement.querySelector('[role=status]').textContent='';
+ window.heartbeatPortrait.action(detail,group?null:item.key,item.photo);
  detail.querySelector('.app-last-talk').textContent=last?.day?
   (group?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:
   group?'No saved activity date':'No saved contact date';
@@ -486,6 +525,7 @@ const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',refresh);
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
+document.addEventListener('heartbeat-portraits',()=>{if(selection)window.heartbeatPortrait.action(detail,selection.members?null:selection.key,selection.photo);});
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');
 if(initialInspector)showInspector(initialInspector);
 const greeting=$('#home-greeting');
