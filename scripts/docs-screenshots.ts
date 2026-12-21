@@ -941,7 +941,10 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
         { kind: 'Confirmation', label: 'Elena', reason: 'missing-contact' },
         { kind: 'Rejection', label: 'Chidi Okafor', reason: 'split-person' }
       ] });
-      fs.writeFileSync(path.join(build, 'review-saved-links.html'), held.pageFiles.find(([name]) => name === 'link-people.html')[1]);
+      const html = held.pageFiles.find(([name]) => name === 'link-people.html')[1];
+      const data = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
+      fs.writeFileSync(path.join(build, 'review-saved-links.html'),
+        renderReviewFixture(html, { ...data, draftScope: `${data.draftScope}-saved-links` }));
     }
     await use(name => path.join(build, name));
   } catch (error) {
@@ -953,7 +956,7 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
 const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
 
 function renderReviewFixture(html: string, data: LinkPeopleData): string {
-  const count = pendingLinkSuggestions(data).suggested;
+  const count = pendingLinkSuggestions(data).suggested + data.reviewAttention.length;
   return html.replace(reviewData, (_, opening: string) => `${opening}${json(packLinkPeopleData(data))}</script>`)
     .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`);
 }
@@ -1193,7 +1196,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
       if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not save the fictional business exclusion");
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
-      if(document.getElementById('link-status').textContent!=='1 saved decision.' ||
+      if(document.getElementById('link-status').textContent!=='1 new choice saved.' ||
         document.getElementById('link-hidden-drafts').hidden ||
         document.getElementById('link-undo-note').hidden ||
         !document.getElementById('link-undo-all').disabled)throw Error("Missing blocked undo state");` },
