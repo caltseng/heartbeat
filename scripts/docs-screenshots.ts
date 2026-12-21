@@ -2195,9 +2195,27 @@ export async function main() {
         throw new Error('People did not show the selected activity date');`;
     const checkGroupInitials = `await window.heartbeatConnectionsReady;
       ${settle}
+      const group = JSON.parse(document.getElementById('connections-data').textContent)
+        .groups.find(node => node.label === 'Riverside Trail Club');
+      const mark = [...document.querySelectorAll('#connections-map [data-network-node]')]
+        .find(mark => mark.dataset.networkNode === group?.id);
+      if (!mark) throw new Error('Missing fictional group portrait');
+      const compact = innerWidth === 390;
+      const label = mark.querySelector('[data-group-initials]');
+      const mosaic = mark.querySelector('[data-group-mosaic]');
+      if (label.checkVisibility() !== compact || mosaic.checkVisibility() === compact)
+        throw new Error('Unexpected group portrait at the default map scale');
+      if (compact) {
+        const box = label.getBoundingClientRect();
+        if (label.textContent !== 'RT' || box.height < 8)
+          throw new Error('Group initials are too small at the mobile fit: ' + box.height);
+        const { x, y, width, height } = label.getBBox();
+        if ([x, x + width].some(x => [y, y + height].some(y => Math.hypot(x - 32, y - 32) > 31)))
+          throw new Error('The compact group portrait clips its initials');
+      }
       const tiles = [...document.querySelectorAll('#connections-map [data-portrait-tile]')].filter(tile =>
         !tile.querySelector('image') && tile.getBoundingClientRect().width > 0);
-      if (!tiles.length) throw new Error('Missing fictional group initials');
+      if (!compact && !tiles.length) throw new Error('Missing fictional group tiles');
       for (const tile of tiles) {
         const text = tile.querySelector('text');
         const { x, y, width, height } = text.getBBox();

@@ -103,7 +103,8 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
 
 // Shorthand methods keep inferred function names without transform helpers in the serialized source.
 export function mountConnections(api: { mountNetwork: typeof mountNetwork }, host: HTMLElement, snapshot: Snapshot,
-  onSelection: (id: string | null, updated: boolean) => void, onMember: (groupId: string, memberId: string) => void) {
+  onSelection: (id: string | null, updated: boolean) => void, onMember: (groupId: string, memberId: string) => void,
+  onViewChange: () => void) {
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
     layout: { nodeRadius: 28, gap: 40 },
@@ -119,6 +120,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     focusPreview: 'stationary',
     stableCamera: true,
     centerEdges: 'focused',
+    onViewChange,
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label : undefined;
     },
@@ -203,12 +205,13 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
     Number(!!photos.get(b.photo ?? '')) - Number(!!photos.get(a.photo ?? '')) ||
     (b.lastActivity ?? '').localeCompare(a.lastActivity ?? '') || a.id.localeCompare(b.id, 'en')).slice(0, 4);
   if (tiles.length === 1) tiles.push(null);
-  if (!tiles.length) {
-    const initials = svg('text', { x: 32, y: 32, 'text-anchor': 'middle', 'dominant-baseline': 'central',
-      'font-size': Math.min(20, 36 / Math.max(1, Array.from(group.initials).length)), fill: '#fff' });
-    initials.textContent = group.initials;
-    fallback.append(svg('rect', { width: 64, height: 64, fill: '#605477' }), initials);
-  }
+  const initials = svg('text', { x: 32, y: 29, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+    'font-size': Math.min(32, 60 / Math.max(1, Array.from(group.initials).length)),
+    'font-weight': 700, fill: '#fff', 'data-group-initials': '', ...(tiles.length ? { display: 'none' } : {}) });
+  initials.textContent = group.initials;
+  fallback.append(svg('rect', { width: 64, height: 64, fill: '#605477' }), initials);
+  const mosaic = svg('g', { 'data-group-mosaic': '' });
+  if (tiles.length) fallback.append(mosaic);
   const top = tiles.length > 2 ? 32 : 64;
   tiles.forEach((member, i) => {
     const wide = tiles.length === 3 && i === 2;
@@ -229,7 +232,7 @@ export function groupPortrait(members: readonly GraphNode[], photos: ReadonlyMap
       image.addEventListener('error', () => image.remove(), { once: true });
       tile.append(image);
     }
-    fallback.append(tile);
+    mosaic.append(tile);
   });
   // Different groups can have identical visible tiles (including initials); keep a unique badge even then.
   const number = group.groupChat?.slice(1) ?? '';

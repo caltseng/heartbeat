@@ -126,6 +126,9 @@ Below 900 px wide:
   name. Initials are 38% of the size and never clipped. Colours: `#a76652`,
   `#607d64`, `#5a7997`, `#8b6b96`, `#937135`, `#4c7f81`, `#b05d72`, `#807563`,
   `#6074ae`, `#717c3f`.
+- **Group avatar:** use the group initials when a map mark is too small for
+  readable member tiles. Keep the mosaic at larger scales and in the group
+  details, and prefer the group photo when available.
 - **Couple avatar:** two avatars overlapping by at most a quarter of their size,
   with a surface-coloured ring. Both sets of initials stay fully readable.
 - **Empty state:** a muted icon, one sentence saying what will appear and one
