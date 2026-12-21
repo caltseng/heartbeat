@@ -8,7 +8,7 @@ import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddr
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
-import { trackingPersonKey } from './tracking-choice.ts';
+import { trackingMemberKeys } from './tracking-choice.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
@@ -19,7 +19,7 @@ interface LinkRow {
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
-  initials: string; photo?: string; nameMissing?: true; trackingKey?: string;
+  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
 const shortForms = new Map([
@@ -235,7 +235,7 @@ graph: ConnectionModel, localPhotos = false) {
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: memberGroupKey(refs), trackingKey: trackingPersonKey(members),
+    rows.push({ id: node.id, key: memberGroupKey(refs), trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :

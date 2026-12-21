@@ -1,5 +1,5 @@
 import { jsonForHtml } from '../core/lib.ts';
-import { notTracking } from './tracking-choice.ts';
+import { readTrackingChoices } from './tracking-choice.ts';
 import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
 import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
@@ -68,7 +68,7 @@ const latestReachOut=${latestReachOut.toString()},formatInstant=${formatInstant.
 const reachOutActivity=${reachOutActivity.toString()};
 const reachOutMethodKey=${reachOutMethodKey.toString()},safeReachOutMethods=${safeReachOutMethods.toString()};
 const reachOutExclusionId=${reachOutExclusionId.toString()};
-const notTracking=${notTracking.toString()};
+const readTrackingChoices=${readTrackingChoices.toString()};
 const reachOutBlockedMethods=${reachOutBlockedMethods.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -399,7 +399,8 @@ function readDecisionExclusions(){
 let heads=[];
 decisionExclusionsReadable=true;
 try{heads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');
-untrackedPeople=new Set(people.filter(member=>member.trackingKeys?.some(notTracking)).map(member=>member.id));}
+const tracking=new Set(readTrackingChoices(data.trackingScope).flatMap(choice=>choice.members));
+untrackedPeople=new Set(people.filter(member=>member.trackingKeys?.some(key=>tracking.has(key))).map(member=>member.id));}
 catch(e){decisionExclusionsReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
 excludedIds=new Set(heads.map(op=>op.target[1]));
 blockedMethods=reachOutBlockedMethods(data,excludedIds);

@@ -868,7 +868,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   };
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
   const reviewUnmatched = reviewWith('polish-review-unmatched', data => {
-    const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKey);
+    const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKeys?.length);
     if (!row) throw new Error('Missing fictional unlinked person');
     return { ...data, rows: [{ ...row, label: 'Avery Dorian', choices: [], bulkTarget: null, warnings: [] }], rejections: [] };
   });

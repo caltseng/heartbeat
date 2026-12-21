@@ -1694,7 +1694,12 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
   }
   buildConnectionNodes(context, groupEvidence);
   attachConnectionPhotos(context);
-  return finishConnectionModel(context);
+  const model = finishConnectionModel(context);
+  if (model.linkEvidence) {
+    model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
+      [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));
+  }
+  return model;
 }
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,

@@ -4,7 +4,7 @@ import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile } from '.
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
-import { notTracking } from './tracking-choice.ts';
+import { readTrackingChoices } from './tracking-choice.ts';
 
 const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
@@ -91,7 +91,7 @@ const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBa
 const memberRef=${memberRef.toString()};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
-const notTracking=${notTracking.toString()};
+const readTrackingChoices=${readTrackingChoices.toString()};
 const data=JSON.parse(document.getElementById('link-people-data').textContent);
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
 const hiddenDrafts=document.getElementById('link-hidden-drafts');
@@ -129,25 +129,31 @@ const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&
   (dismissal(d)||!business(edits,data.contacts[contactByKey.get(d.contact)]));
 const exportable=edits=>decisions.filter(d=>!dismissal(d)&&eligible(edits,d));
 const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
-const trackingKey=row=>data.trackingScope+row.trackingKey;
-function changeTracking(row,exclude){
+const choicesForTracking=()=>readTrackingChoices(data.trackingScope);
+const membersIn=choices=>new Set(choices.flatMap(choice=>choice.members));
+const isHidden=(row,members)=>row.trackingKeys?.some(key=>members.has(key));
+function changeTracking(choice,exclude,row){
   try{
-    const key=trackingKey(row);
-    if(exclude)localStorage.setItem(key,'1');else localStorage.removeItem(key);
-    if(notTracking(key)!==exclude)throw new Error('Tracking choice did not change.');
+    const value=exclude?JSON.stringify({label:choice.label,members:choice.members}):null;
+    if(exclude)localStorage.setItem(choice.key,value);else localStorage.removeItem(choice.key);
+    if(localStorage.getItem(choice.key)!==value)throw new Error('Tracking choice did not change.');
   }catch(error){status.textContent='Could not save your choice. No tracking choice changed.';return;}
-  render();status.textContent=exclude?row.label+' was hidden from Review links and reach-out suggestions.':
-    row.label+' was restored.';
+  render();status.textContent=exclude?choice.label+' was hidden from Review links and reach-out suggestions.':
+    'Undid hiding '+choice.label+'.';
   if(exclude){
     trackingPanel.open=true;
-    document.getElementById('undo-tracking-'+row.id)?.focus();
-  }else focusRow(row.id);
+    document.getElementById('undo-tracking-'+choice.key)?.focus();
+  }else if(row&&document.getElementById(row.id))focusRow(row.id);
+  else (trackingPanel.hidden?document.getElementById('link-tools-title'):trackingPanel.querySelector('summary')).focus();
+}
+function hidePerson(row){
+  changeTracking({key:data.trackingScope+row.trackingKeys[0],label:row.label,members:row.trackingKeys},true,row);
 }
 const exactBatch=(edits,pending=stored)=>exactLinkBatch(data,pending,linkConflict,addressConflict,
   (row,target)=>!business(edits,row)&&!business(edits,data.contacts[target]));
-const shownBatch=edits=>exactBatch(edits).filter(d=>{
+const shownBatch=(edits,hidden)=>exactBatch(edits).filter(d=>{
   const row=rowByKey.get(d.person);
-  return inScope(row)&&!skipped.has(d.person)&&!(row.trackingKey&&notTracking(trackingKey(row)));
+  return inScope(row)&&!skipped.has(d.person)&&!isHidden(row,hidden);
 });
 function el(tag,text){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;}
 function button(text,action,primary=false){
@@ -300,19 +306,20 @@ function render(edits=readChoices()){
   activeSearch=null;
   const scoped=workingRows(edits).filter(inScope);
   let untracked;
-  try{untracked=new Set(scoped.filter(row=>row.trackingKey&&notTracking(trackingKey(row))));}
+  try{untracked=choicesForTracking();}
   catch(error){
     rows.setAttribute('aria-busy','false');
     const note=el('p','Saved tracking choices could not be read. Reload to try again.');
     note.className='panel';rows.replaceChildren(note);trackingPanel.hidden=true;return;
   }
-  const availableRows=scoped.filter(row=>!untracked.has(row));
-  trackingPanel.hidden=!untracked.size;
-  trackingPanel.querySelector('summary').textContent="People you don't track ("+untracked.size+")";
-  trackingList.replaceChildren(...[...untracked].map(row=>{
-    const entry=el('li'),restore=button('Undo',()=>changeTracking(row,false));
-    restore.id='undo-tracking-'+row.id;restore.setAttribute('aria-label','Undo hiding '+row.label);
-    entry.append(el('span',row.label),restore);return entry;
+  const hiddenMembers=membersIn(untracked),availableRows=scoped.filter(row=>!isHidden(row,hiddenMembers));
+  trackingPanel.hidden=!untracked.length;
+  trackingPanel.querySelector('summary').textContent="People you don't track ("+untracked.length+")";
+  trackingList.replaceChildren(...untracked.map(choice=>{
+    const members=new Set(choice.members),row=scoped.find(item=>isHidden(item,members));
+    const entry=el('li'),restore=button('Undo',()=>changeTracking(choice,false,row));
+    restore.id='undo-tracking-'+choice.key;restore.setAttribute('aria-label','Undo hiding '+choice.label);
+    entry.append(el('span',choice.label),restore);return entry;
   }));
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
   const dismissed=new Set(decisions.filter(dismissal).map(d=>d.person));
@@ -335,7 +342,7 @@ function render(edits=readChoices()){
   hiddenDrafts.hidden=!canSave||!edits||!hiddenCount;
   hiddenDrafts.textContent=hiddenDrafts.hidden?'':hiddenCount+' '+(hiddenCount===1?'draft is':'drafts are')+
     ' hidden and won’t be exported. Restore excluded people or contacts to review them again.';
-  const batch=shownBatch(edits);
+  const batch=shownBatch(edits,hiddenMembers);
   document.getElementById('link-exact-count').textContent=batch.length+' exact '+(batch.length===1?'match':'matches')+' ready to confirm.';
   document.getElementById('link-exact-preview').hidden=!batch.length&&latest===undefined;
   document.getElementById('link-exact-list').replaceChildren(...batch.map(d=>
@@ -375,7 +382,7 @@ function render(edits=readChoices()){
     const card=el('section'),current=confirmed.get(row.key),comparison=el('div'),list=el('ul');
     card.className='panel link-row';card.id=row.id;card.tabIndex=-1;
     card.setAttribute('aria-label','Review '+row.label);
-    const question=el('h2',unmatched?row.label+' is in your chats but not in your Sheet.':'Who is '+row.label+'?');
+    const question=el('h2',unmatched?'No Sheet match suggested for '+row.label+'.':'Who is '+row.label+'?');
     const context=el('p',current?'You chose a contact for this conversation.':
       row.confirmedMatch?'This conversation is linked to a contact in your Sheet.':
       row.inferredTarget!==undefined?'Connections linked this conversation by name. Is it the same person?':
@@ -470,7 +477,9 @@ function render(edits=readChoices()){
         add.href=data.sheetUrl;add.target='_blank';add.rel='noopener noreferrer';actions.append(add);
       }
       actions.append(find);
-      if(row.trackingKey)actions.append(button('Not someone I track',()=>changeTracking(row,true)));
+      const hide=button('Not someone I track',()=>hidePerson(row));
+      hide.disabled=!row.trackingKeys?.length;
+      actions.append(hide);
       actions.append(footer.querySelector('[data-skip]'));
       for(const text of row.warnings){
         const warning=el('p',text);warning.className='link-warning';card.append(warning);
@@ -497,7 +506,7 @@ function render(edits=readChoices()){
 bulk.onclick=()=>{
   const edits=readChoices();
   let batch;
-  try{batch=shownBatch(edits);}
+  try{batch=shownBatch(edits,membersIn(choicesForTracking()));}
   catch(error){render(edits);return;}
   if(!batch.length)return;
   const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));

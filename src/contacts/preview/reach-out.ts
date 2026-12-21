@@ -8,7 +8,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
-import { trackingPersonKey, trackingScope } from './tracking-choice.ts';
+import { trackingMemberKeys, trackingScope } from './tracking-choice.ts';
 
 interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
 interface ReachOutObservation {
@@ -44,7 +44,7 @@ interface ReachOutCandidate {
 }
 interface ReachOutData {
   namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean;
-  recordScope?: string; savedDecisions?: ReachOutDecisions;
+  recordScope?: string; savedDecisions?: ReachOutDecisions; trackingScope?: string;
 }
 interface ReachOutDisplay {
   directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true }>;
@@ -150,7 +150,6 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     (thread.participants ?? []).filter(person => person.isSelf === true)
       .map(person => phones(person.phones)?.sourceKey).filter(Boolean)));
   const groups = new Map<string, ReachOutCandidate>();
-  const trackingPrefix = trackingScope(snapshot);
   for (const contact of snapshot.contacts) {
     const name = comparableName(contact.displayName);
     if (!contact.displayName || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
@@ -197,10 +196,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
-    const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
-      const key = trackingPersonKey(graph.linkEvidence?.get(node.id)?.members ?? []);
-      return key ? [trackingPrefix + key] : [];
-    }))];
+    const trackingKeys = trackingMemberKeys([...nodes, ...activityNodes].flatMap(node =>
+      graph.linkEvidence?.get(node.id)?.members ?? []), graph.linkCaptureKeys);
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       ...(trackingKeys.length && { trackingKeys }),
       exclusionId: contact.sheet ? contact.id : contact.personId,
@@ -219,7 +216,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   }
   const recordScope = hashJSON(['heartbeat-reach-out-record-v1', snapshot.dataClass, snapshot.namespace,
     snapshot.sheet?.selectedTab ?? null]);
-  return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null, recordScope,
+  return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null, recordScope, trackingScope: trackingScope(snapshot),
     ...(reachOutRecord && { savedDecisions: readReachOutRecord(reachOutRecord.value, recordScope) }),
     candidates: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)) };
 }

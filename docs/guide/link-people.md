@@ -14,8 +14,9 @@ below; recent one-to-one activity comes first within each group.
 - With no suggestion, use **Add to Sheet** to open the Sheet and add a row
   yourself, or **Find in Sheet** to search for someone saved under another name.
   **Not someone I track** hides that person from Review links and reach-out
-  suggestions. Heartbeat saves the choice across rebuilds; use **Undo** under
-  **People you don't track** to restore them.
+  suggestions. Use **Undo** under **People you don't track** even if they're no
+  longer in the review queue. If Heartbeat can identify a person only within
+  one chat snapshot, it won't apply the choice to a new snapshot.
 - **Later** (or **Skip** on a suggested match) defers the question until you
   reload. Find deferred people under **For later**.
 - **Preview exact matches** shows which links can be confirmed together.

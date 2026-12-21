@@ -18,6 +18,18 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport } from '../model/contact-import.ts';
+import { trackingMemberKeys } from './tracking-choice.ts';
+
+test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
+  const gmail = { source: 'gmail', address: 'synthetic@example.invalid' } as const;
+  const instagram = { source: 'instagram', reportedChatId: 'fixture-chat', participantIndex: 0, participantName: 'Fixture Person' } as const;
+  const positional = { ...instagram, reportedChatId: null, snapshotChatIndex: 0 };
+  const [saved] = trackingMemberKeys([gmail]);
+  assert.ok(trackingMemberKeys([instagram, gmail]).includes(saved));
+  assert.notDeepEqual(trackingMemberKeys([instagram]), trackingMemberKeys([{ ...instagram, participantName: 'Different Person' }]));
+  assert.notDeepEqual(trackingMemberKeys([positional], new Map([['instagram', 'capture-a']])),
+    trackingMemberKeys([positional], new Map([['instagram', 'capture-b']])));
+});
 
 const now = '2026-11-26T12:00:00.000Z';
 const instant = (day: number) => `2026-11-${day}T12:00:00.000Z`;
@@ -951,7 +963,7 @@ frame.onload=()=>{
     check(unmatched===d.getElementById('link-rows').lastElementChild&&
       unmatched.querySelector('h2').textContent==='No suggested matches ('+unmatched.querySelectorAll('.link-row').length+')'&&
       !unmatched.contains(card(directId)),'unmatched people follow suggested people with a count');
-    check(noMatch.querySelector('h2').textContent.endsWith('is in your chats but not in your Sheet.')&&
+    check(noMatch.querySelector('h2').textContent.startsWith('No Sheet match suggested for ')&&
       !noMatch.querySelector('[data-none],.link-comparison')&&
       buttons.map(b=>b.textContent).join('|')==='Add to Sheet|Find in Sheet|Not someone I track|Later'&&
       buttons[0].classList.contains('ui-primary')&&buttons[0].href.includes('/spreadsheets/d/synthetic-review-sheet/'),
@@ -971,8 +983,16 @@ frame.onload=()=>{
     const directId=${JSON.stringify(direct.id)},storage=${JSON.stringify(`heartbeat.linkPeople.v1:${data.draftScope}`)};
     const nativeId=${JSON.stringify(native.id)};
     check(!card(nativeId)&&!d.getElementById('link-not-tracking').hidden,'the helper preserves the choice across reload');
-    d.getElementById('undo-tracking-'+nativeId).click();
+    d.querySelector('#link-not-tracking button').click();
     check(d.activeElement===card(nativeId)&&d.getElementById('link-not-tracking').hidden,'Undo restores the person and focus');
+    const trackingScope=JSON.parse(d.getElementById('link-people-data').textContent).trackingScope;
+    const absentKey=trackingScope+'a'.repeat(64);
+    w.localStorage.setItem(absentKey,JSON.stringify({label:'Former Review Fixture',members:['a'.repeat(64)]}));
+    w.dispatchEvent(new w.Event('storage'));
+    const former=d.querySelector('#link-not-tracking button[aria-label="Undo hiding Former Review Fixture"]');
+    check(former,'an exclusion stays undoable when the person is absent from the review queue');
+    former.click();
+    check(w.localStorage.getItem(absentKey)===null,'Undo clears the exclusion without a review row');
     card(nativeId).querySelector('[data-skip]').click();
     check(!card(nativeId)&&!d.getElementById('link-skipped').hidden,'Later defers this person');
     d.getElementById('link-undo').click();
@@ -1054,9 +1074,11 @@ document.body.append(frame);`, served('activity.html')));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
   const { trackingScope } = f.data<{ trackingScope: string }>(f.first, 'link-people.html', 'link-people-data');
-  const reachPeople = f.data<ReachOutData>(next, 'dashboard.html', 'reach-out-data').candidates.flatMap(row => row.members);
-  assert.ok(native.trackingKey && reachPeople.find(member => member.exclusionId === 'native')?.trackingKeys
-    ?.includes(trackingScope + native.trackingKey), 'reach-out carries the same tracking choice even after linking and rebuilding');
+  const reachData = f.data<ReachOutData>(next, 'dashboard.html', 'reach-out-data');
+  const reachPeople = reachData.candidates.flatMap(row => row.members);
+  assert.equal(reachData.trackingScope, trackingScope);
+  assert.ok(native.trackingKeys?.some(key => reachPeople.find(member => member.exclusionId === 'native')?.trackingKeys
+    ?.includes(key)), 'reach-out carries the same tracking choice even after linking and rebuilding');
   const people = f.data<{ contacts: { id: string }[] }>(next, 'people.html', 'preview-data');
   const personIndex = (id: string) => people.contacts.findIndex(contact => contact.id === id);
   const peopleURL = pathToFileURL(path.join(next, 'preview', 'people.html')).href;
