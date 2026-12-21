@@ -28,7 +28,8 @@ import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRI
 import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
-import { exactLinkBatch, pendingLinkSuggestions, type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { exactLinkBatch, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
+  type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
@@ -892,9 +893,17 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
       friendshipTagProposalsFile: file('example-proposals.json', fixtureProposals), timeZone: 'UTC', output: build });
     // The import format uses the private class; the fixture pages are synthetic and can exercise edits offline.
     const syntheticClass = 'synthetic';
-    const { pageFiles } = prepareContactPreview({ ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
-      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } });
+    const synthetic = { ...imported, snapshot: { ...imported.snapshot, dataClass: syntheticClass },
+      tagProposals: imported.tagProposals && { ...imported.tagProposals, value: { ...fixtureProposals, dataClass: syntheticClass } } } as const;
+    const { pageFiles } = prepareContactPreview(synthetic);
     for (const [name, html] of pageFiles) fs.writeFileSync(path.join(build, name), html);
+    if (reviewFixture) {
+      const held = prepareContactPreview({ ...synthetic, reviewAttention: [
+        { kind: 'Confirmation', label: 'Elena', reason: 'missing-contact' },
+        { kind: 'Rejection', label: 'Chidi Okafor', reason: 'split-person' }
+      ] });
+      fs.writeFileSync(path.join(build, 'review-saved-links.html'), held.pageFiles.find(([name]) => name === 'link-people.html')[1]);
+    }
     await use(name => path.join(build, name));
   } catch (error) {
     failures.push(error);
@@ -930,11 +939,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
-  const baseline: LinkPeopleData = JSON.parse(html.match(reviewData)[2]);
+  const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
   const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
     const data = change(baseline);
     const count = pendingLinkSuggestions(data).suggested;
-    return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(data)}</script>`)
+    return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(packLinkPeopleData(data))}</script>`)
       .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
   };
   const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
@@ -983,7 +992,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     const text = nameMatchReasonText('nickname', 'Dan Rivera', data.contacts[daniel].name);
     const joined: LinkPeopleData['rows'][number] = { ...candidate, id: 'example-auto-join', key: 'example-auto-join-key',
       label: 'Dan Rivera', initials: 'DR', nameMissing: undefined, warnings: [], inferredTarget: daniel,
-      autoJoin: { reason: 'nickname', text }, choices: [{ contact: daniel, evidence: [text], warnings: [], blocked: false }], bulkTarget: null };
+      autoJoin: { reason: 'nickname', name: 'Dan Rivera', text }, choices: [{ contact: daniel, evidence: [text], warnings: [], blocked: false }], bulkTarget: null };
     return { ...data, rows: [joined, ...data.rows] };
   });
   const autoJoins: AutoJoinSummary = { draftScope: 'example-auto-join', byReason: { nickname: 1, 'first-name-prefix': 1, 'middle-name': 1 },
@@ -995,17 +1004,18 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') }] };
   const sourcesAutoJoin = save('polish-sources-auto-join',
     renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC', autoJoins }).sources);
-  const newChoice = baseline.rows.flatMap(row => row.inferredTarget === undefined ? row.choices
-    .filter(choice => !choice.blocked && !baseline.rejections.some(rejection =>
-      rejection.person === row.key && rejection.contact === baseline.contacts[choice.contact].key))
+  const newChoice = baseline.rows.flatMap(row => row.inferredTarget === undefined && row.identity?.accounts.length ? row.choices
+    .filter(choice => !choice.blocked && !baseline.activeRejections.some(rejection =>
+      rejectionMatches(rejection, row) && rejection.contact === baseline.contacts[choice.contact].key))
     .map(choice => ({ row, choice })) : [])[0];
   if (!newChoice) throw new Error('Missing fictional unlinked review choice');
   const { row, choice } = newChoice, contact = baseline.contacts[choice.contact];
   const unlinked = reviewWith('polish-review-unlinked', data => ({ ...data, rows: [{ ...row, choices: [choice] }] }));
   const linked = reviewWith('polish-review-linked', data => ({ ...data,
     rows: [{ ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] }] }));
+  const rejection = { ...row.identity, contact: contact.key, label: row.label };
   const rejected = reviewWith('polish-review-rejected', data => ({ ...data, rows: [{ ...row, choices: [choice] }],
-    rejections: [...data.rejections, { person: row.key, contact: contact.key }] }));
+    rejections: [...data.rejections, rejection], activeRejections: [...data.activeRejections, rejection] }));
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -1086,6 +1096,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const card=document.getElementById('source-messenger');
       if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
         !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
+    { page: preview('review-saved-links.html'), name: 'review-saved-links',
+      script: `const notice=document.querySelector('[aria-labelledby="saved-link-attention"]');
+        if(notice.querySelectorAll('li').length!==2||!notice.textContent.includes('now appear as separate people'))
+          throw Error("Saved links needing attention should explain each decision");` },
     { page: review, name: 'review-comparison', script: choose +
       `if(!row.textContent.includes('Chidi Okafor')||!row.textContent.includes('Observed and saved email or phone differ'))
         throw Error("Ambiguous pair should explain the conflicting address");

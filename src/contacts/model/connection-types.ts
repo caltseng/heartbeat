@@ -39,9 +39,15 @@ type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string |
   { source: 'groupme'; userId: string };
 type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string };
 interface LinkRejection { person: string; contact: string }
-interface PeopleLinks { people: { displayName: string; members: PersonMember[]; carriedLegacy?: true }[]; originalBytes?: Buffer; inputDigest?: string;
+interface ReviewPersonKey { person: string; accounts: string[]; together?: string[][] }
+interface SavedLinkRejection extends LinkRejection { accounts?: string[]; together?: string[][]; label?: string }
+interface ConfirmedPerson { displayName: string; members: PersonMember[]; carriedLegacy?: true; identity?: Pick<ReviewPersonKey, 'accounts'>;
+  // Old files combined independently approved rows for the same contact. Only accounts that were already
+  // grouped in the reviewed graph must still be together.
+  together?: string[][] }
+interface PeopleLinks { people: ConfirmedPerson[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string | null; sheetIdentityFingerprint?: string;
-  reviewEvidenceDigest?: string; rejections?: LinkRejection[]; mailboxReviewRefs?: string[] }
+  stableReview?: true; reviewEvidenceDigest?: string; rejections?: SavedLinkRejection[]; mailboxReviewRefs?: string[] }
 interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
@@ -62,9 +68,9 @@ interface GraphNode {
   inferredSheetLink?: true;
   // Why Connections joined this person to the Sheet contact by name; set only with `inferredSheetLink`.
   autoJoinReason?: NameMatchReason;
-  // For an obvious name-variant join: the chat name that was joined, and the member key that Not the same separates.
+  // For an obvious name-variant join: the chat name that was joined, and the member refs that Not the same separates.
   autoJoinLabel?: string;
-  autoJoinPerson?: string;
+  autoJoinRefs?: string[];
   reviewableSheetLink?: 'rule' | 'review';
   observedNameTags?: string[];
   // Digests of observed email/phone keys, and of the linked Sheet contact's saved ones, for browser combine guards.
@@ -142,7 +148,7 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     savedNamed: ReadonlySet<string> };
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
-  linkEvidence?: Map<string, { members: ChartMember[]; profiles: string[]; legacyPhotoDigest?: string;
+  linkEvidence?: Map<string, { members: ChartMember[]; accounts: Map<ChartMember, string>; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
   linkRosterRefs?: ReadonlySet<string> }
@@ -166,5 +172,6 @@ interface ConnectionOptions {
 }
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
+  ConfirmedPerson, ReviewPersonKey, SavedLinkRejection,
   GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
   NameSeparation, NameGuard, SheetNameDuplicate, ConnectionModel, ConnectionOptions };

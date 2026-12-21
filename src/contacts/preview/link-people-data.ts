@@ -2,8 +2,10 @@ import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameP
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
-import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
+import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
+import { MAX_STABLE_PEOPLE_LINK_BYTES, packReviewRejections } from '../links/link-files.ts';
+import { reviewPersonKey, withReviewIdentity } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
@@ -15,11 +17,13 @@ interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; 
 interface LinkRow {
   id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
+  identity?: ReviewPersonKey;
+  rejectedContacts?: string[];
   exactTargets: number[][]; observed: string[];
   inferredTarget?: number;
   // Connections joined this person to `inferredTarget` automatically because the names obviously match.
-  // `name` is the chat name that was joined; `person`, when set, is the narrower member key used as this row's key.
-  autoJoin?: { reason: NameMatchReason; name: string; text: string; person?: string };
+  // `name` is the chat name that was joined.
+  autoJoin?: { reason: NameMatchReason; name: string; text: string };
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
@@ -39,8 +43,10 @@ function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
   return a.photo && b?.photo && a.photo !== b.photo ? 'Different saved photo pairings.' : null;
 }
 
-function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, linkReviewEvidence, mailboxReviewRefs }:
-  Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence' | 'mailboxReviewRefs'>,
+function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, linkReviewEvidence,
+  mailboxReviewRefs, savedPeople, savedRejections, reviewAttention = [], sourceGroups }:
+  Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence' | 'mailboxReviewRefs'> &
+  Partial<Pick<LoadedContactImport, 'savedPeople' | 'savedRejections' | 'reviewAttention' | 'sourceGroups'>>,
 graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
   const { nodes, chats, linkEvidence } = graph;
@@ -121,14 +127,40 @@ graph: ConnectionModel, localPhotos = false) {
       if (key && mailbox) { names.add(key); headers.set(mailbox, names); }
     }
   }
+  const accountsByRef: Record<string, string> = Object.create(null);
+  for (const { accounts } of linkEvidence?.values() ?? []) for (const [member, account] of accounts) {
+    const ref = memberRef(member);
+    accountsByRef[ref] = !Object.hasOwn(accountsByRef, ref) || accountsByRef[ref] === account ? account : null;
+  }
   // Keep the rules for untouched v1/v2 approvals; extending one requires the dashboard's stricter review.
-  const people = (peopleLinks?.people ?? []).map(person => peopleLinks?.reviewEvidenceDigest === undefined ?
-    { ...person, carriedLegacy: true as const } : person);
-  const previousByMember = new Map(people.flatMap((person, index) => person.members.map(member => [memberRef(member), index] as const)));
-  const previousFor = (members: ChartMember[]) =>
-    [...new Set(members.map(member => previousByMember.get(memberRef(member))).filter(index => index !== undefined))];
+  const people = peopleLinks?.stableReview ? peopleLinks.people : (peopleLinks?.people ?? []).map(person => withReviewIdentity(
+    peopleLinks?.reviewEvidenceDigest ? person : { ...person, carriedLegacy: true },
+    member => accountsByRef[memberRef(member)], sourceGroups));
+  const persisted = savedPeople ?? people;
+  const groupsOf = (person: typeof people[number]) => person.identity ? person.together ?? [person.identity.accounts] : [];
+  const pairKey = (person: typeof people[number], accounts: string[]) => {
+    const contact = person.members.find(member => member.source === 'google-contacts')?.sourceKey;
+    return JSON.stringify([memberGroupKey(accounts), contact]);
+  };
+  const active = new Set(people.flatMap(person => groupsOf(person).map(group => pairKey(person, group))));
+  const applied: number[] = [];
+  const previousByAccount = new Map<string, number[]>();
+  persisted.forEach((person, index) => {
+    const groups = groupsOf(person).filter(group => active.has(pairKey(person, group)));
+    if (!groups.length) return;
+    applied.push(index);
+    for (const key of groups.flat()) {
+      const indexes = previousByAccount.get(key) ?? [];
+      indexes.push(index);
+      previousByAccount.set(key, indexes);
+    }
+  });
+  const previousFor = (members: Iterable<ChartMember>, accounts: Iterable<string> = []) =>
+    [...new Set([...accounts, ...[...members].map(memberRef)].flatMap(key => previousByAccount.get(key) ?? []))];
   const boundPrevious = contacts.map(contact => previousFor((byContact.get(contact.key) ?? []).flatMap(node =>
-    linkEvidence?.get(node.id)?.members ?? [])).filter(index => !people[index].members.some(member => member.source === 'google-contacts')));
+    linkEvidence?.get(node.id)?.members ?? []), (byContact.get(contact.key) ?? []).flatMap(node =>
+    [...linkEvidence?.get(node.id)?.accounts.values() ?? []]))
+    .filter(index => !persisted[index].members.some(member => member.source === 'google-contacts')));
   const rows: LinkRow[] = [];
   for (const node of nodes) {
     const linkFacts = linkEvidence?.get(node.id), members = linkFacts?.members;
@@ -138,8 +170,7 @@ graph: ConnectionModel, localPhotos = false) {
       const saved = directory[inferredTarget].displayName ?? '', savedKey = fullNameKey(saved);
       const observedName = node.autoJoinLabel ?? members.map(member => 'participantName' in member ? member.participantName : null)
         .find(name => name && fullNameKey(name) && fullNameKey(name) !== savedKey) ?? node.label;
-      autoJoin = { reason: node.autoJoinReason, name: observedName, text: nameMatchReasonText(node.autoJoinReason, observedName, saved),
-        ...(node.autoJoinPerson ? { person: node.autoJoinPerson } : {}) };
+      autoJoin = { reason: node.autoJoinReason, name: observedName, text: nameMatchReasonText(node.autoJoinReason, observedName, saved) };
     }
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
@@ -231,10 +262,14 @@ graph: ConnectionModel, localPhotos = false) {
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    // Not the same on an automatic variant join separates only the chat entries that join added.
-    rows.push({ id: node.id, key: autoJoin?.person ?? memberGroupKey(refs),
-      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, graph.linkRosterRefs),
+    // Not the same on an automatic variant join separates only the accounts that join added.
+    const added = node.autoJoinRefs && new Set(node.autoJoinRefs);
+    const variantAccounts = added ? [...linkFacts.accounts].filter(([member]) => added.has(memberRef(member))).map(([, account]) => account) : [];
+    const identity = reviewPersonKey(variantAccounts.length ? variantAccounts : linkFacts.accounts.values(), sourceGroups);
+    rows.push({ id: node.id, key: variantAccounts.length ? memberGroupKey(node.autoJoinRefs) : memberGroupKey(refs), identity,
+      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
+      ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
       initials: node.initials, photo: photos.get(node.photo), portraitKey: node.portraitKey, ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
@@ -245,11 +280,12 @@ graph: ConnectionModel, localPhotos = false) {
       ...(inferredTarget === undefined ? {} : { inferredTarget }),
       ...(autoJoin ? { autoJoin } : {}),
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
-      previous: previousFor(members) });
+      previous: previousFor(members, identity.accounts) });
   }
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
-    dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
+    dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, savedPeople: persisted, applied, accountsByRef,
+    rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections: peopleLinks?.rejections ?? [], reviewAttention,
     mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
@@ -273,7 +309,25 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, co
 }
 type AutoJoinSummary = ReturnType<typeof autoJoinSummary>;
 
-// Review links queue: confirmed links and automatic joins are listed separately.
+function packLinkPeopleData<T extends LinkPeopleData>(data: T) {
+  const { rejections, activeRejections, ...rest } = data;
+  return { ...rest, rejections: packReviewRejections(rejections), activeRejections: packReviewRejections(activeRejections) };
+}
+
+type PackedLinkPeopleData = ReturnType<typeof packLinkPeopleData>;
+
+function unpackLinkPeopleData(data: PackedLinkPeopleData): LinkPeopleData {
+  // Keep the embedded decoder free of transpiler helpers; page references point directly to inline evidence.
+  const [rejections, activeRejections] = [data.rejections, data.activeRejections].map(
+    (rows: ReturnType<typeof packReviewRejections>) => rows.map(row =>
+      'identityFrom' in row ? { ...rows[row.identityFrom], contact: row.contact } : row));
+  return { ...data, rejections, activeRejections };
+}
+
+function rejectionMatches(rejection: SavedLinkRejection, row: Pick<LinkRow, 'key' | 'identity' | 'rejectedContacts'>) {
+  return rejection.accounts ? row.rejectedContacts?.includes(rejection.contact) ||
+    rejection.accounts.every(account => row.identity?.accounts.includes(account)) : rejection.person === row.key;
+}
 function linkPeopleQueueRows(rows: LinkRow[]): LinkRow[] {
   return rows.filter(row => !row.confirmedMatch && !row.autoJoin);
 }
@@ -283,8 +337,8 @@ function pendingLinkSuggestions(data: LinkPeopleData | null) {
   if (!data) return { suggested, nicknameSuggestions };
   for (const row of linkPeopleQueueRows(data.rows)) {
     const viable = row.choices.filter(choice => !choice.blocked);
-    const eligible = viable.filter(choice => !data.rejections.some(rejected =>
-      rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
+    const eligible = viable.filter(choice => !data.activeRejections.some(rejected =>
+      rejectionMatches(rejected, row) && rejected.contact === data.contacts[choice.contact].key));
     if (eligible.length || row.needsDecision && !viable.length) suggested++;
     if (eligible.some(choice => choice.evidence.some(reason => reason.startsWith(nicknameEvidencePrefix)))) nicknameSuggestions++;
   }
@@ -300,12 +354,15 @@ function addressConflict(a: string[], b: string[]): boolean {
 
 function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflict = linkConflict,
   address = addressConflict, eligible: (row: LinkRow, target: number) => boolean = () => true): LinkDecision[] {
-  const occupied = new Set([...data.rejections, ...decisions].map(decision => decision.person));
+  const occupied = new Set(decisions.map(decision => decision.person));
+  const rejected = data.activeRejections;
   const pending = new Map(data.rows.map(row => [row.key, row]));
-  const regroupedRejections = new Set(data.rejections.filter(rejection => !pending.has(rejection.person)).map(rejection => rejection.contact));
+  const regroupedRejections = new Set(rejected.filter(rejection => !rejection.accounts && !pending.has(rejection.person))
+    .map(rejection => rejection.contact));
   const byContact = new Map<number, LinkRow[]>();
   for (const row of data.rows) {
-    if (row.bulkTarget === null || occupied.has(row.key) || regroupedRejections.has(data.contacts[row.bulkTarget].key) ||
+    if (row.bulkTarget === null || occupied.has(row.key) || rejected.some(rejection => rejectionMatches(rejection, row)) ||
+      regroupedRejections.has(data.contacts[row.bulkTarget].key) ||
       !eligible(row, row.bulkTarget)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
     rows.push(row);
@@ -324,47 +381,95 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 }
 
 // Same export path in the offline page and the round-trip tests; no implicit approvals.
-function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
-  const people = data.people.map(person => ({ ...person, members: [...person.members] }));
+function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string,
+  { ref, pack, maxBytes } = { ref: memberRef, pack: packReviewRejections, maxBytes: MAX_STABLE_PEOPLE_LINK_BYTES }) {
+  const people = [...data.savedPeople];
+  const anchors = people.map(p => p.members.find(m => m.source === 'google-contacts')?.sourceKey);
   const rejections = [...data.rejections];
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
-  const reversedContacts = new Set(decisions.filter(decision => decision.kind === 'rejected' &&
-    data.rows.some(row => row.key === decision.person && row.confirmedMatch === 'review')).map(decision => decision.contact));
-  const reversed = new Set(data.people.flatMap((person, index) => person.members.some(member =>
-    member.source === 'google-contacts' && reversedContacts.has(member.sourceKey)) ? [index] : []));
+  const reversed = new Set<number>();
+  for (const decision of decisions) if (decision.kind === 'rejected') {
+    const row = data.rows.find(r => r.key === decision.person && r.confirmedMatch === 'review');
+    if (!row) continue;
+    for (const index of row.previous) {
+      const p = people[index];
+      if (anchors[index] !== decision.contact || !p.identity) continue;
+      const groups = p.carriedLegacy ? [p.identity.accounts] : p.together ?? [p.identity.accounts];
+      const remaining = groups.filter(group => group.some(account => !row.identity.accounts.includes(account)));
+      if (remaining.length === groups.length) continue;
+      if (!remaining.length) reversed.add(index);
+      else {
+        const accounts = remaining.flat().sort();
+        const members = p.members.filter(member => {
+          const known = data.accountsByRef[ref(member)];
+          return !known || accounts.includes(known);
+        });
+        // Unavailable members' refs are retained; the account keys decide which groups can apply.
+        people[index] = { ...p, members: members.length >= 2 ? members : p.members,
+          identity: { accounts }, together: remaining.length > 1 ? remaining : undefined };
+      }
+    }
+  }
   const absorbed = new Set(reversed);
   for (const { person, contact, kind } of decisions) {
     const row = data.rows.find(row => row.key === person), index = data.contacts.findIndex(c => c.key === contact);
     const target = data.contacts[index];
-    if (!row || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
+    if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
       throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') {
-      rejections.push({ person, contact });
+      if (!rejections.some(saved => saved.person === row.identity.person && saved.contact === contact))
+        rejections.push({ ...row.identity, contact, label: row.label });
       continue;
     }
-    let entry = people.find((p, i) => !absorbed.has(i) && p.members.some(m => m.source === 'google-contacts' && m.sourceKey === contact));
-    if (!entry) {
-      entry = { displayName: target.name, members: [{ source: 'google-contacts', sourceKey: contact }] };
-      people.push(entry);
+    // An explicit new match for the same account set replaces an earlier held match, even to a different contact.
+    for (const [i, anchor] of anchors.entries()) {
+      const accounts = people[i].identity?.accounts;
+      if ((anchor === contact || !data.applied.includes(i)) && accounts?.length === row.identity.accounts.length &&
+        accounts.every(account => row.identity.accounts.includes(account))) absorbed.add(i);
     }
-    const prior = [...row.previous, ...data.boundPrevious[index]].filter(i => !reversed.has(i));
-    const members: PersonMember[] = [...row.members, ...prior.flatMap(i => people[i].members)];
-    for (const i of prior) if (people[i] !== entry) absorbed.add(i);
-    const known = new Set(entry.members.map(ref));
-    for (const member of members) {
-      const key = ref(member);
-      mailboxReviewRefs.delete(key);
-      if (!known.has(key)) { entry.members.push(member); known.add(key); }
+    for (const i of row.previous) {
+      const p = people[i];
+      if (anchors[i] === contact && p.identity?.accounts.every(account => row.identity.accounts.includes(account))) absorbed.add(i);
     }
-    delete entry.carriedLegacy;
+    for (let i = rejections.length - 1; i >= 0; i--) {
+      const saved = rejections[i];
+      if (saved.contact === contact && (saved.person === row.key ||
+        saved.accounts?.every(account => row.identity.accounts.includes(account)))) rejections.splice(i, 1);
+    }
+    const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
+      ...data.applied.filter(i => people[i].carriedLegacy && anchors[i] === contact)])]
+      .filter(i => !absorbed.has(i) && people[i].carriedLegacy);
+    const groups = [...(row.identity.together ?? [row.identity.accounts])];
+    const accounts = new Set(row.identity.accounts);
+    const members = new Map(row.members.map(member => [ref(member), member]));
+    for (const i of prior) {
+      const saved = people[i].identity;
+      const current = saved && data.people.find(p => p.identity?.accounts.length === saved.accounts.length &&
+        p.identity.accounts.every(account => saved.accounts.includes(account)) &&
+        p.members.find(m => m.source === 'google-contacts')?.sourceKey === anchors[i]);
+      if (!current?.identity) throw new Error('An earlier link is missing its source account.');
+      for (const group of current.together ?? [current.identity.accounts]) {
+        const added = group.filter(account => !accounts.has(account));
+        if (added.length) { groups.push(added); added.forEach(account => accounts.add(account)); }
+      }
+      for (const member of current.members) if (member.source !== 'google-contacts') members.set(ref(member), member);
+      absorbed.add(i);
+    }
+    for (const key of members.keys()) mailboxReviewRefs.delete(key);
+    people.push({
+      displayName: target.name, members: [{ source: 'google-contacts', sourceKey: contact }, ...members.values()],
+      identity: { accounts: [...accounts].sort() }, ...(groups.length > 1 ? { together: groups } : {})
+    });
   }
-  const result = { schemaVersion: 3, dataClass: data.dataClass, kind: 'owner-confirmed-people-links',
-    confirmedAt, inputs: data.inputs, people: people.filter((_, i) => !absorbed.has(i)), rejections,
+  const result = { schemaVersion: 4, dataClass: data.dataClass, kind: 'owner-confirmed-people-links',
+    confirmedAt, people: people.filter((_, i) => !absorbed.has(i)), rejections: pack(rejections),
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
   if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
-      new TextEncoder().encode(JSON.stringify(result)).length > 1024 * 1024)
+      new TextEncoder().encode(JSON.stringify(result)).length > maxBytes)
     throw new Error('This export exceeds the local people-links limit.');
   return result;
 }
 
-export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople };
+export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople,
+  packLinkPeopleData, rejectionMatches, unpackLinkPeopleData };
+export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkRow, PackedLinkPeopleData };

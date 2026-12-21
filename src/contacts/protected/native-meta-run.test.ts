@@ -13,7 +13,7 @@ import { connectionModel } from '../model/connection-graph.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { connectionData } from '../preview/connection-network.ts';
 import { savedGroupDates } from '../preview/contact-dates.ts';
-import { exactLinkBatch, linkPeopleFile, type LinkPeopleData } from '../preview/link-people-data.ts';
+import { exactLinkBatch, linkPeopleFile, unpackLinkPeopleData, type PackedLinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
 import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
@@ -1088,7 +1088,7 @@ test('protected run and CSV rebuild load neither the ZIP package nor the SQLite 
     assert.ok(match);
     return JSON.parse(match[1]);
   };
-  const review = readData<LinkPeopleData>(dashboard, 'link-people.html', 'link-people-data');
+  const review = unpackLinkPeopleData(readData<PackedLinkPeopleData>(dashboard, 'link-people.html', 'link-people-data'));
   assert.deepEqual(exactLinkBatch(review, []), []);
   const person = review.rows.find(row => row.label === 'Instagram Fixture');
   const contact = review.contacts.find(row => row.id === 'insta');

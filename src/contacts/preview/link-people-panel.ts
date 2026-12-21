@@ -1,6 +1,8 @@
-import { jsonForHtml } from '../core/lib.ts';
+import { escape, jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
-import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows } from './link-people-data.ts';
+import { MAX_STABLE_PEOPLE_LINK_BYTES, packReviewRejections } from '../links/link-files.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, packLinkPeopleData,
+  rejectionMatches, unpackLinkPeopleData } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
@@ -16,11 +18,23 @@ function linkPeopleNotice(count: number): string {
 function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingScope: string, owner = false) {
   const sheetUrl = /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) ?
     `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit` : null;
+  const reasons = {
+    'missing-contact': 'The Sheet contact is no longer available.',
+    'missing-person': 'A source account is no longer available.',
+    'unverified-person': 'This older link does not identify the account you reviewed.',
+    'split-person': 'The source accounts now appear as separate people.',
+    conflict: 'The current information conflicts with the saved link.'
+  };
   return {
     about: `<p>People with recent one-to-one activity come first. Shared group chats can add context, but they never suggest a match on their own.</p>
-<p>Export reviewed links to a private folder and rebuild with the same saved inputs. Replace any previous link file with <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code>. The live Sheet is never changed by this page.</p>`,
+<p>Export reviewed links to a private folder and use <code>--people-links "&lt;path to ${LINK_PEOPLE_EXPORT}&gt;"</code> on later builds. Your choices carry over, and any saved link that needs another look is shown here. The live Sheet is never changed by this page.</p>`,
     style: LINK_PEOPLE_STYLE,
     body: `<div class="link-people">
+${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-link-attention">
+<h2 id="saved-link-attention">Saved links to check</h2>
+<p>These choices are still saved. Heartbeat did not use them this time.</p>
+<ul>${data.reviewAttention.map(item =>
+    `<li>${item.kind} for <strong>${escape(item.label)}</strong>: ${reasons[item.reason]}</li>`).join('')}</ul></section>` : ''}
 <section class="panel link-tools" aria-labelledby="link-tools-title">
 <div class="link-toolbar"><div><h2 id="link-tools-title" tabindex="-1">${icon('link')}Review drafts</h2><p class="muted">${owner ?
     'Choices are saved in Heartbeat, not in the Sheet.' : 'Export your choices to keep a copy.'}</p></div>
@@ -44,7 +58,7 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingSc
 <details class="panel link-disclosure" id="link-not-tracking" hidden><summary>People you don't track</summary><ul id="link-not-tracking-list"></ul></details>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
 </div>`,
-    data: `<script id="link-people-data" type="application/json">${jsonForHtml({ ...data, sheetUrl, trackingScope })}</script>`,
+    data: `<script id="link-people-data" type="application/json">${jsonForHtml(packLinkPeopleData({ ...data, sheetUrl, trackingScope }))}</script>`,
     scripts: [LINK_PEOPLE_SCRIPT]
   };
 }
@@ -110,12 +124,14 @@ color:var(--accent);font-size:var(--text-small);font-weight:600;padding:var(--sp
 const LINK_PEOPLE_SCRIPT = `(()=>{
 const linkConflict=${linkConflict.toString()},linkPeopleFile=${linkPeopleFile.toString()};
 const addressConflict=${addressConflict.toString()},exactLinkBatch=${exactLinkBatch.toString()};
+const rejectionMatches=${rejectionMatches.toString()};
 const linkPeopleQueueRows=${linkPeopleQueueRows.toString()};
 const memberRef=${memberRef.toString()};
+const exportOptions={ref:memberRef,pack:${packReviewRejections.toString()},maxBytes:${MAX_STABLE_PEOPLE_LINK_BYTES}};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
 const readTrackingChoices=${readTrackingChoices.toString()};
-const data=JSON.parse(document.getElementById('link-people-data').textContent);
+const data=(${unpackLinkPeopleData.toString()})(JSON.parse(document.getElementById('link-people-data').textContent));
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
 const linkedPanel=document.getElementById('link-linked'),linkedSummary=document.getElementById('link-linked-summary');
 const linkedList=document.getElementById('link-linked-list');
@@ -126,13 +142,13 @@ const skippedPanel=document.getElementById('link-skipped'),skippedList=document.
 const trackingPanel=document.getElementById('link-not-tracking'),trackingList=document.getElementById('link-not-tracking-list');
 const storage='heartbeat.linkPeople.v1:'+data.draftScope;
 const suggestionLimit=3,searchLimit=10;
-const same=(decision,row,contact)=>decision.person===row.key&&decision.contact===contact.key;
+const same=(decision,row,contact)=>rejectionMatches(decision,row)&&decision.contact===contact.key;
 const rowByKey=new Map(data.rows.map(row=>[row.key,row])),contactByKey=new Map(data.contacts.map((c,i)=>[c.key,i]));
 const nameKey=name=>name.toLocaleLowerCase(),nameCounts=new Map();
 for(const contact of data.contacts){
   const key=nameKey(contact.name);nameCounts.set(key,(nameCounts.get(key)??0)+1);
 }
-const baseline=data.rejections;
+const baseline=data.activeRejections;
 let saved=null,stored=[],decisions=[],canSave=true,loadedChoices;
 const skipped=new Map();
 let activeId,groupMembers;
@@ -254,7 +270,7 @@ function load(edits){
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     const count=stored.reduce((total,d)=>total+(dismissal(d)?1-d.count:1),0);
-    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
+    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No review drafts yet.';
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
 function save(next,persisted,message,focus){
@@ -584,7 +600,7 @@ bulk.onclick=()=>{
   catch(error){render(edits);return;}
   if(!batch.length)return;
   const group=(latestBatch(stored)??0)+1,added=batch.map(d=>({...d,batch:group}));
-  try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),memberRef);}
+  try{linkPeopleFile(data,[...linkDrafts(decisions),...added],new Date().toISOString(),exportOptions);}
   catch(error){status.textContent='Could not confirm exact matches: '+error.message;return;}
   append(added,batch.length+(batch.length===1?' exact match saved as a draft.':' exact matches saved as drafts.'),undoBulk.id);
 };
@@ -616,7 +632,7 @@ download.onclick=()=>{
   const edits=readChoices(),working=exportable(edits);
   if(!canSave||!working.length){render();return;}
   try{
-    const file=linkPeopleFile(data,working,new Date().toISOString(),memberRef);
+    const file=linkPeopleFile(data,working,new Date().toISOString(),exportOptions);
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);

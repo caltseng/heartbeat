@@ -48,7 +48,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview ? linkPeopleQueueRows(linkReview.rows).map(row => row.id) : undefined,
-    linkPeopleCount: suggested, autoJoins,
+    linkPeopleCount: suggested + imported.reviewAttention.length, autoJoins,
     friendshipTagCatalogue: tagCatalogue?.tags,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagRelationships: tagCatalogue?.relationships,
@@ -88,7 +88,7 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const html = pages.dashboard;
   const triageHtml = renderTriagePage({ snapshot, observations, graph: activityGraph, groupGraph: graph, selfLinks, gmail, sources: coveredSources,
     timeZone: timeZone ?? null, chrome: activity.chrome, reachActions: activity.reachOut,
-    linkPeopleCount: suggested, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
+    linkPeopleCount: suggested + imported.reviewAttention.length, triageActivityByContact, photoFor: contactPhotoFor(graph, true),
     friendshipTagCatalogue: tagCatalogue?.tags ?? null,
     friendshipTagRelationships: tagCatalogue?.relationships ?? null,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
@@ -233,6 +233,7 @@ function contactImportManifest(preview: ContactPreview) {
         ...graph.gmailNames,
         rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; the optional Sheet full-name rule checks exact evidence before joining' } : null,
       ownerConfirmedPeople: peopleLinks ? { file: 'people-links.original.json', inputDigest: peopleLinks.inputDigest,
+        ...(preview.migratedPeopleLinks ? { migratedFile: 'people-links.json' } : {}),
         confirmedAt: peopleLinks.confirmedAt, people: peopleLinks.people.length,
         rule: 'listed entries are joined into one person only as the owner confirmed' } : null,
       coverage: 'partial', ignoredRows: snapshot.ignoredRows,

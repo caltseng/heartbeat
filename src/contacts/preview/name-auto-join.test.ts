@@ -121,7 +121,7 @@ test('Not the same on a variant join keeps an earlier same-name join to that con
   assert.equal(michael.chats.length, 3, 'both Mike Stone chats joined the same-name Michael Stone chat');
   const mike = data.rows.find(row => row.autoJoin?.reason === 'nickname');
   assert.equal(mike.autoJoin.name, 'Mike Stone');
-  assert.ok(mike.key && mike.key === mike.autoJoin.person, 'the separation names only the chat entries the join added');
+  assert.equal(mike.identity?.accounts.length, 2, 'the separation names only the two Mike Stone chats the join added');
   const links = linkFile('variant-separated', linkPeopleFile(data, [{ person: mike.key, contact: key('Michael Stone'), kind: 'rejected' }], now));
   const apart = build(links);
   const kept = apart.nodes.find(node => node.sheetContactKey === key('Michael Stone'));
