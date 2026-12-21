@@ -6,7 +6,9 @@
 
 - Rings count back from each source's saved date. **No date** is under **People by last activity**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
-- Shared groups don't count as direct conversations.
+- The goal is to place each person by their latest saved correspondence in any
+  medium: one-to-one chats, every shared group chat on every platform, and
+  group emails. Some dates don't yet include all group correspondence.
 
 ## Finding and selecting people
 
@@ -35,7 +37,8 @@ Change saved contacts in [Review links](link-people.md).
 
 Home shows up to three suggestions; **See all** opens the queue.
 Cards and details separate **Last one-to-one** and **Last in a group chat**, naming groups when known.
-Only groups where you both sent messages count. The newer date governs reminders; smaller groups delay reminders, not snoozes.
+Group correspondence counts toward last contact, just like one-to-one
+correspondence. Sharing a roster alone doesn't count.
 
 - **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
 - **Snooze** for a week, month or quarter. Both actions offer household choices.

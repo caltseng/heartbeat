@@ -112,7 +112,8 @@ and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundar
 
 [`--muse`](../../src/contacts/links/messages-observations.ts) supplies unverified
 Messenger/Instagram chat recency and group titles, not per-message history.
-Multi-recipient email isn't a group. The [owner exception](../privacy.md#bounded-processor-access-exception)
+Group email counts toward last contact without becoming a group chat on the map.
+The [owner exception](../privacy.md#bounded-processor-access-exception)
 permits filtering exposed content, never saving it.
 
 Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
@@ -133,7 +134,7 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Use source-local day bands: 0, 1–6, 7–13, 14–29, 30+, unknown. No proxies. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people by last contact: 0, 1–6, 7–13, 14–29, 30+, unknown, using source-local days. No proxies. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Named groups are labeled on the plot or in its attached Group names strip when space is tight, with compact counts (`+` minimum, `?` unknown). Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Hover and picker labels include names, chat type or source, and “Contacted” dates (or “Contact date unknown”), not IDs. |
@@ -149,13 +150,17 @@ announced without showing a status line. Connections details name the chat or
 channel and use the same last-contact day as the ring, including under source
 filters.
 
-**Recently in touch** ranks up to five saved people by their newer contact date.
-The subtitle notes shared groups; **Activity** stays separate.
-Home, People, and Reach out show both dates and saved group names.
-Use the earlier of both people's latest messages, not roster membership or third-party messages.
-A newer group date delays Reach out by 14 days (up to six members), seven (7–12),
-or zero (13+). Direct cadence and snoozes still apply.
-Household suggestions and actions include only eligible people.
+**Last contacted** is the latest saved correspondence with each person across
+one-to-one chats, every shared group chat on every platform, and group emails.
+Group contact counts because for most people it's the only contact; the goal is
+to show whom the owner has lost touch with. Membership and third-party messages
+alone aren't correspondence. Missing history is unknown.
+
+Use the same definition for Home, People, Connections rings, Reach out and
+details. **Recently in touch** ranks up to five saved people by this date; details
+can distinguish direct and group dates and name saved groups. **Activity** stays
+a separate one-to-one history. This is the product goal; the current preview
+doesn't apply it on every page or source yet.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
@@ -197,7 +202,7 @@ All numbers must resolve to one saved contact no other participant matches.
 Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
 Guarded full-name joins prefer observed matches over saved-name fallbacks.
 Hide owner roster aliases and numbers; retain verified non-owner Details namesakes.
-Coverage checks slots. Reach out shows shared dates, not direct activity.
+Coverage checks slots. Shared dates count toward last contacted, not as direct activity.
 
 [Binding shape](../../src/contacts/links/messages-member-links.ts).
 
@@ -225,6 +230,9 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 Portrait priority: exact Google account, GroupMe member, then Facebook account
 or confirmed pairing. Names, households and group photos don't assign portraits.
+An obvious identity join retains portraits already tied to a joined source
+account, unless the joined accounts have different portraits. The private
+`contact-import.json` manifest reports person and portrait counts by activity ring.
 A Gmail name match can add mail to an existing person without replacing their
 source-backed portrait, including one tied to the same verified contact.
 The new mailbox cannot supply a portrait, but can still make a Google photo
@@ -289,13 +297,18 @@ without writing business status. Restoration verifies writes before retrying.
 
 Up to five: cadence (four direct days over three weeks per snapshot, median
 ≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
-tags), directory (saved method, no direct date within 30 days; ID/week rotation).
-Skip self, hidden, business, excluded and paused people. Group activity affects
-neither eligibility nor direct counts. Directory-only follows graph refreshes;
-decisions preserve position.
+tags), directory (saved method, no contact date within 30 days; ID/week rotation).
+Skip self, hidden, business, excluded and paused people. Group correspondence
+counts toward contact recency without changing direct cadence counts. Household
+suggestions and actions include only eligible people. Directory-only follows
+graph refreshes; decisions preserve position.
 
-Show latest direct contact, else latest group activity; missing history is
-unknown. One method row per member; shared methods require everyone.
+The current preview delays reminders for a newer group date by 14 days (up to
+six members), seven (7–12), or zero (13+); this doesn't change snoozes.
+
+Show [last contacted](#chat-recency-groups-and-the-connections-map), not a direct
+date that is older than group correspondence. One method row per member;
+shared methods require everyone.
 **Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months. Both
 default to all shown members. **More** offers member selection (preserved on
 refresh), reversible exclusions, business marking, **Contact dates** (member

@@ -559,8 +559,8 @@ function tagPolishShots(page: string): Shot[] {
     await waitFor(() => $('tag-sync-banner').dataset.state === ${json(kind)});
     $('tag-sheet-saving').open = true;
     const mode = document.querySelector('[data-tag-sheet-mode]').textContent;
-    if ($('tag-sync-banner').hidden || document.querySelector('.app-sheet-status span').textContent !== mode) {
-      throw new Error('Sheet status is missing or differs from the sidebar.');
+    if ($('tag-sync-banner').hidden || document.body.innerText.split(mode).length !== 2) {
+      throw new Error('Sheet status is missing or repeated.');
     }
     const credentials = $('tag-sync-credentials');
     if (credentials.hidden !== ('${kind}' === 'waiting-for-approval') ||
@@ -2209,7 +2209,6 @@ export async function main() {
     const readme = (page: string, file: string, script = '', [width, height] = [1440, 900]): Shot => ({
       page: preview(page), width, height, deviceScale: 2, offline: true, clips: [{ file }],
       script: `(async () => {
-        document.head.append(Object.assign(document.createElement('style'), { textContent: '*{scrollbar-width:none!important;scrollbar-gutter:auto!important}' }));
         ${script};
         if (document.documentElement.scrollWidth > innerWidth) throw new Error('${file} overflows the viewport');
         if (innerWidth >= 1360 && !document.querySelector('.app-side .app-selection:not([hidden])')) {
@@ -2230,13 +2229,65 @@ export async function main() {
       const query = document.getElementById('app-query'); query.value = ${json(name)};
       query.dispatchEvent(new Event('input', { bubbles: true }));
       ${pick('#app-results .ui-row', name)}`;
+    const showPeopleDate = `const person = [...document.querySelectorAll('.contact-select')].find(row =>
+      row.dataset.activity?.startsWith('Latest known one-to-one activity:'));
+      if (!person) throw new Error('Missing fictional one-to-one activity');
+      person.click();
+      ${settle}
+      if (!document.getElementById('selected-activity')?.checkVisibility())
+        throw new Error('People did not show the selected activity date');`;
+    const checkGroupInitials = `await window.heartbeatConnectionsReady;
+      ${settle}
+      const group = JSON.parse(document.getElementById('connections-data').textContent)
+        .groups.find(node => node.label === 'Riverside Trail Club');
+      const mark = [...document.querySelectorAll('#connections-map [data-network-node]')]
+        .find(mark => mark.dataset.networkNode === group?.id);
+      if (!mark) throw new Error('Missing fictional group portrait');
+      const compact = innerWidth === 390;
+      const label = mark.querySelector('[data-group-initials]');
+      const mosaic = mark.querySelector('[data-group-mosaic]');
+      const box = label.getBoundingClientRect();
+      const mosaicDisplayed = getComputedStyle(mosaic).display !== 'none';
+      if ((box.width > 0) !== compact || mosaicDisplayed === compact)
+        throw new Error('Unexpected group portrait at the default map scale: label width ' + box.width +
+          ', mosaic displayed ' + mosaicDisplayed);
+      if (compact) {
+        if (label.textContent !== 'RT' || box.height < 8)
+          throw new Error('Group initials are too small at the mobile fit: ' + box.height);
+        const { x, y, width, height } = label.getBBox();
+        if ([x, x + width].some(x => [y, y + height].some(y => Math.hypot(x - 32, y - 32) > 31)))
+          throw new Error('The compact group portrait clips its initials');
+      }
+      const tiles = [...document.querySelectorAll('#connections-map [data-portrait-tile]')].filter(tile =>
+        !tile.querySelector('image') && tile.getBoundingClientRect().width > 0);
+      if (!compact && !tiles.length) throw new Error('Missing fictional group tiles');
+      for (const tile of tiles) {
+        const text = tile.querySelector('text');
+        const { x, y, width, height } = text.getBBox();
+        const tileWidth = tile.width.baseVal.value, tileHeight = tile.height.baseVal.value;
+        const bounds = [x, y, width, height].map(n => n.toFixed(2)).join(', ');
+        if (x < 0 || y < 0 || x + width > tileWidth || y + height > tileHeight)
+          throw new Error('A group tile clips its initials: ' + bounds + ' in ' + tileWidth + 'x' + tileHeight +
+            ' at ' + getComputedStyle(text).fontSize);
+        const left = tile.x.baseVal.value + x, top = tile.y.baseVal.value + y;
+        if ([left, left + width].some(x => [top, top + height].some(y => Math.hypot(x - 32, y - 32) > 31)))
+          throw new Error('A group portrait clips its initials: ' + bounds + ' in tile at ' +
+            tile.x.baseVal.value + ', ' + tile.y.baseVal.value);
+      }`;
     const copyReview: Shot[] = includeReview ? Object.entries({ ...workspacePages, 'quick-tag': workspacePages.tag }).flatMap(([name, page]) =>
       ([[1440, 900], [390, 844]] as const).map(([width, height]) => ({
         page: preview(page), width, height, offline: true, clips: [{ file: `workspace-${name}-${width}x${height}.png` }],
         script: `(async () => {
           ${name === 'quick-tag' ? `await ${QUICK_TAG_SCREENSHOT};` : ''}
+          ${name === 'people' ? showPeopleDate : ''}
+          ${name === 'connections' ? checkGroupInitials : ''}
           if (!document.querySelector('main h1') || document.documentElement.scrollWidth > innerWidth)
             throw new Error('Missing page heading or viewport overflow');
+          if (innerWidth === 1440 && Math.abs(document.querySelector('.app-side').getBoundingClientRect().right - innerWidth) > 1)
+            throw new Error('The workspace side panel does not reach the right edge');
+          ${name === 'tag' || name === 'quick-tag' ? `
+          if (document.body.innerText.split('Using saved Sheet').length !== 2)
+            throw new Error('Expected one visible saved Sheet notice');` : ''}
         })()`
       }))) : [];
     if (includeReview) for (const [width, height] of [[1440, 900], [390, 844]]) {

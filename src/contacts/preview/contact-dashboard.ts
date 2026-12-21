@@ -160,7 +160,7 @@ ${CONTACT_INFO_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${pinnedStyles}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
-${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus)}
+${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus, tagging && !chrome.storeBacked)}
 <main><div class="app-main-head">${heading}${workspaceFind()}</div>${body}
 ${about ? `<details class="panel about-data"><summary>About this data</summary>${about}</details>` : ''}
 ${sourceStatus}

@@ -73,6 +73,7 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `contacts:triage-sync` | `sheet/triage-sync.ts` | Sheet helper on `127.0.0.1` ([helper](spec/contacts-identity-review.md#sheet-helper)) |
 | `contacts:sheet-helper` | `sheet/helper-service.ts` | Runs it as a background service ([helper](spec/contacts-identity-review.md#sheet-helper)) |
 | `contacts:photos` | `links/profile-photos.ts` | Builds the photo gallery ([skill](../.agents/skills/contacts-profile-photos/SKILL.md)) |
+| `contacts:portrait-fill` | `preview/close-portraits.ts` | Estimates and optionally fills missing portraits in the closest activity rings |
 | `contacts:photo-links` | `links/photo-links.ts` | Confirms photo pairings ([photos](spec/contacts-preview.md#profile-photos-and-owner-links)) |
 | `contacts:self-links` | `links/self-links.ts` | Saves your own identities and chart choices ([people](spec/contacts-preview.md#people-across-chats-and-sources)) |
 | `contacts:people-links` | `links/people-links.ts` | Confirms cross-source people ([people](spec/contacts-preview.md#people-across-chats-and-sources)) |

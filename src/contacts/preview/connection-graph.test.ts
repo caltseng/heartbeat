@@ -36,6 +36,7 @@ import { linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLin
 const now = '2026-11-26T12:00:00.000Z';
 const png = Buffer.concat([PNG_SIGNATURE, Buffer.from('synthetic fixture image')]);
 const photoName = `profile-photo-${'a'.repeat(64)}.png`;
+const otherPhotoName = `profile-photo-${'b'.repeat(64)}.png`;
 const readCamera = `() => {
   const scene=map.querySelector('[data-network-node="you"]').parentElement;
   const {a,b,c,d,e,f}=scene.getScreenCTM(),{left,top}=scene.ownerSVGElement.getBoundingClientRect();
@@ -2947,7 +2948,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 // `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
 // Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
 function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true,
-  sharedAvatar = false) {
+  sharedAvatar = false, messengerAvatar = false, conflictingAvatar = false, matchingAvatar = false) {
   const folder = tempFolder(t, 'same-as-sheet-synthetic-');
   const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
   const full = 'William Alder', address = 'alder@example.invalid';
@@ -2956,13 +2957,14 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   updateNameRule(rule, removed, { notSame: [nickname] }, 'synthetic', now);
   const bytes = syntheticPortrait([40, 100, 150]);
   const avatar = { file: photoName, digest: hash(bytes), bytes, key: 'fixture-avatar' };
-  const avatarPhotos = new Map([['17', avatar]]);
+  const avatarPhotos = new Map(messengerAvatar && !conflictingAvatar && !matchingAvatar ? [] : [['17', avatar]]);
   if (sharedAvatar) avatarPhotos.set('18', { ...avatar, key: '18' });
   const social = (source: MuseSource['source'], name: string, id: string | null, chatType = 'one_to_one'): MuseSource => ({
     source, retrievedAt: now, records: [{ chatType, reportedChatId: `${source}-fixture`,
       participants: [{ name, id }], reportedLatestSentAt: '2026-11-25T12:00:00Z' }]
   });
-  const muse = [social('instagram', nickname, null), social('messenger', nickname, null), {
+  const muse = [social('instagram', nickname, null), social('messenger', messengerAvatar ? full : nickname,
+    messengerAvatar ? '1234567' : null), {
     ...social('groupme', full, '17', 'group'), avatarPhotos
   }];
   muse[2].records[0].groupName = 'Synthetic book club';
@@ -2986,8 +2988,12 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   const headerNames = [...bystanders ? [namesake] : [], ...savedAddress ? [] : [address]];
   const gmailNames = headerNames.length ? { names: new Map(headerNames.map(mail => [mail, new Map([[comparableName(full), full]])])),
     inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') } : null;
+  const messengerBytes = matchingAvatar ? bytes : syntheticPortrait([60, 80, 90]);
   const build = (file: string, peopleLinks?: PeopleLinks, directory: SavedContact[] = contacts, exactIdentitiesOnly = false) => connectionModel({
     observations: null, muse, contacts: directory, gmail, gmailNames, timeZone: 'UTC', selfLinks: readSelfLinks(file, 'synthetic'),
+    ...(messengerAvatar && { photos: { inputDigest: 'synthetic', photos: [{
+      key: 'id:1234567', file: otherPhotoName, bytes: messengerBytes, digest: hash(messengerBytes)
+    }] } }),
     peopleLinks, collectLinkEvidence: true, exactIdentitiesOnly
   });
   const review = (graph: ConnectionModel, file: string, peopleLinks?: PeopleLinks) => prepareLinkPeople({
@@ -3013,6 +3019,36 @@ test('a name-linked GroupMe account still blocks its duplicate portrait on anoth
   assert.equal(graph.photoCoverage.duplicatePortraitFiles, 1);
 });
 
+test('an obvious full-name Sheet join retains an account-bound Messenger portrait', t => {
+  const { build, base, full, sourceKey } = sheetNicknameFixture(t, 'Will Alder', false, true, false, true);
+  const graph = build(base);
+  const node = graph.nodes.find(person => person.label === full);
+  assert.equal(node?.sheetContactKey, sourceKey);
+  assert.ok(node.inferredSheetLink);
+  assert.equal(node.photo, otherPhotoName);
+  assert.equal(node.photoSource, 'facebook');
+  assert.equal(graph.photoCoverage.byRing.find(ring => ring.id === node.ring)?.withPhoto, 1);
+});
+
+test('an obvious join with different source-account portraits withholds both', t => {
+  const { build, base, full } = sheetNicknameFixture(t, 'Will Alder', false, true, false, true, true);
+  const graph = build(base);
+  const node = graph.nodes.find(person => person.label === full);
+  assert.ok(node?.inferredSheetLink);
+  assert.equal(node.photo, null);
+  assert.equal(graph.photoCoverage.byRing.find(ring => ring.id === node.ring)?.withPhoto, 0);
+});
+
+test('an obvious join does not resolve a shared portrait on separate source accounts', t => {
+  const { build, base, full } = sheetNicknameFixture(t, 'Will Alder', false, true, false, true, false, true);
+  const graph = build(base);
+  const node = graph.nodes.find(person => person.label === full);
+  assert.ok(node?.inferredSheetLink);
+  assert.ok(node.platforms.includes('messenger') && node.platforms.includes('groupme'));
+  assert.equal(node.photo, null);
+  assert.equal(graph.photoCoverage.duplicatePortraitFiles, 2);
+});
+
 test('an obvious Sheet nickname joins every source automatically without turning group activity into direct activity', t => {
   const { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review } = sheetNicknameFixture(t);
   const before = build(base);
@@ -3034,7 +3070,7 @@ test('an obvious Sheet nickname joins every source automatically without turning
   assert.equal(before.nameMatches.byReason.nickname, 1);
   const ruled = build(rule);
   joined(ruled);
-  assert.equal(ruled.nodes[0].photo, null, 'a name rule does not establish a portrait pairing');
+  assert.equal(ruled.nodes[0].photo, photoName, 'the portrait still comes from the joined GroupMe account ID');
   assert.deepEqual(build(removed).nodes, build(base).nodes, 'removing the rule restores the original joins');
   assert.deepEqual(build(rule, undefined, undefined, true).nodes, build(base, undefined, undefined, true).nodes,
     'the exact-only identity graph ignores name rules');
