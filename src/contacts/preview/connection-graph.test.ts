@@ -1422,16 +1422,21 @@ test('browser chooses the latest eligible group contact without guessing times',
   const base = muse(['100001']), [direct, group] = base.records;
   const person = { id: '200001', name: 'Reader Fixture' };
   const dayOnlyPeer = { id: '200002', name: 'Neighbor Fixture' };
+  const roomPeer = { id: '200003', name: 'Member Fixture' };
   const participants = [direct.participants[0], person];
   const source: GraphRecency = { ...base, records: [
     { ...direct, participants, reportedLatestSentAt: '2026-11-10T09:00:00Z' },
     { ...direct, reportedChatId: 'day-only-direct', participants: [participants[0], dayOnlyPeer],
       reportedLatestSentAt: '2026-11-25' },
-    { ...group, groupName: 'Fixture Book Circle', reportedLatestSentAt: '2026-11-25T12:00:00Z',
-      participants: [...participants, dayOnlyPeer],
-      groupParticipation: { size: 3, members: [[1, '2026-11-10T12:00:00Z']] } }
+    { ...direct, reportedChatId: 'older-direct', participants: [participants[0], roomPeer],
+      reportedLatestSentAt: '2026-11-10T09:00:00Z' }
   ] };
-  const graph = connectionModel({ observations: null, muse: [source, {
+  const refreshed: GraphRecency = { ...base, retrievedAt: '2026-11-11T12:00:00Z', records: [
+    { ...group, groupName: 'Fixture Book Circle', reportedLatestSentAt: '2026-11-25T12:00:00Z',
+      latestSnapshotAt: now, participants: [...participants, dayOnlyPeer, roomPeer],
+      groupParticipation: { size: 4, members: [[1, '2026-11-10T12:00:00Z']] } }
+  ] };
+  const graph = connectionModel({ observations: null, muse: [source, refreshed, {
     source: 'instagram', retrievedAt: now, records: [{ ...direct, chatType: 'direct',
       participants: [{ id: 'ig-fixture', name: person.name }], reportedLatestSentAt: '2026-11-04T12:00:00Z' }]
   }], timeZone: 'UTC' });
@@ -1457,7 +1462,7 @@ const doc=frame.contentDocument,win=frame.contentWindow;
 await win.heartbeatConnectionsReady;
 const chart=JSON.parse(doc.getElementById('connections-data').textContent);
 const peer=${JSON.stringify(peer.id)},group=chart.groups.find(n=>n.label==='Fixture Book Circle');
-const neighbor=chart.nodes.find(n=>n.label==='Neighbor Fixture');
+const neighbor=chart.nodes.find(n=>n.label==='Neighbor Fixture'),roomPeer=chart.nodes.find(n=>n.label==='Member Fixture');
 const mark=id=>doc.querySelector('[data-network-node="'+id+'"]'),title=id=>mark(id).querySelector('title').textContent;
 const select=(id=peer)=>mark(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const summary=()=>doc.getElementById('connection-summary').textContent;
@@ -1468,9 +1473,12 @@ select();
 const unfiltered=correct(),roomUnchanged=title(group.id).includes('Contacted Nov 25');
 select(neighbor.id);
 const dayOnlyTie=/^Last contacted Nov 25(?:, 2026)? on Messenger$/.test(summary());
+select(roomPeer.id);
+const updatedRoom=title(roomPeer.id).includes('Contacted Nov 25')&&
+  /^Last contacted Nov 25(?:, 2026)? in Fixture Book Circle$/.test(summary());
 doc.querySelector('[data-platform-filter][value="instagram"]').click();
 select();
-finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,messengerOnly:correct()&&!title(peer).includes('Instagram')});
+finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,updatedRoom,messengerOnly:correct()&&!title(peer).includes('Instagram')});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });

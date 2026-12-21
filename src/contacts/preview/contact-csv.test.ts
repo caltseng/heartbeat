@@ -1333,7 +1333,8 @@ test('dashboard reuses a supplied graph without interpreting graph inputs again'
   const html = renderDashboard({ snapshot, observations: null, suggestions: [], graph, timeZone: 'Not/AZone' });
   const rendered = JSON.parse(html.match(/<script id="connections-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.deepEqual(rendered, { nodes: graph.nodes, groups: graph.groups, chats: graph.chats, timeZone: graph.timeZone,
-    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: now.slice(0, 10) });
+    photos: [], storeBacked: false, namedGroupChats: [...graph.namedGroupChats], ringDay: now.slice(0, 10),
+    contactAsOf: snapshot.importedAt });
 });
 
 test('private local CSV publication is atomic, preserves input bytes and refuses overwrites or Git locations', t => {

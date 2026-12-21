@@ -50,6 +50,7 @@ const buildInstant=Date.parse(model.contactAsOf);
 const validGroupDate=(day,dayOnly,instant,asOf)=>
 (!asOf||day<=asOf)&&(!model.ringDay||day<=model.ringDay)&&
 (dayOnly||!Number.isFinite(buildInstant)||instant<=buildInstant);
+const latestSnapshotDays=new Map(model.latestSnapshotDays);
 const groupDates=new Map(model.groupDates);
 for(const chat of model.chats){
 if(chat.unresolved||!groupContact(chat)||!chat.groupActivity)continue;
@@ -282,8 +283,9 @@ for(const {day,dayOnly,chat,instant} of rows){
 if(chat.unresolved)continue;
 const own=verified.get(chat.id);
 if(own){dates.push(own);verified.delete(chat.id);}
-else if(day&&(!groupContact(chat)||validGroupDate(day,dayOnly,instant,chat.asOf))){
-dates.push({day,dayOnly,chat,asOf:chat.asOf,instant});}}
+else if(day){
+const group=groupContact(chat),asOf=(group?latestSnapshotDays.get(chat.id):null)??chat.asOf;
+if(!group||validGroupDate(day,dayOnly,instant,asOf))dates.push({day,dayOnly,chat,asOf,instant});}}
 dates.push(...verified.values());
 dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant));
 personContacts.set(n,dates);

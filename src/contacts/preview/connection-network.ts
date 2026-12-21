@@ -188,6 +188,7 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked, contactAsOf,
     ...(model.ringDay && { ringDay: model.ringDay }),
+    ...(model.latestSnapshotDays?.size && { latestSnapshotDays: [...model.latestSnapshotDays] }),
     ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
