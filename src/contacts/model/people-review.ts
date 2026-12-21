@@ -100,7 +100,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
     const pinned = withReviewIdentity(person, reviewAccountKey, sourceGroups);
     return pinned.identity.accounts.every(account => byAccount.has(account)) ? pinned : person;
   });
-  const people = savedPeople.flatMap(person => {
+  const people = savedPeople.flatMap<ConfirmedPerson>(person => {
     const anchors = person.members.filter(member => member.source === 'google-contacts');
     const contact = byContact.get(anchors[0]?.sourceKey);
     if (anchors.length && !contact?.displayName) {
