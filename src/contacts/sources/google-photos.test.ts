@@ -6,9 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
 import { readGooglePhotos, matchGooglePhotos } from './google-photos.ts';
-import { connectionModel } from '../model/connection-graph.ts';
+import { connectionModel, contactSnapshotGraph } from '../model/connection-graph.ts';
 import type { ConnectionOptions } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderDashboard } from '../preview/contact-dashboard.ts';
 import type { GmailSource } from './gmail-metadata.ts';
@@ -36,6 +37,10 @@ const gmail = (): GmailSource => ({ account: 'owner@example.invalid',
   coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'synthetic fixture' },
   observations: [{ timestamp: '2026-11-26T12:00:00Z', direction: 'sent', from: 'owner@example.invalid',
     to: ['ada@example.invalid'], cc: [] }] });
+const adaGmailName = {
+  names: new Map([['ada@example.invalid', new Map([['ada fixture', 'Ada Fixture']])]]),
+  inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic')
+};
 
 test('only an unambiguous account PROFILE is eligible, not a local CONTACT photo', t => {
   const profileBytes = Buffer.concat([png, Buffer.from('other synthetic picture')]), profileDigest = hash(profileBytes);
@@ -235,6 +240,148 @@ test('a chat-only correction key follows the account across reordered nodes and 
   assert.equal(joined.contactPhotos.get(contact.sourceKey), filename);
   assert.equal(joined.contactPortraitKeys.get(contact.sourceKey), before.portraitKey);
   assert.equal(joined.nodes.find(node => node.photo === filename)?.portraitKey, before.portraitKey);
+});
+
+test('adding Gmail by name keeps only an unambiguous portrait from the existing GroupMe account', t => {
+  const { read } = fixture(t), googlePhotos = read();
+  const name = 'Ada Fixture';
+  const bytes = Buffer.concat([png, Buffer.from('synthetic GroupMe avatar')]), avatarDigest = hash(bytes);
+  const avatar = { key: '12', file: `native-photo-${avatarDigest}.png`, bytes, digest: avatarDigest };
+  const groupme: ConnectionOptions['muse'][number] = {
+    source: 'groupme', avatarPhotos: new Map([['12', avatar]]),
+    records: ['one_to_one', 'group'].map(chatType => ({
+      chatType, reportedChatId: `${chatType}-fixture`, participants: [{ id: '12', name }],
+      reportedLatestSentAt: now
+    }))
+  };
+  const mail = { gmail: gmail(), gmailNames: adaGmailName };
+  assert.equal(connectionModel({ observations: null, googlePhotos, ...mail }).nodes[0].photo, filename);
+  const build = (source = groupme, withMail = true) => connectionModel({
+    observations: null, muse: [source], googlePhotos, ...(withMail ? mail : {})
+  });
+  const [before] = build(groupme, false).nodes;
+  assert.equal(before.photo, avatar.file);
+  assert.ok(before.portraitKey);
+
+  const joined = build();
+  assert.equal(joined.nodes.length, 1);
+  const [after] = joined.nodes;
+  assert.deepEqual([after.id, after.businessTag, after.portraitKey], [before.id, before.businessTag, before.portraitKey]);
+  assert.deepEqual(after.platforms, ['groupme', 'gmail']);
+  assert.equal(after.chats.length, before.chats.length + 1);
+  assert.deepEqual(after.chats.slice(0, -1), before.chats);
+  assert.deepEqual([after.photo, after.photoSource], [avatar.file, 'groupme']);
+  assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [avatar.file]);
+
+  const noAvatar = build({ ...groupme, avatarPhotos: undefined });
+  assert.equal(noAvatar.nodes[0].photo, null, 'the added mailbox cannot supply a portrait');
+  const sharedAvatar = build({ ...groupme, avatarPhotos: new Map([['12', avatar], ['13', { ...avatar, key: '13' }]]) });
+  assert.equal(sharedAvatar.nodes[0].photo, null, 'an off-chart GroupMe account still blocks a shared image');
+  assert.equal(sharedAvatar.photoCoverage.duplicatePortraitFiles, 1);
+  assert.deepEqual(sharedAvatar.linkedPhotos, []);
+
+  const otherSource: ConnectionOptions['muse'][number] = {
+    source: 'instagram', records: [{ chatType: 'one_to_one', reportedChatId: 'other-fixture',
+      participants: [{ id: null, name }], reportedLatestSentAt: now }]
+  };
+  const broaderJoin = connectionModel({ observations: null, muse: [groupme, otherSource], googlePhotos, ...mail });
+  assert.deepEqual(broaderJoin.nodes.map(node => node.platforms), [['groupme', 'instagram', 'gmail']]);
+  assert.equal(broaderJoin.nodes[0].photo, null, 'a join of additional sources is not just a Gmail addition');
+});
+
+test('Gmail name joins preserve exact Messenger portraits without adding Google photo evidence', t => {
+  const { read } = fixture(t), googlePhotos = read();
+  const bytes = Buffer.concat([png, Buffer.from('synthetic Facebook portrait')]);
+  const facebook = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes, digest: hash(bytes) };
+  const options: ConnectionOptions = {
+    observations: null, gmail: gmail(), googlePhotos, photos: { inputDigest: 'synthetic', photos: [facebook] },
+    muse: [{ source: 'messenger', records: ['Ada Fixture', '+12025550100'].map((name, index) => ({
+      chatType: 'direct', reportedChatId: `fixture-${index}`, participants: [{ id: '123456', name }],
+      reportedLatestSentAt: now
+    })) }]
+  };
+  const snapshotFor = (emailAddresses: { label: string; value: string }[] = []) =>
+    projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+      kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+      tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)'],
+      ['sheet-fixture', 'Ada Fixture', [], emailAddresses, [{ label: 'Home', value: '+12025550100' }], [], [], '']] }] })),
+    'synthetic', now);
+  const snapshot = snapshotFor();
+  for (const saved of [false, true]) {
+    const build = (input: ConnectionOptions) =>
+      saved ? contactSnapshotGraph({ ...input, snapshot }) : connectionModel(input);
+    const separate = build(options);
+    assert.equal(separate.nodes.length, 2);
+    const messenger = separate.nodes.find(node => node.platforms.includes('messenger'));
+    assert.equal(messenger?.photo, facebook.file);
+    assert.equal(separate.nodes.find(node => node.platforms.includes('gmail'))?.photo, null);
+
+    const joined = build({ ...options, gmailNames: adaGmailName });
+    assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
+      [[['messenger', 'gmail'], facebook.file, messenger.portraitKey]]);
+    assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [facebook.file]);
+    const expectedContactPhotos = saved ? [[snapshot.contacts[0].sourceKey, facebook.file]] : [];
+    assert.deepEqual([...separate.contactPhotos], expectedContactPhotos);
+    assert.deepEqual([...joined.contactPhotos], expectedContactPhotos);
+  }
+
+  const alias = 'alias@example.invalid', aliasOnly = manifest();
+  aliasOnly.connections[0].emailAddresses = [profileAddress(alias)];
+  aliasOnly.connections[0].phoneNumbers = [];
+  const aliasPhotos = fixture(t, aliasOnly).read();
+  const selfLinks = Object.assign(new Map<string, string>(), {
+    sameAs: [{ name: 'ada@example.invalid', as: 'ada fixture', label: 'Ada Fixture' }]
+  });
+  for (const savedAlias of [false, true]) {
+    const ruledSnapshot = savedAlias ? snapshotFor([{ label: 'Other', value: alias }]) : snapshot;
+    const before = contactSnapshotGraph({ ...options, snapshot: ruledSnapshot, selfLinks, googlePhotos: aliasPhotos, gmail: undefined });
+    const joined = contactSnapshotGraph({ ...options, snapshot: ruledSnapshot, selfLinks, googlePhotos: aliasPhotos });
+    const contactKey = ruledSnapshot.contacts[0].sourceKey;
+    assert.equal(before.nodes[0].photo, facebook.file);
+    assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
+      [[['messenger', 'gmail'], facebook.file, before.nodes[0].portraitKey]]);
+    assert.deepEqual([...joined.contactPhotos], [[contactKey, facebook.file]]);
+    assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [facebook.file], 'a name rule cannot authorize an unobserved email');
+  }
+});
+
+test('adding Gmail by name keeps the portrait on the same account or already-merged Sheet contact', () => {
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)', 'merged_into'],
+    ['sheet-fixture', 'Ada Fixture', [], [], [{ label: 'Home', value: '+12025550100' }], [], [], '', ''],
+    ['sheet-alias-fixture', 'A Fixture', [], [], [{ label: 'Home', value: '+12025550101' }], [], [], '', 'sheet-fixture']] }] })),
+  'synthetic', now);
+  const facebook = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes: png, digest };
+  const build = (withGmail: boolean, sharedRoster: boolean) => {
+    const participants = [{ id: '123456', name: '+12025550100' }, { id: '234567', name: '+12025550101' }];
+    const records: NonNullable<ConnectionOptions['muse']>[number]['records'] = participants.map(participant => ({
+      chatType: 'direct', reportedChatId: participant.id, participants: [participant], reportedLatestSentAt: now
+    }));
+    if (sharedRoster) records.push({ chatType: 'group', reportedChatId: 'group-fixture', groupName: 'Fixture group',
+      participants, reportedLatestSentAt: now });
+    return contactSnapshotGraph({
+      snapshot, observations: null, photos: { inputDigest: 'synthetic', photos: [facebook] },
+      ...(withGmail ? { gmail: gmail(), gmailNames: adaGmailName } : {}),
+      muse: [{ source: 'messenger', records }]
+    });
+  };
+  for (const sharedRoster of [false, true]) {
+    const before = build(false, sharedRoster), joined = build(true, sharedRoster);
+    assert.equal(before.nodes.length, sharedRoster ? 2 : 1);
+    assert.equal(joined.nodes.length, before.nodes.length);
+    const original = before.nodes.find(node => node.photo === facebook.file);
+    assert.ok(original);
+    const recipient = joined.nodes.find(node => node.platforms.includes('gmail'));
+    assert.deepEqual([recipient?.photo, recipient?.portraitKey], [facebook.file, original.portraitKey]);
+    assert.deepEqual(recipient.chats.filter(id => id !== joined.chats.find(chat => chat.platform === 'gmail')?.id), original.chats);
+    assert.deepEqual(joined.nodes.filter(node => node.photo === facebook.file), [recipient]);
+    const expectedContactPhotos = sharedRoster ? [] : [[snapshot.contacts[0].sourceKey, facebook.file]];
+    assert.deepEqual([...before.contactPhotos], expectedContactPhotos);
+    assert.deepEqual([...joined.contactPhotos], expectedContactPhotos);
+  }
 });
 
 test('off-chart accounts still block copies of a portrait on another account', () => {

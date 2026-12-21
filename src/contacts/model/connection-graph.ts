@@ -1184,7 +1184,7 @@ function sheetKeysByRoot(context: ConnectionContext) {
   return roots;
 }
 
-function contactsByConnectionRoot(context: ConnectionContext) {
+function contactsByConnectionRoot(context: ConnectionContext, find = context.find) {
   const matches = new Map<string, Set<SavedContact>>();
   const byKey = new Map((context.contacts ?? []).map(contact => [contact.sourceKey, contact]));
   const bind = (root: string, contact: SavedContact | null | undefined) => {
@@ -1193,10 +1193,10 @@ function contactsByConnectionRoot(context: ConnectionContext) {
     contacts.add(contact);
     matches.set(root, contacts);
   };
-  for (const [root, contact] of context.contactAnchors) bind(context.find(root), contact);
-  for (const [contact, keys] of context.textContactKeys) for (const key of keys.values()) bind(context.find(key), contact);
-  for (const [root, key] of context.sheetAnchors) bind(context.find(root), byKey.get(key));
-  for (const entry of context.entries) bind(context.find(entry.key), exactContactForEntry(context, entry));
+  for (const [root, contact] of context.contactAnchors) bind(find(root), contact);
+  for (const [contact, keys] of context.textContactKeys) for (const key of keys.values()) bind(find(key), contact);
+  for (const [root, key] of context.sheetAnchors) bind(find(root), byKey.get(key));
+  for (const entry of context.entries) bind(find(entry.key), exactContactForEntry(context, entry));
   return matches;
 }
 
@@ -1769,13 +1769,13 @@ function groupReviewEvidence(context: ConnectionContext) {
   return evidence;
 }
 
-function joinSheetAliasRoots(context: ConnectionContext) {
+function joinSheetAliasRoots(context: ConnectionContext, projectedParents?: Map<string, string>) {
   const { sheetAliasNames, entries, find, parent, personOf, sameAsJoined, sameNameJoined, linkedPeople } = context;
   if (!sheetAliasNames.size) return;
   const groups = new Map<SavedContact, Map<string, { chats: Set<string>; photos: Set<string> }>>();
   const byRoot = contactsByConnectionRoot(context);
   const origins = sheetOriginsByRoot(context);
-  for (const root of [...context.mergedHiddenRoots]) context.mergedHiddenRoots.add(find(root));
+  if (!projectedParents) for (const root of [...context.mergedHiddenRoots]) context.mergedHiddenRoots.add(find(root));
   for (const entry of entries) {
     const root = find(entry.key), contacts = byRoot.get(root);
     if (contacts?.size !== 1) continue;
@@ -1798,11 +1798,15 @@ function joinSheetAliasRoots(context: ConnectionContext) {
         continue;
       }
       const [root, current] = prior;
+      for (const chat of facts.chats) current.chats.add(chat);
+      for (const photo of facts.photos) current.photos.add(photo);
+      if (projectedParents) {
+        projectedParents.set(key, root);
+        continue;
+      }
       parent.set(key, root);
       personOf.delete(key);
       if (contact.displayName) personOf.set(root, contact.displayName);
-      for (const chat of facts.chats) current.chats.add(chat);
-      for (const photo of facts.photos) current.photos.add(photo);
       if (current.photos.size > 1) context.mergedPhotoConflicts.add(root);
       if (context.mergedHiddenRoots.delete(key)) context.mergedHiddenRoots.add(root);
       for (const flags of [sameAsJoined, sameNameJoined, linkedPeople]) if (flags.delete(key)) flags.add(root);
@@ -1823,7 +1827,7 @@ function joinSheetAliasRoots(context: ConnectionContext) {
     const originals = new Map<string, typeof roots>();
     for (const [root, facts] of roots) {
       const keys = origins.get(root) ?? new Set<string>();
-      if ([...keys].some(key => context.hiddenNames.has(comparableName(context.sheetAliases.get(key)?.name))))
+      if (!projectedParents && [...keys].some(key => context.hiddenNames.has(comparableName(context.sheetAliases.get(key)?.name))))
         context.mergedHiddenRoots.add(root);
       const original = keys.size === 1 ? [...keys][0] : keys.size ? root : contact.sourceKey;
       const grouped = originals.get(original) ?? new Map();
@@ -1976,25 +1980,45 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   context.unplacedRejections = [...unplaced];
 }
 
-function attachConnectionPhotos(context: ConnectionContext) {
-  const { googlePhotos, nodes, contacts, googleAttached, linked, find, contactPhotos, photoSources } = context;
-  const contactsByRoot = contactsByConnectionRoot(context);
+function portraitContactOwners(context: ConnectionContext, find = context.find) {
+  const contactsByRoot = contactsByConnectionRoot(context, find);
   const anchoredContacts = new Set([...context.contactAnchors.values(), ...context.textContactKeys.keys()]);
-  const rootsByContact = new Map<SavedContact, Set<string>>();
+  const rootByContact = new Map<SavedContact, string | null>();
   for (const [root, matches] of contactsByRoot) for (const contact of matches) {
-    const roots = rootsByContact.get(contact) ?? new Set<string>();
-    roots.add(root);
-    rootsByContact.set(contact, roots);
+    rootByContact.set(contact, rootByContact.has(contact) ? null : root);
   }
-  const personFor = (root: string) => {
-    const matches = contactsByRoot.get(root);
-    const contact = matches?.size === 1 ? [...matches][0] : null;
-    return contact && rootsByContact.get(contact)?.size === 1 ? contact : nodes.get(root);
-  };
+  const ownerByRoot = new Map<string, SavedContact>();
+  for (const [root, matches] of contactsByRoot) if (matches.size === 1) {
+    const [contact] = matches;
+    if (rootByContact.get(contact) === root) ownerByRoot.set(root, contact);
+  }
+  return { contactsByRoot, anchoredContacts, ownerByRoot };
+}
+
+function attachConnectionPhotos(context: ConnectionContext, exactRoots: ReadonlyMap<string, string>,
+  exactContacts: ReturnType<typeof portraitContactOwners> | undefined) {
+  const { googlePhotos, nodes, contacts, googleAttached, linked, find, contactPhotos, photoSources } = context;
+  const { contactsByRoot, anchoredContacts, ownerByRoot } = portraitContactOwners(context);
+  const personFor = (root: string) => ownerByRoot.get(root) ?? nodes.get(root);
   type Person = NonNullable<ReturnType<typeof personFor>>;
-  const owners = new Map<string, Set<Person>>();
+  const owners = new Map<string, Set<Person | string>>();
   const blockedAliases = new Map<string, Set<Person>>();
   const inferredRoots = new Set([...context.sameNameJoined, ...context.sameAsJoined].map(find));
+  const gmailAdditions = new Set<string>(), otherAdditions = new Set<string>();
+  const exactRoot = (key: string) => exactRoots.get(key) ?? key;
+  if (inferredRoots.size && exactContacts) for (const entry of context.entries) {
+    const root = find(entry.key), original = exactRoot(root);
+    if (!inferredRoots.has(root) || exactRoot(entry.key) === original) continue;
+    const contact = ownerByRoot.get(root);
+    const before = exactContacts.contactsByRoot.get(original), after = contactsByRoot.get(root);
+    // An unchanged chart root can still own its own portrait when Sheet candidates aren't unique.
+    if (exactContacts.ownerByRoot.get(original) !== contact || before?.size !== after?.size ||
+        before && [...before].some(candidate => !after?.has(candidate))) continue;
+    (entry.platform === 'gmail' ? gmailAdditions : otherAdditions).add(root);
+  }
+  // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
+  const preservesPortrait = (root: string) => gmailAdditions.has(root) && !otherAdditions.has(root);
+  const blocksPortrait = (root: string) => inferredRoots.has(root) && !preservesPortrait(root);
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
     .map(context.contactEmailKey).filter(Boolean));
   const owner = context.ownerContacts, ownerPhones = new Set<string>();
@@ -2012,10 +2036,11 @@ function attachConnectionPhotos(context: ConnectionContext) {
     }
   }
   const ownerRoots = new Set<string>();
-  const boundContacts = new Set<SavedContact>();
+  const boundWithoutAliasEvidence = new Set<SavedContact>();
   for (const [root, node] of nodes) {
     const person = personFor(root);
-    if ('addresses' in person) boundContacts.add(person);
+    const anchors = preservesPortrait(root) ? exactContacts?.anchoredContacts : anchoredContacts;
+    if ('addresses' in person && !anchors?.has(person)) boundWithoutAliasEvidence.add(person);
     if (inferredRoots.has(root)) continue;
     for (const value of node.mail)
       indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), person);
@@ -2024,17 +2049,20 @@ function attachConnectionPhotos(context: ConnectionContext) {
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
     if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
-    if (inferredRoots.has(root)) continue;
+    if (blocksPortrait(root)) continue;
+    const original = exactRoot(entry.key);
+    // An added mailbox still counts as a separate owner for ambiguity, but cannot supply a portrait.
+    const photoOwner = inferredRoots.has(root) && original !== exactRoot(root) ? original : person;
     const phone = normalized('phone', entry.name);
     const email = emailKey(entry.name);
-    if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
-    if (email) indexGooglePhotoAddress(owners, `email:${email}`, person);
+    if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, photoOwner);
+    if (email) indexGooglePhotoAddress(owners, `email:${email}`, photoOwner);
   }
   for (const contact of contacts ?? []) {
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
     for (const address of contact.addresses) {
       const key = googlePhotoAddressKey(address);
-      if (address.type === 'email' && boundContacts.has(contact) && !anchoredContacts.has(contact) &&
+      if (address.type === 'email' && boundWithoutAliasEvidence.has(contact) &&
           !owners.get(key)?.has(contact)) indexGooglePhotoAddress(blockedAliases, key, contact);
       indexGooglePhotoAddress(owners, key, contact);
     }
@@ -2049,7 +2077,8 @@ function attachConnectionPhotos(context: ConnectionContext) {
   };
   const matchedGoogle = new Map<string, Person>();
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
-    (key, person) => !blockedAliases.get(key)?.has(person))) {
+    (key, person) => typeof person !== 'string' && !blockedAliases.get(key)?.has(person))) {
+    if (typeof person === 'string') continue;
     const sourceId = photo.profileSourceId ?? photo.key;
     matchedGoogle.set(sourceId, person);
     offer(person, 'contacts', photo, sourceId);
@@ -2057,7 +2086,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
-    const inferred = inferredRoots.has(root);
+    const inferred = blocksPortrait(root);
     const person = personFor(root);
     if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, inferred, entry.profile === 'confirmed');
     if (entry.member?.source === 'groupme') {
@@ -2137,7 +2166,7 @@ function attachConnectionPhotos(context: ConnectionContext) {
       continue;
     }
     if ('addresses' in person && person.business) continue;
-    const selected = inferredRoots.has(root) ? undefined : preferred.get(person);
+    const selected = blocksPortrait(root) ? undefined : preferred.get(person);
     if (!selected) continue;
     const { source, file } = use(selected);
     node.photo = file;
@@ -2338,7 +2367,25 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   // Keep the group's link evidence separate from display-name joins in the chart.
   const groupEvidence = groupReviewEvidence(context);
   context.personOf.forEach((_, key) => context.linkedPeople.add(key));
+  const exactRoots = new Map<string, string>();
+  let exactContacts: ReturnType<typeof portraitContactOwners> | undefined;
   if (!options.exactIdentitiesOnly) {
+    if (context.gmail) {
+      // Sheet row merges are exact identity evidence even when the chart applies them after name joins.
+      const aliasParents = new Map<string, string>();
+      joinSheetAliasRoots(context, aliasParents);
+      const findExact = (key: string) => {
+        let root = context.find(key);
+        while (aliasParents.has(root)) root = aliasParents.get(root);
+        return root;
+      };
+      exactContacts = portraitContactOwners(context, findExact);
+      for (const { key } of context.entries) if (!exactRoots.has(key)) {
+        const root = findExact(key);
+        exactRoots.set(key, root);
+        exactRoots.set(context.find(key), root);
+      }
+    }
     joinUniqueFullNames(context);
     joinExplicitNames(context);
   }
@@ -2348,7 +2395,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     else context.nameMatches.byReason[reason] = (context.nameMatches.byReason[reason] ?? 0) + 1;
   }
   buildConnectionNodes(context, groupEvidence);
-  const model = finishConnectionModel(context, attachConnectionPhotos(context));
+  const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts));
   if (model.linkEvidence) {
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
       [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));
