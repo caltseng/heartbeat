@@ -222,8 +222,7 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   });
   const aliasMailboxes = mailboxes(duplicate);
   let mailboxColumn = headers.indexOf(MERGE_ADDED_MAILBOXES_COLUMN);
-  // Keep the legacy merge behavior when the grid has room for the merge but not its optional provenance.
-  if (mailboxColumn < 0 && aliasMailboxes.length && nextColumn < limit && values.every(row => isBlankCell(row[nextColumn])))
+  if (mailboxColumn < 0 && aliasMailboxes.length)
     mailboxColumn = addColumn(MERGE_ADDED_MAILBOXES_COLUMN);
   if (mailboxColumn >= 0 && (aliasMailboxes.length || !isBlankCell(values[alias][mailboxColumn]))) {
     const prior = new Set(mailboxes(survivor));

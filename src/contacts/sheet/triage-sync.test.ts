@@ -15,6 +15,7 @@ import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SY
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
 import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { EDIT_STORE_SCRIPT } from '../preview/edit-store-client.ts';
@@ -1194,6 +1195,45 @@ test('Sheet merge breaks ties by row and refuses moved rows, overwritten formula
   assert.deepEqual(await readback.saves(), []);
 });
 
+test('Sheet merge expands a narrow grid to preserve mailbox history, or refuses before writing', async t => {
+  const gridWidth = HEADERS.length + 1;
+  for (const canExpand of [false, true]) {
+    const sheet = fakeMergeSheet(t, { gridWidth, columns: gridWidth + Number(canExpand) });
+    sheet.values[1][2] = '[{"givenName":"Ada"},{"familyName":"Fixture"}]';
+    sheet.values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
+    sheet.values[2][3] = '[{"label":"Home","value":"ben@example.invalid"}]';
+    const original = structuredClone(sheet.values);
+    const { pair, post, commit, saves } = await mergeFixture(t, sheet);
+    const response = await post('/v1/sheet-merges/review', pair);
+    const plan = JSON.parse(response.body);
+    if (!canExpand) {
+      assert.equal(response.status, 400);
+      assert.match(plan.message, /no room for the merge_added_mailboxes column/);
+      assert.deepEqual(sheet.values, original);
+      assert.equal(sheet.writes.length, 0);
+      assert.deepEqual(sheet.receipts, []);
+      assert.deepEqual(await saves(), []);
+      continue;
+    }
+    assert.equal(plan.state, 'ready', response.body);
+    assert.equal(JSON.parse((await commit(plan.reviewed)).body).state, 'saved');
+    const column = sheet.values[0].indexOf(MERGE_ADDED_MAILBOXES_COLUMN);
+    assert.equal(column, gridWidth);
+    assert.equal(sheet.values[2][column], '["ben@example.invalid"]');
+  }
+});
+
+test('Sheet merge does not require a mailbox column for a phone-only row', async t => {
+  const sheet = fakeMergeSheet(t);
+  sheet.values[1][2] = '[{"givenName":"Ada"}]';
+  sheet.values[2][4] = '[{"label":"Mobile","value":"+12025550110"}]';
+  sheet.values[2][TAGS] = sheet.values[2][STATUS] = '';
+  const { review, commit } = await mergeFixture(t, sheet);
+  assert.equal(JSON.parse((await commit((await review()).reviewed)).body).state, 'saved');
+  assert.equal(sheet.values[2][HEADERS.length], 'contact-a');
+  assert.equal(sheet.values[0].includes(MERGE_ADDED_MAILBOXES_COLUMN), false);
+});
+
 test('Sheet merge rechecks saved business choices and preserves a company-only survivor', async t => {
   const changed = fakeMergeSheet(t);
   const first = await mergeFixture(t, changed), review = await first.review();
@@ -1239,7 +1279,7 @@ test('Sheet merge refuses a stale business flag rather than writing it back', as
 });
 
 test('Sheet merge refuses a stale automated business classification after the live contact is corrected', async t => {
-  const sheet = fakeMergeSheet(t);
+  const sheet = fakeMergeSheet(t, { columns: 13, gridWidth: 13 });
   const [, a, b] = sheet.values;
   a[1] = b[1] = '';
   a[3] = '[{"label":"Work","value":"orders@fixture.invalid"}]';
