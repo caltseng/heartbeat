@@ -6,13 +6,13 @@ import { chartTag } from '../model/decision-keys.ts';
 import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
-import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
+import { connectionTagEditorScript } from './connection-tag-editor.ts';
 import { avatarTone } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
 // Quick tag only runs on the Tag page (`inline` is false), so pages with an inline editor omit its code.
-const friendshipTagsScript = (quickTag: string) => `
+const friendshipTagsScript = (quickTag: string, helper = true) => `
 (()=>{
 const DRAFT='heartbeat.friendshipTagDraft.v1:',FAITH='heartbeat.friendshipStatusDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
 const REVIEW='heartbeat.friendshipTagReview.v1:',reviewValues=['pending','business','done','reopened'];
@@ -23,13 +23,13 @@ const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPrefer
 const ownerStore=window.heartbeatEditStore;
 const $=id=>document.getElementById(id);
 const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
-// Only the paired Sheet helper adds private status to these pages; built files never carry it.
+${helper ? `// Only the paired Sheet helper adds private status to these pages; built files never carry it.
 const faithData=inline&&!data.storeBacked&&!data.faithReview?(()=>{try{return JSON.parse($('friendship-tag-faith')?.textContent??'null');}catch{return null;}})():null;
 if(faithData&&faithData.spreadsheetId===data.spreadsheetId&&faithData.selectedTab===data.selectedTab&&
 faithData.contacts&&typeof faithData.contacts==='object'){
 data.faithReview=true;data.faithColumn=faithData.column===true;
 for(const p of data.contacts){const f=Array.isArray(faithData.contacts[p.id])?faithData.contacts[p.id]:[false,false,data.faithColumn];
-p.christianStatus=f[0]===true;p.christianStatusNative=f[1]===true;p.christianStatusBlank=f[2]===true;}}
+p.christianStatus=f[0]===true;p.christianStatusNative=f[1]===true;p.christianStatusBlank=f[2]===true;}}` : ''}
 const avatarTone=${avatarTone.toString()};
 const tagInitials=p=>p.named?p.name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?';
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Tag changes are unavailable.';return;}
@@ -49,7 +49,7 @@ return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfB
 f.restoreBlank?{restoreBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
-const createdHere=new Set();
+${helper ? `const createdHere=new Set();
 const createdContactBusinessTag=${chartTag.toString()};
 function refreshCreatedContacts(){
 const rows=window.heartbeatCreatedContacts?.()??[],active=new Set(rows.map(row=>row.id));
@@ -65,9 +65,9 @@ const person={id:row.id,name:row.name,tags:row.tags,named:true,hasIdentity:true,
  ...(data.faithReview?{christianStatus:row.christianStatus===true,christianStatusNative:typeof row.christianStatus==='boolean',
  christianStatusBlank:typeof row.christianStatus!=='boolean'}:{})};
 people.push(person);byId.set(row.id,person);initialTags?.set(row.id,row.tags);createdHere.add(row.id);tagRevision++;}
-refreshInlineDrafts(null);
-render();
-}
+try{refreshInlineDrafts(null);render();}
+finally{window.heartbeatRefreshConnectionTags?.();}
+}` : ''}
 const initialTags=inline&&!data.storeBacked?new Map(people.map(p=>[p.id,p.tags])):null;
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
@@ -1542,7 +1542,7 @@ if(!inline&&proposals.size){$('tag-queue-proposals').hidden=false;const business
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
-if(editorAvailable){${CONNECTION_TAG_EDITOR}}
+if(editorAvailable){${connectionTagEditorScript(helper)}}
 if(!inline){advance(1);render();${quickTag}
 if(groupTags){groupTags.route();window.addEventListener('hashchange',groupTags.route);}}
 function refreshInlineDrafts(key){
@@ -1594,12 +1594,14 @@ if(ownerStore&&syncing&&!inline&&requests.size===0&&!e.key?.startsWith('heartbea
   (e.key===null||[DRAFT,FAITH,REVIEW,SAVED].some(prefix=>idOf(e.key,prefix)!==null))){refreshSheetDrafts();render();}
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
-document.addEventListener('heartbeat-created-contacts',refreshCreatedContacts);
-if(window.heartbeatCreatedContacts?.().length)refreshCreatedContacts();
+${helper ? `document.addEventListener('heartbeat-created-contacts',refreshCreatedContacts);
+if(window.heartbeatCreatedContacts?.().length)refreshCreatedContacts();` : ''}
 document.addEventListener('heartbeat-sheet-merged',()=>{render();for(const listener of listeners)listener();});
 })();
 `;
 const FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript(QUICK_TAG_SCRIPT);
 const INLINE_FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript('');
+// Store pages never talk to the Sheet helper, so they omit its new-contact and private status code.
+const STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript('', false);
 
-export { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT };
+export { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT };

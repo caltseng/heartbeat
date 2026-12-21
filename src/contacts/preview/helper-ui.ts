@@ -78,21 +78,18 @@ async function helperCall(path,body){
  return value;
 }
 if(onHelper){
- const key='heartbeat.createdContacts.v1:'+JSON.stringify([data.sheet.id,data.sheet.tab]);
  let created=[];
- try{const saved=JSON.parse(sessionStorage.getItem(key));if(Array.isArray(saved))created=saved;}
- catch(error){syncLabel.textContent='Could not restore recent contacts.';}
- const publish=()=>{
-  try{sessionStorage.setItem(key,JSON.stringify(created));}
-  catch(error){syncLabel.textContent='Recent contacts are available on this page only.';}
-  document.dispatchEvent(new Event('heartbeat-created-contacts'));
- };
+ try{const served=JSON.parse(document.getElementById('heartbeat-created-contacts')?.textContent??'[]');
+  if(Array.isArray(served))created=served.filter(row=>row&&typeof row.id==='string'&&typeof row.name==='string'&&Array.isArray(row.tags));}
+ catch(error){syncLabel.textContent='Could not show recently added contacts.';}
+ const publish=()=>document.dispatchEvent(new Event('heartbeat-created-contacts'));
  window.heartbeatCreatedContacts=()=>created;
  window.heartbeatCreateContact=async(candidate,tag,requestId,christianStatus)=>{
   const {name,email,phone}=candidate;
   let result;
   try{result=await helperCall('/v1/contacts/create',{kind:'contact-create',spreadsheetId:data.sheet.id,
-   selectedTab:data.sheet.tab,name,email,phone,tag,requestId,...(typeof christianStatus==='boolean'?{christianStatus}:{})});}
+   selectedTab:data.sheet.tab,name,email,phone,tag,requestId,candidateKey:candidate.key,connection:candidate.connection,
+   ...(typeof christianStatus==='boolean'?{christianStatus}:{})});}
   catch(error){if(error.code==='invalid_contact')return {state:'conflict',message:error.message};throw error;}
   if(result.state==='saved'&&result.contact){
    created=[...created.filter(row=>row.id!==result.contact.id),{...result.contact,
@@ -360,6 +357,13 @@ export function withFaithData(html: string, faith: FaithData | null): string {
   const at = html.indexOf(marker);
   if (!faith || at < 0 || !html.includes('id="connection-tag-editor"') || html.includes('id="friendship-tag-faith"')) return html;
   return `${html.slice(0, at)}<script id="friendship-tag-faith" type="application/json">${jsonForHtml(faith)}</script>${html.slice(at)}`;
+}
+
+// Rows the helper created this run reach every page it serves, so a new contact shows without a rebuild.
+export function withCreatedContacts(html: string, rows: readonly unknown[]): string {
+  const at = html.lastIndexOf('</body>');
+  if (!rows.length || at < 0) return html;
+  return `${html.slice(0, at)}<script id="heartbeat-created-contacts" type="application/json">${jsonForHtml(rows)}</script>${html.slice(at)}`;
 }
 
 export function withHelperUI(html: string): string {

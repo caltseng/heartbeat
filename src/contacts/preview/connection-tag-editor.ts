@@ -27,8 +27,8 @@ ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 <p class="muted">On a tag button, press 1–9 to toggle a choice.</p>
 <div id="connection-tag-choices" class="tag-choices" role="group" aria-label="Tag choices"></div>
 <div id="connection-tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div>
-<label id="connection-tag-faith-row" class="tag-faith" hidden><input type="checkbox" id="connection-tag-faith"> Christian</label>
-<p id="connection-tag-faith-hint" class="muted" hidden>To mark Christian here, add the Christian column in Tag first.</p>
+${storeBacked ? '' : `<label id="connection-tag-faith-row" class="tag-faith" hidden><input type="checkbox" id="connection-tag-faith"> Christian</label>
+<p id="connection-tag-faith-hint" class="muted" hidden>To mark Christian here, add the Christian column in Tag first.</p>`}
 <p id="connection-tag-create-note" class="muted" hidden></p>
 <div class="tag-actions">
 <button type="button" id="connection-tag-done" class="ui-button ui-primary">Done</button>
@@ -46,7 +46,7 @@ ${storeBacked || mode !== 'chart' ? '' : `<details><summary>Sheet helper</summar
 }
 
 // Runs inside the existing friendship tag draft controller, not a second storage or Sheet client.
-export const CONNECTION_TAG_EDITOR = `
+export const connectionTagEditorScript = (helper: boolean) => `
 const editor=$('connection-tag-editor'),editButton=$('connection-edit-tags'),search=$('connection-tag-filter'),
 choiceBox=$('connection-tag-choices'),undoButton=$('connection-tag-undo'),tagList=$('connection-tags'),
 hint=$('connection-tag-hint'),householdBox=$('connection-tag-household'),saving=$('connection-tag-saving'),
@@ -58,7 +58,7 @@ people.map(p=>[dashboardChartKey(p.id),p.id]):Object.entries(data.connectionCont
 let selectedNode=null,selectedId=null,canTag=false,eligible=false,link=null,chartOnlyTags=[],combined=false,activeGroup=null;
 let sheetKey=null,candidate=null,canCreate=false;
 const attempts=new Map(),createNote=$('connection-tag-create-note');
-// Christian status is private: the toggle appears only when the paired Sheet helper supplied it (data.faithReview).
+${helper ? `// Christian status is private: the toggle appears only when the paired Sheet helper supplied it (data.faithReview).
 const faithRow=$('connection-tag-faith-row'),faithBox=$('connection-tag-faith'),faithHint=$('connection-tag-faith-hint');
 const createFaith=new Map();
 function paintFaith(pending,completed){
@@ -78,7 +78,7 @@ render();paintTags();
 });
 const createdFor=(node,key,connection)=>window.heartbeatCreatedContacts?.().find(row=>
  (node&&row.candidateKey===node)||(key&&(row.candidateKey===key||row.key===key))||
- (connection&&(row.connection===connection||row.candidateKey===connection)));
+ (connection&&(row.connection===connection||row.candidateKey===connection)));` : 'const paintFaith=()=>{},createdFor=()=>undefined;'}
 const householdOwner=new WeakMap(),triageOnlyTags=new Set((data.triageOnlyTags??[]).map(tagKey));
 const canUndo=action=>action.groupId===undefined&&(undoIncludes(action,selectedId)||householdOwner.get(action)===selectedId);
 function paintTags(){
@@ -175,7 +175,7 @@ if(adding)offerHousehold(selectedId,tag,'connection');
 }else if(result==='blocked')status('Could not edit tags. Check the tag limit or resolve the conflict in Tag.');
 render();
 }
-async function createTaggedContact(tag){
+${helper ? `async function createTaggedContact(tag){
 const person=candidate;
 const attempt=attempts.get(person.key)??{tag,requestId:crypto.randomUUID(),
  ...(data.faithReview&&data.faithColumn&&createFaith.has(person.key)?{christian:createFaith.get(person.key)}:{})};
@@ -192,7 +192,7 @@ try{
  }else attempt.message=result.message;
 }catch(error){attempt.message=error.message;}
 finally{attempt.busy=false;if(candidate?.key===person.key)paintTags();}
-}
+}` : ''}
 function closeEditor(){
 editor.hidden=true;editButton.setAttribute('aria-expanded','false');
 if(householdOffer?.where==='connection')householdOffer=null;

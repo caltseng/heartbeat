@@ -7,7 +7,7 @@ import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, 
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
-import { withFaithData, withHelperUI, type FaithData } from '../preview/helper-ui.ts';
+import { withCreatedContacts, withFaithData, withHelperUI, type FaithData } from '../preview/helper-ui.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN, isFormattedChristianStatus,
   isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
@@ -708,6 +708,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   const saves = createSaveLog();
   const pendingCreates = new Map<string, Omit<SaveEntry, 'id' | 'state'>>();
+  // Contacts created during this helper run, added to the pages it serves until a rebuild includes them from the Sheet.
+  const createdRows = new Map<string, Record<string, unknown>>();
+  const shortText = (value: unknown) => typeof value === 'string' && value.length <= 512 && !/[\u0000-\u001f\u007f]/.test(value) ?
+    value : undefined;
+  function rememberCreated(contact: { id: string }, body: unknown) {
+    const v = body as Record<string, unknown>;
+    createdRows.delete(contact.id);
+    createdRows.set(contact.id, { ...contact, candidateKey: shortText(v.candidateKey), connection: shortText(v.connection) });
+    for (const id of [...createdRows.keys()].slice(0, Math.max(0, createdRows.size - MAX_SAVES))) createdRows.delete(id);
+  }
   const range = (tab: SavedTab) => tab === 'selected' ? { rows: config.range.rows, columns: config.range.columns } :
     { rows: 1001, columns: 26 };
 
@@ -918,6 +928,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       const save = previous ?? (pending?.sheetIds.selected === live.sheetId &&
         createdRowUnchanged(pending, exactGrid(live).entered, live.values) ? saves.add(pending) : undefined);
       pendingCreates.delete(id);
+      rememberCreated(contact, body);
       return { state: 'saved', message: 'Already saved in the Sheet.', contact, saveId: save?.id };
     }
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
@@ -937,6 +948,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     pendingCreates.delete(id);
     const save = saves.add(entry);
     syncedAt = now();
+    rememberCreated(contact, body);
     return { state: 'saved', message: 'Added to your Sheet.', contact, saveId: save.id };
   }
 
@@ -973,8 +985,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       entry.state = applied ? 'undone' : 'undo-failed';
       entry.message = message;
     }
+    const removedContactId = applied && created ? entry.cells.find(cell => cell.key)?.key?.value : undefined;
+    if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
     return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),
-      ...(applied && created ? { removedContactId: entry.cells.find(cell => cell.key)?.key?.value } : {}) };
+      ...(applied && created ? { removedContactId } : {}) };
   }
 
   const session = dependencies.session;
@@ -1032,8 +1046,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
         'Published page unavailable.');
     } catch { plain(404); return; }
-    if (!photo) bytes = Buffer.from(withHelperUI(name === 'triage.html' ? bytes.toString('utf8') :
-      withFaithData(bytes.toString('utf8'), faithData())));
+    if (!photo) {
+      const html = bytes.toString('utf8'), faithPage = name === 'triage.html' ? html : withFaithData(html, faithData());
+      // Christian status in new rows goes only where the page already carries private status.
+      const rows = [...createdRows.values()].map(row => faithPage !== html || name === 'triage.html' ? row :
+        Object.fromEntries(Object.entries(row).filter(([field]) => field !== 'christianStatus')));
+      bytes = Buffer.from(withHelperUI(withCreatedContacts(faithPage, rows)));
+    }
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
     res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, ...headers,
