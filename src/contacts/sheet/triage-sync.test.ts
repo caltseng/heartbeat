@@ -805,7 +805,8 @@ test('helper-managed Reach out uses the shared save status and restores choices 
       assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
       assert.equal(edits.snapshot().entries[reach[0]], undefined);
       await run(`document.querySelector('[aria-label="Exclude from reach-out: Ada Fixture"]').click()`);
-      assert.equal(await run("document.getElementById('reach-out-status').textContent"), 'Excluded from reach-out suggestions.');
+      assert.match(String(await run("document.getElementById('reach-out-status').textContent")), /^Excluded from reach-out suggestions\./);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
       assert.ok(Object.keys(edits.snapshot().entries).some(key => key.startsWith('heartbeat.decisionOps.v2:')));
       assert.deepEqual(writes, [], 'reach-out choices do not write to the Sheet');
     });

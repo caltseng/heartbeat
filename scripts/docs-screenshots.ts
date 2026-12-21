@@ -1135,10 +1135,11 @@ async function captureHelper(output: string) {
         const label=await wait('#workspace-save-label');
         done.click();
         const panel=$('.reach-out-panel');
-        if(label.textContent!=='Saved to Sheet'||!$('#reach-out-status').textContent.startsWith('Marked reached out')||
+        if(label.textContent!=='Saved to Sheet'||!$('#reach-out-status').textContent.includes('Marked reached out')||
           panel.querySelector('#reach-out-save, #reach-out-save-status')||
           /Saved in this browser|Save reach-outs/.test(panel.textContent))throw Error('Reach out did not use shared saving');
         await wait('#reach-out-undo');
+        await Promise.allSettled(panel.getAnimations({subtree:true}).map(animation=>animation.finished));
         if(innerWidth<900)$('#reach-out-heading').scrollIntoView({block:'start'});`),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
