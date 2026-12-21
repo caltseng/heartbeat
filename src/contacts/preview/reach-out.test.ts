@@ -135,6 +135,9 @@ test('Reach out mixes a lapsed regular with strong long-lost ties before large-g
     { paused: new Set([direct.sourceKey]), excluded: new Set([storeBacked ? small.sourceKey : small.id]) });
     assert.deepEqual(ids(remaining), [weak.sourceKey]);
     assert.equal(remaining[0].evidence, 'Last contacted Jan 2016 in an Instagram group');
+    const weakWithRegular = reachOutQueue(queueData, {}, today, {},
+      { limit: 3, paused: new Set([direct, tagged, stale, small].map(person => person.sourceKey)) });
+    assert.deepEqual(ids(weakWithRegular), [regular.sourceKey, weak.sourceKey]);
   }
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;

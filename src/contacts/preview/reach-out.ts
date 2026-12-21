@@ -335,8 +335,8 @@ function latestReachOutGroup(member: ReachOutMember, today: string, now = Infini
     .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size)[0];
 }
 
-function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number) {
-  const direct = latestReachOut(member, today, undefined, viewedAt);
+function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number, utcToday?: string) {
+  const direct = latestReachOut(member, today, utcToday, viewedAt);
   const group = latestReachOutGroup(member, today, viewedAt);
   const useGroup = group && (!direct || group.day > direct.day ||
     group.day === direct.day && direct.at && group.at && Date.parse(group.at) > Date.parse(direct.at));
@@ -479,22 +479,27 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
     if (!best) { fallback.add(candidate, members, scopedHousehold); continue; }
     const label = candidate.label && !narrowed && eligibleMembers.length === candidate.members.length ?
       candidate.label : eligibleMembers.map(member => member.name).join(' & ');
-    const latest = evidenceByMember.filter(row => eligibleMembers.includes(row.member)).flatMap(({ recent }) =>
-      recent ? [recent.latest] : []).sort((a, b) => b.day.localeCompare(a.day) ||
+    const latest = eligibleMembers.flatMap(member => {
+      const recent = reachOutRecency(member, today, viewedAt, utcToday);
+      return recent ? [recent.latest] : [];
+    }).sort((a, b) => b.day.localeCompare(a.day) ||
       (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
-    const evidence = latest ? formatReachOutDate(latest.group ? null : { ...latest, source: latest.platform },
-      latest.group ? latest : null, today, true)[0] : 'No saved contact date';
+    const evidence = !latest ? 'No saved contact date' : !latest.group && latest.utcFallback ? 'Local contact date unknown' :
+      formatReachOutDate(latest.group ? null : { ...latest, source: latest.platform }, latest.group ? latest : null, today, true)[0];
     (best.usual ? regular : reconnect).push({ id: candidate.id, label, members: eligibleMembers, household: scopedHousehold,
       category: best.usual ? 'regular' : 'reconnect', longLost: !best.usual && best.longLost, reason: best.usual ?
         reachOutReason(best.median) : latest ? '' : 'Suggested from your tags', evidence, last: best.last, tie: best.tie,
       overdue: best.overdue, weak: best.weak, ...(data.storeBacked && { review: Object.fromEntries(review) }) });
   }
-  const byTie = (a: Ranked, b: Ranked) => b.tie - a.tie || a.last - b.last || a.id.localeCompare(b.id);
-  regular.sort((a, b) => b.overdue - a.overdue || byTie(a, b));
-  reconnect.sort((a, b) => Number(b.longLost) - Number(a.longLost) || byTie(a, b));
+  const order = {
+    byTie(a: Ranked, b: Ranked) { return b.tie - a.tie || a.last - b.last || a.id.localeCompare(b.id); }
+  };
+  regular.sort((a, b) => b.overdue - a.overdue || order.byTie(a, b));
+  reconnect.sort((a, b) => Number(b.longLost) - Number(a.longLost) || order.byTie(a, b));
   // Tag-only unknowns rotate weekly by stable ID, not alphabetically or by an invented relationship score.
   const preferred = reconnect.filter(row => !row.weak);
-  const dated = preferred.filter(row => Number.isFinite(row.last)), unknown = preferred.filter(row => !Number.isFinite(row.last));
+  const available = preferred.length || directory.length ? preferred : reconnect;
+  const dated = available.filter(row => Number.isFinite(row.last)), unknown = available.filter(row => !Number.isFinite(row.last));
   const offset = unknown.length ? Math.floor(Date.parse(today) / 604800000) % unknown.length : 0;
   const occasional = [...dated, ...unknown.slice(offset), ...unknown.slice(0, offset)];
   const result: ReachOutRow[] = [];
@@ -504,10 +509,6 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   }
   directory.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
   for (const { rank: _rank, ...row } of directory.slice(0, Math.max(0, limit - result.length))) result.push(row);
-  if (!preferred.length && !directory.length) for (const row of reconnect) {
-    if (result.length >= limit) break;
-    result.push(row);
-  }
   return result;
 }
 
