@@ -175,18 +175,18 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       avatarPhotos.set(pair[0], pair[1]);
       photoFiles.add(pair[1]);
     }
-    const avatarUrls = new Map<string, string[]>();
-    if (Object.hasOwn(row, 'avatarUrls')) {
-      check(row.source === 'groupme' && Array.isArray(row.avatarUrls) && row.avatarUrls.length <= participants.size);
-      for (const pair of row.avatarUrls as unknown[]) {
-        requireValue(Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' &&
-          participants.has(pair[0]) && !avatarUrls.has(pair[0]) && Array.isArray(pair[1]) && pair[1].length > 0,
+  }
+  const avatarUrls = new Map<string, string[]>();
+  if (Object.hasOwn(row, 'avatarUrls')) {
+    check(row.source === 'groupme' && Array.isArray(row.avatarUrls) && row.avatarUrls.length <= participants.size);
+    for (const pair of row.avatarUrls as unknown[]) {
+      requireValue(Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' &&
+        participants.has(pair[0]) && !avatarUrls.has(pair[0]) && Array.isArray(pair[1]) && pair[1].length > 0,
+      'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
+      const urls = (pair[1] as unknown[]).map(groupMePortraitUrl);
+      requireValue(urls.every((url): url is string => url !== null) && new Set(urls).size === urls.length,
         'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
-        const urls = (pair[1] as unknown[]).map(groupMePortraitUrl);
-        requireValue(urls.every((url): url is string => url !== null) && new Set(urls).size === urls.length,
-          'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
-        avatarUrls.set(pair[0], urls);
-      }
+      avatarUrls.set(pair[0], urls);
     }
   }
   const photos = photoFiles.size ? readNativePhotoCache(file, photoFiles, dataClass) : undefined;
