@@ -77,3 +77,17 @@ Saved Instagram and Messenger chat names, latest dates and direct or group label
 1. Use an existing approved Muse JSON download; new Muse capture is not needed for native exports.
 2. Keep the JSON in your private import folder.
 3. Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --muse "<saved-recency.json>" --output "<fresh-private-dir>"`.
+
+<!-- End of dashboard source cards -->
+
+## Google Takeout (no Gmail API calls)
+
+1. In [Google Takeout](https://takeout.google.com/), **Deselect all**, select **Mail** and choose approved labels. Choose **Next step**, **Export once**, **ZIP**.
+2. Save the ZIP unchanged outside Git. Approve local processing of that exact export; it contains bodies and attachments.
+3. Use a fresh private output folder per ZIP or `.mbox`:
+
+   ```powershell
+   npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<Gmail address>" --output "<empty private folder>"
+   ```
+
+4. Exit 2 saves usable but partial metadata. [Add it without replacing earlier Gmail copies](runbooks/private-refresh.md#gmail-from-takeout).

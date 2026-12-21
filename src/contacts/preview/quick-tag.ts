@@ -24,6 +24,7 @@ const QUICK_TAG_STYLE = `
 #quick-progress{min-inline-size:16ch;font-variant-numeric:tabular-nums}
 .quick-deck{position:relative;isolation:isolate;overflow-anchor:none}
 .quick-card{position:relative;overflow:hidden}
+#quick-card,#quick-recap,.quick-card-body{touch-action:pan-y pinch-zoom}
 .quick-card-body{block-size:clamp(240px,45dvh,410px);overflow:auto;
 scrollbar-gutter:stable;overflow-anchor:none}
 .quick-card.quick-exit{position:absolute;inset:0 0 auto;z-index:1;pointer-events:none}
@@ -71,7 +72,7 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-tag .tag-choice[aria-pressed="true"]:is(:hover,:active){background:var(--accent-hover)}
 #quick-tag #quick-household-offer .primary{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
 #quick-tag #quick-household-offer .primary:hover{border-color:var(--accent)}
-.quick-footer .quick-tools{margin-inline-start:auto}
+.quick-footer .quick-tools{margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
 #quick-accept,#quick-stop{white-space:nowrap}
 #quick-done{min-height:var(--control)}
 .quick-links{display:inline-flex;align-items:center;min-height:var(--control);padding:var(--space-1) var(--space-2)}
@@ -109,7 +110,8 @@ ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="
 <div class="quick-help-panel"><strong>Keyboard shortcuts</strong>
 <ul>
 <li>1–9 and Shift+1–9: choose tags</li><li>R: repeat last tags</li><li>A: accept strong suggestions</li>
-${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Space or Enter: Done</li>
+${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Space or Enter: Done or Next</li>
+<li>Left arrow: previous</li>
 <li>S: skip</li><li>Z: undo</li><li>H: tag household too</li></ul></div></details></div></div>
 <div class="quick-deck">
 <article id="quick-card" class="quick-card card" aria-labelledby="quick-name" hidden>
@@ -134,6 +136,7 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 </div>
 <div class="quick-controls quick-footer">
 <div class="quick-tools" id="quick-card-actions">
+<button class="ui-icon-button" type="button" id="quick-previous" title="Previous" aria-label="Previous" aria-keyshortcuts="ArrowLeft" disabled>${icon('previous')}</button>
 <button class="ui-icon-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${icon('repeat')}</button>
 <button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z" disabled>${icon('undo')}</button>
 <button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button>
@@ -243,9 +246,13 @@ $(quickCard.hidden?'quick-finish':'quick-name').focus({preventScroll:true});
 }
 const message=text=>{quickMessage=text;drawQuickNotice();};
 let round=[],at=0,finished=false,started=false,ghost=null;
-let historyQuick=[],results=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=null;
+// The round advances at the frontier; back inspects an earlier card without moving it.
+let back=null,seen=new Set(),results=new Map();
+let historyQuick=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=null;
 const quickFilter=$('quick-filter'),quickCard=$('quick-card');
 const quickHelp=$('quick-help'),undoButton=$('quick-undo'),acceptButton=$('quick-accept');
+const previousButton=$('quick-previous'),doneButton=$('quick-done'),quickRecap=$('quick-recap');
+const doneIcon=doneButton.firstElementChild,nextIcon=$('quick-chat-icon').content.firstElementChild.cloneNode(true);
 const reduceQuickMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rememberTags=id=>{if(!initialTags.has(id))initialTags.set(id,new Map(explicit(id).map(tag=>[tagKey(tag),tag])));};
 function items(list,values){list.replaceChildren();for(const value of values){
@@ -259,7 +266,7 @@ const removed=[...before].filter(([key])=>!after.has(key)).map(([,tag])=>tag);
 if(added.length||removed.length)changes.push((byId.get(id).name||'Unnamed contact')+': '+
 [added.length&&added.join(', '),removed.length&&'Removed '+removed.join(', ')].filter(Boolean).join('; ')+
 (awaitingDone(id)?' (not finished)':''));}
-const skipped=results.filter(kind=>kind==='skip').length;
+const skipped=[...results.values()].filter(result=>result.kind==='skip').length;
 $('quick-summary').textContent=(changes.length===0?'No tag changes':changes.length===1?'Tags changed for 1 person':
 'Tags changed for '+changes.length+' people')+(skipped?' · '+skipped+' skipped':'')+'.';
 items($('quick-changes'),changes);
@@ -306,7 +313,7 @@ const {day,asOf,source,group,nameMatched}=p.activity;
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC',
 ...(day.slice(0,4)!==asOf.slice(0,4)&&{year:'numeric'})}).format(new Date(day));
 return (group?'Shared activity':nameMatched?'Possible contact':'Last talked')+' '+date+' on '+source;}
-const repeatTags=()=>lastCompletion&&done(lastCompletion.id)&&reviewRevision(lastCompletion.id)===lastCompletion.revision?
+const repeatTags=()=>lastCompletion&&lastCompletion.id!==shown&&done(lastCompletion.id)&&reviewRevision(lastCompletion.id)===lastCompletion.revision?
 explicit(lastCompletion.id):[];
 const preparedPeople=new Map();
 function prepareQuickPerson(id){
@@ -324,6 +331,26 @@ image.decode().catch(()=>image.remove());}
 preparedPeople.set(id,recognition);
 return recognition;}
 const canShow=(id,businesses)=>!businesses.has(id)&&!state.skipped.includes(id)&&!done(id);
+function historyStep(from,delta,businesses){
+for(let i=from+delta;i>=0&&i<round.length&&(i<at||i===at&&finished);i+=delta)
+if(seen.has(i)&&!businesses.has(round[i])&&(!state.skipped.includes(round[i])||results.get(i)?.kind==='skip'))return i;
+return null;}
+const historyStart=()=>back??(finished?at+1:at);
+const skipChoices=id=>JSON.stringify([explicit(id),savedFaith(id),reviewOf(id)]);
+function needsQuickDone(id){
+if(back===null)return true;
+if(done(id))return false;
+const result=results.get(back);
+return unsaved.has(id)||(result?.kind==='skip'?result.choices!==skipChoices(id):awaitingDone(id));}
+function previousQuick(){
+if(quick.hidden||previousButton.disabled)return;
+const businesses=businessIds(true);
+if(!businesses){message(statusMessage);return;}
+const step=historyStep(historyStart(),-1,businesses);
+if(step===null)return;
+ghost?.remove();back=step;message('');drawQuick(true);}
+function forwardQuick(businesses){
+back=historyStep(back,1,businesses);drawQuick(true);}
 function quickChips(id,suggestions){
 const name=byId.get(id).name||'Unnamed contact',mine=explicit(id),tags=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
 const suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
@@ -348,19 +375,27 @@ function drawQuick(focus=false){
 if(quick.hidden||!started)return;
 const businesses=businessIds(true);
 if(!businesses)message(statusMessage);
-while(businesses&&at<round.length&&!canShow(round[at],businesses))at++;
-const id=businesses&&!finished?round[at]:undefined,showRecap=id===undefined;
+while(businesses&&!finished&&at<round.length&&!canShow(round[at],businesses))at++;
+if(businesses&&back!==null&&businesses.has(round[back]))back=historyStep(back,1,businesses);
+const id=businesses?(back!==null?round[back]:!finished?round[at]:undefined):undefined,showRecap=id===undefined;
+if(!showRecap&&back===null)seen.add(at);
 if(householdOffer?.where==='quick'&&householdOffer.id!==id)householdOffer=null;
 if(id!==shown){
-focus=focus||quickCard.contains(document.activeElement);shown=id;quickFilter.value='';quickHelp.open=false;
+focus=focus||quickCard.contains(document.activeElement)||quickRecap.contains(document.activeElement);
+shown=id;quickFilter.value='';quickHelp.open=false;
 $('quick-card-body').scrollTop=0;}
-quickCard.hidden=showRecap;$('quick-recap').hidden=!showRecap;$('quick-stop').hidden=showRecap;
+quickCard.hidden=showRecap;quickRecap.hidden=!showRecap;$('quick-stop').hidden=showRecap||finished;
 $('quick-progress').hidden=showRecap;
-if(!showRecap)$('quick-progress').textContent=(round.length-at)+' left in this round';
+if(!showRecap)$('quick-progress').textContent=back===null?(round.length-at)+' left in this round':'Earlier in this round';
 const undoSlot=$(showRecap?'quick-recap-actions':'quick-card-actions');
+if(previousButton.parentElement!==undoSlot)undoSlot.prepend(previousButton);
+previousButton.disabled=!businesses||historyStep(historyStart(),-1,businesses)===null;
 if(undoButton.parentElement!==undoSlot)undoSlot.insertBefore(undoButton,showRecap?null:$('quick-skip'));
 pruneHistory();undoButton.disabled=!historyQuick.length;drawQuickNotice();
 if(showRecap){preparedPeople.clear();recap(businesses);if(focus)$('quick-finish').focus({preventScroll:true});return;}
+const action=needsQuickDone(id)?'Done':'Next';
+if(doneButton.textContent!==action)doneButton.replaceChildren(action==='Done'?doneIcon:nextIcon,action);
+$('quick-skip').disabled=back!==null;
 const person=prepareQuickPerson(id),{name,image,activity,methods,chats}=person,mine=explicit(id);
 rememberTags(id);
 $('quick-name').textContent=$('quick-name').title=name;
@@ -372,7 +407,8 @@ avatar.className='ui-avatar ui-tone-'+avatarTone(name);
 avatar.textContent=person.initials;
 window.heartbeatPortrait?.mark(avatar,byId.get(id).portraitContactKey);
 if(image&&(!image.complete||image.naturalWidth))avatar.append(image);}
-let i=at+1;while(i<round.length&&!canShow(round[i],businesses))i++;
+let i=back===null?at+1:historyStep(back,1,businesses)??(finished?round.length:at);
+if(back===null)while(i<round.length&&!canShow(round[i],businesses))i++;
 const next=round[i];
 if(next!==undefined)prepareQuickPerson(next);
 for(const key of preparedPeople.keys())if(key!==id&&key!==next)preparedPeople.delete(key);
@@ -436,7 +472,7 @@ order.push(peer);pending.delete(peer);for(const k of keysById.get(peer))groups.g
 return order;}
 function startQuick(focus=true){
 hideUndo();ghost?.remove();quickFilter.value='';
-at=0;finished=false;historyQuick=[];results=[];initialTags=new Map();edited=new Set();
+at=0;back=null;finished=false;seen.clear();historyQuick=[];results.clear();initialTags=new Map();edited=new Set();
 message('');
 const businesses=businessIds(true),kind=$('quick-round').value;
 indexSuggestions(businesses);
@@ -469,44 +505,75 @@ if(!u.changes[0].restore()){message('Could not undo the business choice.');retur
 status('Previous business choice restored.');
 }else if(!(u.kind==='skip'?restoreSkip(u):u.kind==='done'?restoreDone(u):restoreDraft(u))){message(statusMessage);return false;}
 undo.splice(i,1);return true;}
-function complete(id,kind,u){
-const step=at,previousCompletion=lastCompletion;
-exitQuick(kind);
-results.push(kind);at++;
+function quickResult(id,kind){return {kind,choices:kind==='skip'?skipChoices(id):null};}
+function complete(id,kind,u,step,visible,businesses){
+if(!seen.has(step)||step>at){render();return;}
+const completedRound=round,revisiting=step<at||finished,previousCompletion=lastCompletion,previousResult=results.get(step);
+if(visible)exitQuick(kind);
+results.set(step,quickResult(id,kind));
+if(!revisiting)at++;
 if(kind==='next')lastCompletion=u;
-historyQuick.push({u,restore:()=>{
+historyQuick.push({u,restore:(move=true)=>{
 if(u&&!undoEdit(u))return false;
-lastCompletion=previousCompletion;
-results.pop();at=step;finished=false;return true;}});
-drawQuick(true);}
-function finishQuickContact(id,kind){
+if(lastCompletion===u||move&&round===completedRound)lastCompletion=previousCompletion;
+if(round!==completedRound)return true;
+if(previousResult)results.set(step,previousResult);else results.delete(step);
+if(move){if(revisiting)back=step;else{at=step;back=null;finished=false;}}
+return true;}});
+if(!visible)render();
+else if(revisiting)forwardQuick(businesses);else drawQuick(true);}
+function readQuickSkip(id){
+try{return storedSkip(id);}
+catch{message('Could not check whether this contact was skipped. No changes were made.');return null;}}
+function skipOnAnotherPage(id,businesses,visible){
+rememberSkipped(id,true);
+if(visible&&back!==null)forwardQuick(businesses);else drawQuick(visible);
+message('Skipped on another page.');}
+function finishQuickContact(id,kind,original){
+const contactRound=original?.round??round,inRound=contactRound===round,step=round.indexOf(id);
+const visible=inRound&&shown===id&&!quick.hidden&&!quickCard.hidden,businesses=businessIds(true);
+if(!businesses){message(statusMessage);return;}
+const skipped=readQuickSkip(id);
+if(skipped===null)return;
+const skippedHere=inRound?results.get(step)?.kind==='skip':original.skippedHere;
+const revision=reviewRevision(id),choices=skipChoices(id);
+const changed=original&&(original.revision!==revision||original.choices!==choices);
+if(changed||businesses.has(id)||done(id)||skipped&&(kind==='skip'||!skippedHere)){
+quickFailures.delete(id);window.heartbeatSaving?.changed();
+if(!changed&&skipped&&!skippedHere)skipOnAnotherPage(id,businesses,visible);
+else{drawQuick(visible);message('This contact can no longer be changed here.');}
+return;}
+const retry=()=>finishQuickContact(id,kind,{round:contactRound,skippedHere,revision,choices});
+let action;
 if(kind==='skip'){
-if(!saveSkip(id)){quickFailure(id,()=>finishQuickContact(id,kind));return;}
+if(!persistReview(id,reviewOf(id))||!saveSkip(id)){quickFailure(id,retry);return;}
+action=undo.at(-1);
 }else{
 if(waitForReadback(id)||waitForUndo(id)){message(statusMessage);return;}
 const failedDraft=draftFailures.get(id);
 if(failedDraft){failedDraft.retry();if(draftFailures.has(id))return;}
-const action=saveDone(id,[],()=>quickFailure(id,()=>finishQuickContact(id,kind)));
+action=saveDone(id,[],{unskip:skipped&&skippedHere,onWriteFailure:()=>quickFailure(id,retry)});
 if(!action){if(!quickFailures.has(id))message(statusMessage);return;}
-edited.add(id);quickEdited.add(id);
+if(inRound&&initialTags.has(id))edited.add(id);
+quickEdited.add(id);
 kind=action.restoreBusiness?'business':'next';
 }
 quickFailures.delete(id);message('');window.heartbeatSaving?.changed();
-if(round[at]===id&&!quickCard.hidden)complete(id,kind,undo.at(-1));
-else render();
+if(inRound)complete(id,kind,action,step,visible,businesses);else render();
 }
 function choose(kind,tag){
 if(quick.hidden||quickCard.hidden)return;
-const id=round[at],businesses=businessIds(true);
-if(!businesses||!canShow(id,businesses)){drawQuick(true);return;}
-let skipped;
-try{skipped=storedSkip(id);}
-catch{message('Could not check whether this contact was skipped. No changes were made.');return;}
-if(skipped){
-state.skipped.push(id);drawQuick(true);message('Skipped on another page.');return;}
+const id=shown,businesses=businessIds(true);
+if(!businesses||businesses.has(id)||back===null&&!canShow(id,businesses)){drawQuick(true);return;}
+if(kind==='done'&&!needsQuickDone(id)){message('');forwardQuick(businesses);return;}
 hideUndo();
 message('');
-if(kind==='skip'||kind==='done'){finishQuickContact(id,kind);return;}
+if(kind==='skip'||kind==='done'){
+if(kind==='done'||back===null)finishQuickContact(id,kind);
+return;}
+const skipped=readQuickSkip(id);
+if(skipped===null)return;
+if(skipped&&results.get(back)?.kind!=='skip'){skipOnAnotherPage(id,businesses,true);return;}
 if(waitForReadback(id)){message(statusMessage);return;}
 const bundle=kind==='repeat'||kind==='accept',mine=explicit(id);
 if(bundle&&reviewOf(id)==='business'){message('Clear the Business choice before adding tags.');return;}
@@ -542,12 +609,12 @@ if(retryDraft)draftFailures.delete(id);
 else{quickFailures.delete(id);draftFailures.delete(id);}
 window.heartbeatSaving?.changed();
 if(result==='unchanged'){drawQuickNotice();return;}
-quickEdited.add(id);edited.add(id);
+quickEdited.add(id);if(initialTags.has(id))edited.add(id);
 const u=undo.length>previous?undo.at(-1):null;
 if(u)historyQuick.push({u,restore:()=>undoEdit(u)});
-if(adding&&round[at]===id)offerHousehold(id,tag,'quick');
+if(adding&&shown===id)offerHousehold(id,tag,'quick');
 drawQuick();
-if(adding){
+if(adding&&shown===id){
 const chip=[...$('quick-chips').children].find(b=>b.dataset.quickTag===tagKey(tag));
 if(!reduceQuickMotion())chip?.animate([{transform:'scale(.91)'},{transform:'scale(1.05)',offset:.55},{transform:'scale(1)'}],
 {duration:130,easing:'ease-out'});
@@ -574,7 +641,7 @@ if(!entry.restore()){
 if(id!==undefined&&!verifying(id)&&quickMessage)
 quickFailure(id,()=>{
 if(historyQuick.at(-1)===entry){undoQuick();return;}
-if(undo.includes(entry.u)&&!undoEdit(entry.u))return;
+if(undo.includes(entry.u)&&!entry.restore(false))return;
 quickFailures.delete(id);message('');render();
 });
 return;}
@@ -620,12 +687,24 @@ $('quick-connect')?.addEventListener('click',openSheetSaving);
 window.addEventListener('storage',()=>{if(!quick.hidden)drawQuick();});
 $('quick-round').addEventListener('change',()=>startQuick());
 $('quick-restart').addEventListener('click',()=>startQuick());
+$('quick-previous').addEventListener('click',previousQuick);
 $('quick-faith')?.addEventListener('click',()=>choose('faith'));
 for(const kind of ['business','done','skip','accept','repeat'])$('quick-'+kind).addEventListener('click',()=>choose(kind));
-$('quick-stop').addEventListener('click',()=>{finished=true;drawQuick(true);message('');});
+$('quick-stop').addEventListener('click',()=>{finished=true;back=null;drawQuick(true);message('');});
 $('quick-undo').addEventListener('click',undoQuick);
 document.addEventListener('click',e=>{if(quickHelp.open&&!quickHelp.contains(e.target))quickHelp.open=false;});
-quickFilter.addEventListener('input',()=>{if(!quickCard.hidden)quickChips(round[at],suggestionsFor(round[at]));});
+quickFilter.addEventListener('input',()=>{if(!quickCard.hidden)quickChips(shown,suggestionsFor(shown));});
+let swipe=null;
+quick.addEventListener('pointerdown',e=>{
+if(e.pointerType!=='touch'||!e.isPrimary)return;
+swipe=null;
+if(!e.target.closest('#quick-card,#quick-recap')||e.target.closest('a,button,input,select,textarea,summary,[contenteditable]'))return;
+swipe={id:e.pointerId,x:e.clientX,y:e.clientY,shown};});
+quick.addEventListener('pointercancel',e=>{if(swipe?.id===e.pointerId)swipe=null;});
+quick.addEventListener('pointerup',e=>{
+if(swipe?.id!==e.pointerId)return;
+const {x,y,shown:start}=swipe;swipe=null;
+if(start===shown&&e.clientX-x>60&&e.clientX-x>1.5*Math.abs(e.clientY-y))previousQuick();});
 $('quick-save')?.addEventListener('click',()=>{
 const businesses=businessIds(true),ids=roundDrafts(businesses);
 if(!businesses){message(statusMessage);return;}
@@ -645,7 +724,7 @@ if(quickHelp.contains(e.target))return;
 if(e.target===quickFilter){
 const match=$('quick-chips').querySelector('button');
 if(key==='enter'&&match){$('quick-name').focus({preventScroll:true});match.click();}
-else if(key==='escape'){$('quick-name').focus({preventScroll:true});quickFilter.value='';quickChips(round[at],suggestionsFor(round[at]));}
+else if(key==='escape'){$('quick-name').focus({preventScroll:true});quickFilter.value='';quickChips(shown,suggestionsFor(shown));}
 else return;e.preventDefault();return;}
 if(e.target.closest('select,input,textarea,[contenteditable]'))return;
 const entry=digit?[...tagChoices][Number(digit)-1+(e.shiftKey?9:0)]:null;
@@ -654,11 +733,12 @@ if(quickFilter.value&&!entry[0].includes(tagKey(quickFilter.value.trim())))quick
 choose('tag',entry[1]);}
 else if(e.shiftKey)return;
 else if(key==='z'&&historyQuick.length)undoQuick();
+else if(key==='arrowleft'&&!previousButton.disabled)previousQuick();
 else if(quickCard.hidden)return;
 else if(key==='c'&&data.faithReview)choose('faith');
 else if(key==='h'&&householdOffer?.where==='quick'&&householdPlan()?.todo.length)quickHousehold();
 else if(key==='b')choose('business');
-else if(key==='s')choose('skip');
+else if(key==='s'&&back===null)choose('skip');
 else if(key==='r'&&!$('quick-repeat').disabled)choose('repeat');
 else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button,summary'))choose('done');

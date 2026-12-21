@@ -2,10 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, decodeJSON, hash, object, readPrivateFile, requireValue } from '../core/lib.ts';
 import { GWSCLI_GMAIL_CONNECTOR, GWSCLI_GMAIL_MANIFEST, MAX_GWSCLI_GMAIL_RUNS } from './gmail-gwscli.ts';
-import { gmailAddressNames, readGmailMetadata, type GmailRow, type GmailSource } from './gmail-metadata.ts';
+import { emailKey } from '../core/identity.ts';
+import { GMAIL_TAKEOUT_CONNECTOR, gmailAddressNames, mergeTakeoutGmailRows, readGmailMetadata,
+  type GmailRow, type GmailSource } from './gmail-metadata.ts';
 
 // What one saved Gmail copy, or their merge, holds. Threads are unknown (null) when no row has a provider thread ID.
-interface GmailCoverageSummary { threads: number | null; messages: number; namedAddresses: number; latestActivity: string | null }
+interface GmailCoverageSummary { threads: number | null; messages: number; namedAddresses: number; latestActivity: string | null;
+  participantAddresses?: number; datedMessages?: number }
 const GMAIL_REMOVALS = ['threads', 'names', 'latest-date'] as const;
 type GmailRemoval = typeof GMAIL_REMOVALS[number];
 const MAX_SNAPSHOTS = 50;
@@ -44,15 +47,22 @@ function rowKey(row: GmailRow) {
 }
 
 function gmailCoverageSummary(source: GmailSource): GmailCoverageSummary {
-  const threads = new Set<string>();
-  let unthreaded = 0, latest: string | null = null;
+  const threads = new Set<string>(), participants = new Set<string>();
+  let datedMessages = 0, legacyThreads = 0, latest: string | null = null;
   for (const row of source.observations) {
-    if (row.providerThreadId !== undefined) threads.add(row.providerThreadId); else unthreaded++;
+    if (row.providerThreadId !== undefined) threads.add(row.providerThreadId);
+    else if (row.providerMessageId === undefined) legacyThreads++;
+    for (const value of [row.from, ...row.to, ...row.cc, ...row.bcc ?? []]) {
+      const address = value === null ? null : emailKey(value);
+      if (address !== null) participants.add(address);
+    }
+    if (row.timestamp !== null) datedMessages++;
     const at = row.timestamp ?? (row.internalDate ? new Date(Number(row.internalDate)).toISOString() : null);
     if (at !== null && (latest === null || at > latest)) latest = at;
   }
-  return { threads: threads.size ? threads.size + unthreaded : null, messages: source.observations.length,
-    namedAddresses: gmailAddressNames(source, null).size, latestActivity: latest };
+  return { threads: threads.size ? threads.size + legacyThreads : null, messages: source.observations.length,
+    namedAddresses: gmailAddressNames(source, null).size,
+    latestActivity: latest, participantAddresses: participants.size, datedMessages };
 }
 
 // Complete copies stay complete together only when their windows overlap or touch; a gap between them was never read.
@@ -88,20 +98,30 @@ function mergeGmailSources(inputs: readonly GmailSource[]): GmailSource & { snap
   const accounts = new Set(snapshots.map(source => source.account).filter(account => account !== null));
   requireValue(accounts.size <= 1, 'Saved Gmail copies are from different accounts; merge only one mailbox.', 'gmail_account_mismatch');
   const rows = new Map<string, GmailRow>();
+  const takeout = new Map<string, GmailRow>();
   let duplicatesRemoved = 0;
   for (const source of snapshots) {
+    const fromTakeout = source.nativeProvenance?.connector === GMAIL_TAKEOUT_CONNECTOR;
+    const copies = fromTakeout ? takeout : rows;
     for (const row of source.observations) {
-      const key = rowKey(row), older = rows.get(key);
-      if (!older) { rows.set(key, row); continue; }
+      const key = rowKey(row), older = copies.get(key);
+      if (!older) { copies.set(key, row); continue; }
       duplicatesRemoved++;
+      if (fromTakeout) { copies.set(key, mergeTakeoutGmailRows(older, row)); continue; }
       const keepNames = !row.headerNames?.length && !!older.headerNames?.length;
-      rows.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
+      copies.set(key, { ...row, timestamp: row.timestamp ?? older.timestamp,
         ...(row.internalDate !== undefined || older.internalDate !== undefined ? { internalDate: row.internalDate ?? older.internalDate } : {}),
         direction: row.direction === 'unknown' ? older.direction : row.direction,
         ...(keepNames ? { headerNames: older.headerNames, ...(row.headerNameSource ?? older.headerNameSource ?
           { headerNameSource: row.headerNameSource ?? older.headerNameSource } : {}),
         ...(!row.nativeHeaders && older.nativeHeaders ? { nativeHeaders: older.nativeHeaders } : {}) } : {}) });
     }
+  }
+  // Takeout fills gaps without replacing established Gmail evidence when both copies have it.
+  for (const [key, row] of takeout) {
+    const saved = rows.get(key);
+    if (saved) duplicatesRemoved++;
+    rows.set(key, saved ? mergeTakeoutGmailRows(row, saved) : row);
   }
   const newest = snapshots.at(-1);
   const account = [...accounts][0] ?? null;
@@ -136,9 +156,12 @@ function readPreviousGmailCoverage(file: string): GmailCoverageSummary {
   const merged = manifest?.kind === GMAIL_COVERAGE_KIND ? manifest.merged : manifest?.gmail?.coverageComparison?.merged;
   requireValue(merged !== undefined, 'The previous build has no Gmail coverage summary; pass its Gmail file as another --gmail instead.',
     'gmail_previous_invalid');
-  object(merged, ['threads', 'messages', 'namedAddresses', 'latestActivity'], 'Previous Gmail coverage');
+  object(merged, ['threads', 'messages', 'namedAddresses', 'latestActivity', 'participantAddresses', 'datedMessages'],
+    'Previous Gmail coverage');
   const count = (value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0;
   requireValue((merged.threads === null || count(merged.threads)) && count(merged.messages) && count(merged.namedAddresses) &&
+    (merged.participantAddresses === undefined || count(merged.participantAddresses)) &&
+    (merged.datedMessages === undefined || count(merged.datedMessages)) &&
     (merged.latestActivity === null || typeof merged.latestActivity === 'string' && !Number.isNaN(Date.parse(merged.latestActivity))),
   'Invalid previous Gmail coverage summary.', 'gmail_previous_invalid');
   return merged as unknown as GmailCoverageSummary;
@@ -149,7 +172,8 @@ function parseGmailRemoval(value: string): GmailRemoval {
   return value as GmailRemoval;
 }
 
-const NO_GMAIL: GmailCoverageSummary = { threads: 0, messages: 0, namedAddresses: 0, latestActivity: null };
+const NO_GMAIL: GmailCoverageSummary = { threads: 0, messages: 0, namedAddresses: 0, latestActivity: null,
+  participantAddresses: 0, datedMessages: 0 };
 
 // Fewer threads or names, or an earlier latest date, than any reference stops the build unless the owner removed that data.
 function requireNoGmailLoss(result: GmailCoverageSummary, references: readonly GmailCoverageSummary[],
@@ -172,12 +196,21 @@ function requireNoGmailLoss(result: GmailCoverageSummary, references: readonly G
 // Compares every saved copy and the previous build with the merge.
 function gmailCoverageComparison(merged: GmailSource & { snapshots?: GmailSource[] }, files: readonly string[],
   previous: GmailCoverageSummary | null, removals: readonly GmailRemoval[]) {
-  const snapshots = (merged.snapshots ?? [merged]).map((source, index) => ({ file: files[index], inputDigest: source.inputDigest,
+  const sources = merged.snapshots ?? [merged];
+  const snapshots = sources.map((source, index) => ({ file: files[index], inputDigest: source.inputDigest,
     retrievedAt: source.retrievedAt ?? null, ...gmailCoverageSummary(source) }));
   const result = gmailCoverageSummary(merged);
   requireNoGmailLoss(result, [...snapshots, ...(previous ? [previous] : [])], removals);
+  const withoutTakeout = sources.filter(source => source.nativeProvenance?.connector !== GMAIL_TAKEOUT_CONNECTOR);
+  const baseline = withoutTakeout.length === sources.length ? previous : withoutTakeout.length
+    ? gmailCoverageSummary(withoutTakeout.length === 1 ? withoutTakeout[0] : mergeGmailSources(withoutTakeout)) : previous ?? NO_GMAIL;
+  const gain = (now: number | undefined, before: number | undefined) =>
+    now === undefined || before === undefined ? null : Math.max(0, now - before);
+  const gained = baseline ? { namedAddresses: gain(result.namedAddresses, baseline.namedAddresses),
+    participantAddresses: gain(result.participantAddresses, baseline.participantAddresses),
+    datedMessages: gain(result.datedMessages, baseline.datedMessages) } : null;
   return { snapshots, merged: result, previous, removed: [...new Set(removals)],
-    duplicatesRemoved: 'duplicatesRemoved' in merged ? merged.duplicatesRemoved as number : 0, status: 'passed' };
+    gained, duplicatesRemoved: 'duplicatesRemoved' in merged ? merged.duplicatesRemoved as number : 0, status: 'passed' };
 }
 
 // A build without Gmail must not silently drop Gmail a previous build showed.
