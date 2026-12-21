@@ -5,7 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash, PNG_SIGNATURE } from '../core/lib.ts';
-import { projectPreviewSheet, projectSheetAliases, sheetContactsBy } from './preview-sheet.ts';
+import { projectPreviewSheet, projectSheetAliases, sheetContactsBy, validateSheetReviewBinding } from './preview-sheet.ts';
 import { sheetDuplicatePairs } from './sheet-duplicates.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
@@ -16,7 +16,7 @@ import { prepareLinkPeople } from '../preview/link-people-data.ts';
 import { readSelfLinks, validatePeopleLinks } from '../links/link-files.ts';
 import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
-import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
+import { HOUSEHOLDS_TAB, MERGE_ADDED_MAILBOXES_COLUMN } from './sheet-tables.ts';
 import type { MuseSource, PeopleLinks } from './connection-types.ts';
 import { emailKey, mailboxKey, normalized } from '../core/identity.ts';
 import { saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
@@ -110,6 +110,32 @@ test('Sheet duplicate review distinguishes normalized names, nicknames and confi
     sameAs: [{ name: 'Bob Fixture', as: 'Robert Q. Fixture' }]
   }).map(pair => pair.reason), ['confirmed']);
   assert.deepEqual(sheetDuplicatePairs(snapshot.contacts, { separateNames: ['Bob Fixture'] }), []);
+});
+
+test('legacy merged Sheets still match existing review pins and explicit mailbox provenance changes them', () => {
+  const addresses = [{ label: 'Home', value: 'a@example.invalid' }];
+  const values = [
+    ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
+      'Source CSV rows', 'Household (review)', 'merged_into'],
+    ['a', 'Alder Fixture', [], addresses, [], [], [], '', 'b'],
+    ['b', 'Birch Fixture', [], addresses, [], [], [], '', '']
+  ];
+  const value = { schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts', spreadsheetId: 'fingerprint-fixture',
+    selectedTab: 'Contacts', retrievedAt: null, asOf: null, tabs: [{ title: 'Contacts', values }] };
+  const legacy = projectPreviewSheet(encode(value), 'synthetic', now);
+  // Captured from the original sheet-identity-v1 projection.
+  const pin = '0b9f0b0d249d5c4a350da7c46eebaaed851eedc1b4da40620acbea736087b817';
+  assert.equal(validateSheetReviewBinding(legacy.inputDigest, pin, legacy), false);
+
+  values[0].push(MERGE_ADDED_MAILBOXES_COLUMN);
+  values[1].push('[]');
+  const shared = projectPreviewSheet(encode(value), 'synthetic', now);
+  assert.throws(() => validateSheetReviewBinding(legacy.inputDigest, pin, shared), /identity evidence changed/);
+  assert.equal(validateSheetReviewBinding(legacy.inputDigest, pin, shared, legacy), true);
+
+  values[1][9] = '["a@example.invalid"]';
+  const copied = projectPreviewSheet(encode(value), 'synthetic', now);
+  assert.equal(validateSheetReviewBinding(shared.inputDigest, shared.sheet.identityFingerprint, copied, shared), true);
 });
 
 test('Sheet duplicate review uses normalized mailbox and phone evidence', () => {
@@ -295,23 +321,26 @@ test('independent v4 approvals of different accounts survive a Sheet merge witho
   assert.deepEqual(keys(build(peopleLinks)), [old.sourceKey, survivor.sourceKey]);
 });
 
-test('a Sheet merge keeps a jointly approved source group together across a shared roster', () => {
+test('chained Sheet merges keep a jointly approved source group together across a shared roster', () => {
   const value = fixture(), rows = value.tabs[0].values;
-  rows[0].push('merged_into');
+  rows[0].push('merged_into', MERGE_ADDED_MAILBOXES_COLUMN);
   rows[1][1] = 'Robert Alder';
   rows[2][1] = 'Morgan Finch';
+  rows[3][1] = 'Casey Juniper';
+  const finalEmails = [{ label: 'Home', value: 'c@example.invalid' }];
+  rows[3][3] = finalEmails;
   const chat = (chatType: 'one_to_one' | 'group', reportedChatId: string, ...slots: [string, string][]) =>
     ({ chatType, reportedChatId, reportedLatestSentAt: asOf, participants: slots.map(([id, name]) => ({ id, name })) });
   const muse: MuseSource[] = [
     { source: 'instagram', retrievedAt: now, selfOmitted: true, records: [chat('one_to_one', 'i', ['44000', 'a@example.invalid'])] },
     { source: 'messenger', retrievedAt: now, selfOmitted: true, records: [
       chat('one_to_one', 'm', ['22000', 'b@example.invalid']),
-      chat('group', 'g', ['22000', 'b@example.invalid'], ['33000', 'a@example.invalid'])] }
+      chat('group', 'g', ['22000', 'b@example.invalid'], ['55000', 'c@example.invalid'], ['33000', 'a@example.invalid'])] }
   ];
   const build = (peopleLinks?: PeopleLinks) => contactSnapshotGraph({
     snapshot: project(value), observations: null, muse, peopleLinks, collectLinkEvidence: true, timeZone: 'UTC'
   });
-  const [old, survivor] = project(value).contacts;
+  const [old, survivor, finalSurvivor] = project(value).contacts;
   const before = build(), { members, accounts } = before.linkEvidence.get(before.nodes.find(node => node.sheetContactKey === old.sourceKey).id);
   const approval: PeopleLinks = { stableReview: true, people: [{
     displayName: old.displayName, members: [{ source: 'google-contacts', sourceKey: old.sourceKey }, ...members],
@@ -327,13 +356,21 @@ test('a Sheet merge keeps a jointly approved source group together across a shar
     assert.deepEqual(confirmed.map(node => node.sheetContactKey), [contactKey]);
     assert.deepEqual([...new Set(result.linkEvidence.get(confirmed[0].id).accounts.values())].sort(),
       [...approval.people[0].identity.accounts].sort());
-    assert.equal(result.chats.find(row => row.kind === 'group').members.length, 2);
+    assert.equal(result.chats.find(row => row.kind === 'group').members.length, 3);
   };
   verify(old.sourceKey);
   rows[1][9] = survivor.id;
+  rows[1][10] = '["a@example.invalid"]';
   rows[2][3] = [...rows[2][3] as unknown[], ...JSON.parse(String(rows[1][3]))];
   verify(survivor.sourceKey);
-  rows[1][9] = '';
+  rows[2][9] = finalSurvivor.id;
+  rows[2][10] = '["a@example.invalid","b@example.invalid"]';
+  rows[3][3] = [...finalEmails, ...rows[2][3] as unknown[]];
+  verify(finalSurvivor.sourceKey);
+  rows[2][9] = rows[2][10] = '';
+  rows[3][3] = finalEmails;
+  verify(survivor.sourceKey);
+  rows[1][9] = rows[1][10] = '';
   rows[2][3] = [{ label: 'Work', value: 'b@example.invalid' }];
   verify(old.sourceKey);
 });

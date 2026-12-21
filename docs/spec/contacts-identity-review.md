@@ -48,7 +48,9 @@ stays hidden, and people in distinct slots of the same chat roster stay
 separate. Previously shared phones or a row that gains an owner address can
 suspend a Messages approval without deleting it. When the Sheet has room,
 helper merges record which mailboxes were copied, distinguishing them from
-mailboxes already on the survivor.
+mailboxes already on the survivor. In a chain of merges, a known copy
+does not count as another original owner of a mailbox or phone. Existing
+review pins for Sheets without recorded mailbox history remain valid.
 
 ## Request and workflow
 

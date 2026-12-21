@@ -31,7 +31,7 @@ const sheet = (rename: Record<string, string> = {}) => ({ schemaVersion: 1, data
     [id, rename[id] ?? name, [], [], phone ? [{ label: 'Mobile', value: phone }] : [], [], [], ''])] }] });
 const project = (value = sheet()) => projectPreviewSheet(Buffer.from(JSON.stringify(value)), 'private', now);
 const mergeFixtureRows = (before: ReturnType<typeof sheet>, ids: [string, string] = ['c-ada', 'c-bo']) => {
-  const values = before.tabs[0].values.map(row => row.map(cell => cell === null || typeof cell === 'string' ? cell : JSON.stringify(cell)));
+  const values = before.tabs[0].values.map(row => row.map(cell => Array.isArray(cell) ? JSON.stringify(cell) : cell));
   const { cells } = planSheetMerge({ sheetId: 1, values, entered: values }, project(before), ids,
     { limit: 20, isBusiness: () => false });
   const after = structuredClone(before);
@@ -294,9 +294,10 @@ test('Sheet merge holds otherwise valid Messages approvals targeting the newly r
     /no longer matches its selected Sheet contact/);
 });
 
-test('Sheet merge preserves a hidden Messages phone link across formats and Undo', () => {
+test('Sheet merges preserve a hidden Messages phone link across formats, chains and Undo', () => {
   const value = sheet();
   value.tabs[0].values[2][4] = [{ label: 'Mobile', value: '(202) 555-0102' }];
+  value.tabs[0].values[3][3] = ['one', 'two', 'three'].map(key => ({ label: 'Home', value: `${key}@example.invalid` }));
   value.tabs[0].values[3][4] = [{ label: 'Mobile', value: '+12025550103' }];
   const observations = merge(batch('run-a', runA, [
     { id: 'former', kind: 'direct', phones: ['+12025550102'] },
@@ -309,8 +310,13 @@ test('Sheet merge preserves a hidden Messages phone link across formats and Undo
   const before = build(value);
   assert.deepEqual(before.nodes.map(node => [node.label, !!node.hidden]),
     [['Bo Saved', true], ['Cy Saved', false], ['Ada Saved', false], ['Di Saved', false]]);
-  const after = build(mergeFixtureRows(mergeFixtureRows(value), ['c-cy', 'c-di']));
+  const first = mergeFixtureRows(value);
+  const after = build(mergeFixtureRows(first, ['c-cy', 'c-di']));
   assert.deepEqual(after.nodes.map(node => [node.label, !!node.hidden, node.chats.length]), [['Ada Saved', true, 2], ['Cy Saved', false, 2]]);
+  const chained = build(mergeFixtureRows(first, ['c-cy', 'c-ada']));
+  assert.deepEqual(chained.nodes.map(node => [node.label, !!node.hidden, node.chats.length]),
+    [['Cy Saved', true, 3], ['Di Saved', false, 1]]);
+  assert.deepEqual(build(first).nodes.map(node => [node.label, !!node.hidden]), [['Ada Saved', true], ['Cy Saved', false], ['Di Saved', false]]);
   assert.deepEqual(build(value).nodes, before.nodes);
 });
 

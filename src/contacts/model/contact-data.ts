@@ -2,6 +2,8 @@ import type { Address } from '../core/types.ts';
 import { hash, instant, requireValue, decodeUTF8 } from '../core/lib.ts';
 import { normalized } from '../core/identity.ts';
 
+type InheritedMailboxes = { copied: string[]; possible: string[] };
+
 interface PreviewContact {
   personId: string;
   sourceKey: string;
@@ -14,7 +16,7 @@ interface PreviewContact {
   sheet?: { fields: Record<string, unknown>; householdReview: string | null; householdId: string | null;
     householdIds?: string[];
     inheritedPhoneKeys?: string[] | null;
-    inheritedMailboxKeys?: string[];
+    inheritedMailboxes?: InheritedMailboxes;
     householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: boolean;
     christianStatusNative?: boolean; christianStatusBlank?: boolean };
 }
@@ -33,7 +35,7 @@ interface ContactSnapshot {
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
     christianStatusColumn?: boolean;
     aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; addresses: Address[]; targetId: string;
-      inheritedPhoneKeys?: string[] | null; sharedPhoneKeys?: string[]; inheritedMailboxKeys?: string[] }[] };
+      inheritedPhoneKeys?: string[] | null; sharedPhoneKeys?: string[]; inheritedMailboxes?: InheritedMailboxes }[] };
 }
 
 function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {
