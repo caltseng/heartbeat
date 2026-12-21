@@ -1,7 +1,7 @@
 # Save changes to your Sheet
 
 The **Sheet helper** starts at Windows sign-in. See **Sources → Where changes
-are saved** for what goes where.
+are saved**.
 
 ## Set it up once
 
@@ -34,8 +34,8 @@ It restarts on failure. Find `sheet-helper.log` in
 ## While you work
 
 - **Done** queues tags and Christian status. If `christian_status` is missing,
-  choose **Add Christian column**. Heartbeat rechecks the Sheet and widens the
-  grid if needed, within the configured range.
+  choose **Add Christian column**. Heartbeat rechecks and widens the grid
+  within the configured range.
 - The sidebar counts unsaved changes. Confirmed non-starts retry on reconnect.
   If a write may have happened, check the Sheet and `triage-sync-receipts.jsonl`
   before choosing **Retry**.
@@ -48,7 +48,7 @@ It restarts on failure. Find `sheet-helper.log` in
 ## Without the helper
 
 Other copies are read-only. **Open in Heartbeat** to edit or **Move to Heartbeat**
-to recover drafts. Keep browser data until all drafts have moved.
+to recover drafts. Keep browser data until drafts move.
 
 To apply downloaded **Prepare Sheet changes** by hand:
 

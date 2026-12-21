@@ -9,8 +9,10 @@ import { readPeopleLinks } from '../links/link-files.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { detachedGroupDates } from '../preview/connection-network.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { workspaceActivity } from '../preview/contact-dashboard.ts';
+import { buildCoverageLedger } from '../preview/coverage-ledger.ts';
 import { linkPeopleFile, prepareLinkPeople } from '../preview/link-people-data.ts';
 import { projectIPhoneChat, readWhatsAppBatches, whatsappBatch, type Participant, type WhatsAppBatch } from './whatsapp-metadata.ts';
 
@@ -201,13 +203,18 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   assert.equal(reachOutDisplay.sharedActivity[directoryKey(lena.name)]?.day, '2025-02-03');
   assert.equal(activityData.find(row => row.direct && row.platform === 'whatsapp')?.contactKey, adaKey);
   assert.ok(!reachOut.candidates.flatMap(row => row.members).some(member => member.name === self.name));
+  const detailDates = new Map(detachedGroupDates(graph));
   for (const [key, day] of [[adaKey, '2025-02-07'], [willKey, '2025-02-09']]) {
     const node = graph.nodes.find(row => row.id === connectionsByContact.get(key));
     assert.equal(node.lastActivity, day);
     assert.ok(node.ring !== null);
-    assert.ok(graph.chats.find(row => row.platform === 'whatsapp' && row.kind === 'group').groupActivity.members
-      .some(([id, memberDay]) => id === node.id && memberDay === day));
+    const chat = graph.chats.find(row => row.platform === 'whatsapp' && row.kind === 'group');
+    assert.ok(chat.groupActivity.members.some(([id, memberDay]) => id === node.id && memberDay === day));
+    assert.deepEqual(detailDates.get(node.id)?.map(([id, day]) => [id, day]), [[chat.id, day]]);
   }
+  const coverage = buildCoverageLedger(imported, graph, buildAt);
+  assert.equal(coverage.sources.find(row => row.source === 'whatsapp').captured, 2);
+  assert.equal(coverage.unusedEvidence.groupMemberDate, 0);
   assert.ok(!graph.nodes.some(row => row.label === 'Same Fixture' && row.sheetContactKey));
   const review = prepareLinkPeople(imported, graph);
   const inferred = review.rows.find(row => row.label === 'William Alder');

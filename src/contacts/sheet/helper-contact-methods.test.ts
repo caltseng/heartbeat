@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
 import { contactMethodAdd, planContactMethodAdd, readMethods, type ContactMethods } from './helper-contact-methods.ts';
-import { MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
+import { planCreateContact } from './helper-create-contact.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 
 // Synthetic contacts only; a fake gwscli holds one in-memory tab.
 const TAB = 'Synthetic contacts', ID = 'synthetic-contact-info-sheet', NOW = '2026-12-01T12:00:00.000Z', GRID = 7;
@@ -43,13 +45,36 @@ test('planning appends to the Sheet lists, skips values already saved and refuse
   assert.deepEqual(readMethods(''), []);
 });
 
-function fakeSheet(afterWrite?: (values: unknown[][]) => void) {
+test('a new contact gets the Christian choice only when the Sheet already has that column', () => {
+  const body = { kind: 'contact-create', spreadsheetId: ID, selectedTab: TAB, name: 'Dee Fixture', email: 'dee@example.invalid',
+    tag: 'Friends', requestId: '00000000-0000-4000-8000-000000000123', christianStatus: true };
+  assert.throws(() => planCreateContact(body, contacts(), contacts() as never, 20),
+    (error: Error) => errorCode(error) === 'invalid_contact' && /Christian column/.test(error.message),
+    'adding the private column needs its own approval in Tag');
+  assert.throws(() => planCreateContact({ ...body, christianStatus: 'yes' }, contacts(), contacts() as never, 20),
+    (error: Error) => errorCode(error) === 'invalid_contact');
+  const withColumn = contacts().map((row, i) => [...row, i === 0 ? CHRISTIAN_STATUS_COLUMN : '']);
+  const plan = planCreateContact(body, withColumn, withColumn as never, 20);
+  assert.equal(plan.kind, 'write');
+  if (plan.kind !== 'write') return;
+  assert.deepEqual(plan.contact, { id: 'heartbeat-00000000-0000-4000-8000-000000000123', name: 'Dee Fixture', tags: ['Friends'],
+    christianStatus: true });
+  assert.deepEqual(plan.cells.filter(cell => cell.header === CHRISTIAN_STATUS_COLUMN).map(cell => [cell.row, cell.written]),
+    [[4, true]]);
+  const without = planCreateContact({ ...body, christianStatus: undefined }, withColumn, withColumn as never, 20);
+  assert.ok(without.kind === 'write' && !without.cells.some(cell => cell.header === CHRISTIAN_STATUS_COLUMN) &&
+    !('christianStatus' in without.contact), 'no choice leaves Christian status blank, never inferred');
+});
+
+function fakeSheet(afterWrite?: (values: unknown[][]) => void, beforeRead?: () => void) {
   const tab = { sheetId: GRID, values: contacts() };
   const grid = (values: unknown[][]) => [{ rowData: values.map(row => ({ values: row.map(cell =>
-    cell === null || cell === '' ? {} : { effectiveValue: { stringValue: cell } }) })) }];
+    cell === null || cell === '' ? {} : { effectiveValue: { stringValue: cell }, userEnteredValue: { stringValue: cell } }) })) }];
   const execute = (args: string[]) => {
     parseGwscli(args);
-    assert.deepEqual(args.slice(-READ_FIELDS.length), READ_FIELDS.map(field => `--fields=${field}`));
+    const fields = args.filter(arg => arg.startsWith('--fields='));
+    assert.deepEqual(fields.slice(0, READ_FIELDS.length), READ_FIELDS.map(field => `--fields=${field}`));
+    beforeRead?.();
     return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{
       properties: { title: TAB, sheetId: tab.sheetId, gridProperties: { columnCount: 26, rowCount: 1001 } }, data: grid(tab.values) }] } });
   };
@@ -57,7 +82,10 @@ function fakeSheet(afterWrite?: (values: unknown[][]) => void) {
     parseGwscli(args);
     for (const arg of args.slice(3)) {
       const { start: { rowIndex, columnIndex }, rows } = JSON.parse(arg.slice('--requests='.length)).updateCells;
-      tab.values[rowIndex][columnIndex] = rows[0].values[0].userEnteredValue.stringValue ?? '';
+      tab.values[rowIndex] ??= [];
+      const row = tab.values[rowIndex];
+      while (row.length < columnIndex) row.push(null);
+      row[columnIndex] = rows[0].values[0].userEnteredValue?.stringValue ?? null;
     }
     afterWrite?.(tab.values);
   };
@@ -84,6 +112,47 @@ function api(port: number, method: string, urlPath: string, value: unknown, orig
     req.end(value === undefined ? undefined : JSON.stringify(value));
   });
 }
+
+test('tagging a new person read-backs one Sheet row, retries safely and preserves later changes on Undo', async t => {
+  let loseRead = false, interrupted = false;
+  const sheet = fakeSheet(() => { loseRead = !interrupted; }, () => {
+    if (loseRead) { loseRead = false; interrupted = true; throw new Error('synthetic interrupted read-back'); }
+  });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const origin = `http://127.0.0.1:${port}`;
+  const body = { kind: 'contact-create', spreadsheetId: ID, selectedTab: TAB,
+    requestId: 'aaaaaaaa-1111-4111-8111-111111111111', name: 'New Fixture',
+    email: 'new@example.invalid', tag: 'Neighbor' };
+  const create = (edit = body, from = origin) => api(port, 'POST', '/v1/contacts/create', edit, from);
+  const undo = (id: string) => api(port, 'POST', '/v1/saves/undo', { id }, origin);
+  assert.equal((await create(body, 'null')).status, 403);
+  assert.notEqual((await create()).body.state, 'saved', 'interrupted read-back does not confirm success');
+  const { body: saved } = await create();
+  assert.equal(saved.state, 'saved');
+  assert.equal(typeof saved.saveId, 'string', 'retry recovers the pending Undo entry');
+  assert.equal((await create()).body.saveId, saved.saveId, 'repeated requests keep one Undo entry');
+  assert.equal(sheet.tab.values.length, contacts().length + 1);
+  assert.equal(sheet.receipts.filter(entry => entry.kind === 'helper-cell-write').length, 1);
+  const row = sheet.tab.values.at(-1)!;
+  assert.deepEqual(row.slice(8), ['["Neighbor"]', 'Added from a Heartbeat person panel']);
+  const projected = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private',
+    kind: 'google-sheets-contacts', spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null,
+    tabs: [{ title: TAB, values: [sheet.tab.values[0], row] }] })), 'private');
+  assert.deepEqual(projected.contacts.map(person => [person.sourceKey, person.sheet?.friendshipTags]),
+    [[saved.contact.key, ['Neighbor']]]);
+  const duplicate = await create({ ...body, requestId: 'bbbbbbbb-1111-4111-8111-111111111111', email: 'NEW@example.invalid' });
+  assert.equal(duplicate.body.state, 'conflict');
+  row[7] = 'Later household note';
+  assert.equal((await undo(saved.saveId)).body.state, 'conflict');
+  assert.equal(row[7], 'Later household note');
+  row[7] = null;
+  const { body: undone } = await undo(saved.saveId);
+  assert.equal(undone.state, 'saved');
+  assert.equal(undone.removedContactId, saved.contact.id);
+  assert.ok(row.every(cell => cell === null));
+  assert.equal((await create()).body.state, 'conflict', 'a replay cannot recreate a contact that was undone');
+});
 
 test('the side panel adds contact info through the helper with read-back and Undo, only from its own pages', async t => {
   const sheet = fakeSheet();

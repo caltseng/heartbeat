@@ -92,30 +92,38 @@ function messagesOwnerPhones(threads: TextObservations['threads'] = []) {
 function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionOptions['selfLinks'],
   threads: TextObservations['threads'], resolvePhone = phoneResolver(contacts), mergedOwner?: SavedContact | null) {
   const name = selfLinks?.ownerName, phones = messagesOwnerPhones(threads);
+  const names = new Set([name].filter(Boolean));
+  const capturedSelfNames = (threads ?? []).flatMap(thread => (thread.participants ?? [])
+    .filter(row => row.isSelf === true && messagesPersonName(row.displayName)).map(row => row.displayName));
   const email = contacts.some(row => row.sheet) ? mailboxKey : emailKey;
   const emails = new Set((selfLinks?.ownerAddresses ?? []).map(email).filter(Boolean));
-  const contact = (row: SavedContact) => row === mergedOwner || comparableName(row.displayName) === name || row.addresses.some(({ type, value }) =>
+  const contact = (row: SavedContact) => row === mergedOwner || names.has(comparableName(row.displayName)) || row.addresses.some(({ type, value }) =>
     type === 'email' ? emails.has(email(value)) : type === 'phone' && phones.has(messagesPhoneKey(value)));
   const slot = ({ isSelf, displayName, phones: numbers }: {
     isSelf?: unknown; displayName?: string | null; phones: readonly string[]
   }) =>
-    isSelf === true || (isSelf !== false && Boolean(name && comparableName(displayName) === name)) || numbers.some(number => {
+    isSelf === true || (isSelf !== false && names.has(comparableName(displayName))) || numbers.some(number => {
       const saved = resolvePhone.each(number);
       return phones.has(messagesPhoneKey(number)) || Boolean(saved && contact(saved));
     });
-  return { name, phones, contact, slot };
+  // An explicit self name can rule out a title label, not a different person identified by phone.
+  return { name, names, phones, contact, slot, capturedSelfNames, resolvePhone };
 }
 
 type GroupParticipant = NonNullable<NonNullable<TextObservations['threads']>[number]['participants']>[number];
+export const messagesGroupPeer = (isSelf: unknown, incremental: boolean | undefined) =>
+  isSelf === false || !incremental && isSelf === undefined;
+
 export function reconcileMessagesRoster(names: readonly string[], captured: readonly GroupParticipant[],
   linkedSlots: ReadonlyMap<string, SavedContact>, reviewed: ReadonlyMap<string, SavedContact>,
-  { owner, separate }: { owner: ReturnType<typeof messagesOwner>; separate?: ReadonlyMap<string, ReadonlySet<string>> }) {
-  const ownerNames = new Set([owner.name, ...captured.filter(owner.slot).map(row => comparableName(row.displayName))]);
+  { owner, separate, incremental }: { owner: ReturnType<typeof messagesOwner>;
+    separate?: ReadonlyMap<string, ReadonlySet<string>>; incremental?: true }) {
+  const ownerNames = new Set([...owner.names, ...captured.filter(owner.slot).map(row => comparableName(row.displayName))]);
   type RosterEntry = { slots: string[]; label: string; phones: readonly string[]; contact?: SavedContact };
   const details: (RosterEntry & { capturedName: boolean })[] = [], roster: RosterEntry[] = [];
   for (const [index, participant] of captured.entries()) {
-    if (participant.isSelf === null || owner.slot(participant)) continue;
     const contact = linkedSlots.get(participant.key), capturedName = participant.displayName;
+    if ((!messagesGroupPeer(participant.isSelf, incremental) && !contact) || owner.slot(participant)) continue;
     const label = messagesPersonName(capturedName) ? capturedName : contact?.displayName;
     if (!messagesPersonName(label)) continue;
     details.push({ slots: [participant.key ?? `participant:${index}`], label, phones: participant.phones, contact,

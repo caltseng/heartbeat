@@ -179,22 +179,27 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
-function detachedGroupDates(model: ConnectionModel) {
-  if (!model.exactGroupActivityByChat?.size) return [];
-  const byContact = new Map<string, [chatId: string, at: string, snapshot: string | null][]>();
+export function detachedGroupDates(model: ConnectionModel) {
+  type GroupDate = [chatId: string, at: string, snapshot: string | null];
+  const byContact = new Map<string, GroupDate[]>(), byNode = new Map<string, GroupDate[]>();
+  const add = (index: Map<string, GroupDate[]>, key: string, date: GroupDate) => {
+    const dates = index.get(key) ?? [];
+    dates.push(date);
+    index.set(key, dates);
+  };
   for (const chat of model.chats) {
-    const evidence = model.exactGroupActivityByChat.get(chat.id);
-    if ((chat.kind !== 'group' && chat.kind !== 'shared-email') || chat.unresolved || !evidence) continue;
-    for (const [key, at] of evidence.members) {
-      const dates = byContact.get(key) ?? [];
-      dates.push([chat.id, at, evidence.snapshot]);
-      byContact.set(key, dates);
-    }
+    if (chat.unresolved || (chat.kind !== 'group' && chat.kind !== 'shared-email')) continue;
+    const evidence = model.exactGroupActivityByChat?.get(chat.id);
+    const saved = evidence ?? (chat.memberDatesOnly ? chat.groupActivity : undefined);
+    if (saved) for (const [key, at] of saved.members)
+      add(evidence ? byContact : byNode, key, [chat.id, at, saved.snapshot]);
   }
+  if (!byContact.size && !byNode.size) return [];
   return model.nodes.flatMap(node => {
+    if (node.isOwner) return [];
     const key = node.sheetContactKey ?? model.groupContactKeys?.get(node.id);
-    const dates = key && !node.isOwner ? byContact.get(key) : undefined;
-    return dates ? [[node.id, dates] as const] : [];
+    const dates = [...byNode.get(node.id) ?? [], ...(key ? byContact.get(key) ?? [] : [])];
+    return dates.length ? [[node.id, dates] as const] : [];
   });
 }
 
@@ -203,6 +208,7 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.creationMethods?.size ? { creationMethods: [...model.creationMethods] } : {}),
     ...(model.ringDay && { ringDay: model.ringDay }),
     ...(buildAt && { buildAt }),
     ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
