@@ -123,7 +123,8 @@ ${evidence.length ? `<p class="source-date">${latest ? `Last refresh <time datet
 <div class="source-next" data-source-next${'next' in state ? '' : ' hidden'}>${'next' in state ? state.next : ''}</div>
 <div class="source-card-footer">
 ${guide ? `<details class="source-disclosure"><summary>${evidence.length ? 'How to refresh' : 'How to import'}</summary>
-<ol class="import-steps">${guide.steps.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol></details>` :
+<ol class="import-steps">${guide.steps.map(step => `<li>${escape(step).replace(/\x60([^\x60]+)\x60/g, '<code>$1</code>')}</li>`).join('')}</ol>
+${guide.id === 'whatsapp' ? `<a class="source-guide-link" href="${GUIDE_URL}#whatsapp-setup">WhatsApp setup guide</a>` : ''}</details>` :
     `<a class="source-guide-link" href="${GUIDE_URL}">Import guide</a>`}
 ${evidence.length ? `<details class="source-disclosure"><summary>Technical details</summary>
 <p><strong>${coverage}</strong> coverage. ${escape(gap)}</p>

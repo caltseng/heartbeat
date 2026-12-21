@@ -6,6 +6,7 @@ import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import { readWhatsAppBatches } from '../sources/whatsapp-metadata.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
   validatePeopleLinks, packReviewRejections, MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
@@ -33,6 +34,7 @@ interface ContactImportOptions {
   input?: string;
   output: string;
   observationsFile?: string | string[];
+  whatsappFiles?: string[];
   messagesRunBudget?: ObservationRunBudget;
   museFiles?: string[];
   nativeMetaFiles?: string[];
@@ -64,12 +66,12 @@ interface ContactImportOptions {
 }
 
 function contactImportArgs(argv: readonly string[], extraFlags: readonly string[], invalid: string) {
-  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--native-meta', '--photos',
+  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--whatsapp', '--muse', '--native-meta', '--photos',
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
     '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', ...extraFlags],
-  { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links',
+  { repeatable: ['--muse', '--native-meta', '--observations', '--whatsapp', '--messages-identities', '--photos', '--photo-links',
     '--exclude-critical-field', '--gmail', '--gmail-remove', '--portrait-fill'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
@@ -91,6 +93,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
   const options: ContactImportOptions = {
     input: flags.get('--input'), output: flags.get('--output'),
     observationsFile: observationFiles.length ? observationFiles : undefined, messagesRunBudget, museFiles: lists.get('--muse'),
+    whatsappFiles: lists.get('--whatsapp'),
     nativeMetaFiles: lists.get('--native-meta'),
     photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
     selfLinksFile: flags.get('--self-links'), gmailFile: lists.get('--gmail').length ? lists.get('--gmail') : undefined,
@@ -142,7 +145,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 }
 
 function readContactImport(options: ContactImportOptions) {
-  const { input, output, observationsFile, messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+  const { input, output, observationsFile, whatsappFiles = [], messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile,
     criticalFieldExclusions = [], gmailPreviousFile, gmailRemovals = [] } = options;
@@ -174,6 +177,7 @@ function readContactImport(options: ContactImportOptions) {
   const observationFiles = observationsFile === undefined ? [] : typeof observationsFile === 'string' ? [observationsFile] : observationsFile;
   const observations = observationFiles.length === 0 ? null :
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
+  const whatsapp = whatsappFiles.length ? readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file))) : null;
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
   requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
@@ -336,7 +340,8 @@ function readContactImport(options: ContactImportOptions) {
       observations?.inputDigest, muse.map(source => source.inputDigest), nativeMeta.map(source => source.inputDigest),
       photoRounds.map(round => [round.photos.inputDigest, round.links?.inputDigest]), selfLinks?.inputDigest,
       gmail?.inputDigest, gmailNames?.inputDigest, googlePhotos?.inputDigest, memberDigest,
-      participantIdentities?.files.map(file => file.inputDigest), observations?.period.timeZone ?? timeZone]);
+      participantIdentities?.files.map(file => file.inputDigest), observations?.period.timeZone ?? timeZone,
+      ...(whatsapp ? [whatsapp.batches.map(batch => batch.inputDigest)] : [])]);
   const linkReviewEvidence = snapshot.sheet ? {
     contactsInputDigest: snapshot.inputDigest, gmailInputDigest: gmail?.inputDigest ?? null,
     sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
@@ -370,9 +375,9 @@ function readContactImport(options: ContactImportOptions) {
       primary.avatarPhotos = new Map([...primary.avatarPhotos ?? [], ...additions]);
     }
   }
-  const sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
+  const sources = dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
-  return { folder, bytes, snapshot, observations, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
+  return { folder, bytes, snapshot, observations, whatsapp, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailComparison, gmailNames, peopleLinks, originalPeopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, sheetReviewReceipt: sheetReview?.receipt, migratedPeopleLinks,
     memberLinks, originalMemberLinks, migratedMemberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence,

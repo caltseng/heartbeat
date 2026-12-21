@@ -41,6 +41,7 @@
     "contacts:rehearse": "node --import tsx src/contacts/dev/store-rehearsal.ts",
     "contacts:review": "node --import tsx src/contacts/review/identity-review.ts",
     "contacts:whatsapp": "node --import tsx src/contacts/sources/whatsapp.ts",
+    "contacts:whatsapp-days": "node --import tsx src/contacts/sources/whatsapp-metadata.ts",
     "contacts:curate": "node --import tsx src/contacts/review/curated.ts",
     "contacts:audience": "node --import tsx src/contacts/reports/audience.ts",
     "contacts:prayer": "node --import tsx src/contacts/reports/prayer.ts",

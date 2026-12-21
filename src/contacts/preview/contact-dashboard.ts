@@ -189,14 +189,15 @@ function workspaceActivity(options: DashboardOptions) {
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
   const zone = displayZone(ownerZone);
   applyRingDay(graph, localDate(buildAt, graph.timeZone ?? zone));
-  const directIndex = indexDirectContacts(snapshot, activityGraph, observations);
+  const whatsappGraph = graph.whatsappContactKeysByNode?.size ? graph : activityGraph;
+  const directIndex = indexDirectContacts(snapshot, activityGraph, observations, whatsappGraph);
   const chartIndex = activityGraph === graph ? directIndex : indexDirectContacts(snapshot, graph, observations);
   const connectionsByContact = new Map([...chartIndex.activityNodesByContact].flatMap(([key, nodes]) =>
     nodes.length === 1 ? [[key, nodes[0].id] as const] : []));
-  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations, buildAt);
-  const groupDates = savedGroupDates(activityGraph, buildAt);
+  const activityData = activityRows(activityGraph, directIndex.activityContactsByChat, zone, observations, buildAt, whatsappGraph);
+  const groupDates = savedGroupDates(activityGraph, buildAt, whatsappGraph);
   const photoFor = contactPhotoFor(graph, options.localPhotos);
-  const ownerKeys = new Set(graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey));
+  const ownerKeys = new Set([...graph.ownerContactKeys ?? [], ...graph.nodes.filter(node => node.isOwner).map(node => node.sheetContactKey)]);
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData,   { reviewCount: options.linkPeopleCount ?? 0, reviewItems: options.linkPeopleItems,
     photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,

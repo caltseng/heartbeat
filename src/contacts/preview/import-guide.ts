@@ -86,12 +86,13 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   },
   {
     id: 'whatsapp', name: 'WhatsApp',
-    contribution: 'Chat names, dates and direct or group labels; no photos in the text export.',
-    gap: 'Only selected chat exports are included; older messages may be missing.',
+    contribution: 'Chat names, people, phone numbers and dates for direct and group chats. No messages or media are imported.',
+    gap: 'Only saved chats, people and dates are included.',
     steps: [
-      'On the primary iPhone, open each chat > tap its name > Export Chat > Without Media.',
-      'Save each TXT in your private import folder. The export still contains message text.',
-      'For synthetic files only, prepare the import with `npm run contacts:whatsapp -- --txt "<chat.txt>" --manifest "<reviewed-ledger.json>" --output "<handoff.json>"`; private import is not enabled.'
+      'Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.',
+      'Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.',
+      'If Web is unavailable, use Export Chat > Without Media on iPhone. Keep the TXT private: it still contains messages. Use `contacts:whatsapp-days` to save only people and dates.',
+      'Refresh with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --whatsapp "<batch.json>" --output "<fresh-private-dir>"`; repeat `--whatsapp` for more batches.'
     ]
   },
   {

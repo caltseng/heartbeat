@@ -284,6 +284,7 @@ if(verified.has(chat.id)){
 const own=verified.get(chat.id);
 if(own)dates.push(own);
 verified.delete(chat.id);continue;}
+if(chat.memberDatesOnly&&!n.groupChat)continue;
 if(withinBuild(day,dayOnly,instant)){
 dates.push({day,dayOnly,chat,instant});
 }else{

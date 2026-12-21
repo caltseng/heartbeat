@@ -129,7 +129,8 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
         return [...current].find(([ref]) => originals.has(ref))?.[1] ?? current.values().next().value;
       });
       if (retainsAddress && contact && members.some(member => !retainsAddress(anchor.sourceKey,
-        member.source === 'gmail' ? member.address : 'participantName' in member ? member.participantName : null))) {
+        member.source === 'gmail' ? member.address : member.source === 'whatsapp' ? member.phone :
+          'participantName' in member ? member.participantName : null))) {
         problems.push('conflict');
         return [];
       }

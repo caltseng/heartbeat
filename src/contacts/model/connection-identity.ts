@@ -7,6 +7,7 @@ import type { ChartMember, ConnectionOptions, GroupThreadMetadata, PersonMember,
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
   member.source === 'google-contacts' ? member.sourceKey : member.source === 'groupme' ? `groupme|user:${member.userId}` :
+  member.source === 'whatsapp' ? `whatsapp|${member.participantKey}` :
   member.reportedChatId === null ?
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
@@ -15,6 +16,7 @@ const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].s
 function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?: string) {
   if (member.source === 'gmail') return hashJSON(['gmail', 'address', member.address]);
   if (member.source === 'groupme') return hashJSON(['groupme', 'account', member.userId]);
+  if (member.source === 'whatsapp') return hashJSON([member.source, member.participantKey]);
   if (reported) return hashJSON([member.source, 'account', reported]);
   return hashJSON([member.source, 'slot', member.reportedChatId ?? anonymousChat ?? memberRef(member),
     member.participantIndex, member.participantName]);

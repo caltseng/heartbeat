@@ -83,7 +83,8 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
   return [...methods.values()];
 }
 
-function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null) {
+function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null,
+  whatsappGraph = graph) {
   const contactFor = contactLookup(snapshot.contacts, snapshot.sheet ? mailboxKey : emailKey);
   const phones = phoneResolver(snapshot.contacts);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
@@ -119,9 +120,19 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
     const peers = thread.participants.filter(person => person.isSelf !== true);
     if (peers.length === 1) bind(graph.textThreadChats?.get(thread.threadUiId), byKey.get(phones(peers[0].phones)?.sourceKey ?? ''));
   }
+  for (const chat of whatsappGraph.chats) if (chat.platform === 'whatsapp' && chat.members.length === 1) {
+    const key = whatsappGraph.exactContactKeysByChat?.get(chat.id) ??
+      whatsappGraph.whatsappContactKeysByNode?.get(chat.members[0]);
+    bind(chat.id, byKey.get(key));
+  }
   const activityContactsByChat = new Map(contactsByChat), activityNodesByContact = new Map(nodesByContact);
   for (const [id, key] of graph.exactContactKeysByChat ?? [])
     bind(id, byKey.get(key), activityContactsByChat, activityNodesByContact);
+  for (const node of graph.nodes) {
+    if (!node.chats.some(id => chats.get(id)?.platform === 'whatsapp')) continue;
+    const key = graph.whatsappContactKeysByNode?.get(node.id) ?? graph.groupContactKeys?.get(node.id);
+    if (byKey.has(key)) activityNodesByContact.set(key, [...new Set([...(activityNodesByContact.get(key) ?? []), node])]);
+  }
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
@@ -142,7 +153,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   // Navigation and panel actions address rendered chart nodes, which may differ in a legacy directory.
   const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
   const nameMatchedContacts = new Map(graph.nodes.flatMap(node =>
-    (node.nameMatchedChats ?? []).map(chatId => [chatId, node.sheetContactKey] as const)));
+    (node.nameMatchedChats ?? []).map(chatId =>
+      [chatId, node.sheetContactKey ?? (chartChats.get(chatId)?.platform === 'whatsapp' ?
+        graph.whatsappContactKeysByNode?.get(node.id) : undefined)] as const)));
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
   for (const message of observations?.messages ?? []) {
     const chatId = graph.textThreadChats?.get(message.threadUiId), contact = contactsByChat.get(chatId);
@@ -160,7 +173,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   const groups = new Map<string, ReachOutCandidate>();
   for (const contact of snapshot.contacts) {
     const name = comparableName(contact.displayName);
-    if (!contact.displayName || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
+    if (!contact.displayName || ownerContacts.has(contact.sourceKey) || graph.ownerContactKeys?.has(contact.sourceKey) || name === selfLinks?.ownerName ||
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(contactEmailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const connection = nodes.length === 1 && nodes[0];
@@ -193,7 +206,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
         isReachOutInstant(chat.latest) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
-      const nativeDays = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
+      const nativeDays = chat.platform === 'whatsapp' ? graph.activityDatesByChat?.get(chatId) :
+        chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
         (graph.timeZone ? graph.activityDatesByChat : graph.nativeUtcDaysByChat)?.get(chatId) : undefined;
       const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
       const platform = PLATFORMS[chat.platform];
@@ -205,7 +219,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const fallback = graph.contactFallbackDays?.get(chatId);
       const historyDays = nativeDays ?? (fallback ? [fallback] : []);
       return [...latest, ...[...historyDays].filter(date => !latest.length || date !== day)
-        .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
+        .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && chat.platform !== 'whatsapp' && { utcFallback: true as const }) }))];
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
       const facts = graph.linkEvidence?.get(node.id);

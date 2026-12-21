@@ -50,21 +50,17 @@ no selectable fields, stable record evidence or completeness. If the client
 cannot preserve the approved field/processing/output boundary, stop that route
 before source reads. This revision authorizes no account or real run.
 
-**Owner-operated browser exception:** a separately approved Google Messages Web
-trial may render incidental bodies/previews while only selected metadata is
-saved. Use only its approved browser route; canvas approval doesn't transfer to
-another interface. No body/snippet analysis, page snapshots, network/app-state
-dumps, content exports, content-bearing API reads or private imports. The owner
-controls sign-in/pairing and may delegate bounded navigation. If the owner
-accepts read-marker changes, unread state isn't a blocker; otherwise don't open
-unread threads automatically. No sending, deletion or other source mutation;
-never extract cookies/tokens or pair as the agent. Inspect selected metadata
-nodes only; preserve unknown IDs, direction, transport, dates and history as
-gaps. Other sources/UIs need separate approval.
+**Owner-operated browser exception:** separately approved Google Messages and
+[WhatsApp Web](spec/contacts-sources.md#whatsapp-019020) runs may render incidental
+content. Read only approved metadata nodes. No page snapshots, content-bearing
+API reads, body/snippet analysis, network/app-state dumps, credential extraction,
+or source changes. The owner controls pairing and may authorize bounded navigation.
+WhatsApp must leave unread chats untouched; Google Messages needs explicit approval
+for any read-marker change. Preserve gaps. Approval doesn't transfer between interfaces.
 
-This exception ends at the private local handoff. It does NOT lift private guards
-in importers, converters, aggregation or rendering, whose future controls below
-do not gate this skill. Development, tests and review stay synthetic/account-free.
+The exception ends at the private local handoff. It grants no import authority.
+The separate WhatsApp day-batch preview accepts only separately approved saved
+metadata, not TXT or media. Tests and review remain synthetic.
 
 ### Approved local contacts and dashboard design
 
