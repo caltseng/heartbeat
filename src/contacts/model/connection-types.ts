@@ -93,13 +93,14 @@ interface GraphNode {
   ownerHousehold?: true;
 }
 interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
+interface SharedActivity { at: string | null; snapshot: string | null; members: string[] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
 // date. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
   groupActivity?: GroupActivity;
-  sharedGroupActivity?: { at: string | null; members: string[]; prior?: { at: string | null; members: string[] } };
+  sharedGroupActivity?: SharedActivity & { prior?: SharedActivity };
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;

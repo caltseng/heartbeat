@@ -5,7 +5,7 @@ import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
-import { memberChatLatest } from '../model/connection-identity.ts';
+import { memberChatActivity } from '../model/connection-identity.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true }
@@ -120,9 +120,9 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
     if (!chat || chat.unresolved || chat.memberDatesUnknown || chat.membersKnown === false ||
       !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
     for (const member of chat.members) {
-      const latest = chat.sharedGroupActivity ? memberChatLatest(chat, member) : chat.latest;
-      const memberDay = chat.sharedGroupActivity ? dayOf(latest) : day;
-      const asOf = latest === chat.latest ? graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf : chat.asOf;
+      const activity = memberChatActivity(chat, member, graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf);
+      const memberDay = chat.sharedGroupActivity ? dayOf(activity?.at ?? null) : day;
+      const asOf = activity?.snapshot;
       if (!asOf || !memberDay || memberDay > asOf) continue;
       const id = people.get(member);
       if (id === undefined) continue;

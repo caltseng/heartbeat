@@ -49,11 +49,13 @@ export interface Canary {
 
 type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; latest: string | null; parts: Set<number>;
   conflict: boolean; undated: number; directEvents: NativeDirectEvent[]; authors: Map<number, string>; groupName?: string;
-  groupImage?: string; photoConflict?: boolean; threadTitle?: string; activityDays?: Map<string, string> };
+  groupImage?: string; photoConflict?: boolean; threadTitle?: string; activityDays?: Map<string, string>;
+  directActivityDays?: Map<string, string> };
 export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
-  groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[] };
+  groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[];
+  directActivityDays?: string[] };
 
 function runError(code: string): CollectionError {
   return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
@@ -72,12 +74,34 @@ function selfMatcher(input: RunInput) {
   };
 }
 
-function facebookActivity(rows: readonly MessageMetadata[], days: Map<string, string>) {
+function directDirection(row: Pick<MessageMetadata, 'sender' | 'recipients'>, roster: Member[],
+  self: (member: Member) => boolean, ownerIds: readonly string[], matchName: boolean): NativeDirectEvent[1] | null {
+  const senders = roster.filter(member => matchesMetaMember(row.sender, member));
+  if (senders.length !== 1) return null;
+  const [sender] = senders, outgoing = self(sender);
+  if (row.sender.nativeId !== null && ownerIds.length && ownerIds.includes(row.sender.nativeId) !== outgoing) return null;
+  const reportedName = metaIdentityName(row.sender), rosterName = metaIdentityName(sender);
+  if (matchName && reportedName !== null && rosterName !== null && reportedName !== rosterName) return null;
+  if (row.recipients.length) {
+    const recipient = roster.find(member => member !== sender), [id] = row.recipients;
+    if (row.recipients.length !== 1 ||
+        (recipient?.nativeId != null ? id !== recipient.nativeId : outgoing || !ownerIds.includes(id))) return null;
+  }
+  return outgoing ? 'outgoing' : 'incoming';
+}
+
+function facebookActivity(shard: Shard, rows: readonly MessageMetadata[], input: RunInput,
+  dates: { days: Map<string, string>; directDays: Map<string, string> }) {
+  const repaired = ({ name, nativeId }: Member): Member => ({ name, nativeId });
+  const roster = shard.roster.map(repaired), self = selfMatcher(input);
   let latest: string | null = null;
-  for (const { kind, occurredAt: at } of rows) {
+  for (const { kind, occurredAt: at, sender, recipients } of rows) {
     if (kind !== 'message' || at === null) continue;
     const day = at.slice(0, 10);
-    if (at > (days.get(day) ?? '')) days.set(day, at);
+    if (at > (dates.days.get(day) ?? '')) dates.days.set(day, at);
+    if (shard.marker === 'direct' && at > (dates.directDays.get(day) ?? '') &&
+        directDirection({ sender: repaired(sender), recipients }, roster, self, input.self.nativeIds, true))
+      dates.directDays.set(day, at);
     if (latest === null || at > latest) latest = at;
   }
   return latest;
@@ -135,20 +159,9 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
     }
     if (shard.marker === 'direct') {
       const reportedSender = messenger ? secureStorageMember(row.sender) : row.sender;
-      const senders = roster.filter(member => matchesMetaMember(reportedSender, member));
-      if (senders.length !== 1) continue;
-      const [sender] = senders;
-      const recipient = roster.find(member => member !== sender);
-      const outgoing = self(sender);
-      if (reportedSender.nativeId !== null && ownerIds.length && ownerIds.includes(reportedSender.nativeId) !== outgoing) continue;
-      const reportedName = metaIdentityName(reportedSender), rosterName = metaIdentityName(sender);
-      if (input.profile !== GROUPME_PROFILE && reportedName !== null && rosterName !== null && reportedName !== rosterName) continue;
-      if (row.recipients.length) {
-        const [id] = row.recipients;
-        if (row.recipients.length !== 1 ||
-            (recipient?.nativeId != null ? id !== recipient.nativeId : outgoing || !ownerIds.includes(id))) continue;
-      }
-      directEvents.push([Date.parse(row.occurredAt), outgoing ? 'outgoing' : 'incoming']);
+      const direction = directDirection({ ...row, sender: reportedSender }, roster, self, ownerIds, input.profile !== GROUPME_PROFILE);
+      if (!direction) continue;
+      directEvents.push([Date.parse(row.occurredAt), direction]);
     }
     if (latest === null || row.occurredAt > latest) latest = row.occurredAt;
   }
@@ -208,9 +221,10 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
         const key = location.thread;
         const data = threads.get(key);
-        const activityDays = facebook ? data?.activityDays ?? new Map<string, string>() : undefined;
-        const { latest, directEvents, authors }: Pick<ThreadData, 'latest' | 'directEvents' | 'authors'> = activityDays ?
-          { latest: facebookActivity(rows, activityDays), directEvents: [], authors: new Map<number, string>() } :
+        const dates = facebook ? { days: data?.activityDays ?? new Map<string, string>(),
+          directDays: data?.directActivityDays ?? new Map<string, string>() } : undefined;
+        const { latest, directEvents, authors }: Pick<ThreadData, 'latest' | 'directEvents' | 'authors'> = dates ?
+          { latest: facebookActivity(shard, rows, input, dates), directEvents: [], authors: new Map<number, string>() } :
           projectActivity(shard, rows, input);
         const undated = rows.filter(row => row.occurredAt === null).length;
         const groupImage = images && shard.marker === 'group' ? threadPhotoPath(profile, name, value) : null;
@@ -220,7 +234,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
         if (!data) {
           threads.set(key, { nativeId: shard.nativeId, marker: shard.marker, roster: shard.roster, latest,
             parts: new Set([location.part]), conflict: false, undated, directEvents, authors, ...(groupImage && { groupImage }),
-            ...(activityDays && { activityDays }), ...(title && { threadTitle: title }) });
+            ...(dates && { activityDays: dates.days, directActivityDays: dates.directDays }), ...(title && { threadTitle: title }) });
         } else {
           data.parts.add(location.part);
           if (facebook) mergeFacebookShard(data, shard, title, latest);
@@ -426,6 +440,7 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
       reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && !data.activityDays && { directEvents: data.directEvents }),
       ...(data.threadTitle && { threadTitle: data.threadTitle }),
       ...(data.activityDays && { activityDays: [...data.activityDays.values()].sort() }),
+      ...(chatType === 'one_to_one' && data.directActivityDays && { directActivityDays: [...data.directActivityDays.values()].sort() }),
       ...(members.length && { groupParticipation: { size: data.roster.length, members } }),
       ...(username && !username.includes('..') && { instagramUsernameKey: hashJSON(['instagram-dm-username', username]) }),
       ...(chatType === 'group' && data.groupName && { groupName: data.groupName }),

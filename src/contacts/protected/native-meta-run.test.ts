@@ -309,12 +309,14 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; p
 }
 
 test('Facebook Messages parts preserve only thread metadata and add group contact without duplicating secure storage or Muse', windows, async t => {
-  const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[], days: number[]) => ({
+  const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[],
+    days: (number | [number, string])[]) => ({
     name: `your_facebook_activity/messages/inbox/${thread}/message_${part}.json`,
-    data: JSON.stringify({ title, participants: names.map(name => typeof name === 'string' ? { name } : name), messages: days.map(day => ({
-      timestamp_ms: millis(day), sender_name: 'Other Sender', content: 'DO-NOT-KEEP-BODY',
-      photos: [{ uri: 'DO-NOT-KEEP-MEDIA.jpg' }]
-    })) })
+    data: JSON.stringify({ title, participants: names.map(name => typeof name === 'string' ? { name } : name), messages: days.map(event => {
+      const [day, sender] = typeof event === 'number' ? [event, 'Other Sender'] : event;
+      return { timestamp_ms: millis(day), sender_name: sender, content: 'DO-NOT-KEEP-BODY',
+        photos: [{ uri: 'DO-NOT-KEEP-MEDIA.jpg' }] };
+    }) })
   });
   const mojibake = (name: string) => Buffer.from(name, 'utf8').toString('latin1');
   const roster = ['Owner', mojibake('Ren\u00e9 Fixture'), 'Val Fixture'];
@@ -322,10 +324,10 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const fixture = rehearsal(t, [
     { profile: 'facebook-accounts-center-v1', self: { names: ['Owner'] },
       bytes: fixtureZip([entry('club', 1, mojibake(title), roster, [16, 16]),
-        entry('dm', 1, 'Friend', ['Owner', 'Friend'], [1]),
+        entry('dm', 1, 'Friend', ['Owner', 'Friend'], [[1, 'Friend']]),
         { name: 'DO-NOT-KEEP-MEDIA.jpg', data: 'DO-NOT-KEEP-BYTES', crc: 0 }]),
       parts: [fixtureZip([entry('club', 2, mojibake(title), [...roster, 'Sam Fixture'], [-4, 20]),
-        entry('dm', 2, 'Friend', ['Owner', { name: 'Friend', id: '1001' }], [2])])] },
+        entry('dm', 2, 'Friend', ['Owner', { name: 'Friend', id: '1001' }], [[2, 'Owner'], 25])])] },
     { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }
   ]);
   const check = await rehearseNativeMetaCheck(fixture.requestFile, probes(), NOW);
@@ -343,9 +345,13 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(group.threadTitle, title);
   assert.deepEqual(group.participants.map(member => member.name), ['Ren\u00e9 Fixture', 'Val Fixture', 'Sam Fixture']);
   const dm = facebook.records.find(chat => chat.chatType === 'one_to_one')!;
-  assert.deepEqual(dm.activityDays, [at(1), at(2)]);
+  assert.deepEqual(dm.activityDays, [at(1), at(2), at(25)]);
+  assert.deepEqual(dm.directActivityDays, [at(1), at(2)]);
   assert.deepEqual(dm.participants, [{ name: 'Friend', id: '1001' }]);
   assert.equal(dm.directEvents, undefined);
+  const directOnly = mergeNativeMeta([], [{ ...facebook, records: [dm] }]).graph;
+  assert.equal(directOnly[0].records[0].reportedLatestSentAt, at(2));
+  assert.deepEqual(directOnly[0].records[0].activityDays, [at(1), at(2)]);
   assert.doesNotMatch(fixture.everything(), /DO-NOT-KEEP/);
   const museGroup: MuseRecency['records'][number] = { chatType: 'group', reportedChatId: 'muse-club', groupName: title,
     participants: [...group.participants].reverse(), reportedLatestSentAt: at(17), nativeEvidenceVerified: false };
@@ -399,6 +405,15 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
+  const collision = { ...exact, participants: group.participants };
+  const collisionLinks = new Map([['messenger|1000|0', { name: group.participants[0].name, key: 'id:221' }]]);
+  const differentPeer = { ...museGroup, reportedChatId: '1000',
+    participants: [{ name: 'Different Person', id: '2003' }, ...group.participants.slice(1)] };
+  const distinct = mergeNativeMeta([{ ...muse, records: [differentPeer] }], [{ ...facebook, records: [collision] }],
+    { photoLinks: collisionLinks }).graph;
+  assert.notEqual(distinct[0].records[0].reportedChatId, '1000');
+  assert.equal(distinct[1].records[0].reportedChatId, '1000');
+  connectionModel({ muse: distinct, observations: null, photoLinks: collisionLinks, timeZone: 'UTC' });
   for (const records of [[group, exact], [exact, group]]) {
     const contested = mergeNativeMeta([{ ...muse, records: [{ ...museGroup, reportedChatId: '1000' }] }],
       [{ ...facebook, records }]);
@@ -416,6 +431,18 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const rankedModel = connectionModel({ observations: null, muse: ranked.graph, contacts: [...contacts, extra], timeZone: 'UTC' });
   assert.equal(savedGroupDates(rankedModel, NOW.toISOString()).has(extra.sourceKey), false);
   assert.equal(rankedModel.nodes.find(node => node.sheetContactKey === extra.sourceKey)?.lastActivity, at(17).slice(0, 10));
+  const rankedCoverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
+    graphMuse: ranked.graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, rankedModel);
+  assert.equal(rankedCoverage.sources.find(row => row.card === 'native-meta-facebook-accounts-center')?.fields.groupName.lost, 1);
+  assert.equal(ranked.graph[0].records[0].facebook?.chat.threadTitle, 'Former Title');
+
+  const oldMuse: MuseRecency = { ...muse, retrievedAt: at(-3),
+    records: [{ ...museGroup, reportedLatestSentAt: at(-5) }] };
+  const oldGroup = { ...group, reportedLatestSentAt: at(-4), activityDays: [at(-4)] };
+  const aged = mergeNativeMeta([oldMuse], [{ ...facebook, records: [oldGroup] }]).graph;
+  const agedModel = connectionModel({ observations: null, muse: aged, contacts, timeZone: 'UTC' });
+  assert.ok(agedModel.nodes.length > 0 && agedModel.nodes.every(node => node.ring === 'older'));
+  assert.equal(agedModel.groups[0].ring, 'older');
 
   const museDm: MuseRecency['records'][number] = { chatType: 'one_to_one', reportedChatId: '9000',
     participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: at(1), nativeEvidenceVerified: false };

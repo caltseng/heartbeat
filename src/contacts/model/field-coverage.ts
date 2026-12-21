@@ -132,7 +132,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
         note(meta.rows.chatDate, raw.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
         note(meta.rows.chatParticipants, others > 0, chat ? others > 0 && carried === others : null);
         if (raw.chatType === 'group')
-          note(meta.rows.groupName, !!raw.threadTitle?.trim(), chat ? !!model.namedGroupChats?.has(chat.id) : null);
+          note(meta.rows.groupName, !!raw.threadTitle?.trim(), chat ? chat.label === raw.threadTitle?.trim() : null);
       }
       if (id === 'facebook-accounts-center' && facebook) return;
       const { others } = noteRoster(record.participants.slice(0, facebook?.prior?.participantCount), entry.people);

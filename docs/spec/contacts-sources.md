@@ -339,8 +339,10 @@ optional dates per authored roster slot, never sender logs; display
 only [mutual participation](contacts-preview.md#connections-presentation-parity).
 Facebook Accounts Center instead keeps repaired thread titles, type, participants,
 and the latest message timestamp on each UTC day. Group dates represent shared
-chat activity for linked members, not who posted or one-to-one contact. This
-profile never imports photos, bodies, or media.
+chat activity for linked members, not who posted or one-to-one contact.
+One-to-one dates count only messages attributable to the owner or the other
+participant; other timestamps stay in the thread projection. This profile never
+imports photos, bodies, or media.
 Display repair collapses whitespace, strips C0/DEL controls, caps names at 256 (ellipsis)
 and nulls unusable names; attribution is unchanged; receipts count changed fields
 once. Saved Meta/Muse inputs re-decode Latin-1-escaped UTF-8 names offline;
@@ -350,7 +352,9 @@ Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inp
 Muse merges require compatible chat/participant IDs. Facebook Accounts Center can
 also merge a uniquely matching roster when identifiers and known group titles
 don't conflict; ambiguous threads remain separate. Existing review slots and
-group evidence stay intact. Group photos require an exact chat ID.
+group evidence stay intact. When distinct titles share an exact chat ID, the
+existing chart title stays and coverage distinguishes it from the projection
+title. Group photos require an exact chat ID.
 `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
 Owner-approved `allowedFields: profile_photos` caches same-thread images and bounded

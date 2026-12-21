@@ -1,5 +1,5 @@
 import { chatChronology, PLATFORMS, RINGS } from '../model/connection-graph.ts';
-import { memberChatLatest } from '../model/connection-identity.ts';
+import { memberChatActivity, memberChatLatest } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
@@ -47,7 +47,7 @@ const contactDateLines=${contactDateLines.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chatChronology=${chatChronology.toString()};
-const memberChatLatest=${memberChatLatest.toString()};
+const memberChatActivity=${memberChatActivity.toString()},memberChatLatest=${memberChatLatest.toString()};
 const chronology=chatChronology(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
 let personHistory=new WeakMap();

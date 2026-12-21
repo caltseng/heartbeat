@@ -44,7 +44,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
     const shared = chat.sharedGroupActivity;
     if (shared?.at) for (const id of shared.members) {
       const node = nodes.get(id);
-      record(keyFor(node), shared.at, null, shared.members.length + 1, !!node?.nameMatchedChats?.includes(chat.id));
+      record(keyFor(node), shared.at, shared.snapshot, shared.members.length + 1, !!node?.nameMatchedChats?.includes(chat.id));
     }
     for (const [key, row] of rowsByContact) {
       const rows = byContact.get(key) ?? [];

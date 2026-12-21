@@ -13,13 +13,19 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
 
-export function memberChatLatest(chat: GraphChat, member: string): string | null {
+export function memberChatActivity(chat: GraphChat, member: string, snapshot = chat.asOf): {
+  at: string | null; snapshot: string | null;
+} | null {
   if (chat.memberDatesUnknown) return null;
   const shared = chat.sharedGroupActivity;
-  if (!shared) return chat.latest;
-  const at = shared.members.includes(member) ? shared.at : null;
-  const earlier = shared.prior?.members.includes(member) ? shared.prior.at : null;
-  return !at ? earlier : !earlier || Date.parse(at) >= Date.parse(earlier) ? at : earlier;
+  if (!shared) return { at: chat.latest, snapshot };
+  const current = shared.members.includes(member) && shared.at ? shared : null;
+  const prior = shared.prior?.members.includes(member) && shared.prior.at ? shared.prior : null;
+  return !current?.at ? prior : !prior?.at || Date.parse(current.at) >= Date.parse(prior.at) ? current : prior;
+}
+
+export function memberChatLatest(chat: GraphChat, member: string): string | null {
+  return memberChatActivity(chat, member)?.at ?? null;
 }
 
 function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?: string) {

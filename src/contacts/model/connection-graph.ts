@@ -5,7 +5,7 @@ import { directParticipantSlot } from '../links/messages-participant-identities.
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate } from './connection-types.ts';
-import { memberRef, memberGroupKey, memberChatLatest, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, memberGroupKey, memberChatActivity, memberChatLatest, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -318,14 +318,14 @@ function attachFacebookGroupDates(context: ConnectionContext) {
   context.muse.forEach((source, sourceIndex) => {
     source.records.forEach((record, rowIndex) => {
       if (!record.facebook || record.chatType !== 'group') return;
-      const { chat: original, positions, prior } = record.facebook;
+      const { chat: original, positions, prior, retrievedAt } = record.facebook;
       const ref = `muse|${sourceIndex}|${rowIndex}`;
       const chat = chats.get(trace.chats.get(ref));
       if (!chat) return;
       const membersAt = (positions: number[]) =>
         [...new Set(positions.map(position => trace.entries.get(`${ref}|${position}`)).filter(Boolean))];
-      chat.sharedGroupActivity = { at: original.reportedLatestSentAt, members: membersAt(positions),
-        ...(prior && { prior: { at: prior.latest,
+      chat.sharedGroupActivity = { at: original.reportedLatestSentAt, snapshot: context.dayOf(retrievedAt), members: membersAt(positions),
+        ...(prior && { prior: { at: prior.latest, snapshot: context.dayOf(prior.retrievedAt),
           members: membersAt(Array.from({ length: prior.participantCount }, (_, index) => index)) } }) };
     });
   });
@@ -2242,9 +2242,10 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     // Observed group membership is current only, so a Messages group's activity is never dated to any of its members.
     const dated = node.chats.map(id => chatsById.get(id)).filter(chat => !chat.memberDatesUnknown);
     for (const chat of dated) {
-      const day = dayOf(memberChatLatest(chat, node.id));
-      if (day === null || chat.asOf === null) continue;
-      const age = Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
+      const activity = memberChatActivity(chat, node.id, context.latestSnapshotDays.get(chat.id) ?? chat.asOf);
+      const day = dayOf(activity?.at);
+      if (day === null || !activity?.snapshot) continue;
+      const age = Math.max(0, (Date.parse(`${activity.snapshot}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, age, chat };
     }
     const ring = last === null ? RINGS.at(-1) : RINGS.find(r => last.age <= r.maxAge);
@@ -2291,8 +2292,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   const groups: GraphNode[] = chats.filter(chat => chat.kind === 'group' && !chat.unresolved &&
     (chat.members.length || chat.membersKnown === false || chat.groupPhoto)).map(chat => {
     const day = dayOf(chat.latest);
-    const age = day === null || chat.asOf === null ? null :
-      Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
+    const snapshot = context.latestSnapshotDays.get(chat.id) ?? chat.asOf;
+    const age = day === null || snapshot === null ? null :
+      Math.max(0, (Date.parse(`${snapshot}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
     const ring = age === null ? RINGS.at(-1) : RINGS.find(r => age <= r.maxAge);
     return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
       ring: ring.id, ringLabel: ring.label, lastActivity: age === null ? null : day,
