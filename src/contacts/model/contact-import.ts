@@ -286,7 +286,9 @@ function readContactImport(options: ContactImportOptions) {
   const participantIdentities = identityFiles.length === 0 ? null : correlateParticipantIdentities(
     identityFiles.map(file => readParticipantIdentities(path.resolve(file), 'private')), observations);
   if (memberLinks && sheetReview) {
-    const held = new Set(sheetMemberBindings(snapshot, memberLinks, observations, selfLinks).held);
+    const context = { selfLinks, participantIdentities };
+    const held = new Set(sheetMemberBindings(snapshot, memberLinks, observations, context).held);
+    const priorHeld = new Set(sheetMemberBindings(reviewedSnapshot, memberLinks, observations, context).held);
     const priorPhone = phoneResolver(reviewedSnapshot.contacts), currentPhone = phoneResolver(snapshot.contacts);
     const threads = new Map(observations.threads?.map(thread =>
       [JSON.stringify([thread.scope, thread.sourceThreadUiId]), thread] as const));
@@ -302,6 +304,7 @@ function readContactImport(options: ContactImportOptions) {
         thread?.participants?.find(participant => participant.key === binding.member)?.phones;
       const changedPhone = phones?.some(phone => {
         const oldOwner = priorPhone.each(phone)?.sourceKey, newOwner = currentPhone.each(phone)?.sourceKey;
+        if (newOwner === undefined && binding.member.startsWith('details-name:') && priorHeld.has(binding)) return false;
         return oldOwner !== newOwner && newOwner !== after?.sourceKey &&
           (thread?.kind !== 'group' || newOwner !== undefined || oldOwner === binding.contactSourceKey);
       });

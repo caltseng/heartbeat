@@ -19,6 +19,7 @@ import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-me
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
 import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';
 import { comparableName } from '../core/identity.ts';
+import { planSheetMerge, withMergeCells } from '../sheet/helper-merges.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z', runA = '2026-11-30T18:00:00.000Z', runB = '2026-12-02T18:00:00.000Z';
@@ -29,6 +30,17 @@ const sheet = (rename: Record<string, string> = {}) => ({ schemaVersion: 1, data
     ['c-cy', 'Cy Saved', null], ['c-di', 'Di Saved', '+12025550104']].map(([id, name, phone]) =>
     [id, rename[id] ?? name, [], [], phone ? [{ label: 'Mobile', value: phone }] : [], [], [], ''])] }] });
 const project = (value = sheet()) => projectPreviewSheet(Buffer.from(JSON.stringify(value)), 'private', now);
+const mergeFixtureRows = (before: ReturnType<typeof sheet>) => {
+  const values = before.tabs[0].values.map(row => row.map(cell => typeof cell === 'string' ? cell : JSON.stringify(cell)));
+  const { cells } = planSheetMerge({ sheetId: 1, values, entered: values }, project(before), ['c-ada', 'c-bo'],
+    { limit: 20, isBusiness: () => false });
+  const after = structuredClone(before);
+  after.tabs[0].values = withMergeCells(values, cells, cell => {
+    assert.equal(typeof cell.written, 'string');
+    return String(cell.written);
+  });
+  return after;
+};
 
 type Conversation = { id: string; kind?: 'direct' | 'group'; phones?: string[]; names?: string[] };
 function batch(runId: string, asOf: string, conversations: Conversation[],
@@ -256,10 +268,7 @@ test('Sheet merge distinguishes separate roster slots from corroborating display
   const group = captured.conversations[0];
   const participant = { ...group.participantMetadata[0], displayName: 'Second Fixture' };
   const observations = merge({ ...captured, conversations: [{ ...group, participantMetadata: [participant] }] });
-  const value = sheet(), rows = value.tabs[0].values;
-  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
-  rows[1][4] = ['+12025550100', '+12025550102'].map(value => ({ label: 'Mobile', value }));
-  rows[2].push('c-ada');
+  const value = mergeFixtureRows(sheet());
   const snapshot = project(value);
   for (const corroborates of [false, true]) {
     const scopeKey = scope('run-a', runA);
@@ -313,26 +322,30 @@ test('Sheet merge retains the original reviewed slot when its previously shared 
   assert.equal(contactSnapshotGraph(restored).messagesGroupMembers.linkedByReview, 1);
 });
 
-test('Sheet merge does not conflate same-name roster slots backed by different original rows', () => {
+test('Sheet merge does not conflate same-name roster slots backed by different or shared phone evidence', () => {
   const phone = '+12025550102', name = 'Same Fixture', scopeKey = scope('run-a', runA);
   const capture = batch('run-a', runA, [{ id: 'g1', phones: [phone], names: [name] }]);
   const group = capture.conversations[0];
   const participantMetadata = [{ ...group.participantMetadata[0], displayName: name }];
   const observations = merge({ ...capture, conversations: [{ ...group, participantMetadata }] });
-  const before = sheet({ 'c-ada': name, 'c-bo': name }), after = structuredClone(before), rows = after.tabs[0].values;
-  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
-  rows[1][4] = ['+12025550100', phone].map(value => ({ label: 'Mobile', value }));
-  rows[2].push('c-ada');
-  for (const corroborates of [false, true]) {
-    const memberLinks = links([{ scope: scopeKey, threadUiId: 'g1', member: 'member-name:0', memberName: name,
-      contactId: corroborates ? 'c-bo' : 'c-ada', contactName: name }]);
+  for (const scenario of ['different row', 'exclusive alias', 'shared phone', 'pinned shared phone'] as const) {
+    const before = sheet({ 'c-ada': name, 'c-bo': name });
+    const pinned = scenario === 'pinned shared phone', corroborates = pinned || scenario === 'exclusive alias';
+    const methods = ['+12025550100', phone].map(value => ({ label: 'Mobile', value }));
+    if (scenario === 'shared phone' || pinned) before.tabs[0].values[1][4] = methods;
+    const after = mergeFixtureRows(before);
+    const bindings: Record<string, unknown>[] = [{ scope: scopeKey, threadUiId: 'g1', member: 'member-name:0', memberName: name,
+      contactId: scenario === 'different row' ? 'c-ada' : 'c-bo', contactName: name }];
+    if (pinned) bindings.push({ scope: scopeKey, threadUiId: 'g1', member: 'participant:0',
+      evidenceDigest: memberEvidenceDigest([phone]), contactId: 'c-bo', contactName: name });
+    const memberLinks = links(bindings);
     const graph = (value: typeof before) => contactSnapshotGraph({ snapshot: project(value), observations, memberLinks });
     const check = (value: typeof before, reviewed: boolean) => {
       const model = graph(value);
       const [displayed, captured] = ['member-name:0', 'participant:0'].map(slot =>
         model.messagesRoster.get(messagesRosterKey(scopeKey, 'g1', slot)).nodeId);
-      assert.equal(displayed === captured, corroborates);
-      assert.equal(model.messagesGroupMembers.reviewedBindings, Number(reviewed));
+      assert.equal(displayed === captured, corroborates, scenario);
+      assert.equal(model.messagesGroupMembers.reviewedBindings, reviewed ? bindings.length : 0, scenario);
     };
     check(before, true);
     check(after, corroborates);
@@ -608,6 +621,44 @@ test('reviewed Details-name bindings link only genuinely direct conversations; n
       member: 'details-name:0', evidenceDigest: contradictory.entries[0].evidenceDigest, contactId: 'c-ada',
       contactName: 'Ada Saved' }]) }), /not one direct participant/,
   'an existing reviewed binding cannot override contradictory owner-role evidence');
+});
+
+test('Sheet merge holds a direct Messages review made against a shared phone and restores it on Undo', t => {
+  const phone = '+12025550102', before = sheet();
+  before.tabs[0].values[1][4] = [{ label: 'Mobile', value: phone }];
+  const after = mergeFixtureRows(before);
+  const captured = batch('run-a', runA, [{ id: 'd1', kind: 'direct', phones: [phone] }]);
+  const observed = merge(captured), evidence = sidecar('run-a', runA, [{ thread: 'd1', name: 'Fixture Details' }]);
+  const participantIdentities = identities(observed, evidence);
+  const binding = { scope: scope('run-a', runA), threadUiId: 'd1', member: 'details-name:0',
+    evidenceDigest: participantIdentities.entries[0].evidenceDigest, contactId: 'c-cy', contactName: 'Cy Saved' };
+  const memberLinks = links([binding]), graph = (value: typeof before, review = memberLinks) =>
+    contactSnapshotGraph({ snapshot: project(value), observations: observed, participantIdentities, memberLinks: review });
+  assert.equal(graph(before).messagesDirectIdentities.linkedByReview, 1);
+  assert.equal(graph(after).messagesDirectIdentities.linkedByReview, 0);
+  assert.throws(() => graph(after, links([{ ...binding, evidenceDigest: 'd'.repeat(64) }])), /correlated Details-name evidence/);
+  assert.throws(() => graph(after, links([binding, { ...binding, member: 'details-name:1' }])), /Only one reviewed Details-name binding/);
+  assert.throws(() => graph(mergeFixtureRows(sheet())), /conflicts with exact saved-contact number/,
+    'a phone that already had an exact owner does not suspend an invalid review');
+
+  const folder = tempFolder(t, 'messages-merged-direct-'), output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const save = (name: string, data: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(data));
+    return file;
+  };
+  const priorFile = save('before.json', before), mergedFile = save('after.json', after);
+  const options = { output, observationsFile: save('capture.json', captured), messagesIdentitiesFile: save('identities.json', evidence),
+    messagesMemberLinksFile: save('links.json', { schemaVersion: 1, dataClass: 'private', confirmedAt: now,
+      kind: 'owner-confirmed-messages-member-links', sheetNamespace: project().namespace, bindings: [binding] }) };
+  const imported = loadContactImport({ ...options, sheetFile: mergedFile, reviewedSheetFile: priorFile });
+  assert.deepEqual(imported.sheetReviewReceipt.needsAttention, [{ kind: 'Messages binding', label: 'Cy Saved' }]);
+  assert.equal(imported.sheetReviewReceipt.carried, 0);
+  assert.deepEqual(imported.memberLinks.bindings, memberLinks.bindings);
+  const restored = loadContactImport({ ...options, sheetFile: priorFile, reviewedSheetFile: mergedFile });
+  assert.equal(restored.sheetReviewReceipt.carried, 1);
+  assert.equal(contactSnapshotGraph(restored).messagesDirectIdentities.linkedByReview, 1);
 });
 
 test('offline Details-name review path writes direct candidates, binds and rebuilds with retained sidecars', async t => {

@@ -8,7 +8,7 @@ import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, 
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { withHelperUI } from '../preview/helper-ui.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, isFormattedChristianStatus,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, isFormattedChristianStatus,
   isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
@@ -371,7 +371,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     requireValue(Array.isArray(grids) && grids.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 &&
       Array.isArray(rows) && rows.length > 0, 'The Sheet grid changed shape.', 'sheet_response_invalid');
     requireValue(rows.length < config.range.rows, 'The Sheet reached the configured row limit.', 'sheet_range_full');
-    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN]);
+    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN]);
     const values = gridCells(rows, config.range.columns, guarded);
     for (const row of values) while (row.at(-1) === null) row.pop();
     const retrievedAt = now();
@@ -842,7 +842,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
     const after = currentMethods(selected, add.contactId);
-    if (!applied || !after || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
+    if (!after) return { state: 'conflict', message: declined ??
+      'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
+    if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
       after.phones.join('\n') !== plan.desired.phones.join('\n'))
       return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
         contact: after };

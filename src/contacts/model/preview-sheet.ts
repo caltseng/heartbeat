@@ -1,10 +1,11 @@
 import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './contact-data.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN,
-  parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN,
+  isBlankCell, parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster } from './connection-identity.ts';
-import { capturedPhoneKey, emailKey, mailboxKey, phoneResolver } from '../core/identity.ts';
+import { capturedPhoneKey, comparableName, emailKey, mailboxKey, phoneResolver } from '../core/identity.ts';
 import { memberEvidenceDigest, type MessagesMemberBinding, type MessagesMemberLinks } from '../links/messages-member-links.ts';
+import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionOptions, TextObservations } from './connection-types.ts';
 
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
@@ -93,9 +94,25 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   });
   const byId = new Map(all.map(contact => [contact.id, contact]));
   const targets = resolveSheetAliases(all.map(({ id, sheet }) => [id, sheet.fields[MERGED_INTO_COLUMN]]));
+  const inheritedFrom = new Set(all.filter(row => targets.has(row.id) &&
+    row.addresses.some(({ type, value }) => type === 'phone' && capturedPhoneKey(value)))
+    .map(row => row.sheet.fields[MERGED_INTO_COLUMN]));
+  for (const { id, sheet } of all) {
+    const cell = sheet.fields[MERGE_INHERITED_PHONES_COLUMN];
+    if (isBlankCell(cell)) {
+      if (inheritedFrom.has(id)) sheet.inheritedPhoneKeys = null;
+      continue;
+    }
+    const keys: unknown = typeof cell === 'string' ? parseJSON(cell, () =>
+      new CollectionError('invalid_input', 'Invalid inherited Sheet phone evidence.')) : cell;
+    requireValue(Array.isArray(keys) && keys.length <= 500 && keys.every(key => typeof key === 'string' && capturedPhoneKey(key) === key),
+      'Invalid inherited Sheet phone evidence.');
+    sheet.inheritedPhoneKeys = keys;
+  }
   const contacts = all.filter(contact => !targets.has(contact.id));
-  const aliases = all.flatMap(({ id, sourceKey, personId, displayName, addresses }) => targets.has(id) ?
-    [{ id, sourceKey, personId, displayName, addresses, targetId: targets.get(id) }] : []);
+  const aliases = all.flatMap(({ id, sourceKey, personId, displayName, addresses, sheet }) => targets.has(id) ?
+    [{ id, sourceKey, personId, displayName, addresses, targetId: targets.get(id),
+      ...(sheet.inheritedPhoneKeys === undefined ? {} : { inheritedPhoneKeys: sheet.inheritedPhoneKeys }) }] : []);
   for (const { id, personId, sheet: { householdId } } of all) if (householdId !== null) {
     const survivor = byId.get(targets.get(id));
     if (survivor) {
@@ -108,7 +125,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   }
   // Owner categorization tags are not identity evidence, so tagging never invalidates reviewed links.
   const identityFields = (fields: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(fields).filter(([key]) => key !== FRIENDSHIP_TAGS_COLUMN && key !== MERGED_INTO_COLUMN));
+    Object.fromEntries(Object.entries(fields).filter(([key, value]) => key !== FRIENDSHIP_TAGS_COLUMN && key !== MERGED_INTO_COLUMN &&
+      (key !== MERGE_INHERITED_PHONES_COLUMN || !isBlankCell(value))));
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
     contacts: contacts.map(contact => ({ id: contact.id, fields: identityFields(contact.sheet.fields) }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
@@ -128,22 +146,33 @@ export function sheetContactsBy(snapshot: Pick<ContactSnapshot, 'contacts' | 'sh
 }
 
 export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>,
-  links: MessagesMemberLinks, observations: Pick<TextObservations, 'threads' | 'groupThreads'> | null,
-  selfLinks?: ConnectionOptions['selfLinks']) {
+  links: MessagesMemberLinks, observations: Pick<TextObservations, 'threads' | 'groupThreads' | 'messages'> | null,
+  { selfLinks, participantIdentities }: Pick<ConnectionOptions, 'selfLinks' | 'participantIdentities'>) {
   const aliases = snapshot.sheet?.aliases;
   const separateRosterSlots = new Map<string, Map<string, Set<string>>>();
   if (!aliases?.length) return { bindings: links.bindings, held: [], separateRosterSlots };
   const contacts = sheetContactsBy(snapshot, 'sourceKey');
   const names = new Map(aliases.map(alias => [alias.sourceKey, alias.displayName]));
   const threadKey = (scope: string, id: string) => JSON.stringify([scope, id]);
-  const groups = new Map(observations?.threads?.filter(thread => thread.kind === 'group')
-    .map(thread => [threadKey(thread.scope, thread.sourceThreadUiId), thread]));
+  const threads = new Map(observations?.threads?.map(thread => [threadKey(thread.scope, thread.sourceThreadUiId), thread]));
   const rosters = new Map(observations?.groupThreads?.map(group => [group.threadUiId, group.memberNames]));
+  const retained = new Set(observations?.messages.map(message => message.threadUiId));
   const phone = phoneResolver(snapshot.contacts);
-  const aliasPhones = exactAddressOwners(aliases, undefined, capturedPhoneKey);
+  const phoneOwners = exactAddressOwners([...snapshot.contacts, ...aliases], undefined, capturedPhoneKey);
+  const inherited = new Map([...snapshot.contacts.map(row => [row.sourceKey, row.sheet?.inheritedPhoneKeys] as const),
+    ...aliases.map(row => [row.sourceKey, row.inheritedPhoneKeys] as const)]);
+  const originalOwners = (value: string) => {
+    const phoneKey = capturedPhoneKey(value);
+    return [...phoneOwners.get(`phone:${phoneKey}`) ?? []].filter(key => !inherited.get(key)?.includes(phoneKey));
+  };
   const owner = messagesOwner(snapshot.contacts, selfLinks, observations?.threads, phone);
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));
   const held = new Set<MessagesMemberBinding>();
+  const bindingCounts = new Map<string, number>();
+  for (const binding of links.bindings) {
+    const key = threadKey(binding.scope, binding.threadUiId);
+    bindingCounts.set(key, (bindingCounts.get(key) ?? 0) + 1);
+  }
   type SlotReview = { binding: MessagesMemberBinding; target: PreviewContact; displayed: boolean };
   const reviews = new Map<string, SlotReview[]>();
   const projected = links.bindings.map(binding => {
@@ -152,14 +181,28 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     const target = originalName === binding.contactName ? contacts.get(binding.contactSourceKey) : null;
     const current = target?.displayName && target.sourceKey !== binding.contactSourceKey ?
       { ...binding, contactName: target.displayName, contactId: target.id, contactSourceKey: target.sourceKey } : binding;
-    const key = threadKey(binding.scope, binding.threadUiId), thread = groups.get(key);
+    const key = threadKey(binding.scope, binding.threadUiId), thread = threads.get(key);
+    if (thread?.kind === 'direct' && bindingCounts.get(key) === 1 && binding.member.startsWith('details-name:') && !rosters.has(thread.threadUiId) &&
+      retained.has(thread.threadUiId) && target?.displayName && comparableName(target.displayName) !== selfLinks?.ownerName) {
+      const slot = directParticipantSlot(thread, participantIdentities ?? null);
+      if (slot?.identity && slot.identity.evidenceDigest === binding.evidenceDigest &&
+        slot.participantIndex === Number(binding.member.slice('details-name:'.length))) {
+        const conflicts = slot.phones.flatMap(value => {
+          const contact = phone.each(value);
+          return contact && contact !== target ? [{ value, contact }] : [];
+        });
+        // Suspend only conflicts made exact by combining formerly shared numbers, not unrelated or unproven conflicts.
+        if (conflicts.length && conflicts.every(({ value, contact }) => originalOwners(value)
+          .filter(key => contacts.get(key) === contact && inherited.get(key) !== null).length > 1)) held.add(binding);
+      }
+    }
     const displayed = binding.memberName !== undefined;
     const participant = displayed ? undefined : thread?.participants?.find(slot => slot.key === binding.member);
     const validSlot = displayed ?
       rosters.get(thread?.threadUiId)?.[Number(binding.member.slice('member-name:'.length))] === binding.memberName :
       participant && participant.isSelf !== null && !owner.slot(participant) &&
         memberEvidenceDigest(participant.phones) === binding.evidenceDigest;
-    if (thread && rosters.has(thread.threadUiId) && validSlot && target?.displayName && !owner.contact(target)) {
+    if (thread?.kind === 'group' && rosters.has(thread.threadUiId) && validSlot && target?.displayName && !owner.contact(target)) {
       const conflicts = participant?.phones.map(phone.each)
         .filter((contact): contact is PreviewContact => contact !== null && contact !== target) ?? [];
       if (conflicts.length && conflicts.every(contact => mergedTargets.has(contact.id))) held.add(binding);
@@ -172,7 +215,7 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     return { binding, current };
   });
   for (const [key, entries] of reviews) {
-    const thread = groups.get(key), captured = thread.participants ?? [];
+    const thread = threads.get(key), captured = thread.participants ?? [];
     const exact = new Map<string, PreviewContact>(), exactUses = new Map<PreviewContact, number>();
     for (const slot of captured) {
       if (slot.isSelf === null || owner.slot(slot)) continue;
@@ -205,21 +248,19 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
       (displayed ? displayedReviews : linkedSlots).set(binding.member, target);
       if (!displayed) capturedReviews.set(binding.member, binding.contactSourceKey);
     }
-    // The survivor's unioned phone is not proof that a displayed review corroborated this captured slot before the merge.
+    // The survivor's unioned phone is not proof of prior ownership.
     const originalKeys = new Map(captured.filter(slot => linkedSlots.has(slot.key)).map(slot => {
-      const contact = linkedSlots.get(slot.key), reviewed = capturedReviews.get(slot.key);
-      const originals = reviewed ? [reviewed] : slot.phones.flatMap(value => {
-        const aliases = [...aliasPhones.get(`phone:${capturedPhoneKey(value)}`) ?? []]
-          .filter(sourceKey => contacts.get(sourceKey) === contact);
-        return aliases.length ? aliases : [contact.sourceKey];
+      const original = slot.phones.map(phone => {
+        const owners = originalOwners(phone);
+        return owners.length === 1 ? owners[0] : null;
       });
-      return [slot.key, new Set(originals)] as const;
+      return [slot.key, capturedReviews.get(slot.key) ?? (original.every(key => key === original[0]) ? original[0] : null)] as const;
     }));
     const separate = new Map<string, Set<string>>();
     for (const { binding, target, displayed } of entries) {
-      if (!displayed || held.has(binding) || invalid.has(target) || !mergedTargets.has(target.id)) continue;
-      for (const [slot, originals] of originalKeys) {
-        if (linkedSlots.get(slot) !== target || originals.size === 1 && originals.has(binding.contactSourceKey)) continue;
+      if (!displayed || invalid.has(target) || !mergedTargets.has(target.id)) continue;
+      for (const [slot, original] of originalKeys) {
+        if (linkedSlots.get(slot) !== target || original === binding.contactSourceKey) continue;
         const slots = separate.get(binding.member) ?? new Set<string>();
         slots.add(slot);
         separate.set(binding.member, slots);

@@ -6,6 +6,7 @@ export const HOUSEHOLDS_TAB = 'Heartbeat households';
 export const FRIENDSHIP_TAGS_COLUMN = 'friendship_tags';
 export const CHRISTIAN_STATUS_COLUMN = 'christian_status';
 export const MERGED_INTO_COLUMN = 'merged_into';
+export const MERGE_INHERITED_PHONES_COLUMN = 'merge_inherited_phones';
 export const isBlankCell = (value: unknown) => value === undefined || value === null || value === '';
 export const isMergedRow = (row: unknown[], column: number) => column >= 0 && !isBlankCell(row[column]);
 

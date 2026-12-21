@@ -19,10 +19,10 @@ explains exceptions. [Upgrade v3](../spec/contacts-identity-review.md#saved-revi
 
 ## Duplicate rows in your Sheet
 
-With the helper, review duplicates here or in contact details. **Keep separate**
-hides; **Show kept separate** restores. **Merge rows** keeps the fuller row
-(earlier on ties). Choose between conflicting Christian statuses.
-**Recent saves → Undo** works after restart. Rebuild.
+Review duplicates here or in contact details. **Keep separate** hides;
+**Show kept separate** restores. **Merge rows** keeps the fuller row (earlier on
+ties). Resolve Christian conflicts. **Recent saves → Undo** also restores held
+Messages links. Rebuild after either change.
 
 ## Same person or not
 

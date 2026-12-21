@@ -1874,7 +1874,7 @@ function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, 
       return alias?.displayName === name ? contacts.get(alias.targetId) : undefined;
     };
     if (memberLinks) {
-      const projected = sheetMemberBindings(snapshot, memberLinks, observations, selfLinks);
+      const projected = sheetMemberBindings(snapshot, memberLinks, observations, { selfLinks, participantIdentities });
       memberLinks = { ...memberLinks, bindings: projected.bindings };
       separateRosterSlots = projected.separateRosterSlots;
     }

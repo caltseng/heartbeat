@@ -13,6 +13,7 @@ interface PreviewContact {
   business?: 'label' | 'company';
   sheet?: { fields: Record<string, unknown>; householdReview: string | null; householdId: string | null;
     householdIds?: string[];
+    inheritedPhoneKeys?: string[] | null;
     householdStatus: 'blank' | 'unrecognized' | 'explicit'; friendshipTags: string[]; christianStatus?: boolean;
     christianStatusNative?: boolean; christianStatusBlank?: boolean };
 }
@@ -30,7 +31,8 @@ interface ContactSnapshot {
   sheet?: { spreadsheetId: string; selectedTab: string; retrievedAt: string | null; asOf: string | null;
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
     christianStatusColumn?: boolean;
-    aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; addresses: Address[]; targetId: string }[] };
+    aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; addresses: Address[]; targetId: string;
+      inheritedPhoneKeys?: string[] | null }[] };
 }
 
 function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {

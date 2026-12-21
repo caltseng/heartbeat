@@ -1,9 +1,10 @@
 import { canonical, decodeJSON, hashJSON, requireValue } from '../core/lib.ts';
+import { capturedPhoneKey } from '../core/identity.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { sheetBusinessEvidence } from '../model/connection-identity.ts';
 import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, friendshipTagKey, isBlankCell,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, friendshipTagKey, isBlankCell,
   isFormattedChristianStatus, parseChristianStatus, parseFriendshipTags, resolveSheetAliases } from '../model/sheet-tables.ts';
 import type { SavedCell } from './helper-saves.ts';
 
@@ -126,7 +127,7 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   const measure = (id: string) => {
     const fields = active.get(id).sheet.fields, row = values[rows.get(id)];
     return headers.reduce<number>((count, header, column) => {
-      if (header === 'Contact ID' || header === MERGED_INTO_COLUMN) return count;
+      if (header === 'Contact ID' || header === MERGED_INTO_COLUMN || header === MERGE_INHERITED_PHONES_COLUMN) return count;
       if (header === CHRISTIAN_STATUS_COLUMN) return count + Number(explicitStatus(row[column]) !== null);
       const value = fields[header as string];
       return count + (Array.isArray(value) ? value.length : isBlankCell(value) ? 0 : 1);
@@ -157,6 +158,19 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   if (marker < 0) marker = addColumn(MERGED_INTO_COLUMN);
   requireValue(isBlankCell(exact(keep, marker)), 'The surviving row already has a merge marker.', 'invalid_merge');
   set(alias, marker, survivor, MERGED_INTO_COLUMN);
+  const phones = (id: string) => active.get(id).addresses.flatMap(({ type, value }) => {
+    const key = type === 'phone' ? capturedPhoneKey(value) : null;
+    return key === null ? [] : [key];
+  });
+  const addedPhones = phones(duplicate), priorPhones = new Set(phones(survivor));
+  const priorInherited = active.get(survivor).sheet.inheritedPhoneKeys;
+  if (addedPhones.length && priorInherited !== null) {
+    const inherited = [...new Set([...(priorInherited ?? []).filter(key => priorPhones.has(key)),
+      ...addedPhones.filter(key => !priorPhones.has(key))])].sort();
+    let column = headers.indexOf(MERGE_INHERITED_PHONES_COLUMN);
+    if (column < 0) column = addColumn(MERGE_INHERITED_PHONES_COLUMN);
+    set(keep, column, JSON.stringify(inherited), MERGE_INHERITED_PHONES_COLUMN);
+  }
   const keepFields = active.get(survivor).sheet.fields, aliasFields = active.get(duplicate).sheet.fields;
   for (const field of DETAIL_ARRAY_FIELDS) {
     const a = keepFields[field] as unknown[], b = aliasFields[field] as unknown[];
