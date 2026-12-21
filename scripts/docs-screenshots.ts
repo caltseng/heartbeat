@@ -1942,21 +1942,22 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
-      const hasSharedDates = (selector: string, month = 'Nov') => `{
+      const hasSharedDate = (selector: string, month = 'Nov', withAge = false) => `{
         const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
-        if (lines.length !== 2 || !lines[0].startsWith(${json(`Last in a group chat ${month} 13`)}) ||
-          !lines[0].includes('Messenger · Riverside Book Club') || !lines[1].startsWith('Last one-to-one Dec 4') ||
-          !lines[1].includes('Instagram')) throw new Error('Shared contact dates did not render: ' + lines.join(' / '));
+        const expected = ${json(`Contacted ${month} 13 in Riverside Book Club`)};
+        if (lines.length !== 1 || !(${withAge} ? lines[0].startsWith(expected + ' (') : lines[0] === expected)) {
+          throw new Error('Shared contact date did not render: ' + lines.join(' / '));
+        }
       }`;
       const sharedInspector = interact(`
-        ${hasSharedDates('#home-recent .contact-date-line')}
+        ${hasSharedDate('#home-recent .contact-date-line')}
         click(pick('#home-recent .ui-row', 'Elena Petrova'));
         for (let i = 0; i < 4; i++) await nextFrame();
         const panel = $(innerWidth >= 1360 ? '.app-side' : '#app-mobile-details[open]');
         if (!panel || document.documentElement.scrollWidth > innerWidth || panel.scrollWidth > panel.clientWidth + 1) {
           throw new Error('Shared contact details overflow the viewport');
         }
-        ${hasSharedDates('.app-selection:not([hidden]) .app-last-talk .contact-date-line')}
+        ${hasSharedDate('.app-selection:not([hidden]) .app-last-talk .contact-date-line')}
         if (innerWidth === 390) {
           const footer = panel.querySelector('#selected-connection:not([hidden])');
           await Promise.all(panel.getAnimations().map(animation => animation.finished));
@@ -1971,14 +1972,14 @@ export async function main() {
       const sharedReachOut = interact(`
         await window.heartbeatConnectionsReady;
         const card = $('#reach-out-list .reach-out-item');
-        ${hasSharedDates('#reach-out-list .reach-out-age', 'Oct')}
+        ${hasSharedDate('#reach-out-list .reach-out-age', 'Oct')}
         card.scrollIntoView({ block: 'center', behavior: 'instant' });
         const lines = [...card.querySelectorAll('.reach-out-age')];
         if (lines.some(line => line.scrollWidth > line.clientWidth + 1 || !line.checkVisibility()) ||
           document.documentElement.scrollWidth > innerWidth) throw new Error('Shared contact Reach out dates are clipped');
       `);
       const sharedDirectory = interact(`
-        ${hasSharedDates('.contact-last .contact-date-line')}
+        ${hasSharedDate('.contact-last .contact-date-line')}
         const lineCount = [...document.querySelectorAll('.contact-last .contact-date-line')].reduce((total, line) => {
           const range = document.createRange();
           range.selectNodeContents(line);
@@ -1998,7 +1999,7 @@ export async function main() {
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         chart('nodes', 'Elena Petrova');
         await nextFrame();
-        if (!$('#connection-summary').textContent.startsWith('Last talked') ||
+        if (!$('#connection-summary').textContent.startsWith('Contacted Dec 4 on Instagram') ||
           $('#connection-summary').textContent.includes('Riverside Book Club')) {
           throw new Error('Connections showed group activity from a filtered source');
         }
@@ -2006,7 +2007,7 @@ export async function main() {
         messenger.dispatchEvent(new Event('change', { bubbles: true }));
         if ($('#connection-detail').hidden) chart('nodes', 'Elena Petrova');
         await nextFrame();
-        ${hasSharedDates('#connection-summary .contact-date-line')}
+        ${hasSharedDate('#connection-summary .contact-date-line', 'Nov', true)}
       `);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);
       const chartPerson = `

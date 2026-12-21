@@ -152,13 +152,11 @@ Group contact counts because for most people it's the only contact; the goal is
 to show whom the owner has lost touch with. A chat with no dated
 messages isn't correspondence. Missing history is unknown.
 
-Use the same definition for Home, People, Connections rings, Reach out and
-details. **Recently in touch** ranks up to five saved people by this date; details
-state when and where, for example `Contacted Nov 13 in Investing`. Per-member
-dates are used when saved; otherwise a chat's latest date counts for every member.
-Rings count back from the build day in the configured time zone. Contact dates
-are not capped by when a source was saved; source freshness stays on **Sources**.
-**Activity** stays a separate one-to-one history.
+Home, People, Connections, Reach out and details share this date. **Recently in
+touch** ranks up to five saved people; details show when and where. Use saved
+member dates, otherwise the latest chat date. Rings count back from build day
+in the configured time zone. Snapshot dates indicate freshness on **Sources**,
+not contact age. **Activity** remains one-to-one history.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,

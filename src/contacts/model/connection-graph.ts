@@ -2235,7 +2235,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   const ownGroupAt = new Map<string, Map<string, string>>();
   for (const chat of chats) if (chat.groupActivity) ownGroupAt.set(chat.id, new Map(chat.groupActivity.members));
   const exactDatesByContact = new Map<string, Map<string, string>>();
-  const exactGroupActivityByChat: NonNullable<ConnectionModel['exactGroupActivityByChat']> = new Map();
+  const exactGroupActivityByChat = new Map<string, NonNullable<GraphChat['groupActivity']>>();
   for (const [chat, { size, snapshot, authors }] of context.nativeGroupAuthors) {
     const members: [string, string][] = [];
     for (const [contact, at] of authors) {
