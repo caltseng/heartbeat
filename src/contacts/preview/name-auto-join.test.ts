@@ -96,6 +96,44 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
   assert.ok(rebuilt.nodes.some(node => node.label === 'Riley Frost' && !node.sheetContactKey));
 });
 
+test('an alias row whose contact method conflicts does not hold an email-verified display-name join', () => {
+  // Row "a" is named Jamie Wren; row "b" lists Jamie Wren only as a Name details alias.
+  const build = (mailbox: string, aliasEmail: string | null) => {
+    const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+      kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+      tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)'],
+      ['a', 'Jamie Wren', [], [{ label: 'Home', value: 'jamie@example.invalid' }], [], [], [], ''],
+      ['b', 'Jordan Wren', [{ Name: 'Jamie Wren' }], aliasEmail ? [{ label: 'Home', value: aliasEmail }] : [], [], [], [], '']
+      ] }] })), 'synthetic', now);
+    const muse: MuseSource[] = [{ source: 'messenger', retrievedAt: now, records: [{ chatType: 'one_to_one',
+      reportedChatId: 'fixture-direct', participants: [{ name: 'Jamie Wren', id: null }], reportedLatestSentAt: now }] }];
+    const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+      completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: '2026-11-24T12:00:00Z',
+      direction: 'sent' as const, from: 'owner@example.invalid', to: [mailbox], cc: [] as string[] }] };
+    const gmailNames = { names: new Map([[mailbox, new Map([[comparableName('Jamie Wren'), 'Jamie Wren']])]]),
+      inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
+    const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, gmail, gmailNames,
+      buildAt: now, timeZone: 'UTC', collectLinkEvidence: true });
+    const row = (id: string) => snapshot.contacts.find(contact => contact.id === id)?.sourceKey;
+    return { graph, joined: graph.nodes.find(node => node.sheetContactKey === row('a')),
+      aliasJoined: graph.nodes.some(node => node.sheetContactKey === row('b') && node.chats.length > 0) };
+  };
+  const verified = build('jamie@example.invalid', 'jordan@example.invalid');
+  assert.equal(verified.joined?.chats.length, 2, 'the Messenger namesake joins the row whose email matches');
+  assert.equal(verified.aliasJoined, false);
+  assert.ok(!verified.graph.nameMatches?.guards?.get('jamie wren')?.some(guard => guard.reason === 'namesake'));
+
+  const unverified = build('stranger@example.invalid', 'jordan@example.invalid');
+  assert.ok(!unverified.graph.nodes.some(node => node.sheetContactKey && node.chats.length > 1),
+    'without a verified contact match, the shared name keeps people apart');
+  assert.ok(unverified.graph.nameMatches?.guards?.get('jamie wren')?.some(guard => guard.reason === 'namesake'));
+
+  const noConflict = build('jamie@example.invalid', null);
+  assert.equal(noConflict.joined?.chats.length, 1, 'an alias row without conflicting evidence still counts as a namesake');
+  assert.ok(noConflict.graph.nameMatches?.guards?.get('jamie wren')?.some(guard => guard.reason === 'namesake'));
+});
+
 function fixture(t: Parameters<typeof tempFolder>[0], extraChats: string[] = []) {
   const folder = tempFolder(t, 'auto-join-synthetic-'), owner = path.join(folder, 'owner.json');
   saveOwnerNameRule('owner fixture', owner, { now, dataClass: 'synthetic' });

@@ -1821,7 +1821,18 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const matchingDetails = byDetail.get(name) ?? [];
     // An alias unique to one Sheet contact uses the same guarded batch as other variants.
     if (!primary.length && matchingDetails.length === 1) continue;
-    const namedContacts = [...new Set([...primary, ...matchingDetails])];
+    const candidates = [...new Set([...primary, ...matchingDetails])];
+    // A person verified by an exact saved email or phone of one candidate does not make the name ambiguous through
+    // a row that has it only as an alias and whose saved methods conflict with that person's.
+    const verified = candidates.length > 1 ? [...group.keys()].flatMap(root => {
+      const addresses = facts.get(root).addresses;
+      return [...bound.get(root) ?? []].filter(row => candidates.includes(row) &&
+        [...savedAddressKeys(row)].some(address => addresses.has(address))).map(row => ({ root, row }));
+    }) : [];
+    const verifiedRows = new Set(verified.map(({ row }) => row));
+    const namedContacts = verifiedRows.size !== 1 ? candidates : candidates.filter(row => verifiedRows.has(row) ||
+      fullNameKey(row.displayName) === name || [...group.keys()].some(root => bound.get(root)?.has(row)) ||
+      !verified.every(({ root }) => addressConflict(facts.get(root).addresses, savedAddressKeys(row))));
     const rejected = namedContacts.length === 1 && rejectedContacts.has(namedContacts[0].sourceKey) ? namedContacts[0] : null;
     const anchored = new Set(rejected ? rootsByContact.get(rejected) : []);
     const reviewGuards: RootNameGuard[] = rejected ? [{ reason: 'owner-separate', scope: 'contact',
