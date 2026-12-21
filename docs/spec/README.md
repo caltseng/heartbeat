@@ -40,11 +40,7 @@ Implementation never authorizes private source access.
 
 ## Owner rules
 
-The owner rules in [AGENTS.md](../../AGENTS.md#owner-rules) apply to every
-feature: personal data never goes in Git, original exports stay unchanged,
-critical fields are never stripped, same name means same person unless proven
-otherwise, one picture per person, businesses are excluded everywhere, copy is
-plain with at most one `Last updated`, and the chart never moves on its own.
+The [owner rules](../../AGENTS.md#owner-rules) apply to every feature.
 Product decisions are in [decisions](../decisions.md).
 
 ## Build gates

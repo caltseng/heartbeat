@@ -6,34 +6,26 @@ Commands are in the [architecture](../architecture.md#commands).
 
 ## Shared rules
 
-The [shared operating rules](contacts-technical-spec.md#shared-operating-rules),
-handoff contract, CLI exits and
-[storage/recovery](contacts-technical-spec.md#storage-atomicity-and-recovery)
-apply to every adapter, plus:
+Adapters follow [shared operating rules](contacts-technical-spec.md#shared-operating-rules),
+[handoff/storage/recovery](contacts-technical-spec.md#storage-atomicity-and-recovery)
+and the [privacy importer gate](../privacy.md#existing-importer-enforcement-synthetic-only), plus:
 
-- Every adapter is **synthetic only**: no HTTP/OAuth/credential loader, account,
-  device, browser, pairing, bridge, source write, sending or scheduler. Private
-  requests fail `private_collection_disabled`/exit 1 before native reads, locks
-  or output resolution. Real processing needs the
-  [importer gate](../privacy.md#existing-importer-enforcement-synthetic-only), a
-  separately reviewed transport/content boundary and per-run approval.
-  [Manual V0](contacts-manual-retrieval.md) lifts none of these guards.
-- Native payloads, content, display names, tokens and paths never enter
-  handoffs, IDs, logs or CLI output; diagnostics are sanitized codes/ordinals.
-- Bundle outputs are fresh and immutable, published together from exclusive
-  same-parent staging (`.converter-staging-*` is never committed acquisition).
-  Ignored `.private\contacts` or external synthetic output is not approved real
-  storage. Import only the emitted handoff through `contacts:collect` with a
-  matching source/account/connector, never native checkpoints.
-- Coverage is partial or unknown unless stated below; file/cursor exhaustion,
-  min/max times, export dates and counts never prove complete history or zero
-  activity. Valid converter bundles, even empty, exit **2**.
-- Native page/sync/list tokens are never importer cursors. Failed pages never
-  advance checkpoints; retries repeat the failed page and deduplicate IDs.
-- No name, address, time, body or household heuristic creates identity, thread
-  or event equivalence. Archive/snapshot bindings below are native hard gates
-  that [overlap review](contacts-technical-spec.md#revisions-mutations-and-overlap-review)
-  does not lift; never rename accounts or reset stores to evade them.
+- **Synthetic only:** no HTTP/OAuth, credentials, accounts/devices/browser,
+  pairing, bridges, source writes, sending or schedules. Private requests fail
+  before native reads, locks or output resolution. Manual V0 lifts no guards.
+- Native payloads, content, display names, tokens and paths stay out of handoffs,
+  IDs, logs and CLI output; diagnostics use sanitized codes/ordinals.
+- Publish fresh immutable bundles together via exclusive same-parent staging; never commit
+  `.converter-staging-*`. `.private\contacts` and external synthetic output
+  aren't real storage. Import only matching emitted handoffs through
+  `contacts:collect`, never native checkpoints.
+- See [coverage semantics](contacts-technical-spec.md#shared-operating-rules);
+  valid bundles, even empty, exit **2**.
+- Native page/sync/list tokens are not importer cursors. Failed pages do not
+  advance checkpoints; retries repeat the page and deduplicate IDs.
+- Follow [overlap review](contacts-technical-spec.md#revisions-mutations-and-overlap-review):
+  names, addresses, times, bodies and households imply no equivalence; native
+  bindings are hard gates. Never rename accounts or reset stores to evade them.
 
 ## Critical-field coverage gate
 
