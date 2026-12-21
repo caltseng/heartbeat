@@ -284,6 +284,7 @@ const avatar=$('quick-avatar');
 if(avatar.dataset.id!==id){avatar.dataset.id=id;
 avatar.className='ui-avatar ui-tone-'+avatarTone(name);
 avatar.textContent=person.initials;
+window.heartbeatPortrait?.mark(avatar,byId.get(id).portraitContactKey);
 if(image&&(!image.complete||image.naturalWidth))avatar.append(image);}
 let i=at+1;while(i<round.length&&!canShow(round[i],businesses))i++;
 const next=round[i];
