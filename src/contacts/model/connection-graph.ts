@@ -972,7 +972,7 @@ function joinExplicitNames(context: ConnectionContext) {
         const address = entry.platform === 'groupme' ? null : observedAddress(entry.name, mailboxKey, capturedPhoneKey);
         const owners = addressOwners.get(address);
         if (owners && (owners.size > 1 || !owners.has(contact.sourceKey)) ||
-          emails.has(mailboxKey(entry.name)) || phones.has(messagesPhoneKey(entry.name ?? '')) ||
+          mailboxKey(entry.name) !== null && emails.has(mailboxKey(entry.name)) || phones.has(messagesPhoneKey(entry.name ?? '')) ||
           context.textNamePhones.get(entry.key)?.some(phone => {
             const key = capturedPhoneKey(phone);
             return !key || phones.has(key) || addressOwners.has(`phone:${key}`);
