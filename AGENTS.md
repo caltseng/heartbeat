@@ -19,7 +19,7 @@
   such as a flake investigation recorded in the PR. Report the exact commit, PR,
   check results and limitations; green CI alone is not independent review or
   merge authorization.
-- If your host lacks registry access, dispatch the [Phalanx registry fallback](.github/workflows/phalanx-registry-fallback.yml) from `main` before publication for `npm run ci` and needed synthetic screenshots on the exact pushed candidate SHA; cite the run URLs. Never dispatch it for a head already covered by required CI.
+- If your host lacks registry access, dispatch the [Phalanx registry fallback](.github/workflows/phalanx-registry-fallback.yml) from `main` on the exact pushed candidate SHA for `npm run ci` before publication and for needed synthetic screenshots; cite the run URLs. Never dispatch its `npm run ci` for a head already covered by required CI.
 - Serialize delivery mutations, reuse the branch's open PR and reconcile uncertain
   outcomes before retrying. Integrate actual target-branch changes when PRs
   conflict, then rerun checks and obtain independent review of the new final HEAD.
