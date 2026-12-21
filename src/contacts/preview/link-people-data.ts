@@ -8,6 +8,7 @@ import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddr
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
+import { trackingMemberKeys, trackingUpgrades } from './tracking-choice.ts';
 
 interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | null }
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
@@ -18,7 +19,7 @@ interface LinkRow {
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
-  initials: string; photo?: string; nameMissing?: true;
+  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
 const shortForms = new Map([
@@ -145,7 +146,7 @@ graph: ConnectionModel, localPhotos = false) {
     linkEvidence?.get(node.id)?.members ?? [])).filter(index => !people[index].members.some(member => member.source === 'google-contacts')));
   const rows: LinkRow[] = [];
   for (const node of nodes) {
-    const members = linkEvidence?.get(node.id)?.members;
+    const linkFacts = linkEvidence?.get(node.id), members = linkFacts?.members;
     const inferredTarget = node.inferredSheetLink || node.reviewableSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
@@ -241,7 +242,9 @@ graph: ConnectionModel, localPhotos = false) {
       !node.platforms.some(source => sourceNames.get(`${source}|${displayName}`) !== 1) ?
       choices.find(choice => !choice.blocked && !choice.warnings.length &&
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
-    rows.push({ id: node.id, key: memberGroupKey(refs), businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
+    rows.push({ id: node.id, key: memberGroupKey(refs),
+      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, graph.linkRosterRefs),
+      businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
@@ -256,7 +259,7 @@ graph: ConnectionModel, localPhotos = false) {
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, rejections: peopleLinks?.rejections ?? [],
-    mailboxReviewRefs: [...mailboxReviewRefs],
+    mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
 }

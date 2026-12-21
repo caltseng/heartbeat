@@ -8,6 +8,7 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
+import { trackingMemberKeys, trackingScope, trackingUpgrades } from './tracking-choice.ts';
 
 interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
 interface ReachOutObservation {
@@ -25,6 +26,7 @@ interface ReachOutMember {
   legacyPersonId?: string;
   connectionId?: string;
   connectionActions?: true;
+  trackingKeys?: string[];
   name: string;
   photo?: string;
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
@@ -42,7 +44,7 @@ interface ReachOutCandidate {
 }
 interface ReachOutData {
   namespace: string; timeZone: string | null; candidates: ReachOutCandidate[]; storeBacked?: boolean;
-  recordScope?: string; savedDecisions?: ReachOutDecisions;
+  recordScope?: string; savedDecisions?: ReachOutDecisions; trackingScope?: string; trackingUpgrades?: Record<string, string>;
 }
 interface ReachOutDisplay {
   directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true }>;
@@ -194,7 +196,12 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
+    const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
+      const facts = graph.linkEvidence?.get(node.id);
+      return facts ? trackingMemberKeys(facts.members, graph.linkCaptureKeys, facts.trackingAccounts, graph.linkRosterRefs) : [];
+    }))];
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
+      ...(trackingKeys.length && { trackingKeys }),
       exclusionId: contact.sheet ? contact.id : contact.personId,
       ...(panelConnection && (panelConnection.sheetContactKey === contact.sourceKey ||
         !panelConnection.sheetContactKey && panelChats.length > 0 &&
@@ -211,7 +218,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   }
   const recordScope = hashJSON(['heartbeat-reach-out-record-v1', snapshot.dataClass, snapshot.namespace,
     snapshot.sheet?.selectedTab ?? null]);
-  return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null, recordScope,
+  return { namespace: `heartbeat.reachOut.v1:${snapshot.dataClass}:`, timeZone: graph.timeZone ?? null, recordScope, trackingScope: trackingScope(snapshot),
+    trackingUpgrades: trackingUpgrades(graph),
     ...(reachOutRecord && { savedDecisions: readReachOutRecord(reachOutRecord.value, recordScope) }),
     candidates: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)) };
 }
