@@ -119,6 +119,8 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   groupReviewMembers?: ReadonlyMap<string, readonly GroupReviewMember[]>;
   contactPhotos?: ReadonlyMap<string, string>;
   contactPortraitKeys?: ReadonlyMap<string, string>;
+  // Small avatar thumbnails by saved photo file; photos without one are shown from the original.
+  photoThumbnails?: ReadonlyMap<string, { small: { file: string; bytes: Buffer }; large: { file: string; bytes: Buffer } }>;
   photoCoverage?: { contacts: number; groupme: number; facebook: number; duplicatePortraitFiles: number;
     missing: { name: string; id: string }[]; groups: { instagram: number; messenger: number } };
   latestSnapshotDays?: Map<string, string>;
