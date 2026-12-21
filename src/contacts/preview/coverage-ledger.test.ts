@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { tempFolder } from '../dev/fixtures.ts';
 import { connectionModel } from '../model/connection-graph.ts';
-import type { GraphChat } from '../model/connection-types.ts';
+import type { GraphChat, GraphNode } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -47,7 +47,7 @@ test('coverage distinguishes saved chats, unknown totals, and missing sources; a
 test('a falling total does not hide an increase in a group or email date reason', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', asOf);
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
-  const stale = { ...model.nodes[0], id: 'synthetic', chats: [], lastActivity: '2025-12-01' };
+  const stale: GraphNode = { ...model.nodes[0], id: 'synthetic', chats: [], lastActivity: '2025-12-01' };
   const group: GraphChat = { id: 'group', label: 'Group', platform: 'messages', kind: 'group',
     members: [stale.id], latest: '2026-01-01', asOf: '2026-01-01', memberDatesUnknown: true };
   const email: GraphChat = { ...group, id: 'email', platform: 'gmail', kind: 'shared-email' };
@@ -78,10 +78,15 @@ test('native member dates reach the chart even without a roster link; a room dat
     members: [], latest: '2026-01-20', asOf: '2026-01-20' };
   const legacy: GraphChat = { ...native, id: 'legacy', label: 'Legacy group', platform: 'messenger', kind: 'group',
     members: [node.id], groupActivity: { size: 1, snapshot: null, members: [[node.id, '2026-01-01']] } };
-  const ledger = buildCoverageLedger({ snapshot, observations: null, sources: [], gmail: null, graphMuse: [], selfLinks: null },
-    { ...model, nodes: [node], chats: [native, legacy], groupContactKeys: new Map([[node.id, 'fixture']]),
-      exactGroupActivityByChat: new Map([[native.id, { size: 1, snapshot: null, members: [['fixture', '2026-01-01']] }]]) },
-    builtAt, [
+  const key = snapshot.contacts[0].sourceKey;
+  const input: Parameters<typeof buildCoverageLedger>[0] = {
+    snapshot, observations: null, sources: [], gmail: null, graphMuse: [], selfLinks: null
+  };
+  const graph: Parameters<typeof buildCoverageLedger>[1] = {
+    ...model, nodes: [node], chats: [native, legacy], groupContactKeys: new Map([[node.id, key]]),
+    exactGroupActivityByChat: new Map([[native.id, { size: 1, snapshot: null, members: [[key, '2026-01-01']] }]])
+  };
+  const ledger = buildCoverageLedger(input, graph, builtAt, [
       { source: 'gmail', person: node.label, chat: native.label, date: '2026-01-01' },
       { source: 'messenger', person: node.label, chat: legacy.label, date: '2026-01-01' }
     ]);
@@ -89,6 +94,8 @@ test('native member dates reach the chart even without a roster link; a room dat
   assert.equal(ledger.unusedEvidence.groupMemberDate, 1);
   assert.equal(ledger.sources.find(row => row.source === 'gmail')?.ownerMisses.resolved, 1);
   assert.equal(ledger.sources.find(row => row.source === 'messenger')?.ownerMisses.unresolved, 1);
+  const missing = buildCoverageLedger(input, { ...graph, nodes: [] }, builtAt);
+  assert.throws(() => requireUnusedEvidence(missing.unusedEvidence, [ledger.unusedEvidence]), /emailMemberDate: 0 -> 1/);
 });
 
 test('an exact Sheet phone in a captured group counts until that contact reaches the chart', () => {

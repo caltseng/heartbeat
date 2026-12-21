@@ -91,6 +91,12 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const key = node.sheetContactKey ?? graph.groupContactKeys?.get(node.id);
     return key ? [[key, node.id] as const] : [];
   }));
+  const excluded = graph.nodes.filter(node => node.hidden || node.business || node.isOwner);
+  const excludedIds = new Set(excluded.map(node => node.id));
+  const excludedKeys = new Set([
+    ...snapshot.contacts.filter(contact => contact.business).map(contact => contact.sourceKey),
+    ...excluded.map(node => node.sheetContactKey ?? graph.groupContactKeys?.get(node.id))
+  ]);
   const chartDates = new Map(detachedGroupDates(graph).map(([id, dates]) =>
     [id, new Map(dates.map(([chatId, at]) => [chatId, at]))] as const));
   const timeZone = graph.timeZone ?? 'UTC';
@@ -106,23 +112,28 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
   };
   for (const chat of graph.chats) {
     const group = chat.kind === 'group' || chat.kind === 'shared-email';
+    const reason = chat.platform === 'gmail' ? 'emailMemberDate' : 'groupMemberDate';
     const exactDates = graph.exactGroupActivityByChat?.get(chat.id);
     const memberDates = new Map(exactDates ? exactDates.members.flatMap(([key, at]) => {
       const id = byContact.get(key);
+      if (group && !id && !excludedKeys.has(key) && activityDay(at)) counts[reason]++;
       return id ? [[id, at] as const] : [];
     }) : chat.groupActivity?.members);
     const roomDay = activityDay(chat.latest) ?? activityDay(graph.contactFallbackDays?.get(chat.id));
     for (const id of new Set([...chat.members, ...memberDates.keys()])) {
       const node = nodes.get(id);
-      if (!node) continue;
       const own = memberDates.get(id);
       const expected = own ? activityDay(own) : roomDay;
+      if (!node) {
+        if (group && own && expected && !excludedIds.has(id)) counts[reason]++;
+        continue;
+      }
       const renderedOwn = chartDates.get(id)?.get(chat.id);
       // A native member date overrides the room date, even when it is beyond the build cutoff.
       const represented = renderedOwn ? activityDay(renderedOwn) :
         !chat.unresolved && node.chats.includes(chat.id) ? roomDay : null;
       if (group && expected && represented !== expected)
-        counts[chat.platform === 'gmail' ? 'emailMemberDate' : 'groupMemberDate']++;
+        counts[reason]++;
       for (const dispute of disputes) {
         if (dispute.resolved || dispute.miss.source !== chat.platform || nameCounts.get(dispute.name) !== 1 ||
           dispute.name !== comparableName(node.label) ||
