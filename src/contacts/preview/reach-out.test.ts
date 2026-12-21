@@ -1,6 +1,7 @@
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { hash, scriptHash } from '../core/lib.ts';
@@ -1002,13 +1003,27 @@ test('Reach out keeps its transitions and can recover from a Sources backup', as
   if (!findBrowser()) { t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.'); return; }
   const f = fixture([...'abcdef'].map(id => contact(id)));
   for (const person of f.saved.contacts) f.addChat(person, 'one-to-one', null);
-  const folder = tempFolder(t, 'reach-out-record-synthetic-');
+  // Use one origin for cross-page storage; file URL storage is browser-dependent.
+  const pagesByPath = new Map<string, string>();
+  const server = http.createServer((req, res) => {
+    const html = pagesByPath.get(req.url ?? '');
+    res.writeHead(html === undefined ? 404 : 200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+  }));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
   const page = (name: string, value?: unknown, input = f) => {
-    const file = path.join(folder, name);
     const pages = renderWorkspace({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [],
       reachOutRecord: value === undefined ? undefined : { value } });
-    fs.writeFileSync(file, name === 'sources.html' ? pages.sources : pages.dashboard);
-    return pathToFileURL(file).href;
+    pagesByPath.set(`/${name}`, name === 'sources.html' ? pages.sources : pages.dashboard);
+    return `http://127.0.0.1:${address.port}/${name}`;
   };
   const url = page('first.html');
   await withBrowser(async browser => {
@@ -1061,7 +1076,13 @@ return {primary,noSaveBefore,noSaveAfter,replacementFocused,announcement,animate
         cleaned: true, undoFocus: true, undoAnimated: !reduced, afterFits: true }, `${width}px`);
     }
     await browser.navigate(url, sessionId);
-    const first = await evaluate(`(()=>{${setup}const id=rows()[0].dataset.reachOutId;mark().click();return id;})()`);
+    const first = await evaluate(`(async()=>{${setup}
+const id=rows()[0].dataset.reachOutId;
+mark().click();
+if(rows().some(el=>el.dataset.reachOutId===id))throw Error(status.textContent||'Reach-out choice did not take effect');
+await settle();
+return id;
+})()`);
     assert.equal(typeof first, 'string');
     await browser.navigate(page('sources.html'), sessionId);
     const record = await evaluate(`(async()=>{

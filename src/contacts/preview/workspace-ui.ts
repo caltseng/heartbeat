@@ -320,14 +320,15 @@ function drawTags(area,person){
  for(const tag of person.tags??[]){const chip=el('span',tag,'ui-chip');chip.title=tag;chips.append(chip);}
  area.append(chips.children.length?chips:el('p','No saved tags.','muted'));
 }
-function drawContact(area,person){
+function drawContact(area,key){
+ const person=key?peopleByKey.get(key):null;
  const show=!!area&&!!person&&!!window.heartbeatContactInfo;
  if(area)reveal(area,show);
  if(show){area.replaceChildren(area.firstChild,heartbeatContactInfo.render(person.contact,person.name,{label:'Contact info for '+person.name}));
  document.dispatchEvent(new CustomEvent('heartbeat-contact-drawn',{detail:{area,person}}));}
  return show;
 }
-window.heartbeatDrawContactInfo=(area,key)=>drawContact(area,key?peopleByKey.get(key)??null:null);
+window.heartbeatDrawContactInfo=drawContact;
 function mountInspector(view,keepFocus=false){
  const target=wide.matches?side:sheet;
  const active=document.activeElement;
@@ -387,7 +388,7 @@ function showSelection(item,from,extra=null,returning=false){
  const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
  methods.replaceChildren();actionStatus.textContent='';
  if(!group)window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
- drawContact(detail.querySelector('.app-contact'),group?null:item);
+ drawContact(detail.querySelector('.app-contact'),group?null:item.key);
  const link=$('#selected-connection');reveal(link,!!item.connection);
  if(item.connection)link.href='connections.html#connection='+encodeURIComponent(item.connection);
  const saved=detail.querySelector('.app-selection-extra');saved.querySelector('details').open=false;reveal(saved,!!extra);
