@@ -5,7 +5,7 @@ import { directParticipantSlot } from '../links/messages-participant-identities.
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate } from './connection-types.ts';
-import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, memberGroupKey, memberChatLatest, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
@@ -209,7 +209,6 @@ function collectMuseEntries(context: ConnectionContext) {
         (row.reportedChatId && !row.reportedChatId.startsWith('local-') ? hashJSON([platform, row.reportedChatId]) : null) : null;
       const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
         ...(groupReviewKey && { groupReviewKey }),
-        ...(kind === 'group' && row.sharedGroupAt && { sharedGroupAt: row.sharedGroupAt }),
         ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
         label: kind === 'group' ? groupChatLabel(row.groupName, []) :
@@ -312,6 +311,24 @@ function collectMuseEntries(context: ConnectionContext) {
   requireValue(photoLinks === null || usedLinks.size === photoLinks.size, 'A confirmed photo link has no matching chat participant.');
   requireValue(selfLinks === null || usedSelf.size === selfLinks.size, 'A confirmed self link has no matching chat participant.');
   Object.assign(context, { selfIdentified, selfHidden });
+}
+
+function attachFacebookGroupDates(context: ConnectionContext) {
+  const trace = context.fieldTrace, chats = new Map(context.chats.map(chat => [chat.id, chat]));
+  context.muse.forEach((source, sourceIndex) => {
+    source.records.forEach((record, rowIndex) => {
+      if (!record.facebook || record.chatType !== 'group') return;
+      const { chat: original, positions, prior } = record.facebook;
+      const ref = `muse|${sourceIndex}|${rowIndex}`;
+      const chat = chats.get(trace.chats.get(ref));
+      if (!chat) return;
+      const membersAt = (positions: number[]) =>
+        [...new Set(positions.map(position => trace.entries.get(`${ref}|${position}`)).filter(Boolean))];
+      chat.sharedGroupActivity = { at: original.reportedLatestSentAt, members: membersAt(positions),
+        ...(prior && { prior: { at: prior.latest,
+          members: membersAt(Array.from({ length: prior.participantCount }, (_, index) => index)) } }) };
+    });
+  });
 }
 
 type TextThread = NonNullable<TextObservations['threads']>[number];
@@ -2225,7 +2242,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     // Observed group membership is current only, so a Messages group's activity is never dated to any of its members.
     const dated = node.chats.map(id => chatsById.get(id)).filter(chat => !chat.memberDatesUnknown);
     for (const chat of dated) {
-      const day = dayOf(chat.latest);
+      const day = dayOf(memberChatLatest(chat, node.id));
       if (day === null || chat.asOf === null) continue;
       const age = Math.max(0, (Date.parse(`${chat.asOf}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / 86400000);
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, age, chat };
@@ -2237,7 +2254,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       naming: displayNaming(headerName), editLabel: address,
       unmatchedAddresses: [...node.unmatchedAddresses ?? [], { source: 'gmail' as const, type: 'email' as const, value: address }] }),
       ring: ring.id, ringLabel: ring.label, kind, lastActivity: last?.day ?? null,
-      lastNote: last === null ? (!timeZone && dated.some(chat => chat.latest !== null) ?
+      lastNote: last === null ? (!timeZone && dated.some(chat => memberChatLatest(chat, node.id) !== null) ?
         'No time zone supplied, so the activity day is unknown.' : dated.length < node.chats.length ?
           'Observed as a current Messages group member only; group activity is not dated to them, so their activity day is unknown.' :
           'No activity date returned for any shared chat.') :
@@ -2313,8 +2330,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         contact.sourceKey && !context.ownerContacts.has(contact) ? [[contact.sourceKey, at]] : []) }]));
   const groupContactKeys = new Map<string, string>();
   if (context.contacts?.some(contact => !contact.sheet)) {
-    const groupMembers = new Set(chats.flatMap(chat => chat.sharedGroupAt ? chat.members :
-      chat.groupActivity?.members.map(([id]) => id) ?? []));
+    const groupMembers = new Set(chats.flatMap(chat =>
+      [...(chat.sharedGroupActivity?.members ?? []), ...(chat.groupActivity?.members.map(([id]) => id) ?? [])]));
     const exactAuthors = new Set([...exactGroupActivityByChat.values()].flatMap(group => group.members.map(([key]) => key)));
     if (groupMembers.size || exactAuthors.size) for (const [root, contacts] of contactsByConnectionRoot(context)) {
       const node = nodes.get(root);
@@ -2396,6 +2413,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
     else context.nameMatches.byReason[reason] = (context.nameMatches.byReason[reason] ?? 0) + 1;
   }
   buildConnectionNodes(context, groupEvidence);
+  attachFacebookGroupDates(context);
   const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts));
   if (model.linkEvidence) {
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>

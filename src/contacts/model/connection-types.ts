@@ -4,7 +4,7 @@ import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
-import type { NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
+import type { FacebookThreadEvidence, NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp' | 'groupme';
@@ -25,7 +25,7 @@ interface MuseSource {
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
-    activityDays?: string[]; sharedGroupAt?: string;
+    activityDays?: string[]; facebook?: FacebookThreadEvidence;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId }[];
 }
 // Owner-confirmed pairings of one ID-less chat participant with one saved friend photo, keyed `source|chatId|position`.
@@ -99,7 +99,7 @@ interface GroupActivity { size: number; snapshot: string | null; members: [key: 
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
   groupActivity?: GroupActivity;
-  sharedGroupAt?: string;
+  sharedGroupActivity?: { at: string | null; members: string[]; prior?: { at: string | null; members: string[] } };
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;

@@ -7,7 +7,7 @@ import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
-import { gmailPeople, messagesOwner, messagesPersonName, messagesRosterKey } from './connection-identity.ts';
+import { gmailPeople, memberChatLatest, messagesOwner, messagesPersonName, messagesRosterKey } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -89,41 +89,65 @@ function chatCoverageSource(source: GraphRecency, muse: boolean): CoverageSource
 
 function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const trace = model.fieldTrace;
-  const bySource = new Map<CoverageSource, { card: string; rows: Tallies }>();
+  type PersonFacts = { name: boolean; photo: boolean; nodes: Set<string> };
+  const bySource = new Map<CoverageSource, { card: string; rows: Tallies; people: Map<string, PersonFacts> }>();
+  const entryFor = (id: CoverageSource, card: string) => {
+    const entry = bySource.get(id) ?? { card, rows: tallies(), people: new Map<string, PersonFacts>() };
+    bySource.set(id, entry);
+    return entry;
+  };
   input.graphMuse.forEach((source, sourceIndex) => {
     const muse = sourceIndex < input.museCount;
     const id = chatCoverageSource(source, muse);
     const card = source.nativeProfile ? nativeProjectionName(source.nativeProfile).slice(0, -'.json'.length) :
       muse ? source.source : `native-meta-${source.source}`;
-    const entry = bySource.get(id) ?? { card, rows: tallies() };
-    bySource.set(id, entry);
-    const people = new Map<string, { name: boolean; photo: boolean; nodes: Set<string> }>();
+    const entry = entryFor(id, card);
     source.records.forEach((record, recordIndex) => {
-      const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
-      let others = 0;
-      record.participants.forEach((participant, position) => {
-        const slot = `muse|${sourceIndex}|${recordIndex}|${position}`;
-        if (trace?.self.has(slot)) return;
-        others++;
-        const key = participant.id ? `id|${participant.id}` : slot;
-        const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
-        person.name ||= named(participant.name);
-        person.photo ||= !!participant.id && !!source.avatarPhotos?.has(participant.id);
-        const node = trace?.nodes.get(slot);
-        if (node) person.nodes.add(node);
-        people.set(key, person);
-      });
-      const group = record.chatType === 'group';
+      const ref = `muse|${sourceIndex}|${recordIndex}`;
+      const chat = chats.get(trace?.chats.get(ref) ?? '');
+      const noteRoster = (participants: typeof record.participants, people: Map<string, PersonFacts>, positions?: number[]) => {
+        let others = 0, carried = 0;
+        participants.forEach((participant, position) => {
+          const slot = `${ref}|${positions?.[position] ?? position}`;
+          if (trace?.self.has(slot)) return;
+          others++;
+          const key = participant.id ? `id|${participant.id}` : slot;
+          const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
+          person.name ||= named(participant.name);
+          person.photo ||= !!participant.id && !positions && !!source.avatarPhotos?.has(participant.id);
+          const node = trace?.nodes.get(slot);
+          if (node) {
+            person.nodes.add(node);
+            if (chat?.members.includes(node)) carried++;
+          }
+          people.set(key, person);
+        });
+        return { others, carried };
+      };
+      const facebook = record.facebook;
+      if (facebook) {
+        const raw = facebook.chat;
+        const meta = entryFor('facebook-accounts-center', nativeProjectionName(FACEBOOK_ACCOUNTS_CENTER_PROFILE).slice(0, -'.json'.length));
+        const { others, carried } = noteRoster(raw.participants, meta.people, facebook.positions);
+        note(meta.rows.chatDate, raw.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
+        note(meta.rows.chatParticipants, others > 0, chat ? others > 0 && carried === others : null);
+        if (raw.chatType === 'group')
+          note(meta.rows.groupName, !!raw.threadTitle?.trim(), chat ? !!model.namedGroupChats?.has(chat.id) : null);
+      }
+      if (id === 'facebook-accounts-center' && facebook) return;
+      const { others } = noteRoster(record.participants.slice(0, facebook?.prior?.participantCount), entry.people);
       note(entry.rows.chatDate, record.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
       note(entry.rows.chatParticipants, others > 0, chat ? hasParticipants(chat) : null);
-      if (group) note(entry.rows.groupName, !!record.groupName?.trim(), chat ? chat.label === record.groupName?.trim() : null);
+      if (record.chatType === 'group') note(entry.rows.groupName, !!record.groupName?.trim(), chat ? chat.label === record.groupName?.trim() : null);
     });
+  });
+  for (const { people, rows } of bySource.values()) {
     for (const person of people.values()) {
       const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
-      note(entry.rows.personName, person.name, shown.length ? shown.some(node => node.naming === 'named') : null);
-      note(entry.rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
+      note(rows.personName, person.name, shown.length ? shown.some(node => node.naming === 'named') : null);
+      note(rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
     }
-  });
+  }
   return [...bySource].map(([source, { card, rows }]) => ({ source, card, rows }));
 }
 
@@ -405,8 +429,12 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   }
   input.graphMuse.forEach((source, sourceIndex) => {
     const id = chatCoverageSource(source, sourceIndex < input.museCount);
-    source.records.forEach((record, recordIndex) =>
-      check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), record.reportedLatestSentAt));
+    source.records.forEach((record, recordIndex) => {
+      const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
+      if (record.facebook) check('facebook-accounts-center', chat, record.facebook.chat.reportedLatestSentAt);
+      if (!record.facebook || id !== 'facebook-accounts-center')
+        check(id, chat, record.facebook?.prior ? record.facebook.prior.latest : record.reportedLatestSentAt);
+    });
   });
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
@@ -416,7 +444,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
-      .map(chat => activityDay(chat.latest, zone)).filter(Boolean).sort().at(-1);
+      .map(chat => activityDay(memberChatLatest(chat, node.id), zone)).filter(Boolean).sort().at(-1);
     if (!newest) continue;
     people++;
     if (!node.lastActivity || node.lastActivity < newest) stalePeople++;

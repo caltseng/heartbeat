@@ -5,6 +5,7 @@ import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
+import { memberChatLatest } from '../model/connection-identity.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true }
@@ -118,13 +119,15 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true) {
     if (!chat || chat.unresolved || chat.memberDatesUnknown || chat.membersKnown === false ||
       !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
-    const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
-    if (!asOf || !day || day > asOf) return;
     for (const member of chat.members) {
+      const latest = chat.sharedGroupActivity ? memberChatLatest(chat, member) : chat.latest;
+      const memberDay = chat.sharedGroupActivity ? dayOf(latest) : day;
+      const asOf = latest === chat.latest ? graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf : chat.asOf;
+      if (!asOf || !memberDay || memberDay > asOf) continue;
       const id = people.get(member);
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
-      rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
+      rows.push({ day: memberDay, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
         ...(nameMatches.get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
     }

@@ -89,10 +89,21 @@ function mergeFacebookShard(data: ThreadData, shard: Shard, title: string | null
   if (shard.marker === 'group' || data.marker === 'unknown') data.marker = shard.marker;
   const sameMember = (a: Member, b: Member) => a.nativeId === b.nativeId &&
     (a.nativeId !== null || a.name === b.name);
-  // Preserve namesakes and joins/leaves across shards, but not repeated copies of the same roster.
-  for (const [index, member] of shard.roster.entries()) {
-    if (data.roster.filter(other => sameMember(member, other)).length <=
-      shard.roster.slice(0, index).filter(other => sameMember(member, other)).length) data.roster.push(member);
+  const previous = [...data.roster];
+  const used = new Set<number>();
+  for (const member of shard.roster) {
+    let index = previous.findIndex((other, i) => !used.has(i) && sameMember(member, other));
+    if (index < 0 && member.name !== null && shard.roster.filter(other => other.name === member.name).length === 1) {
+      const positions = previous.flatMap((other, i) => other.name === member.name ? [i] : []);
+      if (positions.length === 1 && !used.has(positions[0]) &&
+        (member.nativeId === null || previous[positions[0]].nativeId === null)) index = positions[0];
+    }
+    if (index < 0) data.roster.push(member);
+    else {
+      used.add(index);
+      if (member.nativeId !== null && (previous[index].nativeId === null || previous[index].name === null))
+        data.roster[index] = { ...member, name: member.name ?? previous[index].name };
+    }
   }
   if (title && (!data.threadTitle || latest !== null && (data.latest === null || latest > data.latest))) data.threadTitle = title;
 }

@@ -4,6 +4,8 @@ import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../so
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { PROTECTED_PROFILES } from '../protected/run-request.ts';
 import type { MuseRecency } from './messages-observations.ts';
+import { memberRef, participantKey, reviewAccountKey } from '../model/connection-identity.ts';
+import type { PeopleLinks, PhotoLinks, SelfLinks } from '../model/connection-types.ts';
 
 export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
 export const MAX_NATIVE_META_INPUTS = Object.keys(PROTECTED_PROFILES).length;
@@ -19,7 +21,7 @@ export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: P
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
-    activityDays?: string[]; sharedGroupAt?: string;
+    activityDays?: string[]; facebook?: FacebookThreadEvidence;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
   nativeProfile?: NativeMetaInput['profile']; avatarPhotos?: ReadonlyMap<string, NativePhoto> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
@@ -31,6 +33,11 @@ type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
   groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[] };
+export interface FacebookThreadEvidence {
+  chat: NativeChat;
+  positions: number[];
+  prior?: { latest: string | null; participantCount: number };
+}
 export interface NativeMetaInput {
   source: Platform;
   profile: keyof typeof PROTECTED_PROFILES;
@@ -219,26 +226,136 @@ const compatibleRoster = (a: NativeChat['participants'], b: NativeChat['particip
     other.id && other.id !== member.id && fullName(other.name) === fullName(member.name)));
 const localId = (id: string | null | undefined) => !id || id.startsWith('local-');
 
-function appendNewMembers(record: GraphRecency['records'][number], chat: NativeChat,
-  others: NativeChat['participants']) {
-  const used = new Set<number>();
-  const extras = [];
-  for (const member of chat.participants) {
-    const index = others.findIndex((other, index) => !used.has(index) && (member.id && other.id ?
-      member.id === other.id : fullName(member.name) !== null && fullName(member.name) === fullName(other.name)));
-    if (index < 0) extras.push({ ...member });
-    else used.add(index);
+export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
+type GraphRecord = GraphRecency['records'][number];
+type Peer = { source: GraphRecency; record: GraphRecord; others: NativeChat['participants']; ids: string | null; names: string | null };
+type PreserveSlot = (chat: Pick<GraphRecord, 'reportedChatId' | 'participants'>, position: number) => boolean;
+interface MergeReview { photoLinks?: PhotoLinks | null; selfLinks?: SelfLinks | null; peopleLinks?: PeopleLinks | null }
+
+const participantIds = (members: NativeChat['participants']) =>
+  members.length && members.every(member => member.id !== null) ? sorted(members.map(member => member.id)) : null;
+const unique = <T>(rows: T[]) => rows.length === 1 ? rows[0] : undefined;
+
+function facebookSlotPins({ photoLinks, selfLinks, peopleLinks }: MergeReview): PreserveSlot {
+  const slots = new Set(peopleLinks?.mailboxReviewRefs), accounts = new Set<string>();
+  for (const person of peopleLinks?.people ?? []) {
+    for (const member of person.members) if (member.source === 'messenger') slots.add(memberRef(member));
+    for (const key of person.identity?.accounts ?? []) accounts.add(key);
   }
-  // Don't replace existing names, IDs, or positions: owner-reviewed links reference these slots.
-  if (extras.length) record.participants = [...record.participants, ...extras];
+  for (const rejection of peopleLinks?.rejections ?? []) {
+    for (const key of rejection.accounts ?? []) accounts.add(key);
+  }
+  return (chat, index) => {
+    const { id, name } = chat.participants[index];
+    const member = { source: 'messenger' as const, reportedChatId: chat.reportedChatId ?? null, participantIndex: index, participantName: name };
+    const slot = memberRef(member);
+    return slots.has(slot) || !!photoLinks?.has(slot) || !!selfLinks?.has(slot) ||
+      id === null && accounts.has(reviewAccountKey(member, participantKey('messenger', id)));
+  };
 }
 
-export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
+function facebookPositions(peer: Peer, chat: NativeChat): number[] {
+  const positions = chat.participants.map(member => member.id === null ? -1 :
+    peer.others.findIndex(other => other.id === member.id));
+  const used = new Set(positions.filter(index => index >= 0));
+  for (const [index, member] of chat.participants.entries()) {
+    if (positions[index] >= 0) continue;
+    const name = fullName(member.name);
+    if (name === null || chat.participants.filter(other => fullName(other.name) === name).length !== 1) continue;
+    const match = unique(peer.others.flatMap((other, i) => fullName(other.name) === name ? [i] : []));
+    if (match === undefined || used.has(match) || member.id && peer.others[match].id) continue;
+    positions[index] = match;
+    used.add(match);
+  }
+  return positions.map(index => index < 0 ? -1 : peer.record.participants.indexOf(peer.others[index]));
+}
+
+function facebookMatches(peers: Peer[], chats: NativeChat[], preserveSlot?: PreserveSlot) {
+  const indexPeers = (keyOf: (peer: Peer) => string | null) => {
+    const index = new Map<string, Peer[]>();
+    for (const peer of peers) {
+      const key = keyOf(peer);
+      if (key === null) continue;
+      const rows = index.get(key) ?? [];
+      rows.push(peer);
+      index.set(key, rows);
+    }
+    return index;
+  };
+  const byId = indexPeers(peer => peer.record.reportedChatId);
+  const byMembers = indexPeers(peer => peer.ids);
+  const byRoster = indexPeers(peer => rosterNames(peer.others));
+  type Match = { peer: Peer; basis: 'exactChatId' | 'participantIds' | 'sameNames'; positions: number[] };
+  const matched = new Map<NativeChat, Match>(), claimed = new Set<Peer>();
+  const compatible = (peer: Peer, chat: NativeChat) => sameKind(peer.record.chatType, chat.chatType) &&
+    compatibleRoster(chat.participants, peer.others) &&
+    (localId(chat.reportedChatId) || localId(peer.record.reportedChatId) || chat.reportedChatId === peer.record.reportedChatId);
+
+  function reserve(basis: Match['basis'], candidates: (chat: NativeChat) => Peer[]) {
+    const proposals = new Map<Peer, { chat: NativeChat; positions: number[] }[]>();
+    for (const chat of chats) {
+      if (matched.has(chat)) continue;
+      const peer = unique(candidates(chat).filter(peer => compatible(peer, chat)));
+      if (!peer || claimed.has(peer)) continue;
+      const positions = facebookPositions(peer, chat);
+      if (!isGroup(chat.chatType) && positions.includes(-1)) continue;
+      if (positions.some((position, index) => preserveSlot?.(chat, index) && (position !== index ||
+        peer.record.reportedChatId !== chat.reportedChatId ||
+        peer.record.participants[position]?.id !== chat.participants[index].id ||
+        peer.record.participants[position]?.name !== chat.participants[index].name))) continue;
+      if (positions.some((position, index) => position >= 0 && peer.record.participants[position].name === null &&
+        chat.participants[index].name !== null && preserveSlot?.(peer.record, position))) continue;
+      const rows = proposals.get(peer) ?? [];
+      rows.push({ chat, positions });
+      proposals.set(peer, rows);
+    }
+    for (const [peer, rows] of proposals) if (rows.length === 1) {
+      const [{ chat, positions }] = rows;
+      matched.set(chat, { peer, positions, basis });
+      claimed.add(peer);
+    }
+  }
+  // Claim the strongest evidence across the whole export before considering weaker matches.
+  reserve('exactChatId', chat => localId(chat.reportedChatId) ? [] : byId.get(chat.reportedChatId) ?? []);
+  reserve('participantIds', chat => isGroup(chat.chatType) ? [] : byMembers.get(participantIds(chat.participants)) ?? []);
+  reserve('sameNames', chat => {
+    const roster = byRoster.get(rosterNames(chat.participants)) ?? [];
+    if (!isGroup(chat.chatType)) return roster;
+    const title = fullName(chat.threadTitle ?? null);
+    return title === null ? [] : roster.filter(peer => fullName(peer.record.groupName ?? null) === title);
+  });
+  return matched;
+}
+
+function mergeFacebookThread(match: GraphRecord, chat: NativeChat, positions: number[], retrievedAt: string) {
+  const prior = { latest: match.reportedLatestSentAt, participantCount: match.participants.length };
+  match.participants = [...match.participants];
+  positions = positions.map((position, index) => {
+    const member = chat.participants[index];
+    if (position < 0) return match.participants.push({ ...member }) - 1;
+    const old = match.participants[position];
+    // Existing names, IDs and positions are identity evidence for reviewed slots.
+    if (old.name === null && member.name !== null) match.participants[position] = { ...old, name: member.name };
+    return position;
+  });
+  match.facebook = { chat, positions, prior };
+  if (isGroup(chat.chatType)) match.groupName ??= chat.threadTitle;
+  if (chat.activityDays) match.activityDays = [...new Set([...(match.activityDays ?? []), ...chat.activityDays])].sort();
+  updateLatest(match, chat, retrievedAt);
+}
+
+function updateLatest(record: GraphRecord, chat: NativeChat, retrievedAt: string) {
+  const latest = later(record.reportedLatestSentAt, chat.reportedLatestSentAt);
+  if (latest !== record.reportedLatestSentAt) {
+    record.reportedLatestSentAt = latest;
+    record.latestSnapshotAt = retrievedAt;
+  }
+}
 
 // Native chats that are the same chat as a Muse-reported one are not shown twice. Exact chat or participant IDs merge the
 // pair under one latest time. Facebook days can also enrich a uniquely matching roster without changing existing slots.
 // Other export records carrying attributed activity stay independently reviewable when the evidence is name-only.
-export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
+export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[], review?: MergeReview) {
   requireValue(native.length <= MAX_NATIVE_META_INPUTS && new Set(native.map(source => source.profile)).size === native.length,
     'Choose at most one native export per profile.', 'native_meta_input_duplicate');
   const merged: GraphRecency[] = muse.map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
@@ -248,11 +365,11 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
   for (const input of [...native.filter(source => source.profile !== FACEBOOK_ACCOUNTS_CENTER_PROFILE), ...facebookInputs]) {
     const facebook = input.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE;
     const counts: NativeOverlap = { exactChatId: 0, participantIds: 0, sameNames: 0, shown: 0 };
-    const peers = [...merged, ...sources].filter(source => source.source === input.source).flatMap(source => {
+    const peers: Peer[] = [...merged, ...sources].filter(source => source.source === input.source).flatMap(source => {
       const self = new Set(source.selfIds ?? []);
       return source.records.map(record => {
         const others = record.participants.filter(participant => participant.id === null || !self.has(participant.id));
-        return { record, others, ids: others.every(member => member.id !== null) && others.length ? sorted(others.map(m => m.id)) : null,
+        return { source, record, others, ids: participantIds(others),
           names: others.every(member => member.name !== null) && others.length ? sorted(others.map(m => m.name)) : null };
       });
     });
@@ -267,79 +384,30 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       usedIds.add(key);
       return key;
     };
-    const unique = <T>(rows: T[]) => rows.length === 1 ? rows[0] : undefined;
-    const indexPeers = (keyOf: (peer: typeof peers[number]) => string | null) => {
-      const index = new Map<string, typeof peers>();
-      if (facebook) for (const peer of peers) {
-        const key = keyOf(peer);
-        if (key === null) continue;
-        const rows = index.get(key) ?? [];
-        rows.push(peer);
-        index.set(key, rows);
-      }
-      return index;
-    };
-    const facebookChatIds = indexPeers(peer => peer.record.reportedChatId);
-    const facebookMemberIds = indexPeers(peer => peer.ids);
-    const facebookRosters = indexPeers(peer => rosterNames(peer.others));
-    const rosterCounts = new Map<string, number>(), titledRosterCounts = new Map<string, number>();
-    if (facebook) for (const chat of input.records) {
-      const names = rosterNames(chat.participants);
-      if (names) {
-        const key = `${chat.chatType}|${names}`;
-        rosterCounts.set(key, (rosterCounts.get(key) ?? 0) + 1);
-        const title = fullName(chat.threadTitle ?? null);
-        if (isGroup(chat.chatType) && title) {
-          const titled = JSON.stringify([key, title]);
-          titledRosterCounts.set(titled, (titledRosterCounts.get(titled) ?? 0) + 1);
-        }
-      }
+    const matches = facebook ? facebookMatches(peers, input.records, review && facebookSlotPins(review)) : null;
+    // Chart-only drafts on ID-less peer slots use the pre-merge capture key.
+    for (const { peer: { source } } of matches?.values() ?? []) {
+      source.inputDigest ??= hashJSON([source.source, source.retrievedAt, source.records]);
     }
     const records = input.records.map(chat => {
-      const ids = chat.participants.length && chat.participants.every(member => member.id !== null) ?
-        sorted(chat.participants.map(member => member.id)) : null;
-      const names = chat.participants.length && chat.participants.every(member => member.name !== null) ?
-        sorted(chat.participants.map(member => member.name)) : null;
-      const sameChat = unique((facebook ? facebookChatIds.get(chat.reportedChatId) ?? [] : peers)
-        .filter(peer => !chat.reportedChatId.startsWith('local-') &&
-        peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
-      const conflictingPeer = chat.chatType === 'one_to_one' && ids !== null && sameChat?.ids != null && ids !== sameChat.ids;
-      const byId = conflictingPeer ? undefined : sameChat;
-      if (facebook) {
-        const compatible = (peer: typeof peers[number]) => sameKind(peer.record.chatType, chat.chatType) &&
-          compatibleRoster(chat.participants, peer.others) &&
-          (localId(chat.reportedChatId) || localId(peer.record.reportedChatId) || chat.reportedChatId === peer.record.reportedChatId);
-        const byMember = !isGroup(chat.chatType) && ids !== null ? unique((facebookMemberIds.get(ids) ?? []).filter(compatible)) : undefined;
-        const roster = rosterNames(chat.participants);
-        const title = fullName(chat.threadTitle ?? null);
-        const key = `${chat.chatType}|${roster}`;
-        const candidates = roster ? (facebookRosters.get(roster) ?? []).filter(compatible) : [];
-        const titled = isGroup(chat.chatType) && title ?
-          candidates.filter(peer => fullName(peer.record.groupName ?? null) === title) : [];
-        const byName = titled.length ? titledRosterCounts.get(JSON.stringify([key, title])) === 1 ? unique(titled) : undefined :
-          rosterCounts.get(key) === 1 ? unique(candidates.filter(peer =>
-            !isGroup(chat.chatType) || !title || !fullName(peer.record.groupName ?? null))) : undefined;
-        const match = byId && compatible(byId) ? byId : byMember ?? byName;
+      if (matches) {
+        const match = matches.get(chat);
         if (match) {
-          if (isGroup(chat.chatType)) appendNewMembers(match.record, chat, match.others);
-          if (isGroup(chat.chatType)) match.record.groupName ??= chat.threadTitle;
-          if (chat.activityDays) match.record.activityDays =
-            [...new Set([...(match.record.activityDays ?? []), ...chat.activityDays])].sort();
-          if (isGroup(chat.chatType) && chat.reportedLatestSentAt)
-            match.record.sharedGroupAt = later(match.record.sharedGroupAt ?? null, chat.reportedLatestSentAt);
-          const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
-          if (latest !== match.record.reportedLatestSentAt) {
-            match.record.reportedLatestSentAt = latest;
-            match.record.latestSnapshotAt = input.retrievedAt;
-          }
-          if (match === byId) counts.exactChatId++;
-          else if (match === byMember) counts.participantIds++;
-          else counts.sameNames++;
+          mergeFacebookThread(match.peer.record, chat, match.positions, input.retrievedAt);
+          counts[match.basis]++;
           return null;
         }
         counts.shown++;
         return chat;
       }
+      const ids = participantIds(chat.participants);
+      const names = chat.participants.length && chat.participants.every(member => member.name !== null) ?
+        sorted(chat.participants.map(member => member.name)) : null;
+      const sameChat = unique(peers
+        .filter(peer => !chat.reportedChatId.startsWith('local-') &&
+        peer.record.reportedChatId === chat.reportedChatId && sameKind(peer.record.chatType, chat.chatType)));
+      const conflictingPeer = chat.chatType === 'one_to_one' && ids !== null && sameChat?.ids != null && ids !== sameChat.ids;
+      const byId = conflictingPeer ? undefined : sameChat;
       if (chat.groupParticipation && byId) {
         const positions = chat.participants.map(({ id }) => id === null ? -1 :
           byId.record.participants.findIndex(other => other.id === id));
@@ -366,17 +434,18 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
           match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
         }
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
-        const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
-        if (latest !== match.record.reportedLatestSentAt) {
-          match.record.reportedLatestSentAt = latest;
-          match.record.latestSnapshotAt = input.retrievedAt;
-        }
+        updateLatest(match.record, chat, input.retrievedAt);
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return null;
       }
-      if (!conflictingPeer && !chat.instagramUsernameKey && !chat.directEvents?.length && !chat.groupPhoto && !chat.groupParticipation &&
-        unique(peers.filter(peer => names !== null && peer.names === names && sameKind(peer.record.chatType, chat.chatType) &&
-          (ids === null || peer.ids === ids)))) {
+      const mergingMessenger = input.source === 'messenger' && facebookInputs.length > 0;
+      const sameNames = !conflictingPeer && !chat.instagramUsernameKey && !chat.directEvents?.length &&
+        !chat.groupPhoto && !chat.groupParticipation ? unique(peers.filter(peer => names !== null && peer.names === names &&
+          sameKind(peer.record.chatType, chat.chatType) && (ids === null || peer.ids === ids) &&
+          (!mergingMessenger || (localId(chat.reportedChatId) || localId(peer.record.reportedChatId)) &&
+            (!isGroup(chat.chatType) || !!chat.groupName && fullName(chat.groupName) === fullName(peer.record.groupName ?? null))))) : undefined;
+      if (sameNames) {
+        if (mergingMessenger) updateLatest(sameNames.record, chat, input.retrievedAt);
         counts.sameNames++;
         return null;
       }
@@ -397,7 +466,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         ...(chat.groupName && { groupName: chat.groupName }),
         ...(chat.threadTitle && isGroup(chat.chatType) && { groupName: chat.threadTitle }),
         ...(chat.activityDays && { activityDays: chat.activityDays }),
-        ...(facebook && isGroup(chat.chatType) && chat.reportedLatestSentAt && { sharedGroupAt: chat.reportedLatestSentAt }),
+        ...(facebook && { facebook: { chat, positions: chat.participants.map((_, index) => index) } }),
         ...(chat.groupPhoto && { groupPhoto: input.photos?.get(chat.groupPhoto) }),
         nativeEvidenceVerified: false as const })),
       ...(input.avatarPhotos && { avatarPhotos: new Map([...input.avatarPhotos].flatMap(([id, file]) => {

@@ -309,9 +309,9 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; p
 }
 
 test('Facebook Messages parts preserve only thread metadata and add group contact without duplicating secure storage or Muse', windows, async t => {
-  const entry = (thread: string, part: number, title: string, names: string[], days: number[]) => ({
+  const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[], days: number[]) => ({
     name: `your_facebook_activity/messages/inbox/${thread}/message_${part}.json`,
-    data: JSON.stringify({ title, participants: names.map(name => ({ name })), messages: days.map(day => ({
+    data: JSON.stringify({ title, participants: names.map(name => typeof name === 'string' ? { name } : name), messages: days.map(day => ({
       timestamp_ms: millis(day), sender_name: 'Other Sender', content: 'DO-NOT-KEEP-BODY',
       photos: [{ uri: 'DO-NOT-KEEP-MEDIA.jpg' }]
     })) })
@@ -324,7 +324,8 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
       bytes: fixtureZip([entry('club', 1, mojibake(title), roster, [16, 16]),
         entry('dm', 1, 'Friend', ['Owner', 'Friend'], [1]),
         { name: 'DO-NOT-KEEP-MEDIA.jpg', data: 'DO-NOT-KEEP-BYTES', crc: 0 }]),
-      parts: [fixtureZip([entry('club', 2, mojibake(title), [...roster, 'Sam Fixture'], [-4, 20])])] },
+      parts: [fixtureZip([entry('club', 2, mojibake(title), [...roster, 'Sam Fixture'], [-4, 20]),
+        entry('dm', 2, 'Friend', ['Owner', { name: 'Friend', id: '1001' }], [2])])] },
     { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }
   ]);
   const check = await rehearseNativeMetaCheck(fixture.requestFile, probes(), NOW);
@@ -342,7 +343,8 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(group.threadTitle, title);
   assert.deepEqual(group.participants.map(member => member.name), ['Ren\u00e9 Fixture', 'Val Fixture', 'Sam Fixture']);
   const dm = facebook.records.find(chat => chat.chatType === 'one_to_one')!;
-  assert.deepEqual(dm.activityDays, [at(1)]);
+  assert.deepEqual(dm.activityDays, [at(1), at(2)]);
+  assert.deepEqual(dm.participants, [{ name: 'Friend', id: '1001' }]);
   assert.equal(dm.directEvents, undefined);
   assert.doesNotMatch(fixture.everything(), /DO-NOT-KEEP/);
   const museGroup: MuseRecency['records'][number] = { chatType: 'group', reportedChatId: 'muse-club', groupName: title,
@@ -369,19 +371,60 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const club = model.chats.find(chat => chat.label === title)!;
   assert.deepEqual([...model.activityDatesByChat!.get(club.id)!], [-4, 16, 20].map(day => at(day).slice(0, 10)));
   assert.ok(activityRows(model, new Map(), 'UTC', null).some(row => row.group && !row.direct && row.at === at(20)));
-  const nativeOnly = mergeNativeMeta([], [facebook]).graph;
-  const nativeModel = connectionModel({ observations: null, muse: nativeOnly, contacts, timeZone: 'UTC' });
   const coverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
-    graphMuse: nativeOnly, museCount: 0, gmail: null, gmailNames: null, selfLinks: null }, nativeModel);
+    graphMuse: graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, model);
   const facebookCoverage = coverage.sources.find(row => row.card === 'native-meta-facebook-accounts-center');
   assert.equal(facebookCoverage?.fields.groupName.chart.present, 1);
   assert.equal(facebookCoverage?.fields.chatDate.chart.present, 2);
+  assert.equal(facebookCoverage?.fields.chatParticipants.chart.present, 2);
+  assert.equal(facebookCoverage?.fields.personName.chart.present, 4);
   const incompatible = { ...museGroup, groupName: 'Different group' };
   assert.equal(mergeNativeMeta([{ ...muse, records: [incompatible] }], [facebook]).graph.flatMap(source => source.records).length, 3);
   const secondGroup = { ...group, reportedChatId: 'local-other-club', threadTitle: 'Different group' };
   const repeatedRoster = mergeNativeMeta([muse], [{ ...facebook, records: [group, secondGroup] }]).graph;
   assert.equal(repeatedRoster[0].records[0].reportedLatestSentAt, at(20));
   assert.deepEqual(repeatedRoster[1].records.map(chat => chat.groupName), ['Different group']);
+
+  const ambiguous = { ...secondGroup, threadTitle: title };
+  for (const records of [[group, ambiguous], [ambiguous, group]]) {
+    const contested = mergeNativeMeta([muse], [{ ...facebook, records }]);
+    assert.equal(contested.overlap.get(facebook.profile)?.shown, 2);
+    assert.equal(contested.graph[0].records[0].reportedLatestSentAt, at(17));
+  }
+
+  const photoLinks = new Map([[`messenger|${group.reportedChatId}|0`, { name: group.participants[0].name, key: 'id:221' }]]);
+  const reviewed = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { photoLinks }).graph;
+  assert.equal(reviewed[1].records[0].reportedChatId, group.reportedChatId);
+  connectionModel({ muse: reviewed, observations: null, photoLinks, timeZone: 'UTC' });
+
+  const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
+    participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
+  for (const records of [[group, exact], [exact, group]]) {
+    const contested = mergeNativeMeta([{ ...muse, records: [{ ...museGroup, reportedChatId: '1000' }] }],
+      [{ ...facebook, records }]);
+    assert.equal(contested.overlap.get(facebook.profile)?.exactChatId, 1);
+    assert.equal(contested.graph[0].records[0].facebook?.chat.reportedChatId, '1000');
+    assert.equal(contested.graph[1].records[0].reportedChatId, group.reportedChatId);
+  }
+  const earlier = { ...museGroup, reportedChatId: '1000',
+    participants: [{ name: null, id: '2002' }, ...group.participants.slice(1), { name: 'Only In Muse', id: null }] };
+  const ranked = mergeNativeMeta([{ ...muse, records: [earlier] }], [{ ...facebook, records: [group, exact] }]);
+  assert.equal(ranked.overlap.get(facebook.profile)?.exactChatId, 1);
+  assert.equal(ranked.graph[0].records[0].participants[0].name, group.participants[0].name);
+  assert.equal(ranked.graph[1].records[0].reportedChatId, group.reportedChatId);
+  const extra: SavedContact = { displayName: 'Only In Muse', sourceKey: 'sheet-extra', addresses: [], sheet: { householdId: null } };
+  const rankedModel = connectionModel({ observations: null, muse: ranked.graph, contacts: [...contacts, extra], timeZone: 'UTC' });
+  assert.equal(savedGroupDates(rankedModel, NOW.toISOString()).has(extra.sourceKey), false);
+  assert.equal(rankedModel.nodes.find(node => node.sheetContactKey === extra.sourceKey)?.lastActivity, at(17).slice(0, 10));
+
+  const museDm: MuseRecency['records'][number] = { chatType: 'one_to_one', reportedChatId: '9000',
+    participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: at(1), nativeEvidenceVerified: false };
+  const secureDm = { ...dm, reportedChatId: 'local-secure-dm', participants: museDm.participants,
+    reportedLatestSentAt: at(19), activityDays: undefined };
+  const updated = mergeNativeMeta([{ ...muse, records: [museDm] }],
+    [{ ...secure, records: [secureDm] }, { ...facebook, records: [dm] }]);
+  assert.deepEqual(updated.graph.flatMap(source => source.records.map(chat => chat.reportedLatestSentAt)), [at(19)]);
+  assert.equal(updated.graph[0].records[0].directEvents, undefined);
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
   fs.appendFileSync(fixture.inputs[0].additionalArchives![0].archive, 'changed');
   await assert.rejects(fixture.run(), { code: 'native_meta_archive_digest' });

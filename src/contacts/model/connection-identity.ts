@@ -3,6 +3,7 @@ import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import type { ChartMember, ConnectionOptions, GroupThreadMetadata, PersonMember, Platform, TextObservations } from './connection-types.ts';
+import type { GraphChat } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
@@ -11,6 +12,15 @@ const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|$
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
+
+export function memberChatLatest(chat: GraphChat, member: string): string | null {
+  if (chat.memberDatesUnknown) return null;
+  const shared = chat.sharedGroupActivity;
+  if (!shared) return chat.latest;
+  const at = shared.members.includes(member) ? shared.at : null;
+  const earlier = shared.prior?.members.includes(member) ? shared.prior.at : null;
+  return !at ? earlier : !earlier || Date.parse(at) >= Date.parse(earlier) ? at : earlier;
+}
 
 function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?: string) {
   if (member.source === 'gmail') return hashJSON(['gmail', 'address', member.address]);

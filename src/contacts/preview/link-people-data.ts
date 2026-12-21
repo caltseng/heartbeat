@@ -1,7 +1,7 @@
 import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
-import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
+import { initials, memberRef, memberGroupKey, memberChatLatest, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
@@ -188,14 +188,16 @@ graph: ConnectionModel, localPhotos = false) {
       })) continue;
     const dated = node.chats.flatMap(id => {
       const chat = byChat.get(id);
-      const asOf = graph.latestSnapshotDays?.get(id) ?? chat?.asOf;
-      const day = chat && dayOf(chat.latest);
+      const latest = chat && memberChatLatest(chat, node.id);
+      const asOf = latest === chat?.latest ? graph.latestSnapshotDays?.get(id) ?? chat?.asOf : chat?.asOf;
+      const day = chat && dayOf(latest);
       return day && asOf && day <= asOf && !chat.memberDatesUnknown ? [{ chat, day, asOf }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day) ||
       Number(b.chat.kind === 'one-to-one') - Number(a.chat.kind === 'one-to-one'));
     if (!dated.length) continue;
     const days = new Set(dated.map(entry => entry.day));
     for (const { chat, asOf } of dated) for (const date of graph.activityDatesByChat?.get(chat.id) ?? []) {
+      if (chat.sharedGroupActivity && !chat.sharedGroupActivity.members.includes(node.id)) continue;
       const day = dayOf(date);
       if (day && day <= asOf) days.add(day);
     }

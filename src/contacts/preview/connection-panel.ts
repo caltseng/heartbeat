@@ -1,4 +1,5 @@
 import { chatChronology, PLATFORMS, RINGS } from '../model/connection-graph.ts';
+import { memberChatLatest } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
@@ -45,7 +46,9 @@ const avatarTone=${avatarTone.toString()};
 const contactDateLines=${contactDateLines.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
-const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
+const chatChronology=${chatChronology.toString()};
+const memberChatLatest=${memberChatLatest.toString()};
+const chronology=chatChronology(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly},rank)=>[chat.id,{day,dayOnly,rank}]));
 let personHistory=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
@@ -255,8 +258,14 @@ function indexHistory(n){
 const nameMatches=new Set(n.nameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,day:chat.memberDatesUnknown&&!n.groupChat?null:date.day,nameMatched:nameMatches.has(id)};})
-.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank);
+let latest=n.groupChat?chat.latest:memberChatLatest(chat,n.id);
+if(chat.sharedGroupActivity&&!n.groupChat)for(const member of n.connectionIds??[]){
+const at=memberChatLatest(chat,member);
+if(at&&(!latest||Date.parse(at)>Date.parse(latest)))latest=at;
+}
+const memberDate=latest===chat.latest?date:chatChronology([{...chat,latest}],model.timeZone)[0];
+return {...date,chat,day:memberDate.day,dayOnly:memberDate.dayOnly,nameMatched:nameMatches.has(id)};})
+.sort((a,b)=>(b.day??'').localeCompare(a.day??'')||a.rank-b.rank);
 personHistory.set(n,rows);}
 function historyFor(n){
 const rows=personHistory.get(n);
@@ -355,9 +364,15 @@ const direct=history.find(row=>row.day&&row.chat.kind==='one-to-one'&&!row.chat.
 const group=history.find(row=>row.day&&row.chat.kind==='group');
 const latest=direct??group??history.find(row=>row.day);
 const ids=new Set(n.connectionIds??[n.id]);
-const shared=n.groupChat?[]:history.flatMap(({chat,nameMatched})=>
- !chat.unresolved&&chat.groupActivity?chat.groupActivity.members.filter(([id])=>ids.has(id)).map(([,at])=>
-  ({at,chat,nameMatched,size:chat.groupActivity.size,snapshot:chat.groupActivity.snapshot})):[]);
+const shared=n.groupChat?[]:history.flatMap(({chat,nameMatched})=>{
+ if(chat.unresolved)return [];
+ const exact=chat.groupActivity,roster=chat.sharedGroupActivity;
+ const rows=exact?exact.members.filter(([id])=>ids.has(id)).map(([,at])=>
+  ({at,chat,nameMatched,size:exact.size,snapshot:exact.snapshot})):[];
+ if(roster?.at&&roster.members.some(id=>ids.has(id)))rows.push({at:roster.at,chat,nameMatched,
+  size:roster.members.length+1,snapshot:null});
+ return rows;
+});
 if(!n.groupChat)for(const id of ids)for(const [chatId,at,size,snapshot] of exactGroupDates.get(id)??[]){
  const chat=chats.get(chatId);
  if(!selectedSources||selectedSources.has(chat.platform))shared.push({at,chat,size,snapshot});
