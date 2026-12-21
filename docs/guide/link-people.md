@@ -21,8 +21,7 @@ to check** explains exceptions. [Upgrade v3](../spec/contacts-identity-review.md
 
 ## Same person or not
 
-Obvious matches join automatically; undo one under **Joined automatically**.
-Unclear matches only suggest. Conflicts and namesakes block matches. Shared
-groups alone never suggest.
+Obvious matches join; undo under **Joined automatically**. Others suggest;
+conflicts and namesakes block. Shared groups alone never suggest.
 See [chart choices](connections.md#same-person-choices) and
 [other review files](../spec/contacts-preview.md#people-across-chats-and-sources).

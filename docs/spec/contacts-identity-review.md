@@ -11,14 +11,14 @@ doesn't edit Sheet or canonical identities. Unique mailboxes bind; only
 Gmail/Googlemail fold case, dots and plus suffixes. Refresh rechecks shared
 mailboxes, contradictions and owner aliases.
 
-Full names fold case, accents, emoji, punctuation and parentheticals, even without IDs
+Full names fold case, accents, punctuation and parentheticals, even without IDs
 or across Muse/native copies. Distinct profiles, shared chats, competing Sheet
 IDs, address/household conflicts, rejections and owner exceptions block joins.
 Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
 **Unlink**, export and rebuild to reverse an approval without undoing exact
-address matches. Inferred matches say “matched by name”; obvious variants say why
-they joined. Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
+address matches. Inferred matches say “matched by name”.
+Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
 dates; Wrapped and tags are unchanged.
 
 The private gate checks joins, separations, Reach out gaps (including Messages
