@@ -2297,6 +2297,19 @@ export async function main() {
           throw new Error('Expected a visible count pill on the zoomed unnamed group');
         }
       `);
+      const groupChatsOff = interact(`
+        const toggle = $('#group-chat-filter');
+        // Keep later captures on the default view.
+        addEventListener('pagehide', () => localStorage.removeItem('heartbeat.showGroupChats.v1'));
+        click(toggle);
+        for (let i = 0; i < 4; i++) await nextFrame();
+        await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})));
+        const groups = JSON.parse($('#connections-data').textContent).groups.map(group => group.id);
+        if (toggle.getAttribute('aria-pressed') !== 'false' ||
+          [...document.querySelectorAll('[data-network-node]')].some(node => groups.includes(node.dataset.networkNode))) {
+          throw new Error('Group chats did not hide');
+        }
+      `);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
@@ -2337,6 +2350,7 @@ export async function main() {
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
+          shot('connections', 'connections-group-chats-off', `${checkConnections};${groupChatsOff}`),
           shot('connections', 'connections-person', `${checkConnections};${inspect(chartPerson)}`),
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),

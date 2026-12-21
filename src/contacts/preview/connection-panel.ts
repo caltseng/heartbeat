@@ -510,6 +510,17 @@ focusId=null;olderEnabled=showOlder.checked;
 try{localStorage.setItem(OLDER_KEY,String(olderEnabled));}
 catch(e){note.textContent='Older contacts setting not saved.';}
 filter();});
+// Hiding group chats draws their members as people at their usual rings instead.
+const showGroups=document.getElementById('group-chat-filter'),GROUPS_KEY='heartbeat.showGroupChats.v1';
+let groupsEnabled=true;
+try{groupsEnabled=localStorage.getItem(GROUPS_KEY)!=='false';}
+catch(e){note.textContent='Could not read the group chats setting.';}
+showGroups?.setAttribute('aria-pressed',String(groupsEnabled));
+showGroups?.addEventListener('click',()=>{
+focusId=null;groupsEnabled=!groupsEnabled;showGroups.setAttribute('aria-pressed',String(groupsEnabled));
+try{localStorage.setItem(GROUPS_KEY,String(groupsEnabled));}
+catch(e){note.textContent='Group chats setting not saved.';}
+filter();});
 const message=document.getElementById('connections-error');
 const personLine=document.querySelector('[data-line-filter][value="direct"]');
 personLine.checked=edits.lines.direct;
@@ -611,11 +622,12 @@ const matchesName=n=>n.label.toLocaleLowerCase().includes(term);
 for(const n of byId.values()){const gone=absorbed.has(n.id);
 const chat=n.groupChat?chats.get(n.groupChat):null,members=chat?groupMembers(chat):[];
 const matchingMembers=chat&&term?members.filter(matchesName):[];
-const drawable=chat?chat.membersKnown===false||members.length>0||!!n.photo:!gone&&!groupOnly(n,chats);
+const groupOnlyPerson=!chat&&groupOnly(n,chats);
+const drawable=chat?groupsEnabled&&(chat.membersKnown===false||members.length>0||!!n.photo):!gone&&(!groupOnlyPerson||!groupsEnabled);
 const matches=!term||matchesName(n)||matchingMembers.length>0;
 const sourceChats=activeChats(n);
 const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
-  !n.chats.length||sourceChats.some(c=>c.kind!=='group'));
+  !n.chats.length||sourceChats.some(c=>c.kind!=='group')||groupOnlyPerson&&sourceChats.length>0);
 const available=drawable&&(n.groupChat||eligible(n));
 if(available)for(const p of n.platforms)sourceCounts.set(p,(sourceCounts.get(p)||0)+1);
 const ok=available&&matchesSource;
@@ -990,7 +1002,7 @@ padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 [hidden]{display:none!important}
 #hidden-people summary,#business-people summary{cursor:pointer;font-weight:600}#hidden-list,#combined-list,#business-list{padding-left:18px;font-size:var(--text-small)}#hidden-list li,#combined-list li,#business-list li{margin:4px 0}
 @media(max-width:899px){
-.graph-platform .chip,.graph-filters summary,#connection-detail .connection-quiet{min-height:44px;align-content:center}
+.graph-platform .chip,.graph-filters summary,#group-chat-filter,#connection-detail .connection-quiet{min-height:44px;align-content:center}
 .graph-filters-menu label{min-height:44px}
 .graph-platform .chip{min-width:44px;justify-content:center}
 a.connection-quiet{display:inline-flex;align-items:center}
@@ -1031,6 +1043,7 @@ function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLin
 <div class="graph-tools"><div class="graph-search">${icon('search')}<input id="connection-search" type="search" list="connection-options" placeholder="Find people or groups" autocomplete="off" aria-label="Find people or groups"><datalist id="connection-options"></datalist></div>
 <div class="graph-platforms" role="group" aria-label="Platforms">
 ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><input type="checkbox" data-platform-filter value="${p}" aria-label="${PLATFORMS[p]}" checked><span class="chip">${badge(p)}<span>0</span></span></label>`).join('')}</div>
+${model.groups.length ? `<button type="button" class="ui-toggle" id="group-chat-filter" aria-pressed="true" title="Show group chats on the chart">${icon('users')}Group chats</button>` : ''}
 <details class="graph-filters"><summary class="ui-button">${icon('filter')}Filters</summary><div class="graph-filters-menu">
 <label><input type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
 <label title="Businesses are left out unless this is on"><input type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
