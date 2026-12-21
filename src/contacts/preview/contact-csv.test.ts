@@ -1132,6 +1132,30 @@ test('a Muse name that conflicts with its exact phone does not claim the named b
   assert.deepEqual(graph.nodes.find(node => node.label === 'Ada Fixture')?.chats, [reported?.id]);
 });
 
+test('a conflicting unsaved Muse number does not break an existing browser name link', t => {
+  const asOf = '2026-12-07T18:00:00Z', name = 'Ada Fixture';
+  const input = incrementalBatch('fixture-direct-unknown-number', asOf, 1, [
+    { id: 'name-only', messages: ['m1'], extra: { conversationName: name } }
+  ]);
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const contacts: SavedContact[] = [{ sourceKey: 'ada', displayName: name, sheet: { householdId: null },
+    addresses: [{ type: 'phone', value: '+12025550100' }] }];
+  const file = path.join(tempFolder(t, 'muse-direct-unknown-number-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'direct', '2026-12-08', [{ name, id: '+12025550101' }])
+  ])));
+  const options = { observations, contacts, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  const baseline = connectionModel(options);
+  const graph = connectionModel({ ...options, muse: [readMuseRecency(file, 'synthetic')] });
+  const browserId = graph.textThreadChats.get(observations.threads[0].threadUiId);
+  assert.deepEqual(baseline.nodes.find(node => node.sheetContactKey === 'ada')?.nameMatchedChats, [browserId]);
+  const saved = graph.nodes.find(node => node.sheetContactKey === contacts[0].sourceKey);
+  assert.deepEqual(saved?.nameMatchedChats, [browserId]);
+  assert.deepEqual(saved?.chats, [browserId]);
+  assert.equal(graph.chats.find(chat => chat.id === browserId)?.latestFromMuse, undefined);
+  assert.equal(graph.chats.find(chat => chat.id !== browserId)?.latest, '2026-12-08');
+});
+
 test('Muse text groups with different known rosters do not merge by title', t => {
   const asOf = '2026-12-07T18:00:00Z', title = 'Fixture Circle';
   const phones = ['+12025550100', '+12025550101', '+12025550102'];

@@ -39,12 +39,13 @@ import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
 const RETRIEVED = '2026-12-01T18:00:00.000Z';
-export const fictionalReachOutClock = `{
+const fixtureClock = (instant: string) => `{
   const NativeDate = Date;
   Date = class extends NativeDate {
-    constructor(...args) { super(...(args.length ? args : ['2026-12-31T18:00:00.000Z'])); }
+    constructor(...args) { super(...(args.length ? args : [${JSON.stringify(instant)}])); }
   };
 }`;
+export const fictionalReachOutClock = fixtureClock('2026-12-31T18:00:00.000Z');
 const PERIOD = { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'friendship_tags'];
@@ -1053,11 +1054,13 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
-  const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100', groupPhone = '+12025550101';
+  const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
+  const groupPhones = ['+12025550101', '+12025550102'];
   const textReport = (groupName: string, gap: string): MuseRecency => ({
     source: 'text-messages', coverage: 'partial', gaps: [`No messages were returned for ${gap} on this device`],
     retrievedAt: textBuildAt, records: [{
-      chatType: 'group', reportedChatId: null, groupName, participants: [textPhone, groupPhone].map(phone =>
+      chatType: 'group', reportedChatId: null, groupName,
+      participants: groupPhones.map<MuseRecency['records'][number]['participants'][number]>(phone =>
         ({ id: phone, phone, name: null })), nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-07'
     }]
   });
@@ -1066,7 +1069,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
     reportedLatestSentAt: '2026-12-08T00:15:00+02:00' });
   const textPages = renderWorkspace({
-    snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,${groupPhone}\n`),
+    snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,${groupPhones[0]}\nCy Fixture,${groupPhones[1]}\n`),
       DATA_CLASS, textBuildAt),
     observations: null, suggestions: [], timeZone: 'UTC', buildAt: textBuildAt,
     muse: [phoneOne, textReport('Fixture Reading and Discussion Group', '2026-12-05 through 2026-12-06')]
@@ -1258,7 +1261,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       label.scrollIntoView({block:'center'});` },
     { page: textConnections, name: 'connections-muse-text-other-title', script: `
       const model=JSON.parse(document.getElementById('connections-data').textContent);
-      const id=model.nodes.find(row=>row.label==='Ada Fixture').id;
+      const id=model.nodes.find(row=>row.label==='Bea Fixture').id;
       location.hash='connection='+encodeURIComponent(id);
       const alias=await new Promise((resolve,reject)=>{
         let frames=0;
@@ -1273,7 +1276,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!alias.textContent.startsWith('Also called Fixture')||alias.scrollWidth>alias.clientWidth)
         throw Error('Expected an unclipped alternate title');
       alias.scrollIntoView({block:'center'});` },
-    { page: textReachOut, name: 'reach-out-muse-text-day', init: fictionalReachOutClock, script: `
+    { page: textReachOut, name: 'reach-out-muse-text-day', init: fixtureClock('2027-01-15T18:00:00.000Z'), script: `
       const rows=()=>[...document.querySelectorAll('#reach-out-list .reach-out-item')];
       let row=rows().find(item=>item.querySelector('.reach-out-card-title').textContent.includes('Ada Fixture'));
       if(!row){

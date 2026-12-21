@@ -747,10 +747,12 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     if (sharedPhone(a, b)) return true;
     if (a.phones.length && b.phones.length) return false;
     const otherNames = peerNames(b);
-    if (!peerNames(a).some(name => otherNames.includes(name))) return false;
+    const name = peerNames(a).find(name => otherNames.includes(name));
+    if (!name) return false;
     return [[a, b], [b, a]].every(([reported, saved]) => {
-      if (!reported.phones.length || !saved.contact) return true;
-      const phones = saved.contact.addresses.filter(address => address.type === 'phone').map(address => address.value);
+      const contact = saved.contact ?? directory.get(name)?.[0];
+      if (!reported.phones.length || !contact) return true;
+      const phones = contact.addresses.filter(address => address.type === 'phone').map(address => address.value);
       return !phones.length || sharedPhone(reported, { ...saved, phones });
     });
   };
