@@ -659,6 +659,15 @@ if(changes.length||failed||waiting)status((changes.length?changes.length+' busin
 finishBusiness(id,before,changes.map(c=>c.id));
 }
 const undoKey=u=>'rebased' in u?u.rebased:u.after;
+const sameDraftEdit=(key,expected)=>key===expected||!!key&&!!expected&&
+JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
+function recordDefaultWrite(id,key){
+const matches=a=>a?.id===id&&sameDraftEdit(key,undoKey(a));
+for(let i=undo.length-1;i>=0;i--){
+const u=undo[i],edit=u.kind==='done'?u.draftEdit:
+u.kind==='batch'?u.actions.findLast(matches):u.kind==='draft'?u:null;
+if(matches(edit)){edit.christianDefaultWritten=true;return;}
+}}
 const restoringAction=id=>undo.findLast(u=>u.kind==='draft'&&u.id===id&&'restoring' in u||
 u.kind==='batch'&&u.actions.some(a=>a.id===id&&'restoring' in a)||
 u.kind==='done'&&u.id===id&&'restoredReviewRevision' in u);
@@ -920,8 +929,9 @@ value.christianStatusBlank=sent.faith.restoreBlank===true;}
 const at=r.observedAt,observed=Number.isFinite(at)&&at>=0&&at<=Date.now()?at:request.observedAfter;
 adopt(id,value,request.marker,observed);
 delete state.drafts[id];
-if(persistDraft(id))sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key,
-christianDefaultWritten:sent.faith?.onlyIfBlank===true&&r.christianDefaultWritten===true});
+if(persistDraft(id)){
+sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key});
+if(sent.faith?.onlyIfBlank===true&&r.christianDefaultWritten===true)recordDefaultWrite(id,key);}
 reconcileWrite(id,key,r);}
 else {reconcileWrite(id,key,r);sync.set(id,r.requiresReview===true?{state:'unverified',message:'Conflict: '+String(r.message||''),key}:
 r.state==='conflict'?{...sheetConflict(r,request.observedAfter),key}:
@@ -1286,8 +1296,6 @@ if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;
 kept.add(u.id);
 status(u.draftEdit?'Tags undone.':'Review reopened.');return true;}
-const sameDraftEdit=(key,expected)=>key===expected||!!key&&!!expected&&
-JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
 function draftRestorePath(u,entry){
 const rebased='rebased' in u,expected=undoKey(u),current=snapshot(u.id);
 if('restoring' in u){
@@ -1312,15 +1320,17 @@ const p=byId.get(u.id),after=u.after?JSON.parse(u.after):null,prev=u.before;
 const beforeTags=prev?.tags??after?.base,afterTags=after?.tags??prev?.base;
 const tags=beforeTags&&afterTags&&!same(beforeTags,afterTags)?beforeTags:explicit(u.id);
 const beforeFaith=prev?.faith?.after??after?.faith?.before,afterFaith=after?.faith?.after??prev?.faith?.before;
-const restoreBlank=after?.faith?.onlyIfBlank&&prev?.faith===undefined;
+const guarded=after?.faith?.onlyIfBlank===true,restoreBlank=guarded&&prev?.faith===undefined;
+let faith=state.drafts[u.id]?.faith;
+if(beforeFaith!==undefined&&beforeFaith!==afterFaith){
 // A matching Sheet value alone does not prove that this action wrote the default.
-if(entry?.christianDefaultWritten&&sameDraftEdit(entry.written,undoKey(u)))u.christianDefaultWritten=true;
-const undoFaith=beforeFaith!==undefined&&beforeFaith!==afterFaith&&(!after?.faith?.onlyIfBlank||u.christianDefaultWritten===true);
-const faith=undoFaith?beforeFaith:savedFaith(u.id);
-if(same(p.tags,tags)&&faith===p.christianStatus)delete state.drafts[u.id];
+if(beforeFaith===p.christianStatus||guarded&&!u.christianDefaultWritten)faith=undefined;
+else if(prev?.faith?.onlyIfBlank)
+faith=p.christianStatusBlank===true?{...prev.faith,expectedTags:p.tags}:undefined;
+else faith={before:p.christianStatus,after:beforeFaith,...(restoreBlank?{restoreBlank:true,expectedTags:p.tags}:{})};}
+if(same(p.tags,tags)&&!faith)delete state.drafts[u.id];
 else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),
-...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith,
-...(restoreBlank?{restoreBlank:true,expectedTags:p.tags}:{})}})};}
+...(faith?{faith}:{})};}
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
 if(u.reviewBefore!==review&&!restoreDraftReview(u.id,u.reviewBefore,u.previousDone))return false;

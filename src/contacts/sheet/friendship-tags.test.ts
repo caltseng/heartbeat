@@ -481,12 +481,12 @@ let phase=0;
 frame.onload=async()=>{
  const win=frame.contentWindow,$=id=>frame.contentDocument.getElementById(id);
  const faith=$('quick-faith'),summary=()=>$('quick-tag-line').textContent;
- const bridge=win.heartbeatTriageSyncBridge,b='contact-b';
+ const bridge=win.heartbeatTriageSyncBridge,a='contact-a',b='contact-b';
  const accept=()=>$('quick-accept').click(),change=id=>bridge.pending(10)?.body.changes.find(row=>row.contactId===id);
  const tab=id=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});$(id).click();});
- const control=selector=>frame.contentDocument.querySelector('[data-contact-id="'+b+'"] '+selector);
- const reopen=()=>{
-   $('tag-queue-done').click();control('[data-role="reopen"]').click();$('tag-queue-all').click();
+ const control=(selector,id=b)=>frame.contentDocument.querySelector('[data-contact-id="'+id+'"] '+selector);
+ const reopen=(id=b)=>{
+   $('tag-queue-done').click();control('[data-role="reopen"]',id).click();$('tag-queue-all').click();
  };
  const settle=(wroteDefault=true)=>{
    const batch=bridge.pending(10);
@@ -540,6 +540,35 @@ frame.onload=async()=>{
    const tagsOnly=change('contact-a');
    checks.undoPreservesOwnerSheetTrue=tagsOnly?.before.join()==='MCCC'&&tagsOnly.after.length===0&&
      !tagsOnly.christianStatus&&faith.getAttribute('aria-pressed')==='true';
+   win.localStorage.clear();win.sessionStorage.clear();
+   phase=4;frame.src='triage.html#quick-tag';return;
+ }
+ if(phase===4){
+   await tab('tag-all-tab');
+   $('tag-queue-all').click();
+   control('[data-tag-key="mccc"]',a).click();control('[data-role="done"]',a).click();
+   settle();
+   reopen(a);
+   control('[data-tag-key="later"]',a).click();control('[data-role="done"]',a).click();
+   settle();
+   $('tag-undo').click();$('tag-undo').click();$('tag-undo').click();
+   const inverse=change(a);
+   checks.laterTagSaveKeepsFirstWriteEvidence=inverse?.before.slice().sort().join()==='Later,MCCC'&&
+     inverse.after.length===0&&inverse.christianStatus?.restoreBlank===true;
+   win.localStorage.clear();win.sessionStorage.clear();
+   phase=5;frame.src='triage.html#quick-tag';return;
+ }
+ if(phase===5){
+   $('quick-skip').click();accept();
+   await tab('tag-all-tab');
+   reopen();
+   control('[data-tag-key="nj"]').click();control('[data-role="done"]').click();
+   settle();
+   $('tag-undo').click();$('tag-undo').click();
+   const restored=change(b);
+   checks.rebaseKeepsBlankOnlyGuard=restored?.before.join()==='Work'&&restored.after.slice().sort().join()==='NJ,Work'&&
+     restored.christianStatus?.before===false&&restored.christianStatus.after===true&&
+     restored.christianStatus.onlyIfBlank===true&&restored.christianStatus.expectedTags.join()==='Work';
    finishBrowserCheck(checks);return;
  }
  const mccc=$('quick-chips').querySelector('[data-quick-tag="mccc"]');
