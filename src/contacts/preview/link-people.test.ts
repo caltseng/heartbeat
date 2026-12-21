@@ -102,8 +102,7 @@ interface ImportReport {
   fieldCoverage: FieldCoverageReport;
 }
 
-// `separateNickname` marks Sam Valley separate, which keeps the obvious nickname as an individual review suggestion.
-function fixture(t: TestContext, sharedEmail = false, identityVariants = false, separateNickname = false) {
+function fixture(t: TestContext, sharedEmail = false, identityVariants = false) {
   const folder = tempFolder(t, 'link-people-synthetic-');
   const save = (name: string, value: unknown) => {
     const file = path.join(folder, name);
@@ -194,8 +193,7 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false, 
   nativeMetaFiles.push(save('groupme.json', groupMe));
   const selfLinksFile = save('self.json', { kind: 'owner-name-rule', schemaVersion: 1, dataClass: 'private',
     ownerName: 'Owner Fixture', confirmedAt: now, ownerAddresses: [owner],
-    separateNames: separateNickname ? ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared', 'Sam Valley'] :
-      ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared'] });
+    separateNames: ['Group Fixture', 'GroupMe Direct', 'GroupMe Shared'] });
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
   const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
   const first = output('first');
@@ -662,7 +660,8 @@ test('default full-name matching joins across saved sources without confusing na
   assert.deepEqual(initialGaps.filter(row => row.contactKey === f.target('groupme-shared'))
     .map(row => [row.reason, row.person.sources]), [['owner-separate', ['groupme']]],
     'an unlinked Sheet contact and its group-only native namesake are audited without attributing the group activity');
-  assert.equal(counts.gainedActivity, 3, 'group-only and direct name matches count, but prior exact Gmail activity does not');
+  assert.equal(counts.gainedActivity, 5,
+    'group-only, direct and obvious-nickname name matches count, but prior exact Gmail activity does not');
   const activity = (dir: string, id: string) => f.triage(dir).find(contact => contact.id === id).activity;
   assert.deepEqual(activity(output, 'group'),
     { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true });
@@ -937,8 +936,9 @@ test('Sheet refresh re-reviews a literal Gmail spelling transferred within a sha
 test('real offline drafts, undo and export rebuild the chart, triage, People and reach-out from saved evidence', async t => {
   const read = browserResult(t);
   if (!read) return;
-  const f = fixture(t, false, true, true), data = f.review(), direct = data.rows[0];
-  const nickname = data.rows.find(row => row.label === 'Sam Valley');
+  const f = fixture(t, false, true), data = f.review(), direct = data.rows[0];
+  // A cautioned suggestion stays in individual review and is never bulk-eligible.
+  const cautioned = data.rows.find(row => row.label === 'fixturerivermeadow+work@example.invalid');
   const group = data.rows.find(row => row.label === 'Group Fixture');
   const native = data.rows.find(row => row.members[0].source === 'instagram');
   const groupMeDirect = data.rows.find(row => row.label === 'GroupMe Direct');
@@ -947,7 +947,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
   const reviewURL = served('link-people.html'), chartURL = served('connections.html');
-  const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
+  const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', cautioned.id]])}`;
   const result: { file: ReturnType<typeof linkPeopleFile> } =   JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 let phase=0;
@@ -957,10 +957,10 @@ frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
   if(phase===0){
     phase++;
-    d.querySelector('[data-network-node="${nickname.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    d.querySelector('[data-network-node="${cautioned.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
     const link=d.getElementById('link-person');
     check(!link.hidden&&link.textContent==='Link to a saved contact'&&
-      link.href===${JSON.stringify(`${reviewURL}?search=1#${nickname.id}`)},'selected chart person links to its review search');
+      link.href===${JSON.stringify(`${reviewURL}?search=1#${cautioned.id}`)},'selected chart person links to its review search');
     check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
     link.click();
     return;
@@ -974,19 +974,19 @@ frame.onload=()=>{
   const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
   if(phase===1){
     phase++;
-    const row=card(${JSON.stringify(nickname.id)}),input=row.querySelector('input[type=search]');
+    const row=card(${JSON.stringify(cautioned.id)}),input=row.querySelector('input[type=search]');
     check(input.closest('details').open,'chart deep link opens the selected person search');
-    check(input.value==='Sam Valley','chart deep link prefills the selected person search');
+    check(input.value===${JSON.stringify(cautioned.label)},'chart deep link prefills the selected person search');
     check(d.activeElement===input,'chart deep link focuses the selected person search, not '+d.activeElement?.tagName);
-    check(row.textContent.includes('Nickname of Samantha, same last name')&&!row.querySelector('[data-confirm="nickname"]').disabled,
-      'nickname is shown for individual review');
+    check(row.textContent.includes('Observed and saved email or phone differ')&&!row.querySelector('[data-confirm="nongmail"]').disabled,
+      'a cautioned suggestion is shown for individual review');
     check(fits(797),'797px layout fits');
     frame.src=${JSON.stringify(groupReviewURL)};
     return;
   }
   if(phase===2){
     phase++;
-    check(!!card(${JSON.stringify(group.id)})&&!!card(${JSON.stringify(nickname.id)})&&
+    check(!!card(${JSON.stringify(group.id)})&&!!card(${JSON.stringify(cautioned.id)})&&
       !card(${JSON.stringify(native.id)})&&!d.getElementById('link-group-scope').hidden,
       'group link review shows only the requested members');
     frame.width='320';
@@ -1093,7 +1093,7 @@ frame.onload=()=>{
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'undo restores confirmation choices');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(d.getElementById('link-confirm-exact').disabled&&d.getElementById('link-exact-list').children.length===0,
-      'bulk excludes namesakes, marked-separate names and nickname matches');
+      'bulk excludes namesakes, marked-separate names and cautioned matches');
     control(${JSON.stringify(group.id)},'confirm','group').click();
     check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'a marked-separate name can be reviewed individually');
     d.getElementById('link-undo').click();
@@ -1109,14 +1109,14 @@ frame.onload=()=>{
     control(${JSON.stringify(group.id)},'confirm','group').click();
     control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
     const drafts=JSON.parse(w.localStorage.getItem(storage));
-    drafts.push(${JSON.stringify({ person: nickname.key, contact: f.target('nickname'), kind: 'confirmed', batch: 900 })});
+    drafts.push(${JSON.stringify({ person: cautioned.key, contact: f.target('nongmail'), kind: 'confirmed', batch: 900 })});
     w.localStorage.setItem(storage,JSON.stringify(drafts));
     w.location.reload();
     return;
   }
   check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
   check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'individual draft restored');
-  check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Confirmed draft:')&&
+  check(!card(${JSON.stringify(cautioned.id)}).textContent.includes('Confirmed draft:')&&
     !d.getElementById('link-hidden-drafts').hidden,'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;
@@ -1130,7 +1130,7 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(result.file.rejections, [], 'the earlier no-match decision was undone');
-  assert.ok(!result.file.people.some(person => person.displayName === 'Samantha Valley'));
+  assert.ok(!result.file.people.some(person => person.displayName === 'River Meadow'));
   assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
     { source: 'groupme', userId: '12' });
   const links = f.save('people-links.json', result.file), next = f.output('rebuilt');
