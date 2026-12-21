@@ -667,6 +667,51 @@ test('same-name Gmail mailboxes that conflict with each other explain every pair
   assert.throws(() => requireFieldCoverage(broken), /3 unexplained full-name pair/);
 });
 
+test('a new conflicting mailbox stays apart from a contact whose own mailbox already joined other sources', () => {
+  const { bytes, snapshot } = sameNameSheet([['bay', 'Bay Fixture', 'saved@example.invalid', '+1 202-555-0150']]);
+  const muse = [peer('messenger', 'bay-muse', 'Bay Fixture'), peer('instagram', 'bay-native', 'Bay Fixture')];
+  const [contact] = snapshot.contacts;
+  const options: ConnectionOptions = { observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC' };
+  const saved = namedMail([['saved@example.invalid', 'Bay Fixture']]);
+  const joined = (model: ReturnType<typeof connectionModel>) => model.nodes.find(node => node.sheetContactKey === contact.sourceKey);
+  assert.deepEqual(joined(connectionModel({ ...options, ...saved }))?.platforms.sort(), ['gmail', 'instagram', 'messenger']);
+  const mail = namedMail([['saved@example.invalid', 'Bay Fixture'], ['new@example.invalid', 'Bay Fixture']]);
+  const model = connectionModel({ ...options, ...mail });
+  assert.deepEqual(joined(model)?.platforms.sort(), ['gmail', 'instagram', 'messenger']);
+  const report = fieldCoverage(input({ bytes, snapshot, graphMuse: muse, ...mail }), model);
+  requireFieldCoverage(report);
+  assert.deepEqual(report.duplicates.pairs.map(({ reason }) => reason), ['conflicting-email']);
+});
+
+test('sender names on a saved mailbox join when they shorten the saved name and explain the split when they differ', () => {
+  const { bytes, snapshot } = sameNameSheet([['cole', 'Cole Fixture', 'colefixture@gmail.com']]);
+  const muse = [peer('groupme', '31', 'Cole Fixture'), peer('instagram', 'cole-native', 'Cole Fixture')];
+  const [contact] = snapshot.contacts;
+  const account = 'owner@example.invalid';
+  const mail = (names: string[]): GmailSource => ({ account, coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic' }, observations: ['colefixture@gmail.com', 'cole.fixture@gmail.com'].map(
+    (address, index) => ({ timestamp: '2026-11-18T10:00:00Z', direction: 'sent', from: account, to: [address], cc: [],
+      headerNames: [{ address, name: names[index] }] })) });
+  const build = (gmail: GmailSource) => {
+    const model = connectionModel({ observations: null, contacts: snapshot.contacts, muse, gmail, timeZone: 'UTC' });
+    return { model, report: fieldCoverage(input({ bytes, snapshot, graphMuse: muse, gmail }), model) };
+  };
+  const variants = build(mail(['Cole', 'COLE FIXTURE']));
+  requireFieldCoverage(variants.report);
+  assert.deepEqual(variants.model.nodes.find(node => node.sheetContactKey === contact.sourceKey)?.platforms.sort(),
+    ['gmail', 'groupme', 'instagram']);
+  assert.deepEqual(variants.report.duplicates.pairs, []);
+  const other = build(mail(['Dana Other', 'Cole Fixture']));
+  requireFieldCoverage(other.report);
+  const mailbox = other.model.nodes.find(node => node.sheetContactKey === contact.sourceKey);
+  assert.deepEqual(mailbox?.platforms, ['gmail']);
+  assert.deepEqual(other.report.duplicates.pairs.map(({ reason, evidence }) => [reason, evidence.nodeIds]),
+    [['conflicting-email', [mailbox.id]]]);
+  const broken = fieldCoverage(input({ bytes, snapshot, graphMuse: muse, gmail: mail(['Dana Other', 'Cole Fixture']) }),
+    { ...other.model, nameMatches: { ...other.model.nameMatches, guards: new Map() } });
+  assert.throws(() => requireFieldCoverage(broken), /1 unexplained full-name pair/);
+});
+
 test('a household conflict explains its two linked people, not an unlinked namesake', () => {
   const { bytes, snapshot } = sameNameSheet([
     ['one', 'First Fixture', 'first@example.invalid', '', 'one'],
