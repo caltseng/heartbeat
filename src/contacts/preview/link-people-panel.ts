@@ -306,10 +306,10 @@ function linkedItem(row){
  const contactLabel=contact.name+(contactId?' ('+contactId+')':'');
  item.className='link-linked-row';item.id=row.id;item.tabIndex=-1;
  item.setAttribute('aria-label','Linked '+row.label+' to '+contactLabel);
- const conversation=personHeading(row.label,'From conversations',row.initials,row.photo);
+ const conversation=personHeading(row.label,'From conversations',row.initials,row.photo,row.portraitKey);
  conversation.className='link-linked-person';
  const arrow=el('span','to');arrow.className='link-linked-arrow';
- const target=personHeading(contact.name,'Saved in Google Sheets',contact.initials,contact.photo);
+ const target=personHeading(contact.name,'Saved in Google Sheets',contact.initials,contact.photo,contact.key);
  target.className='link-linked-person';
  for(const detail of [contact.addresses.join(' · '),contactId].filter(Boolean)){
    const meta=el('small',detail);meta.className='link-meta';target.append(meta);

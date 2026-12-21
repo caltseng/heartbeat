@@ -1196,6 +1196,15 @@ test('confirmed links appear in a collapsed Linked section with reversible unlin
   const linkedContact = linkedData.contacts.find(contact => contact.key === target);
   assert.ok(linkedContact);
   const contactId = `Contact ID: ${linkedContact.id}`;
+  const portraitKey = 'synthetic-conversation-portrait';
+  const photo = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%221%22 height=%221%22/%3E';
+  const review = { ...linkedData,
+    rows: linkedData.rows.map(row => row === linkedRow ? { ...row, portraitKey, photo } : row),
+    contacts: linkedData.contacts.map(contact => contact === linkedContact ? { ...contact, photo } : contact)
+  };
+  fs.writeFileSync(path.join(output, 'preview', 'link-people.html'), f.page(output, 'link-people.html').replace(
+    /(<script id="link-people-data" type="application\/json">)[^]*?(<\/script>)/,
+    (_match, start: string, end: string) => start + JSON.stringify(review) + end));
   const reviewURL = await serveHelper(t, path.join(output, 'preview'), f.options.sheetFile);
   const result = JSON.parse(read(path.join(output, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
@@ -1219,6 +1228,19 @@ frame.onload=()=>{
     'the linked Sheet namesake is identified visually and in the Unlink label');
   check(!item().querySelector('.link-warning')&&!item().textContent.includes('could not be linked automatically'),
     'confirmed status is not accompanied by contradictory warnings');
+  const avatars=[...item().querySelectorAll('.link-linked-person .ui-avatar')];
+  const keys=[${JSON.stringify(portraitKey)},${JSON.stringify(target)}];
+  const aliases=new Map(JSON.parse(d.getElementById('workspace-data').textContent).portraitKeys);
+  for(const [index,key] of keys.entries()){
+    const storedKey='heartbeat.wrongPhoto.v1:'+(aliases.get(key)??key),avatar=avatars[index];
+    check(avatar.querySelector('img')&&!avatar.hasAttribute('data-portrait-hidden'),'linked portrait starts visible');
+    w.localStorage.setItem(storedKey,'1');
+    w.dispatchEvent(new w.StorageEvent('storage',{key:storedKey,newValue:'1'}));
+    check(avatar.hasAttribute('data-portrait-hidden'),'linked portrait respects Wrong photo');
+    w.localStorage.removeItem(storedKey);
+    w.dispatchEvent(new w.StorageEvent('storage',{key:storedKey,oldValue:'1'}));
+    check(!avatar.hasAttribute('data-portrait-hidden'),'linked portrait comes back on Undo');
+  }
   item().querySelector('.link-unlink').click();
   check(item().querySelector('.link-unlink').textContent==='Undo unlink'&&!item().querySelector('.link-result').hidden,
     'unlink is a reversible draft');

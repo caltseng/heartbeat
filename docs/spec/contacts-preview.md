@@ -229,7 +229,8 @@ Portrait priority: exact Google account, GroupMe member, then Facebook account
 or confirmed pairing. Names, households and group photos don't assign portraits.
 The build counts shared files or bytes and uses initials unless one pairing is
 confirmed. **Wrong photo** follows the portrait account across rebuilds and
-contact links; **Undo** restores it through the helper. Originals stay unchanged.
+contact links, including the **Linked** section in Review links. **Undo** restores
+it through the helper. Originals stay unchanged.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
