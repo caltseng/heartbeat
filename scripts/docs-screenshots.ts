@@ -389,7 +389,7 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
 
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
-  if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
+  if ($('quick-card').hidden || undo.disabled || !$('quick-notice').hidden || !$('tag-toast').hidden) {
     throw new Error('Quick tag did not advance with a single visible Undo action.');
   }
   const y = scrollY;
@@ -527,7 +527,8 @@ function tagPolishShots(page: string): Shot[] {
     if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
     bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
       '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
-    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+    if (${kind === 'saved'} ? !$('quick-notice').hidden : $('quick-notice').hidden ||
+        !$('quick-message').textContent.includes('The Sheet changed.')) {
       throw new Error('Missing fictional Sheet result.');
     }
   `;
@@ -546,6 +547,31 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-save-failure', `${quick}
+      const done = $('quick-done');
+      const doneRect = () => done.getBoundingClientRect();
+      const isAvailable = ({left, top, right, bottom}) =>
+        left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+        document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === done;
+      const before = doneRect();
+      const originalScroll = scrollY;
+      const store = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('heartbeat.friendshipTagReview.v1:')) throw new DOMException('Fictional quota', 'QuotaExceededError');
+        return store.call(this, key, value);
+      };
+      done.click();
+      Storage.prototype.setItem = store;
+      const after = doneRect();
+      if (!isAvailable(before) || !isAvailable(after) || scrollY !== originalScroll ||
+          ['left', 'top', 'right', 'bottom'].some(edge => Math.abs(before[edge] - after[edge]) > 1)) {
+        throw new Error('Done did not remain visible and reachable during the fictional save failure.');
+      }
+      if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
+          $('workspace-save-label').textContent !== '1 change not saved') {
+        throw new Error('Missing fictional save failure actions.');
+      }
+    `],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -788,6 +814,14 @@ function quickTagStateShots(folder: string): Shot[] {
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });
+        if (${width === 390 && file === 'no-tags'}) {
+          const chip = card.querySelector('#quick-chips button');
+          const {left, top, width, height, bottom} = chip.getBoundingClientRect();
+          if (bottom > card.querySelector('.quick-card-body').getBoundingClientRect().bottom ||
+              document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') !== chip) {
+            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile.');
+          }
+        }
         const { top, bottom } = card.getBoundingClientRect();
         const header = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
         const scrollWidth = document.documentElement.scrollWidth;

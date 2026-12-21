@@ -13,15 +13,14 @@ npm run check
 npm run ci
 ```
 
-- `check:types` (`scripts/check-types.ts`) caps implicit-any errors and wide
-  exported signatures project-wide. Lower caps as counts drop; never raise them.
-  Keep `STRICT_FILES` implicit-any-free and update it on moves. Validate parsed
-  input shape and privacy at runtime.
+- `scripts/check-types.ts` caps implicit-any and wide exported signatures project-wide.
+  Lower caps as counts drop; never raise them. Keep `STRICT_FILES` current and
+  implicit-any-free. Validate parsed input shape and privacy at runtime.
 - `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
-  `--test-name-pattern` and `--shard`. Windows full CI requires all shards;
-  local CI is unsharded. Keep helpers outside test patterns.
-- `scripts/docs.test.ts` checks Owner rules, word budgets, script index and links.
-  Link to [privacy.md](privacy.md) rather than duplicating rules; update existing decisions.
+  `--test-name-pattern` and `--shard`. Windows full CI needs all shards; local CI
+  is unsharded. Keep helpers outside test patterns.
+- `scripts/docs.test.ts` checks Owner rules, budgets, script index and links.
+  Link [privacy.md](privacy.md) instead of duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, not live endpoints, accounts, devices or
   exports. Colocate tests with source and follow feature specs.
 - [gwscli contract](../src/contacts/dev/gwscli-contract) fakes reject unknown commands, flags or shapes.
@@ -43,8 +42,8 @@ Inspect `contacts:demo` at 320/375/797/812px and desktop: evidenced source icons
 simultaneous member names, resting counts, no overflow, 44px controls, keyboard navigation,
 focus return, no motion and script-disabled fallback.
 
-If Edge times out, let overlapping checks finish, then probe installed Chrome
-in the worktree (using the provisioned check wrapper if specified):
+For Edge timeouts, finish overlapping checks before probing Chrome from the
+worktree with any provisioned wrapper:
 
 ```powershell
 $env:HEARTBEAT_BROWSER = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
@@ -52,8 +51,8 @@ node --import tsx scripts\browser-startup.ts
 ```
 
 If Chrome starts, retry with it. On busy hosts, set `$env:HEARTBEAT_TEST_SERIAL = '1'`
-to run `npm run ci` serially without skips. Distinguish launch/capture from
-teardown failures; keep privacy and CI gates.
+for serial CI without skips. Distinguish launch/capture from teardown; retain
+privacy and CI gates.
 
 See the [Windows quarantine registry](../.github/quarantine.json).
 
@@ -99,22 +98,29 @@ be 3–8 seconds, at most 960 px wide and 5 MB, with at most 15 MB total.
 
 ## Adding a collector
 
-For user-invoked retrieval, use [manual V0](spec/contacts-manual-retrieval.md)
-instead of another connector. Implementation authorizes no real account access.
+Use [manual V0](spec/contacts-manual-retrieval.md) for user-invoked retrieval;
+implementation grants no account access.
 
-1. Read the [spec index](spec/README.md) and
-   [technical contract](spec/contacts-technical-spec.md). Preserve stable IDs.
-2. Clear the source-specific route/format gate; distinguish proposed adapters
-   from callable authorized tools. Separate private-run approval from synthetic
-   implementation; never access accounts for fixtures.
-3. Separate acquisition/conversion from the shared importer. Reuse its versioned
-   envelope, namespaced IDs, explicit self identities, roles, timestamps, cursors,
-   coverage and provenance. Avoid unneeded dependencies.
-4. Mirror real export shapes in synthetic fixtures; list only shapes in importer
-   PRs. Cover pagination, expiry, failures, unknown coverage, replay and ambiguous
-   formats. Import fixes require an authorized real-data pass of gate `32a3abf9`.
-5. Update the source skill, capability matrix and affected docs. A skill alone
-   isn't a live connector; mark unavailable routes. Follow [AGENTS.md](../AGENTS.md).
+Before each import or refresh source run, state:
+
+- Minimum feature fields and window.
+- Cheapest sufficient source: bulk exports, list/search responses or contact lists over per-item reads.
+- Source filters (people-only mail; no promotions or notifications).
+- Estimated calls (including pagination) versus remaining quota.
+- Resume plan: reuse saved items; never refetch.
+
+Brute-force pulls require an explicit owner reason.
+
+1. Read [specs](spec/README.md) and [contract](spec/contacts-technical-spec.md); preserve stable IDs.
+2. Clear route/format gates; distinguish proposals from authorized tools.
+   Separate private-run approval; fixtures stay synthetic.
+3. Keep acquisition/conversion separate; reuse the importer's versioned envelope,
+   namespaced IDs, explicit self identities, roles, timestamps, cursors, coverage
+   and provenance. Minimize dependencies.
+4. Mirror export shapes synthetically; PRs list shapes only. Cover pagination,
+   expiry, failures, unknown coverage, replay and ambiguous formats. Import fixes
+   require passing `32a3abf9` on authorized real data.
+5. Update skills, capability matrix and docs. Mark unavailable routes.
 
 Preserve `contacts-*` skill names, `src/contacts/` layout, schema version and store
 names absent a separate compatibility change.
