@@ -97,7 +97,7 @@ export function activitySummary(rows: ActivityRow[], zone: string,
 <button type="button" class="ui-toggle" data-activity-filter="" aria-pressed="true">All sources</button>
 ${platforms.map(platform => `<button type="button" class="ui-toggle" data-activity-filter="${platform}" aria-pressed="false">${PLATFORMS[platform]}</button>`).join('')}</div>` : '';
   return `<section class="panel activity-summary" aria-label="Recent activity" data-zone="${escape(zone)}">
-${content ? `<div class="activity-head"><p class="muted">Latest saved contact by person and source, on the day it happened.</p>${filters}</div>` : ''}
+${content ? `<div class="activity-head"><p class="muted">Latest known contact by source</p>${filters}</div>` : ''}
 <div id="person-business-status" class="ui-error-state" role="status" hidden><p>Saved business choices could not be read, so activity can't be shown.</p>
 <button type="button" class="ui-button" id="activity-retry">${icon('sync')}Try again</button></div>
 ${content ? `<ol class="activity-days">${content}</ol>

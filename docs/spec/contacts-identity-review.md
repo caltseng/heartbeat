@@ -41,8 +41,9 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 ### Merging duplicate Sheet rows
 
 The helper unions details, sources, tags and households, preserves business
-classification and verifies writes. Reviews follow aliases without losing
-original IDs or distinct roster slots. Undo guards written cells and aliases.
+classification, and verifies writes. Reviews follow aliases without rewriting IDs or combining
+distinct roster slots. Undo verifies cells and alias paths. Previously shared
+phones can suspend conflicting Messages approvals without losing them.
 
 ## Request and workflow
 

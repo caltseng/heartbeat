@@ -167,7 +167,7 @@ test('decision transfer persists a completed tag review and its reopening throug
   assert.deepEqual(f.projection().decisions.heads, [reopened]);
 });
 
-test('store-backed All tags directs matching drafts to a fresh Sheet read', t => {
+test('store-backed All tags does not treat matching values as confirmed changes', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const f = fixture(t);
@@ -183,8 +183,8 @@ frame.onload=()=>{
  $('tag-queue-drafts').click();
  const message=$('tag-state').textContent;
  finishBrowserCheck({matchingDraft:$('tag-contact').textContent==='Synthetic A'&&
-   message.includes('The saved Sheet already shows your draft'),
-   freshRead:message.includes('Rebuild from a fresh Sheet read')&&!message.includes('Review Sheet changes')&&
+   message==='Matching Sheet value, but change not confirmed.',
+   canDiscard:
    !$('tag-revert').disabled&&$('tag-keep').hidden});
 };
 frame.src=${JSON.stringify(triage)};document.body.append(frame);`);
@@ -283,7 +283,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(fs.readFileSync(path.join(folder, 'people.html'), 'utf8'), /Shared household methods/);
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
   assert.match(activity, /data-activity-day="2026-02-28"><h2><time datetime="2026-02-28">[^]*?<strong title="Synthetic A">Synthetic A<\/strong>/);
-  assert.match(activity, /at least 24 direct day/);
+  assert.match(activity, /at least 24 one-to-one day/);
   assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
@@ -407,7 +407,7 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.match(sheetCard, /<summary>Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
   assert.match(sources, /Instagram native exports/);
   assert.match(sources, /WhatsApp saved exports/);
-  assert.match(activity, /WhatsApp thread activity/);
+  assert.match(activity, /<summary>WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
   assert.doesNotMatch(html + activity + sources, new RegExp(marker));
   const runChecks = runBrowserChecks(t);
   runChecks?.(path.join(folder, 'export-filter-browser.html'), `
@@ -425,6 +425,9 @@ toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
   doc.getElementById('connection-summary').textContent.includes(' on Instagram (');
+checks.plainDetails=doc.querySelector('#connection-about summary').textContent==='Contact details'&&
+  doc.getElementById('connection-data-note').textContent==='Group activity is not one-to-one contact.'&&
+  !/\\b(?:snapshot|export|import|rebuild)\\b/i.test(doc.getElementById('connection-summary').textContent);
 toggle('instagram',false);toggle('whatsapp',true);
 checks.whatsapp=!!node(wa)&&!!node(group)&&!node(mixed)&&!node(other);
 toggle('messenger',true);
@@ -598,8 +601,7 @@ function pageData(html: string, id: string) {
 }
 
 type Bridge = { save: (target: DecisionOperation['target'], action: string, value: string | null, on?: string, zone?: string | null) => boolean;
-  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[];
-  reachOutSaveState: () => { saved: boolean; pending: boolean; readable: boolean } };
+  get: (target: DecisionOperation['target']) => DecisionOperation; all: () => DecisionOperation[] };
 
 function browser(ack: DecisionAcknowledgements | null, storage: Map<string, string>, blocked = false, transferControls = true) {
   const status = { textContent: '' };
@@ -609,8 +611,9 @@ function browser(ack: DecisionAcknowledgements | null, storage: Map<string, stri
   const nodes = { 'decision-transfer-data': { textContent: JSON.stringify({ workbookId, acknowledgements: ack, preview }),
     closest: () => ({ classList: { toggle() {}, add() {} } }) },
   'decision-transfer-status': transferControls ? status : undefined,
+  'decision-transfer-download-status': transferControls ? { textContent: '' } : undefined,
   'decision-transfer-export': transferControls ? { addEventListener(_type: string, callback: () => void) { exportDecisions = callback; } } : undefined };
-  vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, TextEncoder, setTimeout() {},
+  vm.runInNewContext(DECISION_TRANSFER_SCRIPT, { window: runtime, location: { hash: '' }, TextEncoder, setTimeout() {},
     crypto: { randomUUID: () => opId(++opNumber) }, URL: { createObjectURL() { return 'blob:synthetic'; } },
     Blob: class { constructor([body]: string[]) { downloaded = JSON.parse(body); } },
     document: { getElementById: (id: keyof typeof nodes) => nodes[id], addEventListener() {}, createElement: () => ({ click() {} }) },
@@ -632,9 +635,9 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(supportingPage.bridge.save(target, 'exclude', '1', date, 'UTC'), true);
   const preview = browser(null, storage);
   assert.deepEqual([...flags(preview.bridge)], ['a']);
-  assert.match(preview.status.textContent, /pending SQLite acknowledgement/);
+  assert.equal(preview.status.textContent, '1 awaiting review.');
   const draft = browser(f.projection().decisions, storage);
-  assert.match(draft.status.textContent, /1 preview exclusion change.*pending SQLite acknowledgement.*Export them from their preview/);
+  assert.equal(draft.status.textContent, '1 awaiting review. 1 from the workbook preview.');
   assert.equal(flags(draft.bridge).size, 0, 'a preview draft is not yet applied to SQLite');
   assert.equal(draft.download().operations.length, 0, 'preview drafts require their own reviewed export');
   const first = preview.download();
@@ -649,7 +652,7 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   const publish = () => fs.readFileSync(publishStoreDashboard(f.location, window, retention).entry, 'utf8');
   const html = publish();
   const clean = browser(pageData(html, 'decision-transfer-data').acknowledgements, storage);
-  assert.match(clean.status.textContent, /No unacknowledged/);
+  assert.equal(clean.status.textContent, '');
   assert.equal(clean.bridge.get(pause.target).value, snooze);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   assert.equal(reachOutQueue(queue, {}, date)[0].household.methods.length, 1);
@@ -663,7 +666,7 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(second.operations.at(-1).previous, first.operations[0].id);
   importDecisionTransfer({ ...f.location, legacy: f.legacy, input: f.save('restore.json', JSON.stringify(second)) });
   const rebuilt = browser(pageData(publish(), 'decision-transfer-data').acknowledgements, storage);
-  assert.match(rebuilt.status.textContent, /No unacknowledged/);
+  assert.equal(rebuilt.status.textContent, '');
   assert.equal(flags(rebuilt.bridge).size, 0);
   assert.equal(rebuilt.bridge.get(pause.target).value, snooze);
   assert.deepEqual(reachOutQueue(queue, {}, date, {}, { paused: new Set(['a']), excluded: flags(rebuilt.bridge) })[0].members.map(member => member.id),
@@ -678,13 +681,13 @@ test('a failed browser write cannot pause a household member; only matching rege
   assert.equal(blocked.bridge.all().length, 0);
   const first = browser(base, storage);
   assert.equal(first.bridge.save(target, 'snooze', snooze, '2026-03-01', 'UTC'), true);
-  assert.match(first.status.textContent, /1 local change/);
+  assert.equal(first.status.textContent, '1 awaiting review.');
   const [op] = first.bridge.all();
   const regenerated = browser({ ...base, generation: 2, operations: [op], heads: [op] }, storage);
-  assert.match(regenerated.status.textContent, /No unacknowledged/);
+  assert.equal(regenerated.status.textContent, '');
   assert.equal(storage.size, 1);
   const unequal = { ...op, on: '2026-03-02' };
-  assert.match(browser({ ...base, operations: [unequal], heads: [unequal] }, storage).status.textContent, /Conflicting drafts/);
+  assert.match(browser({ ...base, operations: [unequal], heads: [unequal] }, storage).status.textContent, /Some choices conflict/);
   const data: ReachOutData = { namespace: workbookId, timeZone: 'UTC', storeBacked: true,
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
       id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
@@ -717,7 +720,7 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
   for (const page of ['dashboard.html', 'sources.html', 'link-people.html'])
     assert.deepEqual(pageData(fs.readFileSync(path.join(folder, page), 'utf8'), 'decision-transfer-data').acknowledgements.chart, expected);
   const regenerated = browser(acknowledgements, storage);
-  assert.match(regenerated.status.textContent, /No unacknowledged/);
+  assert.equal(regenerated.status.textContent, '');
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
   assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
@@ -734,14 +737,14 @@ await win.heartbeatConnectionsReady;
 const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.getElementById('reach-out-list').children.length;
 const line=doc.querySelector('[data-line-filter][value="direct"]');
 const status=doc.getElementById('decision-transfer-status');
-const initial=!mark()&&!line.checked&&rows()===0&&status.textContent.includes('No unacknowledged');
+const initial=!mark()&&!line.checked&&rows()===0&&!status;
 const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
 const methods=[...doc.querySelectorAll('.reach-out-methods a')];
 const labels=methods.length===1&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
 methods[0].getAttribute('href')==='mailto:a@example.invalid';
-const pending=status.textContent.includes('1 local change');
+const pending=!status&&!!win.heartbeatDecisions.get(['chart']).id;
 const saved=win.heartbeatDecisions.get(['chart']).id;
 mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const selectionOnly=win.heartbeatDecisions.get(['chart']).id===saved;
@@ -769,9 +772,9 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   const legacyKey = LEGACY_REACH + hash('synthetic-pending-reach-out');
   const legacyValue = JSON.stringify({ kind: 'reached-out', on: '2026-03-30' });
   const legacy = new Map([[legacyKey, legacyValue]]);
-  assert.equal(browser(acknowledgements, legacy).bridge.reachOutSaveState().pending, true);
+  assert.equal(browser(acknowledgements, legacy).status.textContent, '1 awaiting review.');
   const acceptedLegacy = { ...acknowledgements, entries: { ...acknowledgements.entries, [legacyKey]: [legacyValue] } };
-  assert.equal(browser(acceptedLegacy, legacy).bridge.reachOutSaveState().pending, false);
+  assert.equal(browser(acceptedLegacy, legacy).status.textContent, '');
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
   const { bridge } = browser(acknowledgements, new Map());
@@ -828,7 +831,7 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   ])));
   const original = importDecisionTransfer({ ...f.location, input: first });
   importDecisionTransfer({ ...f.location, input: second });
-  assert.match(browser(f.projection().decisions, storage).status.textContent, /No unacknowledged/);
+  assert.equal(browser(f.projection().decisions, storage).status.textContent, '');
   const dependent = publishStoreDashboard(f.location, window, retention);
   writeInteractionStore(f.location, tx => tx.prepare('UPDATE private_artifacts SET expires_at=? WHERE relative_path=?')
     .run(cutoff, first));
@@ -841,7 +844,7 @@ test('maintenance clears expired Sheet-only dashboard generations and entire dec
   assert.equal(rebuilt.decisions.operations.length, 0);
   const newJournal = browser(rebuilt.decisions, storage);
   assert.equal(newJournal.bridge.all().length, 0);
-  assert.match(newJournal.status.textContent, /No unacknowledged/);
+  assert.equal(newJournal.status.textContent, '');
   assert.equal(storage.size, 1);
   assert.equal(fs.existsSync(independent.entry), true);
   assert.equal(fs.existsSync(path.join(f.location.root, f.legacy.file)), true);

@@ -452,7 +452,7 @@ test('fresh business labels block instant writes unless the browser explicitly r
   const [blocked] = await sheet.helper.sync(body([ada]));
   assert.equal(blocked.state, 'conflict');
   assert.equal(blocked.businessBlocked, true);
-  assert.match(blocked.message, /classifies this contact as a business/i);
+  assert.match(blocked.message, /marks this contact as a business/i);
   assert.deepEqual(sheet.writes, []);
   const [restored] = await sheet.helper.sync(body([{ ...ada, notBusiness: true }]));
   assert.equal(restored.state, 'saved');
@@ -754,7 +754,7 @@ phase=1;frame.src='triage.html?opened=1#heartbeat-sync=${'k'.repeat(43)}';});ret
 if(phase===1){settle(win,state=>{checks.sameOrigin=win.location.origin===location.origin&&state==='read-only';
 checks.keyRemovedFromAddress=!win.location.hash.includes('heartbeat-sync');
 win.heartbeatLoadFriendshipTagChanges(${JSON.stringify(JSON.stringify(draft))});
-checks.imported=$('tag-status').textContent.startsWith('Loaded 1 draft(s)')&&
+checks.imported=$('tag-status').textContent.startsWith('Restored 1 change')&&
 (changes=>changes.length===1&&changes[0].contactId==='contact-a'&&changes[0].after.join()==='Work')(win.heartbeatFriendshipTagChanges().changes);
 const links=[...doc.querySelectorAll('a[href]')].filter(a=>!a.getAttribute('href').startsWith('#'));
 checks.linksStayOnOrigin=links.every(a=>new URL(a.href).origin===location.origin||a.href.startsWith('https://'));
@@ -879,7 +879,7 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
           while(retry.hidden&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
           const warning=document.getElementById('workspace-save-warning');
           if(retry.hidden||label.textContent!=='1 change not saved'||warning.hidden||
-            !warning.textContent.includes('A write may have applied. Check the Sheet and helper receipt')||localStorage.getItem(key)===null)
+            !warning.textContent.includes('Changes may already be in the Sheet')||localStorage.getItem(key)===null)
             throw new Error('Sources did not expose the paused draft: '+label.textContent);
           retry.click();
         }
@@ -992,7 +992,7 @@ test('a read-only hosted copy reports a partial transfer through a real paired b
       `the helper offers confirmation: ${await run(sessionId, 'document.querySelector(".edit-store-banner p")?.textContent')}`);
     assert.equal(await run(sessionId, `localStorage.getItem(${JSON.stringify(key)})`), null, 'nothing imports before confirmation');
     await run(sessionId, `(${add}).click()`);
-    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.includes('Still only in this browser: 1 change')`)), true);
+    assert.equal(await run(source.sessionId, waitFor(`document.querySelector('.edit-store-banner p')?.textContent?.includes('1 change still to move')`)), true);
     assert.equal(await run(source.sessionId, `localStorage.getItem(${JSON.stringify(skipped)}).length`), EDIT_STORE_MAX_VALUE_BYTES + 1);
     assert.equal(await run(source.sessionId, `document.querySelector('.edit-store-actions button').textContent`), 'Move to Heartbeat');
     assert.equal(await run(sessionId, `document.querySelector('.edit-store-banner p')?.textContent?.includes('1 change remains in the other copy')`), true);
@@ -1122,7 +1122,7 @@ async function mergeFixture(t: Parameters<typeof tempFolder>[0], sheet: ReturnTy
 }
 
 test('Sheet merge keeps the richer row, requires an explicit status choice, and exactly undoes both rows', async t => {
-  const sheet = fakeMergeSheet(t);
+  const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14 });
   const [a, b] = sheet.values.slice(1);
   a[2] = '[{"givenName":"Ada"}]';
   a[3] = '[{"label":"Work","value":"a@example.invalid"}]';
@@ -1131,12 +1131,15 @@ test('Sheet merge keeps the richer row, requires an explicit status choice, and 
   a[TAGS] = null;
   a[STATUS] = false;
   b[3] = '[{"label":"Home","value":"b@example.invalid"}]';
+  b[4] = '[{"label":"Mobile","value":"+1 (202) 555-0110"}]';
   b[5] = '[{"city":"Fixture Two"}]';
   const original = structuredClone(sheet.values.slice(1));
+  const snapshot = () => projectPreviewSheet(workbook(sheet.values), 'private', NOW);
+  const fingerprint = snapshot().sheet.identityFingerprint;
   const { pair, post, review, commit, saves } = await mergeFixture(t, sheet);
   assert.equal((await post('/v1/sheet-merges/review', pair, PANEL)).status, 403);
   const plan = await review();
-  assert.equal(plan.state, 'ready');
+  assert.equal(plan.state, 'ready', JSON.stringify(plan));
   assert.deepEqual([plan.names, plan.statuses], [['Ada Fixture', 'Ben Fixture'], [false, true]]);
   assert.equal((await commit(plan.reviewed, { samePerson: false })).status, 400);
   assert.equal(JSON.parse((await commit(plan.reviewed)).body).state, 'conflict');
@@ -1148,12 +1151,14 @@ test('Sheet merge keeps the richer row, requires an explicit status choice, and 
   assert.deepEqual(addresses.map(address => address.city), ['Fixture One', 'Fixture Two']);
   assert.deepEqual([a[6], a[TAGS], a[STATUS], b[HEADERS.length]], ['[2,3]', '["Choir"]', true, 'contact-a']);
   assert.deepEqual(b.slice(0, HEADERS.length), original[1]);
+  assert.deepEqual(snapshot().sheet.aliases[0].sharedPhoneKeys, ['+12025550110']);
   assert.equal((await sheet.helper.sync(body([{ ...ada, contactId: 'contact-b', before: ['Choir'] }])))[0].state, 'conflict');
   assert.deepEqual(sheet.receipts.slice(0, 2).map(entry => entry.kind), ['helper-cell-write', 'helper-cell-readback']);
   const [entry] = await saves();
   assert.equal(entry.kind, 'merge');
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: entry.id })).body).state, 'saved');
   assert.deepEqual(sheet.values.slice(1), original);
+  assert.equal(snapshot().sheet.identityFingerprint, fingerprint);
 
   pair.ids.reverse();
   assert.equal(JSON.parse((await commit((await review()).reviewed, { christianStatus: true })).body).state, 'saved');

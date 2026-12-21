@@ -128,9 +128,6 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 .app-selection-extra details{padding-top:var(--space-2)}
 .app-selection-extra p+p{margin-top:var(--space-2)}
 .app-members .ui-button{margin-bottom:var(--space-1)}
-.app-selection-note{margin:0;padding-top:var(--space-section)}
-.app-selection-note>span{display:flex;gap:var(--space-2);align-items:flex-start;padding:var(--space-3);
-border-radius:var(--radius-input);background:var(--sunken);color:var(--muted);font-size:var(--text-small)}
 .app-selection .ui-row{min-height:42px}.app-methods{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .app-methods:empty{display:none}
 .app-person-actions{width:100%;display:flex;gap:var(--space-2);align-items:start;flex-wrap:wrap}

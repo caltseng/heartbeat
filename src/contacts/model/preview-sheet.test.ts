@@ -226,8 +226,10 @@ test('actual CLI selects only the Sheet, preserves provenance/original bytes and
   for (const file of report.pageFiles) {
     const content = page(file);
     if (file === 'dashboard.html' || file === 'connections.html') assert.doesNotMatch(content, /class="source-summary"/);
-    else assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
-    assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length ?? 0, file === 'dashboard.html' ? 0 : 1, file);
+    else if (file === 'sources.html') assert.match(content, /class="source-summary">Data from [^]*?<span data-age="2026-/);
+    else assert.match(content, /class="source-summary"><a href="sources\.html">Sources<\/a><\/p>/);
+    assert.equal(content.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
+      ['connections.html', 'people.html', 'activity.html'].includes(file) ? 1 : 0, file);
     assert.equal(content.includes(`<p class="footer">Last updated <time datetime="${report.importedAt}">`),
       !['dashboard.html', 'sources.html'].includes(file), file);
   }

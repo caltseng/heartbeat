@@ -4,18 +4,16 @@ Sheet suggestions lead, newest direct activity first.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
-- **Same person** confirms; **None of these** rejects visible suggestions and
-  results. **Undo** restores them.
-- **Find in Sheet** or **Add to Sheet**. **Not someone I track** hides reach-outs;
-  restore under **People you don't track**. Unidentified choices are build-only.
-- **Linked → Unlink** reverses approval. **Later** or **Skip** defers until reload;
-  reopen via **For later**.
-- **Preview exact matches**; reverse with **Undo all exact matches**.
-  Restore exclusions before export.
+- **Same person** confirms; **None of these** rejects visible matches. **Undo** restores them.
+- **Add to Sheet** opens it; **Find in Sheet** searches saved names.
+- **Not someone I track** hides reach-outs; restore under **People you don't track**.
+  Unidentified choices don't carry over.
+- **Linked → Unlink** reverses approval. **For later** reopens deferred matches.
+- **Preview exact matches**; restore exclusions before **Undo all exact matches**.
 
-Drafts don't edit the Sheet; undo via **Show all people**. **Export reviewed links**
-saves `people-links.json` for `--people-links "<file>"`. **Saved links to check**
-explains exceptions. [Upgrade v3](../spec/contacts-identity-review.md#saved-review-links-decisions).
+Link choices don't edit the Sheet. In groups: **Show all people**, then **Undo**.
+**Download reviewed links** saves private `people-links.json` for `--people-links "<file>"`.
+See **Saved links to check** or [upgrade older choices](../spec/contacts-identity-review.md#saved-review-links-decisions).
 
 ## Duplicate rows in your Sheet
 

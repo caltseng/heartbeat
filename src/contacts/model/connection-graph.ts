@@ -43,14 +43,14 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
       new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(chat.latest)) + ' (inferred day only)' :
       new Intl.DateTimeFormat('en-US', { timeZone: timeZone ?? 'UTC', year: 'numeric', month: 'short', day: 'numeric',
         hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(new Date(chat.latest));
-    const relative = age === null ? 'Age unknown' : age === 0 ? 'same day as snapshot' :
-      `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'} snapshot`;
+    const relative = age === null ? 'Age unknown' : age === 0 ? `Same day as ${chat.asOf}` :
+      `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'} ${chat.asOf}`;
     const note = chat.kind === 'group' ? 'Group activity, not necessarily correspondence with this person.' +
-      (chat.memberDatesUnknown ? ' Membership was observed only at the snapshot, so whether they were in it on any message date is unknown.' : '') :
+      (chat.memberDatesUnknown ? ' Past membership unknown.' : '') :
       chat.kind === 'shared-email' ? 'Email with several recipients, not one-to-one correspondence with this person.' :
       chat.kind === 'unknown' ? 'Chat type unknown; not necessarily correspondence with this person.' :
         chat.kind === 'text' ? 'Observed conversation; participants unlinked, not attributed to a person.' : 'One-to-one correspondence.';
-    return { chat, day, dayOnly, date, relative: relative + (chat.asOf ? ` (${chat.asOf})` : ''),
+    return { chat, day, dayOnly, date, relative,
       note: note + (dayOnly ? ' Within-day ordering unknown.' : '') };
   });
 }
@@ -1710,7 +1710,6 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, age, chat };
     }
     const ring = last === null ? RINGS.at(-1) : RINGS.find(r => last.age <= r.maxAge);
-    const age = last?.age;
     const nameMissing = headerName === undefined && node.naming !== 'named' && emailKey(node.label) !== null;
     return { ...node, ...(nameMissing ? { nameMissing: true as const } : {}),
       ...(headerName === undefined ? {} : { label: headerName, initials: initials(headerName),
@@ -1721,7 +1720,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
         'No time zone supplied, so the activity day is unknown.' : dated.length < node.chats.length ?
           'Observed as a current Messages group member only; group activity is not dated to them, so their activity day is unknown.' :
           'No activity date returned for any shared chat.') :
-        `${last.day} · ${age === 0 ? 'same day as' : age === 1 ? '1 day before' : `${age} days before`} its ${last.chat.asOf} snapshot · ${
+        `${last.day} · ${
           last.chat.kind === 'group' ? 'latest group-chat activity, not necessarily with them' :
             last.chat.kind === 'shared-email' ? 'latest email with several recipients, not one-to-one with them' :
             last.chat.kind === 'unknown' ? 'latest activity in a chat of unknown type, not necessarily with them' :
@@ -1760,11 +1759,11 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     return { id: `group-${chat.id}`, groupChat: chat.id, label: chat.label, initials: chat.initials ?? initials(chat.label), kind: 'group',
       ring: ring.id, ringLabel: ring.label, lastActivity: age === null ? null : day,
       lastNote: age === null ? 'Group activity date unknown; no dated interaction with any member is inferred.' :
-        `${day} · latest group activity against its ${chat.asOf} snapshot, not a direct interaction with any member.`,
+        `${day} · Latest group activity, not one-to-one contact.`,
       platforms: [chat.platform], platformLabels: [PLATFORMS[chat.platform]], chats: [chat.id], photo: chat.groupPhoto ?? null,
       identityNote: chat.membersKnown === false ? 'Observed group; its members are unknown. No direct interaction is inferred.' :
         chat.unlinkedMembers !== undefined ? `Observed current members; ${
-          chat.unlinkedMembers === null ? 'the full roster was not counted' : `${chat.unlinkedMembers} other observed member(s) are unnamed`}. Membership is as of the snapshot, not historical: no direct interaction, message date or recency is inferred for any member.` :
+          chat.unlinkedMembers === null ? 'total unknown' : `${chat.unlinkedMembers} unnamed`}. Past membership unknown; group activity is not one-to-one contact.` :
         'Listed group membership is not evidence of a direct interaction. Members retain their own identity and hide/combine choices.' };
   });
   const photoCoverage: NonNullable<ConnectionModel['photoCoverage']> = { contacts: 0, groupme: 0, facebook: 0, missing: [], duplicatePortraitFiles,

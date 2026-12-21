@@ -32,7 +32,7 @@ interface ContactSnapshot {
     households: Record<string, { label: string; people: string[] }>; identityFingerprint: string; friendshipTagsColumn: boolean;
     christianStatusColumn?: boolean;
     aliases?: { id: string; sourceKey: string; personId: string; displayName: string | null; addresses: Address[]; targetId: string;
-      inheritedPhoneKeys?: string[] | null }[] };
+      inheritedPhoneKeys?: string[] | null; sharedPhoneKeys?: string[] }[] };
 }
 
 function withoutChristianStatus(contacts: PreviewContact[]): PreviewContact[] {

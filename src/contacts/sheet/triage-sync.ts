@@ -8,7 +8,7 @@ import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, 
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { withHelperUI } from '../preview/helper-ui.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, isFormattedChristianStatus,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN, isFormattedChristianStatus,
   isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
@@ -29,6 +29,7 @@ import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMet
 export type WriteMode = 'report-only' | 'single-writer';
 export const WRITE_MODE: WriteMode = 'single-writer';
 export const RECEIPT_FILE = 'triage-sync-receipts.jsonl';
+export const BUSINESS_CONFLICT_MESSAGE = 'The Sheet marks this contact as a business. Open an updated Tag page to restore them.';
 
 const MAX_CONFIG_BYTES = 64 * 1024, MAX_SHEET_BYTES = 10 * 1024 * 1024, MAX_PAGE_BYTES = 64 * 1024 * 1024;
 const READ_ATTEMPTS = 3, TIMEOUT_MS = 60000;
@@ -371,7 +372,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     requireValue(Array.isArray(grids) && grids.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 &&
       Array.isArray(rows) && rows.length > 0, 'The Sheet grid changed shape.', 'sheet_response_invalid');
     requireValue(rows.length < config.range.rows, 'The Sheet reached the configured row limit.', 'sheet_range_full');
-    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN]);
+    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN,
+      MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN]);
     const values = gridCells(rows, config.range.columns, guarded);
     for (const row of values) while (row.at(-1) === null) row.pop();
     const retrievedAt = now();
@@ -460,7 +462,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       }
       if (businesses.has(change.contactId) && !change.notBusiness) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', businessBlocked: true,
-          message: 'The Sheet now classifies this contact as a business. Rebuild triage before restoring it.' });
+          message: BUSINESS_CONFLICT_MESSAGE });
         continue;
       }
       if (change.verifyOnly) {

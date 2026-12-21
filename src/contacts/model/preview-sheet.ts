@@ -1,5 +1,5 @@
 import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './contact-data.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
   isBlankCell, parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster } from './connection-identity.ts';
@@ -21,6 +21,15 @@ function records(tabs: SheetWorkbook['tabs'], title: string, required: string[])
     requireValue(row.length <= headers.length, 'Sheet row has cells without headers.');
     return Object.fromEntries(headers.map((header: string, index) => [header, index < row.length ? row[index] : '']));
   });
+}
+
+function mergePhoneKeys(cell: unknown): string[] | undefined {
+  if (isBlankCell(cell)) return undefined;
+  const message = 'Invalid merged Sheet phone evidence.';
+  const keys: unknown = typeof cell === 'string' ? parseJSON(cell, () => new CollectionError('invalid_input', message)) : cell;
+  requireValue(Array.isArray(keys) && keys.length <= 500 && keys.every(key => typeof key === 'string' && capturedPhoneKey(key) === key),
+    message);
+  return keys;
 }
 
 // This saved-file preview adapter is separate from the synthetic-only canonical Sheet importer.
@@ -98,21 +107,18 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
     row.addresses.some(({ type, value }) => type === 'phone' && capturedPhoneKey(value)))
     .map(row => row.sheet.fields[MERGED_INTO_COLUMN]));
   for (const { id, sheet } of all) {
-    const cell = sheet.fields[MERGE_INHERITED_PHONES_COLUMN];
-    if (isBlankCell(cell)) {
-      if (inheritedFrom.has(id)) sheet.inheritedPhoneKeys = null;
-      continue;
-    }
-    const keys: unknown = typeof cell === 'string' ? parseJSON(cell, () =>
-      new CollectionError('invalid_input', 'Invalid inherited Sheet phone evidence.')) : cell;
-    requireValue(Array.isArray(keys) && keys.length <= 500 && keys.every(key => typeof key === 'string' && capturedPhoneKey(key) === key),
-      'Invalid inherited Sheet phone evidence.');
-    sheet.inheritedPhoneKeys = keys;
+    const keys = mergePhoneKeys(sheet.fields[MERGE_INHERITED_PHONES_COLUMN]);
+    if (keys !== undefined || inheritedFrom.has(id)) sheet.inheritedPhoneKeys = keys ?? null;
   }
   const contacts = all.filter(contact => !targets.has(contact.id));
-  const aliases = all.flatMap(({ id, sourceKey, personId, displayName, addresses, sheet }) => targets.has(id) ?
-    [{ id, sourceKey, personId, displayName, addresses, targetId: targets.get(id),
-      ...(sheet.inheritedPhoneKeys === undefined ? {} : { inheritedPhoneKeys: sheet.inheritedPhoneKeys }) }] : []);
+  const aliases = all.flatMap(({ id, sourceKey, personId, displayName, addresses, sheet }) => {
+    const targetId = targets.get(id);
+    if (targetId === undefined) return [];
+    const sharedPhoneKeys = mergePhoneKeys(sheet.fields[MERGE_SHARED_PHONES_COLUMN]);
+    return [{ id, sourceKey, personId, displayName, addresses, targetId,
+      ...(sheet.inheritedPhoneKeys === undefined ? {} : { inheritedPhoneKeys: sheet.inheritedPhoneKeys }),
+      ...(sharedPhoneKeys === undefined ? {} : { sharedPhoneKeys }) }];
+  });
   for (const { id, personId, sheet: { householdId } } of all) if (householdId !== null) {
     const survivor = byId.get(targets.get(id));
     if (survivor) {
@@ -126,7 +132,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   // Owner categorization tags are not identity evidence, so tagging never invalidates reviewed links.
   const identityFields = (fields: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(fields).filter(([key, value]) => key !== FRIENDSHIP_TAGS_COLUMN && key !== MERGED_INTO_COLUMN &&
-      (key !== MERGE_INHERITED_PHONES_COLUMN || !isBlankCell(value))));
+      ((key !== MERGE_INHERITED_PHONES_COLUMN && key !== MERGE_SHARED_PHONES_COLUMN) || !isBlankCell(value))));
   const identityFingerprint = hash(JSON.stringify(canonical({ policy: 'sheet-identity-v1', spreadsheetId, selectedTab,
     contacts: contacts.map(contact => ({ id: contact.id, fields: identityFields(contact.sheet.fields) }))
       .sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
@@ -165,6 +171,13 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     const phoneKey = capturedPhoneKey(value);
     return [...phoneOwners.get(`phone:${phoneKey}`) ?? []].filter(key => !inherited.get(key)?.includes(phoneKey));
   };
+  const formerlyShared = new Map<string, Set<string>>();
+  for (const alias of aliases) for (const key of alias.sharedPhoneKeys ?? []) {
+    if (!phoneOwners.get(`phone:${key}`)?.has(alias.sourceKey)) continue;
+    const targets = formerlyShared.get(key) ?? new Set<string>();
+    targets.add(alias.targetId);
+    formerlyShared.set(key, targets);
+  }
   const owner = messagesOwner(snapshot.contacts, selfLinks, observations?.threads, phone);
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));
   const held = new Set<MessagesMemberBinding>();
@@ -192,8 +205,8 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
           return contact && contact !== target ? [{ value, contact }] : [];
         });
         // Suspend only conflicts made exact by combining formerly shared numbers, not unrelated or unproven conflicts.
-        if (conflicts.length && conflicts.every(({ value, contact }) => originalOwners(value)
-          .filter(key => contacts.get(key) === contact && inherited.get(key) !== null).length > 1)) held.add(binding);
+        if (conflicts.length && conflicts.every(({ value, contact }) => formerlyShared.get(capturedPhoneKey(value))?.has(contact.id) ||
+          originalOwners(value).filter(key => contacts.get(key) === contact && inherited.get(key) !== null).length > 1)) held.add(binding);
       }
     }
     const displayed = binding.memberName !== undefined;

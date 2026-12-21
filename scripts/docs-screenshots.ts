@@ -237,6 +237,11 @@ type Shot = OpenPageOptions & { page: string; width: number; height: number; scr
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean;
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
+export const workspacePages = {
+  home: 'dashboard.html', connections: 'connections.html', people: 'people.html',
+  activity: 'activity.html', tag: 'triage.html', 'review-links': 'link-people.html', sources: 'sources.html'
+} as const;
+
 function cleanFolder(folder: string, failures: unknown[]) {
   try {
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
@@ -413,7 +418,7 @@ const QUICK_TAG_SCREENSHOT = `(async () => {
   const name = $('quick-name').textContent;
   const chip = () => $('quick-chips').querySelector('[data-quick-tag="climbing gym"]');
   if (!chip()) throw new Error('Missing fictional tag: Climbing gym');
-  chip().click();
+  if (chip().getAttribute('aria-pressed') !== 'true') chip().click();
   if ($('quick-name').textContent !== name || chip()?.getAttribute('aria-pressed') !== 'true') {
     throw new Error('Quick tag did not keep the fictional contact and its chosen tag on screen.');
   }
@@ -619,6 +624,7 @@ function tagPolishShots(page: string): Shot[] {
       }
       if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
           !isAvailable($('quick-retry')) || !isAvailable($('quick-open')) ||
+          !$('quick-message').textContent.endsWith('Could not save the review.') ||
           $('workspace-save-label').textContent !== '1 change not saved') {
         throw new Error('Missing fictional save failure actions.');
       }
@@ -736,7 +742,7 @@ function tagPolishShots(page: string): Shot[] {
     ['tag-sheet-checking', `
       $('tag-sheet-saving').open = true;
       if ($('tag-sync-banner').hidden || $('tag-sync-banner').dataset.state !== 'unknown' ||
-          $('tag-sync-message').textContent !== 'Checking for the Sheet helper…' ||
+          $('tag-sync-message').textContent !== 'Checking Sheet connection…' ||
           !$('tag-sync-credentials').hidden || !$('tag-sync-start').hidden || !$('tag-sync-retry').hidden) {
         const seen = { hidden: $('tag-sync-banner').hidden, state: $('tag-sync-banner').dataset.state,
           message: $('tag-sync-message').textContent, credentials: !$('tag-sync-credentials').hidden,
@@ -754,7 +760,7 @@ function tagPolishShots(page: string): Shot[] {
       window.fetch = async () => Response.json({}, { status: 401 });
       window.dispatchEvent(new Event('focus'));
       ${sheetStatus('token')}
-      if (!$('tag-sync-message').textContent.includes('The Sheet helper restarted')) {
+      if ($('tag-sync-message').textContent !== 'Reconnect to save to the Sheet.') {
         throw new Error('Returning to Tag did not show the restarted helper.');
       }
     `, undefined, helper(true)],
@@ -872,14 +878,23 @@ function quickTagStateShots(folder: string): Shot[] {
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });
-        if (${width === 390 && file === 'no-tags'}) {
-          const chip = card.querySelector('#quick-chips button');
-          const {left, top, width, height, bottom} = chip.getBoundingClientRect();
-          const bodyBottom = $('quick-card-body').getBoundingClientRect().bottom;
-          const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-          if (bottom > bodyBottom || hit?.closest('button') !== chip) {
-            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile: ' +
-              JSON.stringify({top, bottom, bodyBottom, hit: hit?.tagName, hitId: hit?.id}));
+        if (${width === 390 && (file === 'no-tags' || file === 'chosen-and-suggested')}) {
+          const chips = [...card.querySelectorAll(${json(suggested ? '#quick-chips button.suggested' : '#quick-chips button')})];
+          if (!chips.length) throw new Error('Missing Quick tag choices in ${file}.');
+          const rowTop = chips[0].getBoundingClientRect().top;
+          const body = $('quick-card-body').getBoundingClientRect();
+          const reachable = (button, {left, top, width, height} = button.getBoundingClientRect()) =>
+            document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') === button;
+          for (const chip of chips) {
+            const bounds = chip.getBoundingClientRect();
+            if (bounds.top !== rowTop) break;
+            if (bounds.top < body.top || bounds.bottom > body.bottom || !reachable(chip, bounds)) {
+              throw new Error('The first Quick tag row is clipped or unreachable in ${file}: ' +
+                JSON.stringify({top: bounds.top, bottom: bounds.bottom, bodyTop: body.top, bodyBottom: body.bottom}));
+            }
+          }
+          if (!reachable($('quick-done')) || (${suggested} && !reachable($('quick-accept')))) {
+            throw new Error('Quick tag completion controls are not reachable in ${file}.');
           }
         }
         const { top, bottom } = card.getBoundingClientRect();
@@ -926,13 +941,42 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
         { kind: 'Confirmation', label: 'Elena', reason: 'missing-contact' },
         { kind: 'Rejection', label: 'Chidi Okafor', reason: 'split-person' }
       ] });
-      fs.writeFileSync(path.join(build, 'review-saved-links.html'), held.pageFiles.find(([name]) => name === 'link-people.html')[1]);
+      const html = held.pageFiles.find(([name]) => name === 'link-people.html')[1];
+      const data = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
+      fs.writeFileSync(path.join(build, 'review-saved-links.html'),
+        renderReviewFixture(html, { ...data, draftScope: `${data.draftScope}-saved-links` }));
     }
     await use(name => path.join(build, name));
   } catch (error) {
     failures.push(error);
   }
   cleanFolder(work, failures);
+}
+
+const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
+
+function renderReviewFixture(html: string, data: LinkPeopleData): string {
+  const count = pendingLinkSuggestions(data).suggested + data.reviewAttention.length;
+  return html.replace(reviewData, (_, opening: string) => `${opening}${json(packLinkPeopleData(data))}</script>`)
+    .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`);
+}
+
+export function fictionalReviewVariant(html: string, kind: 'unlinked' | 'linked' | 'rejected') {
+  const data = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
+  const newChoice = data.rows.flatMap(row => row.inferredTarget === undefined && row.identity?.accounts.length ? row.choices
+    .filter(choice => !choice.blocked && !data.activeRejections.some(rejection =>
+      rejectionMatches(rejection, row) && rejection.contact === data.contacts[choice.contact].key))
+    .map(choice => ({ row, choice })) : [])[0];
+  if (!newChoice?.row.identity) throw new Error('Missing fictional unlinked review choice');
+  const { row, choice } = newChoice;
+  const rejection = { ...newChoice.row.identity, contact: data.contacts[choice.contact].key, label: row.label };
+  const item: LinkPeopleData['rows'][number] = kind === 'linked' ?
+    { ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] } : { ...row, choices: [choice] };
+  return { html: renderReviewFixture(html, {
+    ...data, draftScope: `${data.draftScope}-${kind}`, rows: [item],
+    rejections: kind === 'rejected' ? [...data.rejections, rejection] : data.rejections,
+    activeRejections: kind === 'rejected' ? [...data.activeRejections, rejection] : data.activeRejections
+  }), rowId: row.id };
 }
 
 function sourcesReviewShots(preview: (name: string) => string): Shot[] {
@@ -962,15 +1006,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
-  const reviewData = /(<script id="link-people-data" type="application\/json">)(.*?)<\/script>/;
   const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
-  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) => {
-    const data = change(baseline);
-    const count = pendingLinkSuggestions(data).suggested;
-    return save(name, html.replace(reviewData, (_, opening: string) => `${opening}${json(packLinkPeopleData(data))}</script>`)
-      .replace(/data-nav-count="link-people"[^>]*>\d*/, `data-nav-count="link-people"${count ? `>${count}` : ' hidden>'}`));
-  };
-  const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [] }));
+  const reviewWith = (name: string, change: (data: LinkPeopleData) => LinkPeopleData) =>
+    save(name, renderReviewFixture(html, change(baseline)));
+  const reviewEmpty = reviewWith('polish-review-empty', data => ({ ...data, rows: [], rejections: [], activeRejections: [] }));
   const reviewUnmatched = reviewWith('polish-review-unmatched', data => {
     const row = data.rows.find(row => row.inferredTarget === undefined && row.trackingKeys?.length);
     if (!row) throw new Error('Missing fictional unlinked person');
@@ -1009,18 +1048,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         bulkTarget: null }] };
     return namesakes;
   });
-  const newChoice = baseline.rows.flatMap(row => row.inferredTarget === undefined && row.identity?.accounts.length ? row.choices
-    .filter(choice => !choice.blocked && !baseline.activeRejections.some(rejection =>
-      rejectionMatches(rejection, row) && rejection.contact === baseline.contacts[choice.contact].key))
-    .map(choice => ({ row, choice })) : [])[0];
-  if (!newChoice) throw new Error('Missing fictional unlinked review choice');
-  const { row, choice } = newChoice, contact = baseline.contacts[choice.contact];
-  const unlinked = reviewWith('polish-review-unlinked', data => ({ ...data, rows: [{ ...row, choices: [choice] }] }));
-  const linked = reviewWith('polish-review-linked', data => ({ ...data,
-    rows: [{ ...row, inferredTarget: choice.contact, confirmedMatch: 'review', warnings: [] }] }));
-  const rejection = { ...row.identity, contact: contact.key, label: row.label };
-  const rejected = reviewWith('polish-review-rejected', data => ({ ...data, rows: [{ ...row, choices: [choice] }],
-    rejections: [...data.rejections, rejection], activeRejections: [...data.activeRejections, rejection] }));
+  const reviewVariant = (kind: 'unlinked' | 'linked' | 'rejected') => {
+    const fixture = fictionalReviewVariant(html, kind);
+    return { page: save(`polish-review-${kind}`, fixture.html), rowId: fixture.rowId };
+  };
+  const unlinked = reviewVariant('unlinked'), linked = reviewVariant('linked'), rejected = reviewVariant('rejected');
   const reviewLoading = save('polish-review-loading', html.replace(/<script>\(\(\)=>\{\s*const linkConflict=[\s\S]*?<\/script>/, ''));
   const storePages = renderStoreDashboard('synthetic', {
     workbookId: 'example-store', builtAt: stamp(0), peopleTab: 'Contacts', sourceDigest: 'example-store',
@@ -1043,7 +1075,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not exclude a fictional draft");
     document.dispatchEvent(new Event('heartbeat-chart-identities'));
     const hidden=document.getElementById('link-hidden-drafts');
-    if(hidden.hidden||!hidden.textContent.startsWith('1 draft is hidden'))throw Error("Missing hidden manual draft");`;
+    if(hidden.hidden||!hidden.textContent.startsWith('1 choice hidden'))throw Error("Missing hidden choice notice");`;
   const js = (body: string) => `(()=>{${body}})()`;
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
@@ -1052,17 +1084,23 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
   const shots: { page: string; name: string; script: string; init?: string }[] = [
-    { page: unlinked, name: 'review-links-unlinked', script: `
+    { page: unlinked.page, name: 'review-links-unlinked', script: `
       if(!document.querySelector('#link-rows [data-confirm]')||!document.querySelector('.link-question')?.textContent.startsWith('Who is '))
         throw Error('Missing unlinked review question or action');` },
-    { page: linked, name: 'review-links-linked', script: `
-      const panel=document.getElementById('link-linked'),item=document.getElementById(${json(row.id)});
+    { page: linked.page, name: 'review-links-linked', script: `
+      const panel=document.getElementById('link-linked'),item=document.getElementById(${json(linked.rowId)});
       if(panel.hidden||panel.open||!panel.contains(item)||document.querySelector('#link-rows .link-question')||
         item.querySelector('.link-status-chip')?.textContent!=='Linked'||!item.querySelector('.link-unlink'))
         throw Error('Expected a collapsed Linked section with status and Unlink, outside the question queue');
       panel.open=true;` },
-    { page: rejected, name: 'review-links-rejected', script: `
-      const card=document.getElementById(${json(row.id)});
+    { page: linked.page, name: 'review-links-unlink-pending', script: `
+      document.getElementById('link-linked').open=true;
+      const item=()=>document.getElementById(${json(linked.rowId)});
+      item().querySelector('.link-unlink').click();
+      if(item().querySelector('.link-unlink').textContent!=='Undo unlink'||item().querySelector('.link-result').hidden)
+        throw Error('Expected pending unlink with an Undo unlink action');` },
+    { page: rejected.page, name: 'review-links-rejected', script: `
+      const card=document.getElementById(${json(rejected.rowId)});
       if(!card?.querySelector('.link-question')?.textContent.startsWith('No Sheet match suggested for ')||
         card.querySelector('[data-confirm]'))
         throw Error('Rejected contact is still offered as a match');` },
@@ -1071,10 +1109,10 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         JSON.stringify({base:[],tags:['Climbing gym']}));`,
       script: `const banner=document.querySelector('.edit-store-banner');
         if(document.getElementById('workspace-save-label').textContent!=='Read-only copy'||
-          banner.querySelector('p')?.textContent!==${json('This copy is read-only. It has 1 change that isn’t in Heartbeat yet.')}||
+          banner.querySelector('p')?.textContent!==${json('Read-only. 1 change that isn’t in Heartbeat yet.')}||
           banner.querySelector('button')?.textContent!=='Move to Heartbeat'||
-          banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)}||!document.getElementById('saved-edits'))
-          throw Error("Read-only draft recovery or saving guidance is missing");` },
+          banner.querySelector('a')?.origin!==${json(TRIAGE_SYNC_ORIGIN)})
+          throw Error("Read-only recovery controls are missing");` },
     { page: home, name: 'home-source-alerts', script: `${show('#home-attention-heading')}
       if(document.querySelectorAll('#home-tiles a[href^="sources.html#"]').length!==2)throw Error("Missing source alerts");` },
     { page: homeClean, name: 'home-no-source-alerts', script: `${show('#home-attention-heading')}
@@ -1116,7 +1154,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       other.click();
       HTMLAnchorElement.prototype.click=function(){};
       document.getElementById('link-export').click();
-      if(!document.getElementById('link-status').textContent.includes('1 hidden draft was left out.'))throw Error("Missing export disclosure");
+      if(!document.getElementById('link-status').textContent.includes('1 hidden choice was left out.'))throw Error("Missing download disclosure");
       window.scrollTo(0,0);` },
     { page: review, name: 'review-none-of-these', script: choose + 'row.querySelector("[data-none]").click();' +
       'const saved=document.getElementById(row.id);if(!saved.querySelector(".link-result")||saved.querySelector("details"))' +
@@ -1146,26 +1184,26 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         throw Error("Namesakes should show only the duplicate-name warning");
       if(matches[0].textContent.replace('Contact ID: '+ids[0],'')!==matches[1].textContent.replace('Contact ID: '+ids[1],'')||
         Array.from(matches).some(match=>match.querySelector('[data-confirm]:disabled')||
-          match.querySelector('.link-evidence').textContent!=='The names match, ignoring case and punctuation.'))
+          match.querySelector('.link-evidence').textContent!=='Matching names'))
         throw Error("Namesake matches should differ only by contact ID");` +
       'row.querySelector("details").scrollIntoView({block:"start"});' },
     { page: reviewExact, name: 'review-exact-preview', script: click('#link-exact-preview summary') +
       `if(document.getElementById('link-confirm-exact').disabled)throw Error("Missing exact match");` },
     { page: reviewExact, name: 'review-exact-saved', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
       `if(document.getElementById('link-undo-all').disabled ||
-        document.getElementById('link-status').textContent!=='1 exact match saved as a draft.')throw Error("Missing saved batch and undo");` },
+        document.getElementById('link-status').textContent!=='1 exact match accepted.')throw Error("Missing accepted batch and undo");` },
     { page: reviewExact, name: 'review-exact-undo-blocked', script: click('#link-exact-preview summary') + click('#link-confirm-exact') +
       `const tag=JSON.parse(document.getElementById('link-people-data').textContent).rows[0].businessTag;
       if(!window.heartbeatChartPreferences.directoryChoice(tag,null).change(true))throw Error("Could not save the fictional business exclusion");
       document.dispatchEvent(new Event('heartbeat-chart-identities'));
-      if(document.getElementById('link-status').textContent!=='1 saved decision.' ||
+      if(document.getElementById('link-status').textContent!=='1 new choice saved.' ||
         document.getElementById('link-hidden-drafts').hidden ||
         document.getElementById('link-undo-note').hidden ||
         !document.getElementById('link-undo-all').disabled)throw Error("Missing blocked undo state");` },
     { page: review, name: 'review-group', script: choose + group('row.id') +
       `if(document.querySelectorAll('#link-rows .link-row').length!==1)throw Error("Group scope should show one person");` },
     { page: review, name: 'review-group-empty', script: group(json('example-absent-member')) +
-      `if(!document.querySelector('#link-rows .ui-empty')?.textContent.includes('No members'))throw Error("Missing empty group state");` },
+      `if(!document.querySelector('#link-rows .ui-empty')?.textContent.includes('No links to review for this group.'))throw Error("Missing empty group state");` },
     { page: reviewEmpty, name: 'review-empty', script: `if(!document.querySelector('#link-rows .ui-empty') ||
       !document.querySelector('[data-nav-count="link-people"]').hidden)throw Error("Missing empty state");` },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
@@ -1455,6 +1493,45 @@ async function captureHelper(output: string) {
         await wait('#app-saves[open] [aria-label="Undo: Duplicate rows merged"]');`), clips: [],
         afterCapture: async () => { sheetMerged = false; } }] : []),
       wrongPhotoShot(width, height),
+      shot('people.html', 'contact-info-after-switch', width, height, `
+        const maya=window.heartbeatWorkspace.people.find(person=>person.id==='c-maya');
+        maya.contact=null;
+        const email='new.maya@example.invalid', inspector=$('#contact-inspector'), area=inspector.querySelector('.app-contact');
+        const select=id=>{
+          if(!inspector.hidden)inspector.querySelector('[data-close]').click();
+          $('.contact-select[data-person="'+id+'"]').click();
+        };
+        const beginSave=async()=>{
+          (await wait('.app-contact-add')).click();
+          const form=area.querySelector('form');form.elements.email.value=email;form.requestSubmit();
+          return until(()=>window.finishContactWrite,'contact save request');
+        };
+        const saved={state:'saved',contact:{emails:[email],phones:[]},saveId:'example-contact-save',message:'Contact info saved.'};
+        const checkDaniel=()=>{
+          if($('#selected-contact').textContent!=='Daniel Rivera'||!area.textContent.includes('daniel.rivera@example.com')||
+            area.textContent.includes(email)||area.querySelector('.app-contact-undo'))
+            throw Error('A contact write replaced the person currently shown');
+        };
+        select('c-maya');
+        (await beginSave())(saved);
+        (await wait('.app-contact-undo')).click();
+        const undo=await until(()=>window.finishContactWrite,'contact Undo request');
+        select('c-daniel');undo({state:'saved'});
+        await until(()=>!maya.contact,'restored contact info');
+        checkDaniel();
+        select('c-maya');
+        const save=await beginSave();
+        select('c-daniel');save(saved);
+        await until(()=>maya.contact?.methods[0]?.value===email,'saved contact info');
+        checkDaniel();
+        select('c-maya');
+        if(!area.textContent.includes(email))throw Error('Reopened contact did not show their saved email');
+        area.scrollIntoView({block:'center'});`, `
+        const fetchFixture=window.fetch.bind(window);
+        window.fetch=(url,options)=>url==='/v1/contact-methods'||url==='/v1/saves/undo'
+          ? new Promise(resolve=>{window.finishContactWrite=result=>{
+            window.finishContactWrite=null;resolve(Response.json(result));
+          };}) : fetchFixture(url,options);`),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');
@@ -2034,6 +2111,30 @@ export async function main() {
       const query = document.getElementById('app-query'); query.value = ${json(name)};
       query.dispatchEvent(new Event('input', { bubbles: true }));
       ${pick('#app-results .ui-row', name)}`;
+    const copyReview: Shot[] = includeReview ? Object.entries({ ...workspacePages, 'quick-tag': workspacePages.tag }).flatMap(([name, page]) =>
+      ([[1440, 900], [390, 844]] as const).map(([width, height]) => ({
+        page: preview(page), width, height, offline: true, clips: [{ file: `workspace-${name}-${width}x${height}.png` }],
+        script: `(async () => {
+          ${name === 'quick-tag' ? `await ${QUICK_TAG_SCREENSHOT};` : ''}
+          if (!document.querySelector('main h1') || document.documentElement.scrollWidth > innerWidth)
+            throw new Error('Missing page heading or viewport overflow');
+        })()`
+      }))) : [];
+    if (includeReview) for (const [width, height] of [[1440, 900], [390, 844]]) {
+      copyReview.push({
+        page: preview('triage.html'), width, height, offline: true, clips: [{ file: `quick-recap-privacy-${width}x${height}.png` }],
+        script: `(async () => {
+          await ${QUICK_TAG_SCREENSHOT};
+          const $ = id => document.getElementById(id);
+          $('quick-chips').querySelector('[aria-pressed="false"]').click();
+          $('quick-done').click();
+          $('quick-stop').click();
+          const save = $('quick-save'), cue = $(save.getAttribute('aria-describedby'));
+          if (save.disabled || !cue?.checkVisibility() || document.documentElement.scrollWidth > innerWidth)
+            throw new Error('Quick tag recap is missing its visible privacy cue');
+        })()`
+      });
+    }
     await capture([
       readme('dashboard.html', 'home.png', pick('#home-recent .ui-row', 'Priya Natarajan')),
       readme('connections.html', 'connections.png', `${checkConnections};
@@ -2052,7 +2153,8 @@ export async function main() {
         if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
         ${find('Chidi Okafor')}`),
       readme('sources.html', 'sources.png', find('Elena Petrova')),
-      readme('dashboard.html', 'home-narrow.png', '', [390, 844])
+      readme('dashboard.html', 'home-narrow.png', '', [390, 844]),
+      ...copyReview
     ], output);
   }, !polish);
   if (includeReview) { await captureReview(); await captureContactInfo(); await captureHelper(output); }
