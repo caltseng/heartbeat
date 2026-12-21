@@ -1,5 +1,6 @@
-import { comparableName, displayNaming, emailKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
+import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
+import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
@@ -17,20 +18,15 @@ interface LinkRow {
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   exactTargets: number[][]; observed: string[];
   inferredTarget?: number;
+  // Connections joined this person to `inferredTarget` automatically because the names obviously match.
+  autoJoin?: { reason: NameMatchReason; text: string };
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
-const shortForms = new Map([
-  ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
-  ['jim', ['james']], ['johnny', ['john', 'jonathan']], ['jon', ['jonathan', 'john']], ['jonny', ['jonathan', 'john']],
-  ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
-  ['sam', ['samantha', 'samuel']], ['sammi', ['samantha', 'samuel']], ['sammy', ['samantha', 'samuel']],
-  ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
-]);
 const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
-  (shortForms.get(chatGiven)?.includes(sheetGiven) ||
+  (NICKNAMES.get(chatGiven)?.includes(sheetGiven) ||
     (sheetGiven.startsWith(chatGiven) && (chatGiven.match(/\p{L}/gu)?.length ?? 0) >= 3));
 const nicknameEvidencePrefix = 'Nickname of ';
 
@@ -148,6 +144,13 @@ graph: ConnectionModel, localPhotos = false) {
   for (const node of nodes) {
     const linkFacts = linkEvidence?.get(node.id), members = linkFacts?.members;
     const inferredTarget = node.inferredSheetLink || node.reviewableSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
+    let autoJoin: LinkRow['autoJoin'];
+    if (node.inferredSheetLink && !node.reviewableSheetLink && node.autoJoinReason && inferredTarget !== undefined && members?.length) {
+      const saved = directory[inferredTarget].displayName ?? '', savedKey = fullNameKey(saved);
+      const observedName = members.map(member => 'participantName' in member ? member.participantName : null)
+        .find(name => name && fullNameKey(name) && fullNameKey(name) !== savedKey) ?? node.label;
+      autoJoin = { reason: node.autoJoinReason, text: nameMatchReasonText(node.autoJoinReason, observedName, saved) };
+    }
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
       members.some(member => {
         const name = memberAddressEvidence(member);
@@ -190,7 +193,7 @@ graph: ConnectionModel, localPhotos = false) {
     if (!warnings.length && [...labels].some(name => graph.nameMatches?.keptApart.has(name)))
       warnings.push('This full name could not be linked automatically. Review each person separately.');
     if (needsMailboxReview) warnings.push('Gmail mailbox matching conflicts with a saved decision. Review this link again.');
-    if (inferredTarget !== undefined) warnings.push(node.reviewableSheetLink ?
+    if (inferredTarget !== undefined && !autoJoin) warnings.push(node.reviewableSheetLink ?
       'This link was previously confirmed.' :
       'Connections linked these records by name alone.');
     const observedKeys = [...observed];
@@ -212,7 +215,8 @@ graph: ConnectionModel, localPhotos = false) {
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
       const photoMatch = photo && photosByContact[index].has(photo);
       if (photoMatch) evidence.push('Same saved photo pairing');
-      if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
+      if (autoJoin && index === inferredTarget) evidence.push(autoJoin.text);
+      else if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
       const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
       const given = shortEligible && name === nickname && contact.sheet ?
         contact.displayName?.trim().split(/\s+/u, 1)[0] : undefined;
@@ -251,8 +255,9 @@ graph: ConnectionModel, localPhotos = false) {
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
       platform: { gmail: 'Gmail', messenger: 'Messenger', instagram: 'Instagram', groupme: 'GroupMe',
         messages: 'Messages', whatsapp: 'WhatsApp' }[latest.chat.platform],
-      ...(needsMailboxReview || inferredTarget !== undefined && !node.reviewableSheetLink ? { needsDecision: true as const } : {}),
+      ...(needsMailboxReview || inferredTarget !== undefined && !node.reviewableSheetLink && !autoJoin ? { needsDecision: true as const } : {}),
       ...(inferredTarget === undefined ? {} : { inferredTarget }),
+      ...(autoJoin ? { autoJoin } : {}),
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members) });
   }
@@ -267,11 +272,26 @@ graph: ConnectionModel, localPhotos = false) {
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
+// Joined-automatically rows and Sheet-internal duplicates for the Sources page; never written to the Sheet.
+function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel, contacts: readonly { sourceKey: string; displayName: string | null }[]) {
+  const names = new Map(contacts.map(contact => [contact.sourceKey, contact.displayName ?? '']));
+  const items = (data?.rows ?? []).filter(row => row.autoJoin && row.inferredTarget !== undefined).map(row => {
+    const contact = data.contacts[row.inferredTarget];
+    return { person: row.key, contact: contact.key, label: row.label, contactName: contact.name ?? '', reason: row.autoJoin.reason, text: row.autoJoin.text };
+  });
+  const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason }) => {
+    const [first, second] = [names.get(a) ?? '', names.get(b) ?? ''];
+    return { names: [first, second] as [string, string], reason, text: nameMatchReasonText(reason, first, second) };
+  });
+  return { draftScope: data?.draftScope ?? null, byReason: graph.nameMatches?.byReason ?? {}, items, duplicates };
+}
+type AutoJoinSummary = ReturnType<typeof autoJoinSummary>;
+
 function pendingLinkSuggestions(data: LinkPeopleData | null) {
   let suggested = 0, nicknameSuggestions = 0;
   if (!data) return { suggested, nicknameSuggestions };
   for (const row of data.rows) {
-    if (row.confirmedMatch) continue;
+    if (row.confirmedMatch || row.autoJoin) continue;
     const viable = row.choices.filter(choice => !choice.blocked);
     const eligible = viable.filter(choice => !data.rejections.some(rejected =>
       rejected.person === row.key && rejected.contact === data.contacts[choice.contact].key));
@@ -357,5 +377,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople };
-export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };
+export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople };
+export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkRow };

@@ -4,7 +4,7 @@ import { contactSuggestions, withoutChristianStatus } from '../model/contact-dat
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
-import { pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+import { autoJoinSummary, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { sourceProvenance } from '../model/source-coverage.ts';
@@ -42,12 +42,13 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const coverage = namingCoverage(snapshot, graph, candidateLinks,
     sources.map(sourceFamily));
   const linkReview = prepareLinkPeople(imported, graph, true);
+  const autoJoins = autoJoinSummary(linkReview, graph, snapshot.contacts);
   const { suggested, nicknameSuggestions } = pendingLinkSuggestions(linkReview);
   const exactGraph = () => contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true });
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
   const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview?.rows.map(row => row.id),
-    linkPeopleCount: suggested,
+    linkPeopleCount: suggested, autoJoins,
     friendshipTagCatalogue: tagCatalogue?.tags,
     friendshipTagRules: tagCatalogue ? { christianDefaultTags: tagCatalogue.christianDefaultTags, retiredTags: tagCatalogue.retiredTags } : undefined,
     friendshipTagRelationships: tagCatalogue?.relationships,
@@ -142,6 +143,7 @@ function contactImportManifest(preview: ContactPreview) {
         peopleLinksFile: preview.migratedPeopleLinks ? 'people-links.json' : null } } : {}),
       ...(preview.sheetReviewReceipt ? { automaticSheetReview: preview.sheetReviewReceipt } : {}),
       ...(snapshot.sheet ? { identityReview: { autoJoined: graph.nameMatches?.autoJoined ?? 0, suggested: preview.suggested,
+        autoJoinedByReason: graph.nameMatches?.byReason ?? {}, sheetDuplicates: graph.nameMatches?.sheetDuplicates?.length ?? 0,
         keptApart: graph.nameMatches?.keptApart.size ?? 0, gainedActivity: preview.gainedActivity,
         mailboxMembersForReview: preview.mailboxReviewRefs.size } } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
@@ -297,7 +299,9 @@ function publishContactPreview(preview: ContactPreview) {
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
     return { file: path.join(folder, 'preview', 'dashboard.html'), contacts: snapshot.contacts.length, exitCode: 2,
-    datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel };
+    datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel,
+    autoJoinedByReason: snapshot.sheet ? preview.graph.nameMatches?.byReason ?? {} : null,
+    sheetDuplicates: preview.graph.nameMatches?.sheetDuplicates?.length ?? 0 };
   } finally {
     if (!published && fs.existsSync(staging)) {
       const photoDir = path.join(staging, 'photos');
@@ -339,6 +343,11 @@ export function main() {
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
+    // Counts only; names stay in the private output.
+    if (result.autoJoinedByReason) {
+      const counts = Object.entries(result.autoJoinedByReason).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}`);
+      process.stdout.write(`Joined automatically by name: ${counts.length ? counts.join(', ') : 'none'}; possible Sheet duplicates: ${result.sheetDuplicates}.\n`);
+    }
     return result.exitCode;
   }, error => {
     // These diagnostics name gates and package versions without printing private inputs.

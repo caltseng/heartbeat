@@ -31,6 +31,8 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutAbout, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import { AUTO_JOIN_STYLE, autoJoinSection } from './auto-join-panel.ts';
+import type { AutoJoinSummary } from './link-people-data.ts';
 import { trackingScope } from './tracking-choice.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
@@ -73,6 +75,8 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   reachOutRecord?: { value: unknown };
   linkPeopleIds?: string[];
   linkPeopleCount?: number;
+  // Automatic name joins and Sheet-internal duplicates shown on Sources.
+  autoJoins?: AutoJoinSummary;
   sheetReviewReceipt?: SheetReviewReceipt;
   triageActivityByContact?: Map<string, TriageActivity>;
   friendshipTagCatalogue?: string[] | null;
@@ -372,12 +376,14 @@ ${museEvidence.join('')}</details>` : ''}
 ${captureGaps.length ? `<details><summary>Capture limitations</summary><ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul></details>` : ''}` });
 
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
-  const sourcesPage = shell({ page: 'sources', title: 'Sources', style: '', reachActions: reachOut,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
-    data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
+  const autoJoins = autoJoinSection(options.autoJoins);
+  const sourcesPage = shell({ page: 'sources', title: 'Sources', style: autoJoins.body ? AUTO_JOIN_STYLE : '', reachActions: reachOut,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...autoJoins.scripts],
+    data: inspectorDecisions + businessData + autoJoins.data + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     about: `<p>Retrieval means when the data was collected, not when this page was built or when the latest message was sent.
 Retrieval ages use this device's clock. Rebuilding the page doesn't refresh any source.</p><p>${escape(coverage.basis)}</p>`,
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
+${autoJoins.body}
 ${snapshot.dataClass === 'private' ? `<section class="panel" id="saved-edits"><h2>Where changes are saved</h2>
 ${snapshot.sheet && !chrome.storeBacked ? '<p><strong>Google Sheet:</strong> Friendship tags, Christian marks, households and notes, after a confirming read.</p>' : ''}
 <p><strong>Heartbeat's private files:</strong> Pending Sheet drafts, Review links choices, reach-out choices and business marks saved in Heartbeat survive rebuilds and browser storage loss.</p>
