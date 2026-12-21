@@ -159,7 +159,7 @@ frame.onload=()=>{
    longLost:cards.slice(1).some(card=>card.textContent.includes('Last contacted Oct 2019'))};
   doc.getElementById('home-reach-all').click();
  }else{
-  const headings=[...doc.querySelectorAll('.reach-out-section h3')].map(heading=>heading.textContent);
+  const headings=[...doc.querySelectorAll('.reach-out-section:not([hidden]) h3')].map(heading=>heading.textContent);
   finishBrowserCheck({...home,grouped:headings[0]==='People you usually contact'&&headings[1]==='Long-lost contacts'});
  }
 };
@@ -1093,9 +1093,10 @@ test('Reach out keeps its transitions and can recover from a Sources backup', as
   if (!findBrowser()) { t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.'); return; }
   const f = fixture([...'abcdefg'].map(id => contact(id)));
   for (const person of f.saved.contacts) f.addChat(person, 'one-to-one', null);
-  f.graph.linkEvidence = new Map(f.graph.nodes.map((node, index) => [node.id, { members: [
-    { source: 'gmail' as const, address: `${index}@example.invalid` }
-  ], accounts: new Map(), profiles: [] }]));
+  f.graph.linkEvidence = new Map();
+  for (const [index, node] of f.graph.nodes.entries()) f.graph.linkEvidence.set(node.id, {
+    members: [{ source: 'gmail', address: `${index}@example.invalid` }], accounts: new Map(), profiles: []
+  });
   // Use one origin for cross-page storage; file URL storage is browser-dependent.
   const pagesByPath = new Map<string, string>();
   const server = http.createServer((req, res) => {
@@ -1166,7 +1167,9 @@ const replacement=rows()[1];
 const swappedInPlace=!card.isConnected&&replacement.dataset.reachOutId!==old&&rect(replacement)===bounds&&rows().length===3;
 const replacementFocused=document.activeElement===firstAction(replacement);
 const announcement=status.getAttribute('aria-live')==='polite'&&/Nice work!.*Next suggestion/.test(status.textContent);
-const animated=!!panel.querySelector('.reach-out-exiting .reach-out-sparks')&&replacement.classList.contains('reach-out-entering');
+const ghost=panel.querySelector('.reach-out-exiting');
+const animated=!!ghost?.querySelector('.reach-out-sparks')&&replacement.classList.contains('reach-out-entering');
+const confined=!ghost||rect(ghost)===bounds;
 const overflowFree=fits();
 await settle();
 const cleaned=!panel.querySelector('.reach-out-exiting,.reach-out-entering,.reach-out-sparks');
@@ -1176,10 +1179,10 @@ const returned=rows().find(el=>el.dataset.reachOutId===old);
 const undoFocus=firstAction(returned)===document.activeElement&&status.textContent.startsWith('Undone');
 const undoAnimated=returned.classList.contains('reach-out-entering');
 await settle();
-return {primary,noSaveBefore,noSaveAfter,swappedInPlace,replacementFocused,announcement,animated,overflowFree,cleaned,stationary,
+return {primary,noSaveBefore,noSaveAfter,swappedInPlace,replacementFocused,announcement,animated,confined,overflowFree,cleaned,stationary,
 undoFocus,undoAnimated,undoInPlace:rows()[1]===returned&&rect(returned)===bounds&&unchanged(peers),afterFits:fits()};
 })()`), { primary: true, noSaveBefore: true, noSaveAfter: true, swappedInPlace: true, replacementFocused: true,
-        announcement: true, animated: !reduced, overflowFree: true, cleaned: true, stationary: true,
+        announcement: true, animated: !reduced, confined: true, overflowFree: true, cleaned: true, stationary: true,
         undoFocus: true, undoAnimated: !reduced, undoInPlace: true, afterFits: true }, `${width}px`);
       if (reduced) continue;
       assert.deepEqual(await evaluate(`(async()=>{${setup}
@@ -1211,6 +1214,20 @@ for(const action of ['snooze','exclude','business','not tracking']){
 return outcomes;
 })()`), { snooze: true, exclude: true, business: true, 'not tracking': true }, `Home actions ${width}px`);
     }
+    const mixed = fixture([...['j', 'k', 'l'].map(id => contact(id)), ...['m', 'n', 'o'].map(id => contact(id, [], 'home'))]);
+    for (const person of mixed.saved.contacts.slice(0, 3)) mixed.addChat(person, 'one-to-one', '2024-10-01');
+    const mixedHome = page('mixed.html', undefined, mixed);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await browser.navigate(mixedHome, sessionId);
+    assert.equal(await evaluate(`(async()=>{${setup}
+const card=rows()[1],bounds=rect(card),peers=snapshot(card);
+card.querySelector('[data-reach-out-done]').click();
+const household=rows()[1],box=household.getBoundingClientRect();
+const tools=[...household.querySelectorAll('.home-reach-tools summary,[data-reach-out-done]')];
+return household.classList.contains('home-reach-household')&&rect(household)===bounds&&unchanged(peers)&&
+  tools.length===3&&tools.every(el=>{const r=el.getBoundingClientRect();
+    return r.top>=box.top&&r.bottom<=box.bottom&&r.left>=box.left&&r.right<=box.right;});
+})()`), true, 'mobile: a larger household fits the former single-person slot');
     const all = page('connections.html') + '#reach-out-heading';
     for (const [width, height] of [[1440, 900], [390, 844]]) {
       await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);

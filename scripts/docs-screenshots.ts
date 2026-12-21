@@ -1492,7 +1492,8 @@ async function captureHelper(output: string) {
         button.click();`);
     const reachOutShot = (width: number, height: number, confirmation = false) =>
       shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
-        const done=await wait('#reach-out-list [data-reach-out-done]');
+        const done=await wait(${json(confirmation ? '#reach-out-list .reach-out-item:last-child [data-reach-out-done]' :
+          '#reach-out-list [data-reach-out-done]')});
         const label=await wait('#workspace-save-label');
         done.click();
         const panel=$('.reach-out-panel'),message=$('#reach-out-status');

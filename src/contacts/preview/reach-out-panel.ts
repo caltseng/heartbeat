@@ -724,13 +724,15 @@ font-size:var(--text-small);border-radius:var(--radius-button)}
 @media(max-width:899px){
 .home-reach{margin-top:var(--space-card)}
 .home-reach .reach-out-list{grid-template-columns:minmax(0,1fr)}
-.home-reach .reach-out-item{min-height:0}
+.home-reach .reach-out-item,.home-reach .reach-out-exiting{min-height:0}
 .home-reach .reach-out-card-title button{min-height:var(--control)}
 .home-reach .reach-out-heading{margin-bottom:var(--space-1)}
 .home-reach .reach-out-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
 }
 .home-reach .reach-out-item.reach-out-sized{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
-.home-reach .home-reach-household.reach-out-sized{grid-template-rows:auto minmax(0,1fr) auto auto}
+.home-reach .home-reach-household.reach-out-sized{grid-template-columns:minmax(0,1fr) auto}
+.home-reach .home-reach-household.reach-out-sized>:is(.reach-out-card-heading,[data-reach-out-done]){grid-column:1/-1}
+.home-reach .home-reach-household.reach-out-sized>.home-reach-tools{border:0;padding:0}
 .home-reach .reach-out-sized .home-reach-tools{min-height:0}
 .home-reach .reach-out-sized .reach-out-methods{max-height:100%;align-content:start}
 `;

@@ -790,7 +790,7 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
 frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 await win.heartbeatConnectionsReady;
-const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.getElementById('reach-out-list').children.length;
+const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.querySelectorAll('#reach-out-list .reach-out-item').length;
 const line=doc.querySelector('[data-line-filter][value="direct"]');
 const status=doc.getElementById('decision-transfer-status');
 const initial=!mark()&&!line.checked&&rows()===0&&!status;
