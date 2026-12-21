@@ -499,13 +499,14 @@ test('curated Sheet nicknames appear in Review links and confirmation joins thei
     ['Sammi Fixturebrook', 'Samantha Fixturebrook'],
     ['Gab Fixturehill', 'Gabrielle Fixturehill']
   ];
-  const sheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
-  sheet.tabs[0].values.push(...pairs.map(([, full], i) => [`alias-${i}`, full, [], [], [], [], [], '']));
+  const sheet: { tabs: { values: unknown[][] }[] } = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  for (const [i, [, full]] of pairs.entries()) sheet.tabs[0].values.push([`alias-${i}`, full, [], [], [], [], [], '']);
   const names = [...pairs.map(([alias]) => alias), 'Sammi Fixturepark', 'Ga Fixturehill'];
-  const museFile = f.save('nickname-muse.json', { ...f.muse, records: names.map((name, i) => ({
+  const records = names.map((name, i): MuseRecency['records'][number] => ({
     chatType: 'one_to_one', reportedChatId: `fictional-alias-${i}`, reportedLatestSentAt: instant(18),
     nativeEvidenceVerified: false, participants: [{ id: null, name }]
-  })) });
+  }));
+  const museFile = f.save('nickname-muse.json', { ...f.muse, records });
   const groupMeFile = f.save('nickname-groupme.json', { ...f.groupMe, records: pairs.slice(0, 2).map(([name], i) => ({
     chatType: 'one_to_one', reportedChatId: `11_${14 + i}`, reportedLatestSentAt: instant(19),
     participants: [{ id: `${14 + i}`, name }]
