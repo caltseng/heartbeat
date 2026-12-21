@@ -1116,10 +1116,16 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       ['Priya S. Natarajan', 'Priya Natarajan', 'middle-name']] as const).map(([label, name, reason], index) => ({
       person: `example-auto-${index}`, contact: `example-contact-${index}`, label, contactName: name, reason,
       text: nameMatchReasonText(reason, label, name) })),
-    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'] as [string, string], reason: 'middle-name',
-      text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') }] };
+    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'], rowIds: ['c-amara', 'c-amara-2'], reason: 'middle-name', obvious: true,
+      text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') },
+    { names: ['Rowan Chen', 'Rowan Chen'], rowIds: ['c-rowan-1', 'c-rowan-2'], reason: 'same-name', obvious: false, text: 'Same name' }] };
   const sourcesAutoJoin = save('polish-sources-auto-join',
-    renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC', autoJoins }).sources);
+    renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC',
+      autoJoins, remainingIdentityPairs: autoJoins.duplicates.length }).sources);
+  const mergeRowsActivity = workspaceActivity({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC' });
+  const reviewMergeRows = save('polish-review-merge-rows',
+    renderLinkPeoplePage({ snapshot, sources: saved, data: null, chrome: mergeRowsActivity.chrome,
+      businessData: '', reachActions: mergeRowsActivity.reachOut, sheetDuplicates: autoJoins.duplicates }));
   const reviewVariant = (kind: 'unlinked' | 'linked' | 'rejected') => {
     const fixture = fictionalReviewVariant(html, kind);
     return { page: save(`polish-review-${kind}`, fixture.html), rowId: fixture.rowId };
@@ -1152,6 +1158,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
   const show = (selector: string) => `${select(selector)}.scrollIntoView({block:'start'});`;
+  // Follow the fragment on a page tall enough to scroll, then prove the heading lands below the sticky header.
+  const clearsHeader = (selector: string) => `const target=${select(selector)},spacer=document.createElement('div');
+    spacer.style.height='200vh';document.querySelector('main').append(spacer);location.hash='';location.hash=target.id;
+    const gap=target.getBoundingClientRect().top-document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
+    spacer.remove();if(innerWidth<900&&gap<0)throw Error('Sticky header covers '+target.id);${show(selector)}`;
   const group = (id: string) => `location.hash='member='+encodeURIComponent(${id});
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
@@ -1292,9 +1303,13 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!document.getElementById('link-auto').textContent.includes('Separation draft saved'))throw Error("Missing separation draft");
       ${show('#link-auto')}` },
     { page: sourcesAutoJoin, name: 'sources-auto-join', script: `const section=document.getElementById('joined-automatically');
-      if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.textContent.includes('Possible duplicates in your Sheet'))
+      if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.querySelector('a[href="link-people.html#merge-rows"]'))
         throw Error("Missing Joined automatically section");
-      ${show('#joined-automatically')}` },
+      ${clearsHeader('#joined-automatically')}` },
+    { page: reviewMergeRows, name: 'review-merge-rows', script: `const rows=document.getElementById('merge-rows');
+      if(!rows||!rows.textContent.includes('Likely duplicate:')||!rows.textContent.includes('Needs review:'))
+        throw Error("Missing duplicate review states");
+      ${clearsHeader('#merge-rows')}` },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
     { page: review, name: 'review-read-error', init: `const get=Storage.prototype.getItem;
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,

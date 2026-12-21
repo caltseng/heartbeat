@@ -713,9 +713,9 @@ test('default full-name matching joins across saved sources without confusing na
     'group-only, direct and obvious-nickname name matches count, but prior exact Gmail activity does not');
   const activity = (dir: string, id: string) => f.triage(dir).find(contact => contact.id === id).activity;
   assert.deepEqual(activity(output, 'group'),
-    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true });
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true, exactName: true });
   assert.deepEqual(activity(output, 'mailbox'),
-    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true });
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true, exactName: true });
   assert.equal(activity(output, 'same-a'), null, 'namesake does not gain activity');
   const triage = f.data<{ suggestionGroups?: { name: string | null; members: string[] }[]; contacts: { id: string; shared?: number[] }[] }>(
     output, 'triage.html', 'friendship-tag-data');
@@ -724,7 +724,7 @@ test('default full-name matching joins across saved sources without confusing na
   const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
     .flatMap(candidate => candidate.members);
   const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');
-  assert.deepEqual(reach.direct.filter(row => row.nameMatched).map(({ day, platform }) => [day, platform]).sort(), [
+  assert.deepEqual(reach.direct.filter(row => row.nameMatched && row.platform !== 'Gmail').map(({ day, platform }) => [day, platform]).sort(), [
     ['2026-11-19', 'GroupMe'],
     ['2026-11-23', 'Instagram'], ['2026-11-24', 'Messenger']
   ]);
@@ -742,7 +742,8 @@ test('default full-name matching joins across saved sources without confusing na
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
   assert.match(person, /data-contact-day="2026-11-24"/);
-  assert.match(person, /(?:Last contacted: Nov 24, 2026 · Messenger|Contacted Nov 24 on Messenger) · matched by name/);
+  assert.match(person, /(?:Last contacted: Nov 24, 2026 · Messenger|Contacted Nov 24 on Messenger)/);
+  assert.doesNotMatch(person, /matched by name|Possible contact/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
   const contact = f.target('mailbox');

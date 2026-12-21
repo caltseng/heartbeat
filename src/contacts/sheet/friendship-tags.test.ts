@@ -1006,7 +1006,7 @@ test('confirming a Gmail name match preserves Triage dates and interaction count
   };
   for (const [hasSent, day, days] of [[false, '2026-11-29', 0], [true, '2026-11-22', 1]] as const) {
     const expected = { day, days, group: false, source: 'Gmail', asOf: '2026-12-01' };
-    assert.deepEqual(activity(false, hasSent), { ...expected, nameMatched: true });
+    assert.deepEqual(activity(false, hasSent), { ...expected, nameMatched: true, exactName: true });
     assert.deepEqual(activity(true, hasSent), expected);
   }
 });
