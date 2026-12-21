@@ -244,7 +244,7 @@ function contactAdd(area,person){
  if(ok&&old?.dataset.key===person.key)return;
  old?.remove();
  if(!ok)return;
- const wrap=el('div','','app-contact-add-wrap');wrap.dataset.key=person.key,add=el('button','Add','ui-button app-contact-add');add.type='button';
+ const wrap=el('div','','app-contact-add-wrap'),add=el('button','Add','ui-button app-contact-add');wrap.dataset.key=person.key;add.type='button';
  add.setAttribute('aria-label','Add contact info for '+person.name);
  const form=el('form','','app-contact-form');form.hidden=true;form.noValidate=true;
  const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.name=name;input.type=type;
