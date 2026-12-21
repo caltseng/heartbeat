@@ -546,14 +546,31 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-previous', `${complete}
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      $('quick-skip').click();
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      const previous = $('quick-previous');
+      previous.click();
+      if (previous.disabled || $('quick-done').textContent !== 'Next' || document.activeElement !== $('quick-name')) {
+        throw new Error('Quick tag did not reopen the skipped card.');
+      }
+      const target = previous.getBoundingClientRect();
+      if (innerWidth < 900 && Math.min(target.width, target.height) < 44) {
+        throw new Error('The Previous touch target is too small.');
+      }
+      if (document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2)?.closest('button') !== previous) {
+        throw new Error('Previous is not reachable on the historical card.');
+      }
+    `, '#quick-card'],
     ['tag-quick-save-failure', `${quick}
       const done = $('quick-done');
       const doneRect = () => done.getBoundingClientRect();
-      const isAvailable = ({left, top, right, bottom}) =>
+      const isAvailable = (button, {left, top, right, bottom} = button.getBoundingClientRect()) =>
         left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
-        document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === done;
+        document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === button;
       const before = doneRect();
-      const beforeAvailable = isAvailable(before);
+      const beforeAvailable = isAvailable(done, before);
       const originalScroll = scrollY;
       const store = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
@@ -563,14 +580,22 @@ function tagPolishShots(page: string): Shot[] {
       done.click();
       Storage.prototype.setItem = store;
       const after = doneRect();
-      if (!beforeAvailable || !isAvailable(after) || scrollY !== originalScroll ||
+      if (!beforeAvailable || !isAvailable(done, after) || scrollY !== originalScroll ||
           ['left', 'top', 'right', 'bottom'].some(edge => Math.abs(before[edge] - after[edge]) > 1)) {
         throw new Error('Done did not remain visible and reachable during the fictional save failure: ' +
-          JSON.stringify({before, beforeAvailable, after, afterAvailable: isAvailable(after), originalScroll, scrollY}));
+          JSON.stringify({before, beforeAvailable, after, afterAvailable: isAvailable(done, after), originalScroll, scrollY}));
       }
       if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
+          !isAvailable($('quick-retry')) || !isAvailable($('quick-open')) ||
           $('workspace-save-label').textContent !== '1 change not saved') {
         throw new Error('Missing fictional save failure actions.');
+      }
+      const chip = $('quick-chips').querySelector('button');
+      const {top, bottom} = chip.getBoundingClientRect();
+      const body = $('quick-card-body').getBoundingClientRect();
+      if (top < body.top || bottom > body.bottom || !isAvailable(chip)) {
+        throw new Error('The first tag is clipped or unreachable during the fictional save failure: ' +
+          JSON.stringify({top, bottom, bodyTop: body.top, bodyBottom: body.bottom}));
       }
     `],
     ['tag-tab-focus', `
