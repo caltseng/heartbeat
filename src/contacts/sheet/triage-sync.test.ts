@@ -853,6 +853,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
   const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
     session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
   values[1][2] = '[{"givenName":"Ada"}]';
+  values[1][4] = '[{"label":"Home","value":"+12025550110"}]';
   values[2][4] = '[{"label":"Mobile","value":"+12025550110"}]';
   values[2][TAGS] = values[2][STATUS] = '';
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
@@ -876,7 +877,9 @@ test('a Sheet merge applies in place without locking pages, and the Review links
       };
       const waitFor = async (expression: string, label: string) => {
         for (let i = 0; i < 100; i++) { if (await run(expression)) return; await new Promise(done => setTimeout(done, 50)); }
-        assert.fail(`Timed out waiting for ${label}`);
+        assert.fail(`Timed out waiting for ${label}: ${JSON.stringify(await run(`({ badge: document.querySelector('[data-nav-count="link-people"]')?.textContent,
+          pending: window.heartbeatSheetMergePending ?? null, merged: [...(window.heartbeatSheetMerged?.ids ?? [])],
+          pairs: JSON.parse(document.getElementById('workspace-data').textContent).duplicatePairs?.length ?? 0 })`))}`);
       };
       const badge = `(() => { const node = document.querySelector('[data-nav-count="link-people"]'); return node.hidden ? 0 : Number(node.textContent); })()`;
       const state = `(() => ({
@@ -905,7 +908,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
       ({ sessionId } = await openPage(browser, `${origin}/dashboard.html`, 900, 800));
       await waitFor(`!!window.heartbeatSheetMerged?.ids.has('contact-b')`, 'the saved merge on another page');
       assert.equal(await run(badge), 0);
-      assert.equal(await run(`!!document.querySelector('[data-review-tile]')`), false);
+      assert.equal(await run(`!!document.querySelector('[data-review-tile]:not([hidden])')`), false);
       assert.equal(await run(`document.getElementById('home-attention-empty').hidden`), false);
       assert.deepEqual(await run(`(() => { const s = ${state}; return [s.locked, s.notice, s.refreshCopy]; })()`), [false, false, false]);
     });

@@ -593,7 +593,7 @@ if(sourceTile){
   tile.querySelector('small').textContent=state.next;
   $('#home-tiles').append(tile);
  }
- reveal($('#home-attention-empty'),!sourceAlerts.length&&!$('[data-review-tile]'));
+ reveal($('#home-attention-empty'),!sourceAlerts.length&&!$('[data-review-tile]:not([hidden])'));
 }
 const readTrackingChoices=${readTrackingChoices.toString()};
 // Keeps every Review links count in step with the same saved choices the Review links page reads.
@@ -618,11 +618,11 @@ function drawReview(){
  if(badge){badge.textContent=count||'';reveal(badge,!!count);}
  const label=count+' '+(count===1?'link needs':'links need')+' a look';
  for(const notice of document.querySelectorAll('[data-review-notice]')){
-  if(count)notice.querySelector('strong').textContent=label+'.';else notice.remove();}
+  if(count)notice.querySelector('strong').textContent=label+'.';reveal(notice,!!count);}
  const tile=$('[data-review-tile]');
- if(tile){if(count){const title=tile.querySelector('strong');title.textContent=title.title=label;}else tile.remove();}
+ if(tile){if(count){const title=tile.querySelector('strong');title.textContent=title.title=label;}reveal(tile,!!count);}
  const empty=$('#home-attention-empty');
- if(empty&&sourceTile)reveal(empty,!sourceAlerts.length&&!$('[data-review-tile]'));
+ if(empty&&sourceTile)reveal(empty,!sourceAlerts.length&&!count);
 }
 drawReview();
 for(const name of ['heartbeat-chart-identities','heartbeat-review-count'])document.addEventListener(name,drawReview);
