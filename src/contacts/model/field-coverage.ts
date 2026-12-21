@@ -120,7 +120,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
     const text = source.source === 'text-messages';
     const entry = bySource.get(id) ?? { card: text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
     bySource.set(id, entry);
-    const people = new Map<string, { name: boolean; photo: boolean; serviceNameShown: boolean; nodes: Set<string> }>();
+    const people = new Map<string, { name: boolean; photo: boolean; textNameShown: boolean; nodes: Set<string> }>();
     source.records.forEach((record, recordIndex) => {
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
       const group = record.chatType === 'group';
@@ -129,15 +129,16 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
           (!text || !!(participant.name || participant.id || participant.phone)));
       for (const { participant, slot } of others) {
         const key = participant.id ? `id|${participant.id}` : slot;
-        const person = people.get(key) ?? { name: false, photo: false, serviceNameShown: false, nodes: new Set<string>() };
+        const person = people.get(key) ?? { name: false, photo: false, textNameShown: false, nodes: new Set<string>() };
         person.name ||= text ? messagesPersonName(participant.name) : named(participant.name);
         person.photo ||= !!participant.id && !!source.avatarPhotos?.has(participant.id);
         const node = trace?.nodes.get(slot);
         if (node) {
           person.nodes.add(node);
-          // A short code can show its reported label without naming a person.
-          person.serviceNameShown ||= text && museTextServiceParticipant(participant) && messagesPersonName(participant.name) &&
-            nodes.get(node)?.label === participant.name;
+          // A reported label can be shown without using it to identify a person.
+          person.textNameShown ||= text && messagesPersonName(participant.name) &&
+            (chat?.reportedTextNames?.some(([id, name]) => id === node && name === participant.name) === true ||
+              museTextServiceParticipant(participant) && nodes.get(node)?.label === participant.name);
         }
         people.set(key, person);
       }
@@ -150,7 +151,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
     });
     for (const person of people.values()) {
       const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
-      note(entry.rows.personName, person.name, shown.length ? person.serviceNameShown || shown.some(node => node.naming === 'named') : null);
+      note(entry.rows.personName, person.name, shown.length ? person.textNameShown || shown.some(node => node.naming === 'named') : null);
       note(entry.rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
     }
   });

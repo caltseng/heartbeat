@@ -67,6 +67,7 @@ export function activityRows({ graph, contacts, zone, observations, buildAt, wha
     for (const chat of source.chats) {
       if (whatsappGraph !== graph && (chat.platform === 'whatsapp') !== (source === whatsappGraph)) continue;
       record(chat, chat.latest, chat.latestMuseAt);
+      record(chat, chat.browserListDay ?? null);
       record(chat, source.contactFallbackDays?.get(chat.id) ?? null);
       const futureLatestDay = isReachOutInstant(chat.latest) && Date.parse(chat.latest) > buildInstant ? localDate(chat.latest, zone) : null;
       for (const date of source.activityDatesByChat?.get(chat.id) ?? []) if (date !== futureLatestDay) record(chat, date);

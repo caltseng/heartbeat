@@ -348,7 +348,13 @@ function sourceIcon(platform){const svg=document.createElementNS(NS,'svg'),use=d
 svg.setAttribute('class','source-icon');svg.setAttribute('width','18');svg.setAttribute('height','18');
 svg.setAttribute('viewBox','-10 -10 20 20');svg.setAttribute('aria-hidden','true');
 use.setAttribute('href','#badge-'+platform);svg.append(use);return svg;}
-function chatRow({chat,day,nameMatched}){
+function appendReportedTextNames(container,chat,personId){
+const names=[...new Set((chat.reportedTextNames??[]).filter(([id])=>livePersonId(id)===personId).map(([,name])=>name))];
+if(names.length){
+const note=document.createElement('small');note.className='connection-chat-alias';
+note.textContent='Names reported by Muse: '+names.join(', ');container.append(note);}
+}
+function chatRow({chat,day,nameMatched},personId){
 const item=document.createElement('li'),caption=document.createElement('div');
 const platform=sourceIcon(chat.platform);platform.setAttribute('role','img');
 platform.setAttribute('aria-label',platformLabel.get(chat.platform));platform.removeAttribute('aria-hidden');
@@ -360,6 +366,7 @@ if(chat.kind==='group'){
 const count=document.createElement('small');count.textContent=groupMemberCount(chat).wording;caption.append(count);}
 for(const name of chat.otherGroupNames??[]){
 const alias=document.createElement('small');alias.className='connection-chat-alias';alias.textContent='Also called '+name;caption.append(alias);}
+appendReportedTextNames(caption,chat,personId);
 if(nameMatched){const note=document.createElement('small');note.textContent='Matched by name';caption.append(note);}
 item.append(platform,caption);
 if(day){
@@ -462,7 +469,7 @@ else fill();
 function fill(){
 content.hidden=false;detail.removeAttribute('aria-busy');
 const dated=[],undated=[];
-for(const row of history)(row.day?dated:undated).push(chatRow(row));
+for(const row of history)(row.day?dated:undated).push(chatRow(row,n.id));
 document.getElementById('connection-chats').replaceChildren(...dated);
 document.getElementById('connection-undated').replaceChildren(...undated);
 document.getElementById('connection-unknown').hidden=!undated.length;
@@ -478,7 +485,7 @@ document.getElementById('connection-member-count').textContent=gc.membersKnown!=
 for(const person of listed){
 const item=document.createElement('li'),button=document.createElement('button');button.type='button';button.className='ui-row';button.dataset.member=person.id;button.textContent=person.label;
 button.addEventListener('click',()=>{member=person.id;paint();name.focus();});
-item.append(button);members.append(item);}
+item.append(button);appendReportedTextNames(item,gc,person.id);members.append(item);}
 if(gc.unlinkedMembers!==undefined&&gc.unlinkedMembers!==0){const item=document.createElement('li');
 item.className='muted';
 item.textContent=gc.unlinkedMembers===null?'The total number of members is unknown.':
@@ -1005,6 +1012,7 @@ padding:5px 0;min-height:42px;border-bottom:1px solid var(--line-soft)}
 .graph-platform .chip,.graph-filters summary,#group-chat-filter,#connection-detail .connection-quiet{min-height:44px;align-content:center}
 .graph-filters-menu label{min-height:44px}
 .graph-platform .chip{min-width:44px;justify-content:center}
+#connections-map .gn button.gn-group-focus{width:44px;height:44px}
 a.connection-quiet{display:inline-flex;align-items:center}
 .connections-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
 }

@@ -107,12 +107,15 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   memberDatesOnly?: true;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
+  // The list day can still appear in Activity when Muse supplies a newer day.
+  browserListDay?: string;
   latestFromMuse?: true;
   // The original instant validates the source-local day in latest against a build cutoff.
   latestMuseAt?: string;
   includesMuseTexts?: true;
   // Muse evidence remains dated even when the browser supplies the thread's latest day.
   museTextDate?: string;
+  reportedTextNames?: [memberId: string, name: string][];
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
 type MessagesGroupLinkGap = 'phone-not-in-directory' | 'ambiguous-phone' | 'namesake' | 'name-kept-separate' | 'duplicate-participant';

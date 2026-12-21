@@ -1166,6 +1166,51 @@ test('a named Muse short code does not match a browser conversation or Sheet con
   assert.equal(fields?.chatParticipants.chart.present, 1);
 });
 
+test('conflicting Muse labels stay visible without linking an unsaved number by name', t => {
+  const asOf = '2026-12-09T00:00:00Z', phone = '+12025550100';
+  const names = ['Ada Fixture', 'Bea Fixture'];
+  const folder = tempFolder(t, 'muse-conflicting-labels-');
+  const muse = names.map((name, index) => {
+    const file = path.join(folder, `texts-${index}.json`);
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([
+      museTextRecord(null, 'direct', index ? '2026-12-08' : '2026-12-07', [{ name, id: phone }])
+    ])));
+    return readMuseRecency(file, 'synthetic');
+  });
+  const csvSnapshot = projectGoogleCSV(bytes(`Name\n${names.join('\n')}\n`), 'synthetic', asOf);
+  const snapshot = { ...csvSnapshot, contacts: csvSnapshot.contacts.map((contact): ContactSnapshot['contacts'][number] => ({
+    ...contact, sheet: { householdId: null, fields: {}, householdReview: null, householdStatus: 'blank', friendshipTags: [] }
+  })) };
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, timeZone: 'UTC', buildAt: asOf });
+  const [chat] = graph.chats;
+  assert.equal(graph.chats.length, 1);
+  assert.deepEqual([chat.latest, chat.unattributed, chat.members.length], ['2026-12-08', true, 1]);
+  assert.deepEqual(chat.reportedTextNames, names.map(name => [chat.members[0], name]));
+  assert.equal(graph.nodes.find(node => node.id === chat.members[0])?.sheetContactKey, undefined);
+  const coverage = fieldCoverage({ snapshot, observations: null, graphMuse: muse, museCount: 2,
+    gmail: null, gmailNames: null, selfLinks: null }, graph);
+  const namesField = coverage.sources.find(source => source.source === 'muse-text-messages')?.fields.personName;
+  assert.deepEqual([namesField?.raw.present, namesField?.chart.present, namesField?.lost], [2, 2, 0]);
+});
+
+test('Activity retains a browser list day when Muse supplies a newer month', t => {
+  const asOf = '2026-12-07T18:00:00Z', phone = '+12025550100';
+  const input = incrementalBatch('fixture-browser-list', asOf, 1, [
+    { id: 'list-date-only', phones: [phone], extra: { displayedActivityLabel: 'Nov 14, 2026' } }
+  ]);
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const snapshot = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phone}\n`), 'synthetic', asOf);
+  const file = path.join(tempFolder(t, 'muse-list-date-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'direct', '2026-12-08T14:00:00-05:00', [{ id: phone }])
+  ])));
+  const { graph, activityData } = workspaceActivity({ snapshot, observations, muse: [readMuseRecency(file, 'synthetic')],
+    timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z', suggestions: [] });
+  assert.equal(graph.chats.length, 1);
+  assert.deepEqual(activityData.filter(row => row.platform === 'messages').map(row => [row.day, row.at]),
+    [['2026-12-08', '2026-12-08T14:00:00-05:00'], ['2026-11-14', null]]);
+});
+
 test('a conflicting unsaved Muse number does not break an existing browser name link', t => {
   const asOf = '2026-12-07T18:00:00Z', name = 'Ada Fixture';
   const input = incrementalBatch('fixture-direct-unknown-number', asOf, 1, [
@@ -1316,8 +1361,9 @@ test('a same-title Muse group cannot exceed the browser Details participant coun
     const graph = connectionModel({ ...options, muse: [readMuseRecency(file, 'synthetic')] });
     const browserId = graph.textThreadChats.get(observations.threads[0].threadUiId);
     assert.equal(graph.chats.length, size === 3 ? 1 : 2);
-    assert.equal(graph.chats.find(chat => chat.id === browserId)?.latest,
-      size === 3 ? '2026-12-08' : baseline.chats[0].latest);
+    const chat = graph.chats.find(chat => chat.id === browserId);
+    assert.equal(chat?.latest, size === 3 ? '2026-12-08' : baseline.chats[0].latest);
+    if (size === 3) assert.deepEqual([chat?.members.length, chat?.unlinkedMembers], [3, 0]);
   }
 });
 
@@ -1330,7 +1376,9 @@ test('one numbered peer alone does not identify a Muse group across phones', t =
     ])));
     return readMuseRecency(file, 'synthetic');
   });
-  const options = { observations: null, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z' };
+  const options: Parameters<typeof connectionModel>[0] = {
+    observations: null, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z'
+  };
   const { chats } = connectionModel({ ...options, muse });
   assert.deepEqual(chats.map(chat => [chat.kind, chat.label, chat.latest]), [
     ['group', 'Fixture Circle A', '2026-12-07'], ['group', 'Fixture Circle B', '2026-12-08']
@@ -1340,6 +1388,16 @@ test('one numbered peer alone does not identify a Muse group across phones', t =
     groupName: first.records[0].groupName, chatName: first.records[0].chatName }] };
   assert.deepEqual(connectionModel({ ...options, muse: [first, matchingTitle] }).chats.map(chat => [chat.kind, chat.latest]),
     [['group', '2026-12-08']]);
+  const input = incrementalBatch('fixture-single-browser-peer', '2026-12-07T18:00:00Z', 1, [
+    { id: 'single-peer', kind: 'group', phones: ['+12025550100'], extra: { groupName: 'Fixture Circle B', detailsParticipantCount: 1 } }
+  ]);
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const withBrowser = connectionModel({ ...options, observations, muse });
+  assert.equal(withBrowser.chats.length, 2);
+  const browserId = withBrowser.textThreadChats.get(observations.threads[0].threadUiId);
+  assert.deepEqual(withBrowser.chats.map(chat => [chat.id === browserId, chat.label, chat.latest]), [
+    [true, 'Fixture Circle B', '2026-12-08'], [false, 'Fixture Circle A', '2026-12-07']
+  ]);
 });
 
 test('a later Muse text report cannot hide eligible browser or phone group activity', t => {

@@ -1056,15 +1056,15 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
   const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
   const groupPhones = ['+12025550101', '+12025550102'];
-  const textReport = (groupName: string, gap: string): MuseRecency => ({
+  const textReport = (groupName: string, gap: string, reportedName: string): MuseRecency => ({
     source: 'text-messages', coverage: 'partial', gaps: [`No messages were returned for ${gap} on this device`],
     retrievedAt: textBuildAt, records: [{
       chatType: 'group', reportedChatId: null, groupName,
-      participants: groupPhones.map<MuseRecency['records'][number]['participants'][number]>(phone =>
-        ({ id: phone, phone, name: null })), nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-07'
+      participants: groupPhones.map<MuseRecency['records'][number]['participants'][number]>((phone, index) =>
+        ({ id: phone, phone, name: index === 0 ? reportedName : null })), nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-07'
     }]
   });
-  const phoneOne = textReport('Fixture Book Club', '2026-12-03 through 2026-12-05');
+  const phoneOne = textReport('Fixture Book Club', '2026-12-03 through 2026-12-05', 'Bea Fixture');
   phoneOne.records.push({ chatType: 'direct', reportedChatId: null, chatName: 'Ada Fixture',
     participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
     reportedLatestSentAt: '2026-12-08T00:15:00+02:00' });
@@ -1072,7 +1072,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,${groupPhones[0]}\nCy Fixture,${groupPhones[1]}\n`),
       DATA_CLASS, textBuildAt),
     observations: null, suggestions: [], timeZone: 'UTC', buildAt: textBuildAt,
-    muse: [phoneOne, textReport('Fixture Reading and Discussion Group', '2026-12-05 through 2026-12-06')]
+    muse: [phoneOne, textReport('Fixture Reading and Discussion Group', '2026-12-05 through 2026-12-06', 'Beatrice Example')]
   });
   const textPeople = save('polish-people-muse-text', textPages.people);
   const textSources = save('polish-sources-muse-text', textPages.sources);
@@ -1275,6 +1275,9 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       });
       if(!alias.textContent.startsWith('Also called Fixture')||alias.scrollWidth>alias.clientWidth)
         throw Error('Expected an unclipped alternate title');
+      const names=alias.nextElementSibling;
+      if(names?.textContent!=='Names reported by Muse: Bea Fixture, Beatrice Example'||names.scrollWidth>names.clientWidth)
+        throw Error('Expected both unclipped names reported by the phones');
       alias.scrollIntoView({block:'center'});` },
     { page: textReachOut, name: 'reach-out-muse-text-day', init: fixtureClock('2027-01-15T18:00:00.000Z'), script: `
       const rows=()=>[...document.querySelectorAll('#reach-out-list .reach-out-item')];
@@ -1404,7 +1407,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         if(!control.checkVisibility({visibilityProperty:true}))continue;
         const target=control.matches('input[type=checkbox],input[type=radio]') ? control.labels?.[0] ?? control : control;
         const box=target.getBoundingClientRect();
-        if(box.width&&(box.width<44||box.height<44))throw Error("Small touch target: "+(control.id||control.textContent));
+        if(box.width&&(box.width<44||box.height<44))
+          throw Error("Small touch target ("+box.width+"x"+box.height+"): "+target.outerHTML.slice(0,240));
       }`),
     clips: [{ file: `${name}-${width}x${height}.png` }],
     checkControls: name === 'review-comparison' && width === 1440
