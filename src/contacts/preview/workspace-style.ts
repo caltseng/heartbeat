@@ -120,7 +120,7 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 .app-selection-avatar{flex:none}
 .app-selection-avatar>.ui-avatar{--avatar-size:54px}
 .app-selection h3{margin-bottom:var(--space-2)}
-.app-selection>:is(.app-chats,.app-members,.app-platforms,.app-platform-section,.app-selection-extra,#connection-tag-row,.app-tags),
+.app-selection>:is(.app-chats,.app-contact,.app-members,.app-platforms,.app-platform-section,.app-selection-extra,#connection-tag-row,.app-tags),
 .app-selection #connection-content>section{border-top:1px solid var(--line-soft);padding-top:var(--space-3)}
 .app-selection .app-selection-link{justify-self:start}
 .app-selection-extra p,.app-selection-extra details,.app-action-status{margin:0}

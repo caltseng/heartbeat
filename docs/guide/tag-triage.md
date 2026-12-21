@@ -29,6 +29,10 @@ Pick a **Round**. Add or remove tags without moving on. **Find a tag** searches 
 Checkmarks show chosen tags; sparkles show suggestions. Hover to see why.
 **Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the previous person's tags.
 
+Under the name, **Contact** lists each saved email and phone number with buttons to email, text, call or copy it.
+**Address** opens saved postal addresses. The side panel on every page shows the same **Contact info** above Tags.
+When nothing is saved, open the Sheet helper and choose **Add** to save an email or phone to your Sheet; **Undo** removes it.
+
 Select the group chat count for chat names. **?** opens shortcuts.
 Review household offers and Christian defaults before **Done**.
 Only **Done** (Space or Enter) or **Skip (S)** advances.

@@ -1756,7 +1756,7 @@ test('concentric graph keeps group membership spoke-free, excludes self IDs and 
   assert.match(policy, /style-src 'sha256-[^']+'; img-src 'self' data:; connect-src 'none'/);
   assert.ok(policy.includes(scriptHash(html.match(/<style>([^]*?)<\/style>/)[1])));
   const hashes = [...html.matchAll(/<script(?: id="graphiti-renderer")?>([^]*?)<\/script>/g)].map(([, script]) => scriptHash(script));
-  assert.equal(hashes.length, 7, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer, freshness and the sidebar are pinned');
+  assert.equal(hashes.length, 8, 'Graphiti, its adapter, chart preferences, reach-out, decision transfer, freshness, contact info and the sidebar are pinned');
   assert.deepEqual(policy.match(/; script-src ([^;]+);/)[1].split(' ').sort(), hashes.sort());
   assert.deepEqual(connectionData(model).photos, [[photoName, `data:image/png;base64,${png.toString('base64')}`]]);
   assert.ok(!html.includes('<b>Ada</b>'));

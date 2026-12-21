@@ -355,6 +355,10 @@ const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
 sources.parentElement.hidden=!sources.children.length;
 window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
+{const contactArea=document.getElementById('connection-contact'),contactKey=n.groupChat||threadOnly(n)||bizNow(n)?null:verifiedSheetKey(n);
+if(!window.heartbeatDrawContactInfo){contactArea.hidden=true;
+ if(contactKey&&document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>window.heartbeatDrawContactInfo?.(contactArea,contactKey),{once:true});}
+else if(!window.heartbeatDrawContactInfo(contactArea,contactKey))contactArea.hidden=true;}
 ${review ? `const linkIds=(n.connectionIds??[n.id]).filter(id=>linkablePeople.has(id));
 link.hidden=!!n.groupChat||bizNow(n)||linkIds.length!==1;if(!link.hidden)link.hash=linkIds[0];
 ` : ''}
@@ -936,6 +940,7 @@ ${model.groups.length ? `<button type="button" id="connection-tag-group" class="
 aria-label="Tag group" aria-expanded="false" aria-controls="tag-group-dialog" hidden>${icon('tag')}Tag group</button>
 ${groupTagEditor(groupTagging, sheet)}` : ''}
 ${groupTagging ? '<a id="connection-tag-members" class="connection-quiet" href="triage.html" hidden>Review member tags</a>' : ''}
+<section id="connection-contact" class="app-contact" aria-labelledby="connection-contact-heading" hidden><h3 id="connection-contact-heading">Contact info</h3></section>
 ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <section class="app-platform-section" aria-labelledby="connection-platforms-heading"><h3 id="connection-platforms-heading">Where you talk</h3>
 <div id="connection-platforms" class="app-platforms ui-chip-list"></div></section>

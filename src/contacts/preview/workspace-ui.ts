@@ -8,6 +8,7 @@ import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
 import type { ActivityRow } from './activity-summary.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { contactName } from './contact-name.ts';
+import { packContactInfo } from './contact-info.ts';
 import { dashboardBrand } from './dashboard-assets.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
@@ -98,6 +99,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
       taggable: !!contact.sheet && !untaggableIds?.has(contact.id), business: chartTag('', key), connection: connectionsByContact?.get(key),
+      contact: packContactInfo(contact),
       chats: (direct.get(key) ?? []).map(row => ({ day: row.day, source: PLATFORMS[row.platform] })) };
   }) };
 }
@@ -159,10 +161,11 @@ export const workspaceDetails = (page: WorkspacePage, editor = '') => `<aside cl
     nameId: 'selected-contact', avatarId: 'selected-avatar', summaryId: 'selected-summary',
     before: '<button type="button" class="ui-button app-selection-link" data-selection-back hidden>Back</button>',
     body: `<div class="app-methods"></div><p class="app-action-status muted" role="status"></p>
+<section class="app-contact" aria-labelledby="selected-contact-heading" hidden><h3 id="selected-contact-heading">Contact info</h3></section>
 ${editor || '<section class="app-tags" hidden></section>'}
 <section class="app-platforms" hidden></section><section class="app-chats" hidden></section>
 <section class="app-members" hidden></section>
-<div class="app-selection-extra" hidden><p id="selected-addresses"></p><p id="selected-household" hidden></p>
+<div class="app-selection-extra" hidden><p id="selected-household" hidden></p>
 <p id="selected-activity" hidden></p><details><summary>Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
 <a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>
 <p class="app-selection-note" hidden><span>${icon('msg')}Marking a reach-out updates your list. It doesn't send a message.</span></p>`
@@ -171,9 +174,10 @@ ${editor || '<section class="app-tags" hidden></section>'}
 export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
   // Keep the offline search index compact; it travels with every standalone page.
-  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats }) =>
+  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats, contact }) =>
     [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
-      chats.map(({ day, source }) => [day, source]), connection ?? null, photo]);
+      chats.map(({ day, source }) => [day, source]), connection ?? null, photo ?? null,
+      contact?.[0]?.length || contact?.[1]?.length ? contact : null]);
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, timeZone, legacyConnectionAnchors,
     sheet: snapshot.sheet ? { id: snapshot.sheet.spreadsheetId, tab: snapshot.sheet.selectedTab,
@@ -201,8 +205,9 @@ function personTags(person){
  return confirmedSheetTags(saved,retrieved)??person.tags;
 }
 const dashboardChartKey=${dashboardChartKey.toString()};
-const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo])=>
- ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source])=>({day,source})),connection,photo}));
+const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,contact])=>
+ ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source])=>({day,source})),connection,photo,
+  contact:window.heartbeatContactInfo?.unpack(contact)??null}));
 const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
@@ -265,6 +270,18 @@ function drawTags(area,person){
  for(const tag of person.tags??[]){const chip=el('span',tag,'ui-chip');chip.title=tag;chips.append(chip);}
  area.append(chips.children.length?chips:el('p','No saved tags.','muted'));
 }
+// Contact info comes only from the saved contact; the helper adds an Add action to the empty state when it can save.
+function drawContact(area,person){
+ if(!area)return false;
+ const render=window.heartbeatContactInfo?.render;
+ reveal(area,!!person&&!!render);
+ if(!person||!render)return false;
+ const heading=area.querySelector('h3')??el('h3','Contact info');
+ area.replaceChildren(heading,render(person.contact,person.name,{label:'Contact info for '+person.name}));
+ document.dispatchEvent(new CustomEvent('heartbeat-contact-drawn',{detail:{area,person}}));
+ return true;
+}
+window.heartbeatDrawContactInfo=(area,key)=>drawContact(area,key?peopleByKey.get(key)??null:null);
 function mountInspector(view,keepFocus=false){
  const target=wide.matches?side:sheet;
  const active=document.activeElement;
@@ -321,10 +338,11 @@ function showSelection(item,from,extra=null,returning=false){
  methods.replaceChildren();actionStatus.textContent='';
  const hasActions=!group&&window.heartbeatRenderWorkspaceActions?.(item,methods,message=>{actionStatus.textContent=message;});
  reveal(detail.querySelector('.app-selection-note'),!!hasActions);
+ drawContact(detail.querySelector('.app-contact'),group?null:item);
  const link=$('#selected-connection');reveal(link,!!item.connection);
  if(item.connection)link.href='connections.html#connection='+encodeURIComponent(item.connection);
  const saved=detail.querySelector('.app-selection-extra');saved.querySelector('details').open=false;reveal(saved,!!extra);
- for(const field of ['addresses','household','activity','person']){
+ for(const field of ['household','activity','person']){
    const node=$('#selected-'+field),value=extra?.[field];
    node.replaceChildren(...(Array.isArray(value)?value:value?[value]:[]));reveal(node,node.hasChildNodes());
  }

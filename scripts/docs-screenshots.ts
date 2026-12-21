@@ -446,7 +446,7 @@ function peopleActivityShots(preview: (name: string) => string): Shot[] {
     'Empty Home should show empty activity and reach-out messages without a See all link')],
     ['people', 'people.html'],
     ['people-selected', 'people.html', `const row = document.querySelector('[data-contact]:not([hidden]) .contact-select'); row.click();
-      ${expect(`document.querySelector('.app-selection #selected-addresses') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel')}`],
+      ${expect(`document.querySelector('.app-selection .app-contact:not([hidden]) .contact-info') && row.parentElement.getAttribute('aria-current') === 'true'`, 'People selection did not open the shared panel with contact info')}`],
     ['people-no-results', 'people.html', `const search = document.getElementById('contact-search'); search.value = 'zzzz';
       search.dispatchEvent(new Event('input')); ${expect(`!document.getElementById('contact-no-results').hidden`, 'No-results state did not show')}`],
     ['people-untagged', 'people.html', `document.getElementById('contact-untagged').click();
@@ -468,6 +468,36 @@ function peopleActivityShots(preview: (name: string) => string): Shot[] {
   return states.flatMap(([file, page, script]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
     page: path.join(folder, page), width, height, clips: [{ file: `${file}-${width}x${height}.png` }],
     script: `(() => { ${script ?? ''}; document.activeElement?.blur(); })()`
+  })));
+}
+
+function contactInfoShots(preview: (name: string) => string): Shot[] {
+  const select = (name: string, change = '') => `const ws = window.heartbeatWorkspace;
+    const person = ws.people.find(p => p.name === ${json(name)});
+    if (!person) throw new Error('Missing fictional person ${name}');
+    ${change}
+    document.querySelector('[data-contact][data-name=${json(name)}] .contact-select').click();
+    const area = document.querySelector('.app-selection .app-contact');
+    if (!area || area.hidden) throw new Error('Contact info is missing from the side panel');`;
+  const states: [file: string, script: string][] = [
+    ['contact-info-panel', `${select('Maya Rivera', `person.contact.postal = ['12 Example Lane, Springfield, IL 62701'];`)}
+      area.querySelector('details.contact-info-postal summary').click();
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => {} } });
+      area.querySelector('[data-contact-copy]').click();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      if (area.querySelector('.contact-info-toast')?.textContent !== 'Copied') throw new Error('Copy did not confirm');`],
+    ['contact-info-long', select('Priya Natarajan', `person.contact.methods[0].value = 'priya.natarajan.longer.fictional.mailbox.for.layout@example.com';`) +
+      `const value = area.querySelector('.contact-info-value');
+      if (value.scrollWidth <= value.clientWidth || value.getClientRects().length !== 1) throw new Error('Long value should truncate on one line');`],
+    ['contact-info-empty', `${select('Owen Brooks', 'person.contact = null;')}
+      if (area.querySelector('.contact-info-empty')?.textContent !== 'No contact info saved') throw new Error('Missing empty state');`]
+  ];
+  return states.flatMap(([file, script]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
+    page: preview('people.html'), width, height, clips: [{ file: `${file}-${width}x${height}.png` }],
+    script: `(async () => { ${script}
+      const area2 = document.querySelector('.app-selection .app-contact');
+      if (document.documentElement.scrollWidth > innerWidth || area2.scrollWidth > area2.clientWidth) throw new Error('Contact info overflows');
+      area2.scrollIntoView({ block: 'center', behavior: 'instant' }); })()`
   })));
 }
 
@@ -1350,9 +1380,10 @@ export async function main() {
   const polish = args[0] === '--connections-polish';
   const sourcesReview = args[0] === '--sources-review-polish';
   const quickTag = args[0] === '--quick-tag-polish';
-  const outputArgs = polish || sourcesReview || quickTag ? args.slice(1) : args;
-  if ((polish || sourcesReview || quickTag || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
-    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish | --quick-tag-polish] --output <directory>');
+  const contactInfo = args[0] === '--contact-info-polish';
+  const outputArgs = polish || sourcesReview || quickTag || contactInfo ? args.slice(1) : args;
+  if ((polish || sourcesReview || quickTag || contactInfo || outputArgs.length) && !(outputArgs.length === 2 && outputArgs[0] === '--output' && outputArgs[1])) {
+    throw new Error('Usage: npm run docs:screenshots -- [--connections-polish | --sources-review-polish | --quick-tag-polish | --contact-info-polish] --output <directory>');
   }
   const defaultOutput = path.join(REPO_ROOT, 'docs', 'assets', 'screenshots');
   const output = path.resolve(outputArgs[1] ?? defaultOutput);
@@ -1366,6 +1397,14 @@ export async function main() {
     try { await capture(quickTagStateShots(folder), output); } catch (error) { failures.push(error); }
     cleanFolder(folder, failures);
     return;
+  }
+  if (contactInfo) {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'contact-info-synthetic-'));
+    const failures: unknown[] = [];
+    try { await capture(quickTagStateShots(folder).filter(shot => shot.clips[0].file.startsWith('quick-tag-no-tags-')), output); }
+    catch (error) { failures.push(error); }
+    cleanFolder(folder, failures);
+    return withFictionalPreview(preview => capture(contactInfoShots(preview), output));
   }
   await withFictionalPreview(async preview => {
     const checkConnections = `(() => {

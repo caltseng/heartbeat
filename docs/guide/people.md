@@ -11,6 +11,8 @@
   one-to-one contact. Group chats don't count. A missing date doesn't mean you
   haven't talked.
 - Select someone to open the side panel shared with Home and Activity.
+  **Contact info** lists their saved emails and phone numbers with Email, Text,
+  Call and Copy; **Address** shows postal addresses.
 - Households come from your Sheet, never from shared names or addresses.
 - **Possible duplicates** lists contacts that share an email or phone. Fix
   them in your Sheet.

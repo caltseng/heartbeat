@@ -1,0 +1,114 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
+import { contactMethodAdd, planContactMethodAdd, readMethods } from './helper-contact-methods.ts';
+import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
+import { errorCode } from '../core/lib.ts';
+
+// Synthetic contacts only; a fake gwscli holds one in-memory tab.
+const TAB = 'Synthetic contacts', ID = 'synthetic-contact-info-sheet', NOW = '2026-12-01T12:00:00.000Z', GRID = 7;
+const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows',
+  'Household (review)'];
+const contacts = (): unknown[][] => [[...HEADERS],
+  ['contact-a', 'Ada Fixture', '[]', '[{"label":"home","value":"ada@example.invalid"}]', '[]', '[]', '[2]', ''],
+  ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', ''],
+  ['contact-c', 'Cy Fixture', '[]', 'not a list', '[]', '[]', '[4]', '']];
+const add = (value: Record<string, unknown>) => contactMethodAdd({ kind: 'contact-method-add', before: { emails: [], phones: [] }, ...value });
+
+test('contact info to add is validated as one plain email or phone number with what the panel showed', () => {
+  for (const bad of [{ contactId: 'contact-b' }, { contactId: 'contact-b', email: 'not an email' }, { contactId: 'contact-b', phone: 'call me' },
+    { contactId: 'contact-b', phone: '12' }, { contactId: 'contact-b', email: 'a@b.c\n' }, { contactId: '', email: 'ben@example.invalid' },
+    { contactId: 'contact-b', email: 'ben@example.invalid', extra: 1 }, { contactId: 'contact-b', email: 'ben@example.invalid', before: null }])
+    assert.throws(() => add(bad), (error: Error) => errorCode(error) === 'invalid_contact', JSON.stringify(bad));
+  assert.deepEqual(add({ contactId: 'contact-b', email: ' ben@example.invalid ', phone: '+1 (555) 010-0002' }),
+    { contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 (555) 010-0002', before: { emails: [], phones: [] } });
+});
+
+test('planning appends to the Sheet lists, skips values already saved and refuses a stale or unreadable person', () => {
+  const plan = planContactMethodAdd(add({ contactId: 'contact-a', email: 'ADA@example.invalid', phone: '+15550100001',
+    before: { emails: ['ada@example.invalid'], phones: [] } }), contacts(), 20);
+  assert.equal(plan.kind, 'write');
+  if (plan.kind !== 'write') return;
+  assert.deepEqual(plan.cells.map(cell => [cell.row, cell.column, cell.written, cell.key?.value]),
+    [[1, 4, '[{"label":"","value":"+15550100001"}]', 'contact-a']], 'the email already saved is not added twice');
+  assert.deepEqual(plan.desired, { emails: ['ada@example.invalid'], phones: ['+15550100001'] });
+  assert.equal(planContactMethodAdd(add({ contactId: 'contact-a', email: 'new@example.invalid' }), contacts(), 20).kind, 'conflict',
+    'the panel showed no email, so the Sheet changed since');
+  assert.equal(planContactMethodAdd(add({ contactId: 'contact-c', email: 'cy@example.invalid' }), contacts(), 20).kind, 'conflict');
+  assert.equal(planContactMethodAdd(add({ contactId: 'contact-z', email: 'z@example.invalid' }), contacts(), 20).kind, 'conflict');
+  assert.equal(readMethods('{"label":"","value":"x"}'), null);
+  assert.deepEqual(readMethods(''), []);
+});
+
+function fakeSheet() {
+  const tab = { sheetId: GRID, values: contacts() };
+  const grid = (values: unknown[][]) => [{ rowData: values.map(row => ({ values: row.map(cell =>
+    cell === null || cell === '' ? {} : { effectiveValue: { stringValue: cell } }) })) }];
+  const execute = (args: string[]) => {
+    parseGwscli(args);
+    assert.deepEqual(args.slice(-READ_FIELDS.length), READ_FIELDS.map(field => `--fields=${field}`));
+    return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{
+      properties: { title: TAB, sheetId: tab.sheetId, gridProperties: { columnCount: 26, rowCount: 1001 } }, data: grid(tab.values) }] } });
+  };
+  const write = async (args: string[]) => {
+    parseGwscli(args);
+    for (const arg of args.slice(3)) {
+      const { start: { rowIndex, columnIndex }, rows } = JSON.parse(arg.slice('--requests='.length)).updateCells;
+      tab.values[rowIndex][columnIndex] = rows[0].values[0].userEnteredValue.stringValue ?? '';
+    }
+  };
+  const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts', spreadsheetId: ID,
+    selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: contacts() }] }));
+  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
+    range: { qualified: `'${TAB}'!A1:J20`, columns: 10, rows: 20 }, allowedOrigins: [], cli: {} };
+  const receipts: Record<string, unknown>[] = [];
+  const helper = createTriageSync(config, { execute, write, now: () => NOW, token: 'k'.repeat(43), port: 0,
+    receipt: entry => { receipts.push(entry); } });
+  return { helper, tab, receipts };
+}
+
+function api(port: number, method: string, urlPath: string, value: unknown, origin: string) {
+  return new Promise<{ status: number; body: any }>((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, method, path: urlPath, headers: { origin, 'x-heartbeat-sync-token': 'k'.repeat(43),
+      ...(value === undefined ? {} : { 'content-type': 'application/json' }) } }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => { text += chunk; });
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: JSON.parse(text) }));
+    });
+    req.on('error', reject);
+    req.end(value === undefined ? undefined : JSON.stringify(value));
+  });
+}
+
+test('the side panel adds contact info through the helper with read-back and Undo, only from its own pages', async t => {
+  const sheet = fakeSheet();
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const call = (method: string, urlPath: string, value?: unknown, origin = `http://127.0.0.1:${port}`) =>
+    api(port, method, urlPath, value, origin);
+  const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', phone: '+1 555 010 0002',
+    before: { emails: [], phones: [] } };
+  assert.equal((await call('POST', '/v1/contact-methods', body, 'null')).status, 403, 'other origins cannot add contact info');
+
+  const saved = await call('POST', '/v1/contact-methods', body);
+  assert.equal(saved.status, 200);
+  assert.deepEqual({ ...saved.body, saveId: typeof saved.body.saveId }, { state: 'saved', message: 'Saved to your Sheet and read back.',
+    contact: { emails: ['ben@example.invalid'], phones: ['+1 555 010 0002'] }, saveId: 'string' });
+  assert.deepEqual(sheet.tab.values[2].slice(3, 5),
+    ['[{"label":"","value":"ben@example.invalid"}]', '[{"label":"","value":"+1 555 010 0002"}]']);
+  assert.equal(sheet.receipts[0].kind, 'helper-cell-write', 'prior values are recorded before writing');
+
+  const stale = await call('POST', '/v1/contact-methods', body);
+  assert.equal(stale.body.state, 'conflict', 'an add made against an older view is never written');
+  assert.deepEqual(stale.body.contact, { emails: ['ben@example.invalid'], phones: ['+1 555 010 0002'] });
+  const invalid = await call('POST', '/v1/contact-methods', { ...body, email: 'nope', phone: undefined });
+  assert.deepEqual([invalid.status, invalid.body.error], [400, 'invalid_contact']);
+  assert.match(invalid.body.message, /email/);
+
+  const [save] = (await call('GET', '/v1/saves')).body.saves;
+  assert.deepEqual([save.id, save.kind, save.summary, save.undoable], [saved.body.saveId, 'contact', 'Contact info for Ben Fixture', true]);
+  assert.deepEqual((await call('POST', '/v1/saves/undo', { id: save.id })).body, { state: 'saved', message: 'Undone and read back.' });
+  assert.deepEqual(sheet.tab.values[2].slice(3, 5), ['[]', '[]']);
+});

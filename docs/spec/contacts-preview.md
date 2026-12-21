@@ -85,6 +85,15 @@ read-back and reconciliation.
 Hints never assign tags/faith. Cards show portraits, contacts, group chats,
 related tags and Sheet status.
 
+**Contact info**: the Quick tag card (under the name) and the shared side panel
+(Home, Connections, People, Tag, Review links; above Tags) list every saved Sheet
+email and phone as text with Email, Text, Call and Copy. Postal addresses sit
+behind **Address**. Values come only from the Sheet contact, never inferred
+links; long values truncate with a tooltip. Empty contacts show
+**No contact info saved**; through the Sheet helper, **Add** appends an email
+or phone to `Email addresses`/`Phone numbers` (`POST /v1/contact-methods`,
+helper pages only), checked against what the panel showed, read back and undoable.
+
 ## Saved People identity source and per-build review
 
 [`--google-people`](../../src/contacts/model/preview-identities.ts) reads saved
