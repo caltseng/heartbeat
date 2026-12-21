@@ -236,6 +236,9 @@ householdForm.onsubmit=async event=>{
   if(confirmed)void sheetStatus(householdFor!==person);
  }
 };
+function redrawContact(area,person){
+ return contactAreas.get(area)===person&&area.getClientRects().length&&window.heartbeatDrawContactInfo?.(area,person.key);
+}
 // People with no saved email or phone can add one here; it goes to the Sheet through the helper, is read back and can be undone.
 function contactAdd(area,person){
  contactAreas.set(area,person);
@@ -269,8 +272,7 @@ function contactAdd(area,person){
    const tel=v=>{const t=(v.trim()[0]==='+'?'+':'')+v.replace(/\\D/g,'');return t.length-(t[0]==='+')<3?null:t;};
    person.contact=window.heartbeatContactInfo.unpack([[...result.contact.emails.map(v=>[0,v,v.trim()]),
     ...result.contact.phones.map(v=>[1,v,tel(v)])],prior?.postal??[]]);
-   window.heartbeatDrawContactInfo?.(area,person.key);
-   if(result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
+   if(redrawContact(area,person)&&result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
   }catch(error){status.textContent=error.message;save.disabled=cancel.disabled=false;}
  };
  wrap.append(add,form,status);area.append(wrap);
@@ -284,8 +286,8 @@ function contactSaved(area,person,prior,saveId,message){
   try{
    const result=await helperCall('/v1/saves/undo',{id:saveId});
    if(result.state!=='saved'){note.firstChild.textContent=result.message;undo.disabled=false;return;}
-   person.contact=prior;window.heartbeatDrawContactInfo?.(area,person.key);
-   area.querySelector('.app-contact-status')?.replaceChildren('Undone in your Sheet.');
+   person.contact=prior;
+   if(redrawContact(area,person))area.querySelector('.app-contact-status')?.replaceChildren('Undone in your Sheet.');
    document.dispatchEvent(new Event('heartbeat-sheet-undo'));
   }catch(error){note.firstChild.textContent=error.message;undo.disabled=false;}
  };

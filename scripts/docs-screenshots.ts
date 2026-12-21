@@ -1411,6 +1411,45 @@ async function captureHelper(output: string) {
     await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
       reachOutShot(width, height),
       wrongPhotoShot(width, height),
+      shot('people.html', 'contact-info-after-switch', width, height, `
+        const maya=window.heartbeatWorkspace.people.find(person=>person.id==='c-maya');
+        maya.contact=null;
+        const email='new.maya@example.invalid', inspector=$('#contact-inspector'), area=inspector.querySelector('.app-contact');
+        const select=id=>{
+          if(!inspector.hidden)inspector.querySelector('[data-close]').click();
+          $('.contact-select[data-person="'+id+'"]').click();
+        };
+        const beginSave=async()=>{
+          (await wait('.app-contact-add')).click();
+          const form=area.querySelector('form');form.elements.email.value=email;form.requestSubmit();
+          return until(()=>window.finishContactWrite,'contact save request');
+        };
+        const saved={state:'saved',contact:{emails:[email],phones:[]},saveId:'example-contact-save',message:'Contact info saved.'};
+        const checkDaniel=()=>{
+          if($('#selected-contact').textContent!=='Daniel Rivera'||!area.textContent.includes('daniel.rivera@example.com')||
+            area.textContent.includes(email)||area.querySelector('.app-contact-undo'))
+            throw Error('A contact write replaced the person currently shown');
+        };
+        select('c-maya');
+        (await beginSave())(saved);
+        (await wait('.app-contact-undo')).click();
+        const undo=await until(()=>window.finishContactWrite,'contact Undo request');
+        select('c-daniel');undo({state:'saved'});
+        await until(()=>!maya.contact,'restored contact info');
+        checkDaniel();
+        select('c-maya');
+        const save=await beginSave();
+        select('c-daniel');save(saved);
+        await until(()=>maya.contact?.methods[0]?.value===email,'saved contact info');
+        checkDaniel();
+        select('c-maya');
+        if(!area.textContent.includes(email))throw Error('Reopened contact did not show their saved email');
+        area.scrollIntoView({block:'center'});`, `
+        const fetchFixture=window.fetch.bind(window);
+        window.fetch=(url,options)=>url==='/v1/contact-methods'||url==='/v1/saves/undo'
+          ? new Promise(resolve=>{window.finishContactWrite=result=>{
+            window.finishContactWrite=null;resolve(Response.json(result));
+          };}) : fetchFixture(url,options);`),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');

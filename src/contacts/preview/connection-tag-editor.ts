@@ -35,7 +35,7 @@ ${sheet ? `<section id="connection-tag-editor" aria-label="Edit tags" hidden>
 <div id="connection-tag-saving" hidden>
 <p id="connection-tag-state" class="muted" role="status"></p>
 ${mode === 'triage' ? '' : storeBacked ? '<a class="ui-button" href="sources.html#decision-transfer-export">Backup options</a>' :
-  mode === 'selection' ? '<a class="ui-button" href="triage.html">Review drafts in Tag</a>' :
+  mode === 'selection' ? '<a class="ui-button" href="triage.html">Review changes in Tag</a>' :
   `<button type="button" id="connection-tag-download" class="ui-button" aria-describedby="connection-tag-download-privacy">Prepare Sheet changes</button>
 <p id="connection-tag-download-privacy" class="muted">May include private choices.</p>`}
 ${storeBacked || mode !== 'chart' ? '' : `<details><summary>Sheet helper</summary>${sheetSyncBanner()}</details>`}
@@ -156,6 +156,8 @@ if(!canTag)return;
 if(!editor.hidden){closeEditor();paintTags();return;}
 editor.hidden=false;editButton.setAttribute('aria-expanded','true');search.value='';
 paintTags();(done(selectedId)?reopenButton:search).focus({preventScroll:true});
+if(matchMedia('(max-width:899px)').matches&&editor.closest('#app-mobile-details[open]'))
+editor.scrollIntoView({block:'nearest'});
 });
 search.addEventListener('input',paintTags);
 editor.addEventListener('keydown',e=>{
