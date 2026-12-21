@@ -172,13 +172,47 @@ export function fakeSheetGrid(title: string, values: (string | number | boolean 
 }
 
 // A synthetic mailbox served in the shapes the snapshot's `--schema` documents. Each fixture message carries content
-// fields so a request for any format other than METADATA_ONLY (or a thread view other than THREAD_VIEW_IDS_ONLY)
+// fields so a request for any format other than METADATA_ONLY (or a thread view other than THREAD_VIEW_IDS_ONLY or
+// THREAD_VIEW_METADATA_ONLY)
 // visibly returns subject, snippet or body.
 export interface FakeGmailMessage {
   id: string; date?: string; historyId?: string; internalDate?: string; labelIds?: string[]; sender?: string;
   toRecipients?: string[]; ccRecipients?: string[]; bccRecipients?: string[];
   addressDisplayNames?: { emailAddress: string; displayName: string }[];
   subject?: string; snippet?: string; plaintextBody?: string;
+}
+// The Gmail query subset the Gmail producer sends: whitespace-separated terms that must all hold, `{...}` OR groups, and
+// `after:`/`before:` dates, `in:sent`, `from:me`, `from:`/`to:` addresses and negated `category:`/`in:spam`/`in:trash`.
+// Any other term fails loudly, so a producer query the fake cannot evaluate is never silently matched. Spam and trash are
+// excluded unless asked for, as in Gmail.
+export function gmailQuery(query: string): (item: FakeGmailMessage) => boolean {
+  const term = (raw: string): (item: FakeGmailMessage) => boolean => {
+    const labels = (item: FakeGmailMessage) => item.labelIds ?? [];
+    const negated = raw.startsWith('-'), body = negated ? raw.slice(1) : raw;
+    const [operator, value] = [body.slice(0, body.indexOf(':')), body.slice(body.indexOf(':') + 1)];
+    let test: (item: FakeGmailMessage) => boolean;
+    const date = /^(\d{4})\/(\d\d)\/(\d\d)$/.exec(value), day = date ? `${date[1]}-${date[2]}-${date[3]}` : '';
+    if (!negated && operator === 'after' && date) test = item => item.date !== undefined && item.date.slice(0, 10) >= day;
+    else if (!negated && operator === 'before' && date) test = item => item.date !== undefined && item.date.slice(0, 10) < day;
+    else if (!negated && body === 'in:sent' || body === 'from:me' && !negated) test = item => labels(item).includes('SENT');
+    else if (!negated && (operator === 'from' || operator === 'to') && /^[^\s{}:]+@[^\s{}:]+$/.test(value))
+      test = item => operator === 'from' ? item.sender?.toLowerCase() === value :
+        (item.toRecipients ?? []).some(address => address.toLowerCase() === value);
+    else if (negated && operator === 'category' && /^[a-z]+$/.test(value))
+      test = item => !labels(item).includes(`CATEGORY_${value.toUpperCase()}`);
+    else if (negated && (body === 'in:spam' || body === 'in:trash'))
+      test = item => !labels(item).includes(body === 'in:spam' ? 'SPAM' : 'TRASH');
+    else reject(`the fake Gmail search cannot evaluate: ${raw}`);
+    return test;
+  };
+  const parts = query.match(/\{[^{}]*\}|\S+/g) ?? [];
+  const clauses = parts.map(part => {
+    if (!part.startsWith('{')) return term(part);
+    const options = part.slice(1, -1).split(/\s+/).filter(Boolean).map(term);
+    if (!options.length) reject('empty OR group');
+    return (item: FakeGmailMessage) => options.some(option => option(item));
+  });
+  return item => !(item.labelIds ?? []).some(label => label === 'SPAM' || label === 'TRASH') && clauses.every(clause => clause(item));
 }
 const CONTENT_FIELDS = ['subject', 'snippet', 'plaintextBody'];
 export function fakeGmail(threads: { id: string; messages: FakeGmailMessage[] }[]) {
@@ -205,16 +239,21 @@ export function fakeGmail(threads: { id: string; messages: FakeGmailMessage[] }[
       return print(call, { id: thread.id, messageCount: thread.messages.length, viewUrl: `https://mail.google.com/mail/#all/${thread.id}`,
         messages: thread.messages.map(item => message(thread.id, item, format)) });
     }
-    const query = call.flags.get('query')?.[0] ?? '';
-    const after = /after:(\d{4})\/(\d\d)\/(\d\d)/.exec(query), before = /before:(\d{4})\/(\d\d)\/(\d\d)/.exec(query);
-    const day = (match: RegExpExecArray | null) => match ? `${match[1]}-${match[2]}-${match[3]}` : null;
-    const matching = threads.filter(thread => thread.messages.some(item => item.date !== undefined &&
-      (day(after) === null || item.date.slice(0, 10) >= day(after)) && (day(before) === null || item.date.slice(0, 10) < day(before))));
+    const matches = gmailQuery(call.flags.get('query')?.[0] ?? '');
+    // Gmail matches a thread when any of its messages matches, and orders threads by their latest activity.
+    const latest = (thread: { messages: FakeGmailMessage[] }) => thread.messages.reduce((max, item) => item.date > max ? item.date : max, '');
+    const matching = threads.filter(thread => thread.messages.some(matches)).sort((a, b) => latest(b).localeCompare(latest(a)));
     const size = Number(call.flags.get('pageSize')?.[0] ?? 0) || 20, offset = Number(call.flags.get('pageToken')?.[0]?.slice(5) ?? 0);
     const page = matching.slice(offset, offset + size), view = call.flags.get('view')?.[0] ?? 'THREAD_VIEW_MINIMAL';
     if (!page.length && offset + size >= matching.length) return print(call, {});
+    // Summaries show only the five newest messages (in chronological order), so an older matching message can be hidden.
+    const newest = (thread: { messages: FakeGmailMessage[] }) =>
+      thread.messages.slice().sort((a, b) => (a.date ?? '').localeCompare(b.date ?? '')).slice(-5);
     return print(call, { threads: page.map(thread => view === 'THREAD_VIEW_IDS_ONLY' ? { id: thread.id } :
-      { id: thread.id, messages: thread.messages.slice(0, 5).map(item => message(thread.id, item, 'MINIMAL')) }),
+      view === 'THREAD_VIEW_METADATA_ONLY' ? { id: thread.id, messageCount: thread.messages.length,
+        viewUrl: `https://mail.google.com/mail/#all/${thread.id}`,
+        messages: newest(thread).map(item => message(thread.id, item, 'METADATA_ONLY')) } :
+        { id: thread.id, messages: thread.messages.slice(0, 5).map(item => message(thread.id, item, 'MINIMAL')) }),
     ...(offset + size < matching.length ? { nextPageToken: `page-${offset + size}` } : {}),
     resultCountEstimate: String(matching.length) });
   };
