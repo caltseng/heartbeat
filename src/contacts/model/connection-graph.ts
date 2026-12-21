@@ -2018,7 +2018,10 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
   const preservesPortrait = (root: string) => gmailAdditions.has(root) && !otherAdditions.has(root);
-  const blocksPortrait = (root: string) => inferredRoots.has(root) && !preservesPortrait(root);
+  const retainedContact = (root: string, person: Person) => 'addresses' in person &&
+    exactContacts?.ownerByRoot.get(exactRoot(root)) === person && exactContacts.anchoredContacts.has(person);
+  const blocksGoogle = (root: string, person: Person) =>
+    inferredRoots.has(root) && !preservesPortrait(root) && !retainedContact(root, person);
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
     .map(context.contactEmailKey).filter(Boolean));
   const owner = context.ownerContacts, ownerPhones = new Set<string>();
@@ -2037,11 +2040,17 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   const ownerRoots = new Set<string>();
   const boundWithoutAliasEvidence = new Set<SavedContact>();
+  const googleBlocked = new Set<Person>();
+  const priorPortraitOwners = new Map<Person, string>();
   for (const [root, node] of nodes) {
     const person = personFor(root);
-    const anchors = preservesPortrait(root) ? exactContacts?.anchoredContacts : anchoredContacts;
+    const anchors = inferredRoots.has(root) ? exactContacts?.anchoredContacts : anchoredContacts;
     if ('addresses' in person && !anchors?.has(person)) boundWithoutAliasEvidence.add(person);
-    if (inferredRoots.has(root)) continue;
+    if (inferredRoots.has(root)) {
+      if (blocksGoogle(root, person)) googleBlocked.add(person);
+      priorPortraitOwners.set(person, exactRoot(root));
+      continue;
+    }
     for (const value of node.mail)
       indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), person);
   }
@@ -2049,7 +2058,6 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
     if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
-    if (blocksPortrait(root)) continue;
     const original = exactRoot(entry.key);
     // An added mailbox still counts as a separate owner for ambiguity, but cannot supply a portrait.
     const photoOwner = inferredRoots.has(root) && original !== exactRoot(root) ? original : person;
@@ -2069,32 +2077,34 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   type Source = NonNullable<GraphNode['photoSource']>;
   const priority: Record<Source, number> = { contacts: 0, groupme: 1, facebook: 2 };
-  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string };
+  type Claimant = Person | string;
+  type Claim = { person: Person; source: Source; photo: Photo; confirmed: boolean; account: string; owner: Claimant };
   const claims: Claim[] = [];
   const accountKey = (source: Source, account: string) => hashJSON(['portrait-account', source, account]);
-  const offer = (person: Person, source: Source, photo: Photo, account: string, confirmed = false) => {
-    claims.push({ person, source, photo, account: accountKey(source, account), confirmed });
+  const priorOwner = (root: string) => `exact:${root}`;
+  const offer = (person: Person, source: Source, photo: Photo, account: string, owner: Claimant, confirmed = false) => {
+    claims.push({ person, source, photo, account: accountKey(source, account), owner, confirmed });
   };
-  const matchedGoogle = new Map<string, Person>();
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
-    (key, person) => typeof person !== 'string' && !blockedAliases.get(key)?.has(person))) {
+    (key, person) => typeof person !== 'string' && !googleBlocked.has(person) && !blockedAliases.get(key)?.has(person))) {
     if (typeof person === 'string') continue;
     const sourceId = photo.profileSourceId ?? photo.key;
-    matchedGoogle.set(sourceId, person);
-    offer(person, 'contacts', photo, sourceId);
+    const original = priorPortraitOwners.get(person);
+    offer(person, 'contacts', photo, sourceId, original === undefined ? person : priorOwner(original));
   }
   const avatars = context.muse.find(row => row.source === 'groupme' && row.avatarPhotos)?.avatarPhotos;
   for (const entry of context.entries) {
     const root = find(entry.key);
     const person = personFor(root);
-    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, entry.profile === 'confirmed');
+    // An inferred identity join cannot make an asset on two previously separate accounts unambiguous.
+    const owner = inferredRoots.has(root) ? priorOwner(exactRoot(entry.key)) : person;
+    if (entry.photo) offer(person, 'facebook', entry.photo, entry.key, owner, entry.profile === 'confirmed');
     if (entry.member?.source === 'groupme') {
       const photo = avatars?.get(entry.member.userId);
-      if (photo) offer(person, 'groupme', photo, entry.member.userId);
+      if (photo) offer(person, 'groupme', photo, entry.member.userId, owner);
     }
   }
   const groupAssets = new Set([...linked.values()].flatMap(photo => [photo.file, photo.digest]));
-  type Claimant = Person | string;
   const byAsset = new Map<string, Map<Claimant, boolean>>();
   const assetFiles = new Map<string, Set<string>>();
   const indexClaim = (photo: Photo, identity: Claimant, confirmed = false) => {
@@ -2109,8 +2119,8 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   };
   const matchedAccounts = new Map<string, Claimant>();
   for (const claim of claims) {
-    matchedAccounts.set(claim.account, claim.person);
-    indexClaim(claim.photo, claim.person, claim.confirmed);
+    matchedAccounts.set(claim.account, claim.owner);
+    indexClaim(claim.photo, claim.owner, claim.confirmed);
   }
   const indexAccount = (source: Source, id: string, photo: Photo) => {
     const key = accountKey(source, id);
@@ -2122,7 +2132,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   }
   for (const row of googlePhotos?.connections ?? []) {
     for (const photo of row.profilePhotos ?? (row.photo ? [row.photo] : []))
-      if (photo.profileSourceId) indexClaim(photo, matchedGoogle.get(photo.profileSourceId) ?? accountKey('contacts', photo.profileSourceId));
+      if (photo.profileSourceId) indexAccount('contacts', photo.profileSourceId, photo);
   }
   // Without a unique confirmed pairing, the same asset on competing accounts has no provable owner.
   const ambiguous = new Map<string, Claimant | null>();
@@ -2132,11 +2142,10 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     ambiguous.set(key, confirmed.length === 1 ? confirmed[0][0] : null);
     for (const file of assetFiles.get(key) ?? []) duplicateFiles.add(file);
   }
-  const joinedPeople = new Set([...inferredRoots, ...context.mergedPhotoConflicts].map(personFor));
-  const blockedGoogle = new Set([...inferredRoots].filter(blocksPortrait).map(personFor));
+  const joinedPeople = new Set([...priorPortraitOwners.keys(), ...[...context.mergedPhotoConflicts].map(personFor)]);
   const joinedDigests = new Map<Person, Set<string>>();
-  for (const { person, photo, source } of claims) {
-    if (!joinedPeople.has(person) || (source === 'contacts' && blockedGoogle.has(person))) continue;
+  for (const { person, photo } of claims) {
+    if (!joinedPeople.has(person)) continue;
     const digests = joinedDigests.get(person) ?? new Set<string>();
     digests.add(photo.digest);
     joinedDigests.set(person, digests);
@@ -2145,8 +2154,8 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   for (const claim of claims) {
     const { person, source, photo } = claim;
     const keys = [photo.file, photo.digest];
-    if ((source === 'contacts' && blockedGoogle.has(person)) || (joinedDigests.get(person)?.size ?? 0) > 1 ||
-        keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== person)) continue;
+    if ((joinedDigests.get(person)?.size ?? 0) > 1 ||
+        keys.some(key => groupAssets.has(key) || ambiguous.has(key) && ambiguous.get(key) !== claim.owner)) continue;
     const current = preferred.get(person);
     if (!current || priority[source] < priority[current.source] ||
         source === current.source && photo.file < current.photo.file) preferred.set(person, claim);
@@ -2384,21 +2393,19 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   const exactRoots = new Map<string, string>();
   let exactContacts: ReturnType<typeof portraitContactOwners> | undefined;
   if (!options.exactIdentitiesOnly) {
-    if (context.gmail) {
-      // Sheet row merges are exact identity evidence even when the chart applies them after name joins.
-      const aliasParents = new Map<string, string>();
-      joinSheetAliasRoots(context, aliasParents);
-      const findExact = (key: string) => {
-        let root = context.find(key);
-        while (aliasParents.has(root)) root = aliasParents.get(root);
-        return root;
-      };
-      exactContacts = portraitContactOwners(context, findExact);
-      for (const { key } of context.entries) if (!exactRoots.has(key)) {
-        const root = findExact(key);
-        exactRoots.set(key, root);
-        exactRoots.set(context.find(key), root);
-      }
+    // Sheet row merges are exact identity evidence even when the chart applies them after name joins.
+    const aliasParents = new Map<string, string>();
+    joinSheetAliasRoots(context, aliasParents);
+    const findExact = (key: string) => {
+      let root = context.find(key);
+      while (aliasParents.has(root)) root = aliasParents.get(root);
+      return root;
+    };
+    exactContacts = portraitContactOwners(context, findExact);
+    for (const { key } of context.entries) if (!exactRoots.has(key)) {
+      const root = findExact(key);
+      exactRoots.set(key, root);
+      exactRoots.set(context.find(key), root);
     }
     joinUniqueFullNames(context);
     joinExplicitNames(context);

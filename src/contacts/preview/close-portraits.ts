@@ -41,16 +41,15 @@ function cdnURL(value: unknown, source: 'google' | 'groupme') {
     ? url.href : null;
 }
 
-function groupMeList(file: string | undefined) {
+export function groupMeRoster(value: { response?: { image_url?: unknown; members?: unknown } }) {
   const result = new Map<string, Set<string>>();
-  if (!file) return result;
-  const { value } = readPrivateJSON(file, 'private', 'Saved GroupMe roster');
   const members = value?.response?.members;
   requireValue(Array.isArray(members), 'Provide a saved GroupMe group response with response.members.');
+  const groupImage = cdnURL(value.response?.image_url, 'groupme');
   const owners = new Map<string, Set<string>>();
   for (const row of members) {
     const id = row?.user_id, url = cdnURL(row?.image_url, 'groupme');
-    if (!isGroupMeUserId(id) || !url || /^https:\/\/i\.groupme\.com\/[a-f0-9]+$/i.test(url)) continue;
+    if (!isGroupMeUserId(id) || !url || url === groupImage || /^https:\/\/i\.groupme\.com\/[a-f0-9]+$/i.test(url)) continue;
     const urls = result.get(id) ?? new Set<string>();
     urls.add(url);
     result.set(id, urls);
@@ -91,7 +90,7 @@ type ApiPerson = { resourceName?: string; photos?: ApiPhoto[]; emailAddresses?: 
 async function googleRows(batch: { id: string; addresses: Set<string> }[], token: string) {
   const endpoint = new URL('https://people.googleapis.com/v1/people:batchGet');
   endpoint.searchParams.set('personFields', 'photos,emailAddresses,phoneNumbers');
-  for (const id of batch) endpoint.searchParams.append('resourceNames', id);
+  for (const { id } of batch) endpoint.searchParams.append('resourceNames', id);
   const { status, bytes } = await download(endpoint.href, 2 * 1024 * 1024, { Authorization: `Bearer ${token}` });
   requireValue(bytes, `People API photo lookup failed (HTTP ${status}).`);
   let value: { responses?: { requestedResourceName?: string; person?: ApiPerson; httpStatusCode?: number }[] };
@@ -103,9 +102,10 @@ async function googleRows(batch: { id: string; addresses: Set<string> }[], token
     const row = matches.length === 1 ? matches[0] : null;
     const person = row?.person;
     if (!person || person.resourceName !== candidate.id) return null;
-    const photos = person.photos?.filter(photo => photo?.default === false && photo.metadata?.source?.type === 'PROFILE') ?? [];
+    const photos = person.photos?.filter(photo => photo && (photo.default === false || photo.default === undefined) &&
+      photo.metadata?.source?.type === 'PROFILE') ?? [];
     if (photos.length !== 1) return null;
-    const sourceId = photos[0].metadata.source.id, url = cdnURL(photos[0].url, 'google');
+    const sourceId = photos[0].metadata?.source?.id, url = cdnURL(photos[0].url, 'google');
     if (typeof sourceId !== 'string' || !sourceId || !url) return null;
     const project = (fields: ApiField[] = []) => fields.filter(field => typeof field?.value === 'string')
       .map(({ value, metadata }) => ({ value, ...(metadata?.source?.type === 'PROFILE' && metadata.source.id &&
@@ -133,7 +133,8 @@ async function main() {
   const contacts = new Map(imported.snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const knownPhotos = new Set(imported.googlePhotos?.connections.map(({ resourceName }) => resourceName));
   const knownGroups = new Set(imported.graphMuse.flatMap(source => [...source.avatarPhotos?.keys() ?? []]));
-  const groupList = groupMeList(flags.get('--groupme-list'));
+  const groupFile = flags.get('--groupme-list');
+  const groupList = groupFile ? groupMeRoster(readPrivateJSON(groupFile, 'private', 'Saved GroupMe roster').value) : new Map();
   const google = new Map<string, Set<string>>();
   const index = flags.get('--people-index');
   if (index) {

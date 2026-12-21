@@ -2880,7 +2880,7 @@ test('owner same-as names combine people across chats and Gmail, hidden names st
 // `bystanders` adds a same-name Gmail namesake at a different address and an unrelated Messenger person.
 // Without `savedAddress` the Sheet contact has no email and Gmail names both addresses only by header.
 function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'Will Alder', bystanders = false, savedAddress = true,
-  sharedAvatar = false, messengerAvatar = false, conflictingAvatar = false) {
+  sharedAvatar = false, messengerAvatar = false, conflictingAvatar = false, matchingAvatar = false) {
   const folder = tempFolder(t, 'same-as-sheet-synthetic-');
   const base = path.join(folder, 'base.json'), rule = path.join(folder, 'confirmed.json'), removed = path.join(folder, 'removed.json');
   const full = 'William Alder', address = 'alder@example.invalid';
@@ -2889,7 +2889,7 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   updateNameRule(rule, removed, { notSame: [nickname] }, 'synthetic', now);
   const bytes = syntheticPortrait([40, 100, 150]);
   const avatar = { file: photoName, digest: hash(bytes), bytes, key: 'fixture-avatar' };
-  const avatarPhotos = new Map(messengerAvatar && !conflictingAvatar ? [] : [['17', avatar]]);
+  const avatarPhotos = new Map(messengerAvatar && !conflictingAvatar && !matchingAvatar ? [] : [['17', avatar]]);
   if (sharedAvatar) avatarPhotos.set('18', { ...avatar, key: '18' });
   const social = (source: MuseSource['source'], name: string, id: string | null, chatType = 'one_to_one'): MuseSource => ({
     source, retrievedAt: now, records: [{ chatType, reportedChatId: `${source}-fixture`,
@@ -2920,7 +2920,7 @@ function sheetNicknameFixture(t: Parameters<typeof tempFolder>[0], nickname = 'W
   const headerNames = [...bystanders ? [namesake] : [], ...savedAddress ? [] : [address]];
   const gmailNames = headerNames.length ? { names: new Map(headerNames.map(mail => [mail, new Map([[comparableName(full), full]])])),
     inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') } : null;
-  const messengerBytes = syntheticPortrait([60, 80, 90]);
+  const messengerBytes = matchingAvatar ? bytes : syntheticPortrait([60, 80, 90]);
   const build = (file: string, peopleLinks?: PeopleLinks, directory: SavedContact[] = contacts, exactIdentitiesOnly = false) => connectionModel({
     observations: null, muse, contacts: directory, gmail, gmailNames, timeZone: 'UTC', selfLinks: readSelfLinks(file, 'synthetic'),
     ...(messengerAvatar && { photos: { inputDigest: 'synthetic', photos: [{
@@ -2969,6 +2969,16 @@ test('an obvious join with different source-account portraits withholds both', t
   assert.ok(node?.inferredSheetLink);
   assert.equal(node.photo, null);
   assert.equal(graph.photoCoverage.byRing.find(ring => ring.id === node.ring)?.withPhoto, 0);
+});
+
+test('an obvious join does not resolve a shared portrait on separate source accounts', t => {
+  const { build, base, full } = sheetNicknameFixture(t, 'Will Alder', false, true, false, true, false, true);
+  const graph = build(base);
+  const node = graph.nodes.find(person => person.label === full);
+  assert.ok(node?.inferredSheetLink);
+  assert.ok(node.platforms.includes('messenger') && node.platforms.includes('groupme'));
+  assert.equal(node.photo, null);
+  assert.equal(graph.photoCoverage.duplicatePortraitFiles, 2);
 });
 
 test('an obvious Sheet nickname joins every source automatically without turning group activity into direct activity', t => {
