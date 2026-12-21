@@ -850,7 +850,7 @@ test('helper-managed Reach out uses the shared save status and restores choices 
 test('a Sheet merge applies in place without locking pages, and the Review links badge follows saved choices', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), edits = openEditStore(path.join(folder, 'synthetic-edits.jsonl'));
-  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
+  const { helper, values } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits, receiptFile: path.join(folder, 'receipts.jsonl'),
     session: createHelperSession(SECRETS, () => Date.parse(NOW)), port: Number(new URL(TRIAGE_SYNC_ORIGIN).port) });
   values[1][2] = '[{"givenName":"Ada"}]';
   values[1][4] = '[{"label":"Home","value":"+12025550110"}]';
@@ -882,6 +882,7 @@ test('a Sheet merge applies in place without locking pages, and the Review links
         for (let i = 0; i < 100; i++) { if (await run(expression)) return; await new Promise(done => setTimeout(done, 50)); }
         assert.fail(`Timed out waiting for ${label}: ${JSON.stringify(await run(`({ badge: document.querySelector('[data-nav-count="link-people"]')?.textContent,
           pending: window.heartbeatSheetMergePending ?? null, merged: [...(window.heartbeatSheetMerged?.ids ?? [])],
+          dialog: document.querySelector('#app-sheet-merge [role=status]')?.textContent,
           pairs: JSON.parse(document.getElementById('workspace-data').textContent).duplicatePairs?.length ?? 0 })`))}`);
       };
       const badge = `(() => { const node = document.querySelector('[data-nav-count="link-people"]'); return node.hidden ? 0 : Number(node.textContent); })()`;
