@@ -15,6 +15,7 @@ import { connectionNetwork, sourceIcons } from '../preview/connection-network.ts
 import { validateIncrementalBatch, mergeObservationBatches } from './messages-observations.ts';
 import { renderDashboard, renderTriagePage, renderWorkspace, workspaceActivity } from '../preview/contact-dashboard.ts';
 import { directTextActivity } from '../preview/direct-text-activity.ts';
+import { homePage } from '../preview/workspace-home.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
 import { validateParticipantIdentities, correlateParticipantIdentities } from './messages-participant-identities.ts';
@@ -130,9 +131,8 @@ test('phone recovery links a custom group without directory verification or expl
   captured.conversations[0].displayedActivityLabel = 'Nov 25';
   const observations = merge(captured);
   const selfLinks = Object.assign(new Map<string, string>(), { ownerName: 'owner fixture' });
-  const options = { snapshot, observations, selfLinks, buildAt: runA, timeZone: 'UTC', suggestions: [] };
-  const workspace = workspaceActivity(options);
-  const { graph, groupDates, reachOutDisplay } = workspace;
+  const { graph, groupDates, reachOutDisplay, chrome, activityData } =
+    workspaceActivity({ snapshot, observations, selfLinks, buildAt: runA, timeZone: 'UTC', suggestions: [] });
   const chat = graph.chats.find(row => row.id === graph.textThreadChats.get('group'));
   assert.deepEqual(chat.members.map(id => graph.nodes.find(node => node.id === id).label), ['Ada Saved', 'Bo Saved']);
   assert.equal(chat.unlinkedMembers, 0);
@@ -148,7 +148,7 @@ test('phone recovery links a custom group without directory verification or expl
     assert.equal(node.lastActivity, chat.latest);
     assert.notEqual(node.ring, 'unknown');
   }
-  const recent = JSON.parse(renderWorkspace(options, workspace).dashboard
+  const recent = JSON.parse(homePage(snapshot, chrome, activityData, '')
     .match(/<script id="home-recent-data" type="application\/json">([^<]+)<\/script>/)[1]);
   assert.deepEqual(recent, keys.map(key => [key, chat.latest, 'Google Messages']));
   assert.deepEqual([...directTextActivity(snapshot, graph, observations)], []);
