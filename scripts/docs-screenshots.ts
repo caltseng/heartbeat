@@ -1955,9 +1955,9 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
-      const hasSharedDate = (selector: string, month = 'Nov') => `{
+      const hasSharedDate = (selector: string, month = 'Nov', prefix = 'Contacted') => `{
         const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
-        if (lines.length !== 1 || lines[0] !== ${json(`Contacted ${month} 13 in Riverside Book Club`)}) {
+        if (lines.length !== 1 || lines[0] !== ${json(`${prefix} ${month} 13 in Riverside Book Club`)}) {
           throw new Error('Latest shared contact did not render: ' + lines.join(' / '));
         }
       }`;
@@ -1984,7 +1984,7 @@ export async function main() {
       const sharedReachOut = interact(`
         await window.heartbeatConnectionsReady;
         const card = $('#reach-out-list .reach-out-item');
-        ${hasSharedDate('#reach-out-list .reach-out-age', 'Oct')}
+        ${hasSharedDate('#reach-out-list .reach-out-age', 'Oct', 'Last contacted')}
         card.scrollIntoView({ block: 'center', behavior: 'instant' });
         const lines = [...card.querySelectorAll('.reach-out-age')];
         if (lines.some(line => line.scrollWidth > line.clientWidth + 1 || !line.checkVisibility()) ||

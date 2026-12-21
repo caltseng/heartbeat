@@ -234,9 +234,9 @@ function groupTagRoutes(data: ReturnType<typeof groupTagData>) {
 }
 
 function renderWorkspace(options: DashboardOptions, preparedActivity = workspaceActivity(options)) {
-  const { snapshot, observations, suggestions, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
+  const { snapshot, observations, suggestions, whatsapp, muse = [], nativeMeta = [], selfLinks = null, gmail = null,
     peopleLinks = null, googlePhotos = null, sheetReviewReceipt,
-    sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
+    sources = dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta, photoRounds: [], gmail, googlePhotos }) } = options;
   const { graph, buildAt, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact, reachOutDisplay, photoFor, chrome, groupTagging } =
     preparedActivity;
   const photoURLs = connectionPhotoURLs(graph, options.localPhotos);

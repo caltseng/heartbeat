@@ -26,7 +26,7 @@ Brute-force pulls need an explicit owner reason.
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
 | Gmail | [Import from Takeout](#gmail-from-takeout) or [continue across gwscli folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
 | Messages | Approved `--observations` batches; separately approved identities and reviewed bindings. |
-| WhatsApp | Approved [day batches](../spec/contacts-sources.md#whatsapp-019020); repeat `--whatsapp` in `recipe.args`. |
+| WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
@@ -38,7 +38,7 @@ and drop legacy `cli.valuesPath`. Replay saved workbooks with `christian_status`
 strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`.
 
 `sources.manualRuns` validates and saves handoffs, not batches. Use `recipe.args`
-for batches, catalogue, reviewed people-links and permitted photo manifests/links
+for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.jsonl`, unpinned, always latest) and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
 
 For GroupMe, compute the [protected request](../spec/contacts-sources.md#protected-native-meta-run)

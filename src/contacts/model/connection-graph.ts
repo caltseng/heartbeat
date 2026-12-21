@@ -885,7 +885,9 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       if (stableEntries) return legacyEntries?.has(entry) ? [find(entry.key)] : [];
       requireValue(!isNativeOwner(entry), 'A confirmed person includes one of your own entries.');
       if (member.source === 'groupme' || member.source === 'whatsapp') {
-        requireValue(entry, 'A confirmed source identity no longer matches a participant, or is your own.');
+        requireValue(entry, member.source === 'groupme' ?
+          'A confirmed GroupMe user ID no longer matches a GroupMe participant, or is your own ID.' :
+          'A confirmed WhatsApp identity no longer matches a participant, or is your own.');
         return [find(entry.key)];
       }
       requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),

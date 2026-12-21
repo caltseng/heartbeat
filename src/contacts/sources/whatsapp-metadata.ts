@@ -193,7 +193,7 @@ function projectIPhoneChat(bytes: Buffer, manifest: unknown, retrievedAt: string
     timeZone: manifest.timeZone, retrievedAt, chats: [{ id, name, kind, participants, days: [...allDays].sort() }] });
 }
 
-function main() {
+export function main() {
   return runCLI(async () => {
     const usage = 'Usage: contacts:whatsapp-days --txt <Without Media TXT> --ledger <reviewed private JSON> --output <private directory>';
     const { flags } = flagPairs(process.argv.slice(2), ['--txt', '--ledger', '--output'], { pairs: usage, invalid: usage });

@@ -6,16 +6,18 @@ export interface ContactDate { day: string; at?: string | null; source: string; 
 export interface GroupContactDate extends ContactDate { groupName?: string | null; email?: true }
 
 // One line naming the newest contact in any chat, group or email. Serialized into page scripts, so it stays self-contained.
-export function contactDateLines(direct: ContactDate | undefined | null, group: GroupContactDate | undefined | null, today: string): string[] {
+export function contactDateLines(direct: ContactDate | undefined | null, group: GroupContactDate | undefined | null,
+  today: string, plain = false): string[] {
   const groupIsNewer = !!group && (!direct || group.day > direct.day ||
     group.day === direct.day && !!group.at && !!direct.at && Date.parse(group.at) > Date.parse(direct.at));
   const row: GroupContactDate | undefined | null = groupIsNewer ? group : direct ?? group;
   if (!row) return [];
-  const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric',
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short',
+    ...(!(plain && row.day.slice(0, 4) !== today.slice(0, 4)) && { day: 'numeric' }),
     ...(row.day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) }).format(new Date(row.day));
   const where = !groupIsNewer && direct ? `on ${row.source}` : row.groupName ? `in ${row.groupName}` :
-    row.email ? 'in a group email' : `in a ${row.source} group`;
-  return [`Contacted ${date} ${where}${row.nameMatched ? ' · matched by name' : ''}`];
+    row.email ? 'in a group email' : `in ${/^[aeiou]/i.test(row.source) ? 'an' : 'a'} ${row.source} group`;
+  return [`${plain ? 'Last contacted' : 'Contacted'} ${date} ${where}${!plain && row.nameMatched ? ' · matched by name' : ''}`];
 }
 
 type SavedGroupDate = GroupContactDate & { size: number; at: string | null; snapshot: string | null };
