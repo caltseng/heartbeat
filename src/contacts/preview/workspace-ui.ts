@@ -273,9 +273,10 @@ const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspect
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
 // Fragment links and sticky headings clear the whole mobile header, including a wrapped save-status row.
 function syncWorkspaceTop(){
- if(!sidebar||sidebar.classList.contains('app-nav-open'))return;
- if(narrow.matches)document.documentElement.style.setProperty('--workspace-top',sidebar.offsetHeight+'px');
- else document.documentElement.style.removeProperty('--workspace-top');
+ if(!sidebar)return;
+ if(!narrow.matches){document.documentElement.style.removeProperty('--workspace-top');return;}
+ if(!sidebar.classList.contains('app-nav-open'))
+  document.documentElement.style.setProperty('--workspace-top',sidebar.offsetHeight+'px');
 }
 syncWorkspaceTop();
 if(sidebar&&window.ResizeObserver)new ResizeObserver(syncWorkspaceTop).observe(sidebar);
