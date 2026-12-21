@@ -17,6 +17,20 @@ Contact names, emails, phones and households; no message dates or photos.
 
 Email names, addresses, dates and direct or multi-recipient activity; no photos.
 
+### Google Takeout (no Gmail API calls)
+
+1. In [Google Takeout](https://takeout.google.com/), choose **Deselect all**, then select **Mail** only. Under **All Mail data included**, keep all mail or choose approved labels. Approve local reading of the whole export: it contains message text and attachments even though the import does not save them.
+2. Select **Next step**, **Export once**, and **ZIP**. Create the export, then save the download unchanged in a private local folder outside Git. A separately saved `.mbox` also works; you do not need to unzip the download.
+3. Make a separate empty private folder. Import once per ZIP (or `.mbox`), using a new folder for each part:
+
+   ```powershell
+   npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<approved Gmail address>" --output "<empty private folder>"
+   ```
+
+4. Add `gmail-takeout-metadata.json` to your next build with `--gmail`, alongside your earlier `--gmail` files or gwscli run folders. Keep the originals and prior files. Exit 2 means the file is usable but does not prove complete Gmail history. See [the refresh runbook](runbooks/private-refresh.md#gmail-from-takeout) for the coverage report.
+
+### gwscli
+
 1. Use the approved Gmail account in gwscli; collect headers only for the approved date range, expanding incomplete threads with METADATA_ONLY.
 2. Save the projected Gmail metadata JSON in your private import folder.
 3. Refresh with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --gmail "<gmail-metadata.json>" --output "<fresh-private-dir>"`.

@@ -22,7 +22,7 @@ to `node_modules\graphiti` and rebuild. Never overlay an installation.
 | Source | Save in a private input folder |
 | --- | --- |
 | Sheet | Saved workbook (`--sheet`), or the [bounded read request](../spec/contacts-preview.md#explicit-sheet-dashboard-refresh) with an absolute baseline `sheetFile` and `saved: {}` (`sources.sheetRequest`). |
-| Gmail | [Continue across folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
+| Gmail | [Import from Takeout](#gmail-from-takeout) or [continue across gwscli folders](#gmail-across-run-folders). Approved names: `--gmail-names`. |
 | Google Messages Web | Approved metadata batches (`--observations`); separately approved participant identities and reviewed bindings if available. No bodies. |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
@@ -60,6 +60,17 @@ Continue with `npm run contacts:gmail-gwscli` for the same approved account/wind
 and `--seed-from "<latest stopped folder>" --output "<empty sibling folder>"`.
 Exit 2 gives progress counts and minimum further runs. Keep folders unchanged
 outside Git; pass their parent as `--gmail`.
+
+### Gmail from Takeout
+
+1. In [Google Takeout](https://takeout.google.com/), deselect everything except **Mail**, choose the approved labels or all mail, then export once as ZIP.
+2. Keep the downloaded ZIP or `.mbox` unchanged outside Git. Approve local processing of that exact file, including its incidental content. Make an empty private folder for each import:
+
+   ```powershell
+   npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<approved Gmail address>" --output "<empty private folder>"
+   ```
+
+3. Add `--gmail "<empty private folder>\gmail-takeout-metadata.json"` to `recipe.args` without removing the earlier Gmail inputs. Exit 2 means usable but partial. After refresh, check the Gmail coverage comparison in the private `contact-import.json` for names, participant addresses and dated messages gained. If a Takeout message has no Gmail message ID, it cannot be deduplicated against gwscli by thread, address or date alone.
 
 ## 2. Run or resume
 

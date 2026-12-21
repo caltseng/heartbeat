@@ -152,6 +152,25 @@ latest date versus any run, `--gmail-previous` build or published
 other senders, received. Drafts and out-of-window messages are exclusions;
 subject, snippet or body fields fail the import.
 
+### Local Gmail Takeout import
+
+[`contacts:gmail-takeout`](../import-data.md#google-takeout-no-gmail-api-calls)
+is a separate offline converter; approve incidental local processing of the
+exact content-bearing export before a private run. It scans mbox headers in
+place (including ZIP members), leaving originals intact. It saves only
+From/To/Cc with decoded display names, Date, labels and message/thread IDs as
+native Gmail metadata. No envelope dates, subjects, MIME parts or bodies
+become observations. Invalid optional values are counted; drafts are excluded.
+The output always declares partial coverage.
+
+Decimal `X-GM-MSGID` and `X-GM-THRID` map to hex Gmail IDs. Without
+`X-GM-MSGID`, a valid RFC Message-ID deduplicates across Takeout copies in the
+same mailbox only. Without either ID, a local mbox digest and record position
+identify exact replays only. Never infer a matching gwscli message from thread
+ID, date or recipients. `--gmail` accepts the result alongside existing
+copies. Its coverage comparison reports named and participant addresses and
+dated messages gained against the non-Takeout inputs when present.
+
 ### Gmail names
 
 Native v2 reads keep each From/To/Cc `"Name" <address>` as `headerNames`; gwscli
