@@ -536,7 +536,7 @@ frame.onload=async()=>{
    try{
      $('quick-accept').click();
      checks.partialDraftStaysOnCard=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),all)&&
-       !$('quick-retry').hidden&&$('quick-message').textContent.includes('Could not restore all draft values.');
+       !$('quick-retry').hidden&&$('quick-message').textContent.includes('Could not restore all choices. Reload before retrying.');
      $('quick-retry').click();
      await Promise.resolve();
      checks.partialRetryStillStaysOnCard=name()==='Ada Fixture'&&!done(a)&&!$('quick-retry').hidden&&
