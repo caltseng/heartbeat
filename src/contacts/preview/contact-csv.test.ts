@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { projectGoogleCSV, contactSuggestions } from '../model/contact-data.ts';
+import type { ContactSnapshot } from '../model/contact-data.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
@@ -956,8 +957,16 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
-const museTextRecord = (reportedChatId: string | null, chatType: 'direct' | 'one_to_one' | 'group', reportedLatestSentAt: string | null,
-  participants: { name?: string | null; id?: string | null; phone?: string }[], chatName?: string) =>
+type MuseTextParticipantFixture = { name?: string | null; id?: string | null; phone?: string };
+type MuseTextRecordFixture = { reportedChatId: string | null; chatType: 'direct' | 'one_to_one' | 'group';
+  reportedLatestSentAt: string | null; participants: MuseTextParticipantFixture[]; chatName?: string; groupName: null;
+  nativeEvidenceVerified: false };
+type MuseTextImportReport = { observations: unknown; fieldCoverage: { status: string };
+  museSources: { file: string; records: number; directWithoutParticipants: number; directWithoutParticipantPhones: number; gaps: string[] }[];
+  museTextSharedReadGaps: { start: string; end: string }[] };
+
+const museTextRecord = (reportedChatId: string | null, chatType: MuseTextRecordFixture['chatType'], reportedLatestSentAt: string | null,
+  participants: MuseTextParticipantFixture[], chatName?: string): MuseTextRecordFixture =>
   ({ reportedChatId, chatType, reportedLatestSentAt, participants, chatName, groupName: null, nativeEvidenceVerified: false });
 
 const museTextFixture = (records: ReturnType<typeof museTextRecord>[], dataClass = 'synthetic') =>
@@ -980,7 +989,7 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   const result = importContactCSV({ input, output, museFiles: [file], timeZone: 'UTC' });
   const preview = path.dirname(result.file);
   assert.equal(fs.readFileSync(path.join(preview, 'muse-text-messages.original.json'), 'utf8'), original);
-  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  const report: MuseTextImportReport = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   assert.equal(report.observations, null, 'Muse must not produce browser message events');
   const [{ records, directWithoutParticipants, directWithoutParticipantPhones, gaps }] = report.museSources;
   assert.deepEqual([records, directWithoutParticipants, directWithoutParticipantPhones, gaps], [101, 0, 99, fixture.gaps]);
@@ -1015,8 +1024,8 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
   const thread = observations.threads.find(thread => thread.sourceThreadUiId === 'group');
   const csvSnapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Fixture,+12025550100\nBea Fixture,\nCy Fixture,+12025550102\n'),
     'synthetic', asOf);
-  const snapshot = { ...csvSnapshot, contacts: csvSnapshot.contacts.map(contact => ({ ...contact, sheet: {
-    householdId: null, fields: {}, householdReview: null, householdStatus: 'blank' as const, friendshipTags: []
+  const snapshot = { ...csvSnapshot, contacts: csvSnapshot.contacts.map((contact): ContactSnapshot['contacts'][number] => ({ ...contact, sheet: {
+    householdId: null, fields: {}, householdReview: null, householdStatus: 'blank', friendshipTags: []
   } })) };
   const bea = snapshot.contacts.find(contact => contact.displayName === 'Bea Fixture');
   const memberLinks = { sheetNamespace: 'fixture', confirmedAt: asOf,
@@ -1090,7 +1099,7 @@ test('Repeatable Muse text imports keep distinct originals, project the newest d
   await invokeCLI(path.join(__dirname, 'contact-csv.ts'), ['--input', input, '--output', output, '--time-zone', 'UTC',
     ...files.flatMap(file => ['--muse', file])]);
   const preview = path.join(output, 'preview');
-  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  const report: MuseTextImportReport = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   assert.equal(report.fieldCoverage.status, 'passed');
   assert.deepEqual(report.museSources.map(row => [row.file, row.records, row.directWithoutParticipantPhones]),
     [['muse-text-messages.original.json', 3, 1], ['muse-text-messages-2.original.json', 3, 1]]);
