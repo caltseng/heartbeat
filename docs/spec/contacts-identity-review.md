@@ -227,16 +227,15 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
 - Both group editors skip you, businesses, unidentified members, existing effective tags and unfinished reviews.
   **Tag group** in Connections applies to Sheet-linked members with one Undo; review missing links in **Link people**.
   **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
-- **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
+- **Done** (D in All tags, Enter or Space in Quick tag) saves only chosen tags and markers, then advances. **Skip** defers.
   Undo restores the card, not Sheet cells.
-- Quick tag advances on **Done**, **Skip**, or **Accept suggestions and Done (A)**. **Repeat last (R)** adds the previous
-  completed person's tags without advancing. Picking or repeating tags leaves Christian defaults for review before Done.
-  Rounds group by household, chat or likely tags. Recap shows changes and Sheet actions.
+- Quick tag's **Accept suggestions and Done (A)** saves all suggestions and their Christian default in one undoable step.
+  Without suggestions, the button is hidden and Done stays in place. Picking tags or **Repeat last (R)** stays on the card
+  for review. Recap shows changes and Sheet actions.
 - Suggestions explain chats, tagged peers, households, exact email domains and North American area codes.
-  Highlights never select. In Quick tag, **A** adds all suggestions and their Christian default, then
-  finalizes in one undoable step. In All tags, **A** accepts confidence ≥75/100 and finishes the review
-  unless a Christian default needs review. Parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions,
-  then recency. Rounds exclude businesses and contacts without a name or usable address.
+  Highlights never select. All tags' **A** accepts confidence ≥75/100 and finishes unless a Christian default needs review.
+  Parents stay implicit. Dismissals persist by tab/contact. **Easiest first** prioritizes suggestions, then recency.
+  Rounds group by household, chat or likely tags, excluding businesses and contacts without a name or usable address.
 - **Suggestion keywords** adds catalogue aliases, domains and area codes
   ([schema](tag-suggestion-keywords.schema.json), [synthetic example](tag-suggestion-keywords.synthetic.example.json)).
   Save scoped to browser and Sheet tab, never Git.

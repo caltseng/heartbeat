@@ -501,6 +501,7 @@ frame.onload=async()=>{
  const card=id=>$('tag-page').querySelector('[data-contact-id="'+id+'"]');
  const done=id=>win.heartbeatFriendshipTagChanges().completedContactIds?.includes(id);
  const change=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id);
+ const sheetChange=id=>win.heartbeatTriageSyncBridge.pending(10)?.body.changes.find(change=>change.contactId===id);
  const exported=id=>change(id)?.after;
  const draft=id=>JSON.parse(win.localStorage.getItem('heartbeat.friendshipTagDraft.v1:'+
    JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id])))?.tags;
@@ -567,8 +568,10 @@ frame.onload=async()=>{
    .dispatchEvent(new sw.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
  quick('a');
  checks.acceptReadsBusinessBeforeEvent=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all.filter(tag=>tag!=='Household Tag'));
- checks.defaultCommitted=change(a)?.christianStatus?.after===true&&change(a)?.christianStatus?.onlyIfBlank===true;
+ const faith=sheetChange(a)?.christianStatus;
+ checks.defaultCommitted=faith?.after===true&&faith.onlyIfBlank===true&&exact(faith.expectedTags,[]);
  quick('z');
+ checks.defaultUndone=!sheetChange(a);
  await staged;
  checks.otherTabUpdatesEvidence=!chip('household tag').classList.contains('suggested');
  const restored=changed();
@@ -582,7 +585,7 @@ frame.onload=async()=>{
    !!peer().querySelector('svg')&&peer().querySelector('svg path').getAttribute('d')!==sparkle&&
    win.getComputedStyle(peer()).backgroundColor!==win.getComputedStyle(chip('workshop')).backgroundColor;
  quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));$('quick-done').click();
- checks.doneUsesOnlyChosenTags=done(a)&&exact(exported(a),['Manual'])&&!change(a)?.christianStatus&&name()==='Ben Fixture';
+ checks.doneUsesOnlyChosenTags=done(a)&&exact(exported(a),['Manual'])&&!sheetChange(a)?.christianStatus&&name()==='Ben Fixture';
  quick('z');quick('a');
  checks.keyboardAcceptsEverything=done(a)&&exact(exported(a),[...all,'Manual'])&&name()==='Ben Fixture';
  quick('z');
