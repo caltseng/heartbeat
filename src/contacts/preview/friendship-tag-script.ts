@@ -1116,7 +1116,9 @@ if(restoreSkipped&&!restoreSkipped())status('Could not restore the skipped conta
 if(suggestionEdit){
 const failure=statusMessage;
 if(restoreDraft(suggestionEdit)){undo.pop();if(!wasKept)kept.delete(id);status(failure+' No suggested tags were kept.');}
-else status(failure+' The suggested tags could not be undone. Check the draft before retrying.');
+else{
+status(failure+' The suggested tags could not be undone. Retry to restore your previous choices.');
+onWriteFailure(suggestionEdit);return null;}
 }
 onWriteFailure();return null;}
 if(suggestionEdit)undo.pop();

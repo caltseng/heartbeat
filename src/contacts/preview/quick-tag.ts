@@ -196,15 +196,20 @@ let quickMessage='',retrying=false;
 const quickFailures=new Map(),draftFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
 const quickName=id=>byId.get(id)?.name||'Unnamed contact';
 let staticSaveLabel;
-function quickFailure(id,retry,text=statusMessage,failedDraft=false){
-(failedDraft?draftFailures:quickFailures).set(id,{text,retry});
+function quickFailure(id,retry,text=statusMessage,failedDraft=false,rollback){
+(failedDraft?draftFailures:quickFailures).set(id,{text,retry,rollback});
 window.heartbeatSaving?.changed();drawQuickNotice();
+}
+function pruneDraftFailures(){
+for(const [id,{rollback}] of draftFailures)
+if(rollback?!undo.includes(rollback):!unsaved.has(id))draftFailures.delete(id);
 }
 function sheetFailure(id){
 const state=syncState(id);
 return ['retry','not-sent','conflict','unverified'].includes(state?.state)?state:null;
 }
 function drawQuickNotice(){
+pruneDraftFailures();
 const label=$('workspace-save-label');
 if(label&&!label.closest('[data-save-status]')){
 const count=new Set([...quickFailures.keys(),...draftFailures.keys(),...[...quickEdited].filter(sheetFailure)]).size;
@@ -389,7 +394,8 @@ if(previous===key)b.focus({preventScroll:true});}
 if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'Add tags in All tags.'));
 }
 function drawQuick(focus=false){
-if(quick.hidden||!started)return;
+if(!started)return;
+if(quick.hidden){drawQuickNotice();return;}
 const businesses=businessIds(true);
 if(!businesses)message(statusMessage);
 while(businesses&&!finished&&at<round.length&&!canShow(round[at],businesses))at++;
@@ -544,10 +550,10 @@ else if(revisiting)forwardQuick(businesses);else drawQuick(true);}
 function readQuickSkip(id){
 try{return storedSkip(id);}
 catch{message('Could not check whether this contact was skipped. No changes were made.');return null;}}
-function skipOnAnotherPage(id,businesses,visible){
+function skipOnAnotherPage(id,businesses,visible,text='Skipped on another page.'){
 rememberSkipped(id,true);
 if(visible&&back!==null)forwardQuick(businesses);else drawQuick(visible);
-message('Skipped on another page.');}
+message(text);}
 function finishQuickContact(id,kind,{confirmedTags,original}={}){
 const contactRound=original?.round??round,inRound=contactRound===round,step=round.indexOf(id);
 const visible=inRound&&shown===id&&!quick.hidden&&!quickCard.hidden,businesses=businessIds(true);
@@ -562,14 +568,19 @@ if(changed||businesses.has(id)||done(id)||skipped&&(kind==='skip'||skippedElsewh
 quickFailures.delete(id);window.heartbeatSaving?.changed();
 if(original?.draftOnly)quickFailure(id,null,skippedElsewhere?
 'Skipped on another page. Open this contact to review the unsaved draft.':
-'This contact changed. Open it to review the unsaved draft.',true);
-if(skippedElsewhere)skipOnAnotherPage(id,businesses,visible);
-else{drawQuick(visible);message('This contact can no longer be changed here.');}
+'This contact changed. Open it to review the unsaved draft.',true,original.rollback);
+if(skippedElsewhere)skipOnAnotherPage(id,businesses,visible,original?.draftOnly?'':undefined);
+else{drawQuick(visible);message(original?.draftOnly?'':'This contact can no longer be changed here.');}
 return;}
-const retry=(confirmed=confirmedTags,draftOnly=false)=>{
-const checkpoint={round:contactRound,skippedHere,revision:reviewRevision(id),choices:skipChoices(id),draftOnly};
+const retry=(confirmed=confirmedTags,draftOnly=false,rollback)=>{
+const checkpoint={round:contactRound,skippedHere,revision:reviewRevision(id),choices:skipChoices(id),draftOnly,rollback};
 return ()=>finishQuickContact(id,kind,{confirmedTags:confirmed,original:checkpoint});};
 if(original?.draftOnly){
+const {rollback}=original;
+if(rollback){
+if(undoEdit(rollback)){draftFailures.delete(id);message('');render();}
+else{quickMessage='';quickFailure(id,retry(confirmedTags,true,rollback),statusMessage,true,rollback);}
+return;}
 const retryDraft=retry(confirmedTags,true);
 if(!persistReview(id,reviewOf(id))){quickFailure(id,retryDraft,statusMessage,true);return;}
 applyQuickChange(id,{},true,false,undefined,{retryDraft:true,onFailure:retryDraft});return;}
@@ -586,9 +597,9 @@ if(accepting&&(!add.length||add.some(tag=>!confirmedTags.has(tagKey(tag))))){
 if(quickFailures.delete(id))window.heartbeatSaving?.changed();
 drawQuick();message(keywordError||evidenceError||(add.length?
 'Suggestions changed. Review them before accepting.':'No suggestions to accept.'));return;}
-const onWriteFailure=()=>{
-const draftOnly=accepting&&unsaved.has(id);
-quickFailure(id,retry(accepting?new Set(add.map(tagKey)):undefined,draftOnly),statusMessage,draftOnly);
+const onWriteFailure=rollback=>{
+const draftOnly=accepting&&(!!rollback||unsaved.has(id));
+quickFailure(id,retry(accepting?new Set(add.map(tagKey)):undefined,draftOnly,rollback),statusMessage,draftOnly,rollback);
 };
 action=saveDone(id,add,{confirmDefault:accepting,unskip:skipped&&skippedHere,onWriteFailure});
 if(!action){
@@ -782,7 +793,7 @@ else if(key==='a'&&!acceptButton.hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button,summary'))choose('done');
 else return;e.preventDefault();});
 renderQuick=drawQuick;
-quickUnsaved=()=>[...new Set([...draftFailures.keys(),...quickFailures.keys()])];
+quickUnsaved=()=>{pruneDraftFailures();return [...new Set([...draftFailures.keys(),...quickFailures.keys()])];};
 retryQuickUnsaved=()=>{for(const failure of [...draftFailures.values(),...quickFailures.values()])failure.retry?.();};
 routeQuick();
 `;
