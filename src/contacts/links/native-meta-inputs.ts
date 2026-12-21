@@ -1,5 +1,6 @@
 import { hashJSON, readPrivateJSON, requireValue } from '../core/lib.ts';
 import { repairMetaName } from '../core/meta-name.ts';
+import { groupMePortraitUrl } from '../sources/groupme-export.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import type { MuseRecency } from './messages-observations.ts';
 
@@ -46,6 +47,7 @@ export interface NativeMetaInput {
   inputDigest: string;
   photos?: ReadonlyMap<string, NativePhoto>;
   avatarPhotos?: ReadonlyMap<string, string>;
+  avatarUrls?: ReadonlyMap<string, readonly string[]>;
 }
 
 const fail = (code: string) => requireValue(false, 'Choose a protected native Meta dashboard input.', code);
@@ -68,7 +70,8 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     'Choose a bounded protected native Meta dashboard input.');
   const row = exact(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'profile', 'profileVersion', 'profileStatus', 'runId',
     'requestDigest', 'accountId', 'archiveSha256', 'retrievedAt', 'builtAt', 'expiresAt', 'retentionBasis', 'coverage',
-    'limitations', 'gaps', 'records', ...(value && typeof value === 'object' && Object.hasOwn(value, 'avatarPhotos') ? ['avatarPhotos'] : [])]);
+    'limitations', 'gaps', 'records', ...['avatarPhotos', 'avatarUrls'].filter(key =>
+      value && typeof value === 'object' && Object.hasOwn(value, key))]);
   check(row.schemaVersion === 1 && row.dataClass === dataClass && row.kind === NATIVE_META_INPUT_KIND && row.coverage === 'partial');
   check(typeof row.profile === 'string' && Object.hasOwn(PROFILES, row.profile) &&
     row.source === PROFILES[row.profile as keyof typeof PROFILES] && row.profileVersion === '1');
@@ -161,16 +164,29 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
       ...(typeof instagramUsernameKey === 'string' && { instagramUsernameKey }),
       ...(groupName && { groupName }), ...(groupPhoto && { groupPhoto }) };
   });
+  const participants = new Set(records.flatMap(chat => chat.participants.map(member => member.id)));
   const avatarPhotos = new Map<string, string>();
   if (Object.hasOwn(row, 'avatarPhotos')) {
     check(row.source === 'groupme' && Array.isArray(row.avatarPhotos) && row.avatarPhotos.length <= MAX_RECORDS);
-    const participants = new Set(records.flatMap(chat => chat.participants.map(member => member.id)));
     for (const pair of row.avatarPhotos as unknown[]) {
       requireValue(Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' &&
         participants.has(pair[0]) && !avatarPhotos.has(pair[0]) && isNativePhotoFile(pair[1]),
       'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
       avatarPhotos.set(pair[0], pair[1]);
       photoFiles.add(pair[1]);
+    }
+    const avatarUrls = new Map<string, string[]>();
+    if (Object.hasOwn(row, 'avatarUrls')) {
+      check(row.source === 'groupme' && Array.isArray(row.avatarUrls) && row.avatarUrls.length <= participants.size);
+      for (const pair of row.avatarUrls as unknown[]) {
+        requireValue(Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' &&
+          participants.has(pair[0]) && !avatarUrls.has(pair[0]) && Array.isArray(pair[1]) && pair[1].length > 0,
+        'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
+        const urls = (pair[1] as unknown[]).map(groupMePortraitUrl);
+        requireValue(urls.every((url): url is string => url !== null) && new Set(urls).size === urls.length,
+          'Choose a protected native Meta dashboard input with valid avatar references.', 'native_meta_input_invalid');
+        avatarUrls.set(pair[0], urls);
+      }
     }
   }
   const photos = photoFiles.size ? readNativePhotoCache(file, photoFiles, dataClass) : undefined;
@@ -179,7 +195,7 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     retrievedAt: row.retrievedAt as string,
     builtAt: row.builtAt as string, expiresAt: row.expiresAt as string, retentionBasis: row.retentionBasis as string,
     limitations: [...row.limitations as string[]], gaps: [...row.gaps as string[]], records, inputDigest,
-    ...(photos && { photos }), ...(avatarPhotos.size && { avatarPhotos }) };
+    ...(photos && { photos }), ...(avatarPhotos.size && { avatarPhotos }), ...(avatarUrls.size && { avatarUrls }) };
 }
 
 const isGroup = (chatType: string) => chatType === 'group';

@@ -593,11 +593,13 @@ const groupMeRow = (id: string, day: number, sender: string, extra: Record<strin
 const groupMeZip = (withNames = true) => fixtureZip([
   { name: 'profile/profile.json', data: JSON.stringify({ id: '11', name: 'DO-NOT-KEEP-TITLE', email: 'DO-NOT-KEEP-SECRET' }) },
   { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', description: 'DO-NOT-KEEP-TITLE',
-    ...(withNames && { name: 'Group Fixture', image_url: 'http://i.groupme.com/cafe' }),
+    ...(withNames && { name: 'Group Fixture', image_url: 'http://i.groupme.com/group-fixture.png' }),
     members: [{ user_id: '11', ...(withNames ? { name: 'Owner Fixture' } : {}) },
       { user_id: '12', ...(withNames ? { name: 'Account Twelve', nickname: 'Group Nick',
         image_url: 'http://i.groupme.com/40x60.jpeg.a1b2', avatar_url: 'https://i.groupme.com/a1b2?sig=DO-NOT-KEEP-SECRET' } : {}) },
-      { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick' } : {}) }] }) },
+      { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick', image_url: '' } : {}) },
+      ...(withNames ? [{ user_id: '15', name: 'Default Avatar', image_url: 'https://i.groupme.com/default_avatar.png' },
+        { user_id: '16', name: 'Group Avatar', image_url: 'https://i.groupme.com/group-fixture.png' }] : [])] }) },
   { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }, withNames),
     groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' }, withNames)]) },
   { name: '2/conversation.json', data: JSON.stringify({ id: '2', members: [{ user_id: '11', muted: true }, { user_id: '14' }] }) },
@@ -631,10 +633,12 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
   assert.equal(receipt.inputs[0].canary.droppedAvatarUrls, report.droppedAvatarUrls);
 
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  assert.deepEqual(groupMe.avatarUrls, new Map([['12', ['https://i.groupme.com/40x60.jpeg.a1b2']]]));
   // System rows and deleted stubs never set the latest time; account names beat nicknames and sender names.
   assert.deepEqual([...groupMe.records].sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : 1), [
     { chatType: 'group', reportedChatId: '1', participants: [{ name: 'DM Account Twelve', id: '12' },
-      { name: 'Latest Group Nick', id: '13' }],
+      { name: 'Latest Group Nick', id: '13' }, { name: 'Default Avatar', id: '15' },
+      { name: 'Group Avatar', id: '16' }],
       reportedLatestSentAt: new Date(millis(3)).toISOString(), groupName: 'Group Fixture' },
     { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'DM Account Twelve', id: '12' }],
       reportedLatestSentAt: new Date(millis(4)).toISOString(), directEvents: [[millis(4), 'incoming']] }]);

@@ -89,10 +89,13 @@ external-output approval and doesn't enable 012.
 
 Run `npm run contacts:portrait-fill --` with the same saved dashboard inputs
 (`--sheet`, saved chats and existing photo inputs), but an empty local
-`--output` directory outside Git. Provide `--people-index` with a saved
-`google-people-connections` metadata snapshot and/or `--groupme-list` with a
-locally saved GroupMe group response (`response.members` with `user_id` and
-`image_url`). Only a unique native GroupMe ID or an exact Sheet email/phone
+`--output` directory outside Git. The GroupMe `--native-meta` input supplies
+account avatar references without a separate roster download. Optionally add
+`--groupme-list` with a locally saved GroupMe group response (`response.members`
+with `user_id` and `image_url`), or `--people-index` with a saved
+`google-people-connections` metadata snapshot. Blank, default, unsupported,
+group and shared references are not person portrait candidates. Only a unique
+native GroupMe ID with one eligible URL or an exact Sheet email/phone
 match to a unique People resource is eligible. The command prefers a usable
 GroupMe reference and does not list groups or fetch People metadata afresh.
 
@@ -383,7 +386,10 @@ need separate approval; no scraping or bypass.
 Validate-only checks conversation, message and owner-profile JSON; duplicates block.
 `skippedEntries` counts unselected entries by category.
 [`groupme-export-v1`](../../src/contacts/sources/groupme-export.ts) keeps IDs, times,
-roles, mutes and account/latest nickname/sender names. Unsafe image URLs count as
-drops; only `i.groupme.com` HTTP upgrades. Group names label nodes; opt-in photos
-outrank composites. No descriptions, text or attachments. Refresh ID-only exports.
+roles, mutes, account/latest nickname/sender names and member and group avatar URLs.
+Unsafe image URLs count as drops; only `i.groupme.com` HTTP upgrades. The protected
+GroupMe projection keeps eligible roster avatar URLs with their participant IDs
+for offline portrait planning; this does not authorize downloading photos.
+Group names label nodes; opt-in photos outrank composites. No descriptions, text or
+attachments. Prepare fresh export parts if older metadata omitted avatar URLs.
 Groups over 256 omit members. People-links `{"source":"groupme","userId":"<id>"}` binds reviewed IDs, never names.

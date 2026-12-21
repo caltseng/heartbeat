@@ -117,7 +117,7 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
 
 // Raw JSON is parsed transiently; only allowlisted metadata and aggregate structural canary results leave this pass.
 async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType<typeof nativePhotoCache> | null) {
-  if (input.profile === GROUPME_PROFILE) return extractGroupMe(access, input, cache !== null);
+  if (input.profile === GROUPME_PROFILE) return extractGroupMe(access, input);
   const profile = input.profile;
   const self = selfMatcher(input);
   const threads = new Map<string, ThreadData>();
@@ -201,14 +201,14 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
     normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
-  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos, avatars: null };
+  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos, avatars: null, avatarUrls: null };
 }
 
 // GroupMe metadata saved by `contacts:retrieve-save --groupme`: each selected file is projected as it is read, owner-muted
 // groups are excluded and counted, and the export's own owner ID must be one the request names.
-async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAvatars: boolean) {
+async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
   const shape = new NativeShape();
-  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, includeAvatars, shape);
+  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, true, shape);
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
   const failures: Record<string, number> = {};
   let selected = 0, parsed = 0, messages = 0, nonconforming = 0;
@@ -263,7 +263,7 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAva
     normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
   return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: null,
-    avatars: includeAvatars ? folders.avatars() : null };
+    avatars: folders.avatars(), avatarUrls: folders.avatars(true) };
 }
 
 function carriedNameCount(value: unknown, shape: NativeShape): number {
@@ -413,12 +413,15 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
     }
     const projected = [];
     for (const result of extracted) {
-      const { input, avatars } = result;
+      const { input, avatars, avatarUrls: references } = result;
       const platform = PROTECTED_PROFILES[input.profile];
       const { records, limitations, selfUnidentified } = project(input, result);
+      const participants = new Set<string>();
+      if (avatars) for (const chat of records) for (const { id } of chat.participants) if (id !== null) participants.add(id);
+      const avatarUrls = [...references ?? []].filter(([id]) => participants.has(id));
       const groups = records.filter(row => row.chatType === 'group');
       const avatarsResult = cache && avatars ? await saveGroupMeAvatars(
-        new Set(records.flatMap(chat => chat.participants.flatMap(({ id }) => id === null ? [] : [id]))),
+        participants,
         avatars, cache, transport, {
           maxUntil: access.dataClass === 'private' ? Date.parse(request.authorityExpiresAt) : Infinity,
           groups: new Map(groups.flatMap(({ reportedChatId }) => {
@@ -434,10 +437,10 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
       const photoCoverage = !cache ? null : avatarsResult ? { ...avatarsResult.coverage, eligibleGroups: groups.length,
         savedGroups: groupsWithPhoto, missingGroups: groups.length - groupsWithPhoto } :
         { eligibleGroups: groups.length, saved: groupsWithPhoto, missing: groups.length - groupsWithPhoto };
-      projected.push({ ...result, platform, records, limitations, selfUnidentified, avatarsResult, photoCoverage });
+      projected.push({ ...result, platform, records, limitations, selfUnidentified, avatarUrls, avatarsResult, photoCoverage });
     }
     const builtAt = now().toISOString();
-    const outputs = projected.map(({ input, platform, records, limitations, selfUnidentified, canary, avatarsResult, photoCoverage }) => {
+    const outputs = projected.map(({ input, platform, records, limitations, selfUnidentified, canary, avatarUrls, avatarsResult, photoCoverage }) => {
       const file = `native-meta-${platform}.json`;
       const projection = { schemaVersion: 1, dataClass: request.dataClass, kind: PROJECTION_KIND, source: platform,
         profile: input.profile, profileVersion: NATIVE_PROFILES[input.profile].version,
@@ -450,7 +453,8 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
             'Message text, reactions, message media, links and conversation titles are not retained in this file.',
           ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : [],
           ...canary.missingNames ? ['Some GroupMe participants have no saved display name; re-run contacts:retrieve-save with a fresh GroupMe export.'] : []
-        ], records, ...(avatarsResult && { avatarPhotos: [...avatarsResult.saved].sort(([a], [b]) => a.localeCompare(b)) }) };
+        ], records, ...(avatarUrls.length && { avatarUrls }),
+        ...(avatarsResult && { avatarPhotos: [...avatarsResult.saved].sort(([a], [b]) => a.localeCompare(b)) }) };
       const serialized = JSON.stringify(projection) + '\n';
       metaCheck(Buffer.byteLength(serialized) <= MAX_NATIVE_META_INPUT_BYTES, 'native_meta_input_limit');
       publishText(path.join(staging, file), serialized);
