@@ -162,15 +162,14 @@ function button(text,action,primary=false){
  const node=el('button',text);node.type='button';node.className=primary?'ui-button ui-primary':'ui-button';node.onclick=action;return node;
 }
 function focusRow(id){document.getElementById(id)?.focus();}
-function personHeading(name,kind,initials,photo){
+function personHeading(name,kind,initials,photo,key){
  const heading=el('div'),label=el('span',kind),person=el('div'),badge=profileBadge(initials,photo),copy=el('div'),title=el('strong',name);
  label.className='ui-label';person.className='link-name';title.className='ui-ellipsis';title.title=name;
- badge.className='ui-avatar ui-tone-'+avatarTone(name);copy.append(title);person.append(badge,copy);heading.append(label,person);
+ badge.className='ui-avatar ui-tone-'+avatarTone(name);if(photo)window.heartbeatPortrait?.mark(badge,key);copy.append(title);person.append(badge,copy);heading.append(label,person);
  return heading;
 }
 function evidenceCopy(reason){
  if(reason==='Same normalized name')return 'Matching names';
- if(reason==='Same saved photo pairing')return 'The same saved photo is linked to both.';
  if(reason==='Email local-part words match')return 'The email address contains the same name.';
  return reason;
 }
@@ -265,7 +264,7 @@ function canUndoBatch(batch,edits){
 function option(row,i){
   const contact=data.contacts[i],choice=detailsFor(row,i,decisions),item=el('li');
   item.className='link-side';
-  item.append(personHeading(contact.name,'Saved in Google Sheets',contact.initials,contact.photo));
+  item.append(personHeading(contact.name,'Saved in Google Sheets',contact.initials,contact.photo,contact.key));
   item.append(el('small',contact.addresses.length?contact.addresses.join(' · '):'No saved email or phone'));
   if(nameCounts.get(nameKey(contact.name))>1)item.append(el('small','Contact ID: '+contact.id));
   if(!row.confirmedMatch){
@@ -393,7 +392,7 @@ function render(edits=readChoices()){
     list.className='link-choices';
     if(!unmatched){
       const observed=el('div');comparison.className='link-comparison';observed.className='link-side';
-      observed.append(personHeading(row.label,'From conversations',row.initials,row.photo),el('small',row.sources.join(', ')));
+      observed.append(personHeading(row.label,'From conversations',row.initials,row.photo,row.portraitKey),el('small',row.sources.join(', ')));
       if(row.nameMissing)observed.append(el('small','No name yet'));
       const activity=el('p',row.day+' · '+row.activity+' · '+row.samples+' saved '+(row.samples===1?'day':'days'));
       activity.className='link-meta muted';observed.append(activity);
@@ -418,7 +417,7 @@ function render(edits=readChoices()){
       const target=current?data.contacts[contactByKey.get(current)]:inferred,item=el('li');
       const note=el('p',current?'Link accepted; not yet applied.':'Separation accepted; not yet applied.');
       item.className='link-side';note.className='link-result';
-      item.append(personHeading(target.name,'Saved in Google Sheets',target.initials,target.photo),note);list.append(item);card.append(footer);continue;
+      item.append(personHeading(target.name,'Saved in Google Sheets',target.initials,target.photo,target.key),note);list.append(item);card.append(footer);continue;
     }
     if(row.confirmedMatch){
       if(available(row,row.inferredTarget))list.append(option(row,row.inferredTarget));

@@ -4,7 +4,6 @@ import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwner
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, PersonMember } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { localDate } from '../core/period.ts';
-import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { connectionPhotoURLs } from './connection-network.ts';
@@ -19,7 +18,7 @@ interface LinkRow {
   inferredTarget?: number;
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
-  initials: string; photo?: string; nameMissing?: true; trackingKeys?: string[];
+  initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
 }
 
 const shortForms = new Map([
@@ -43,7 +42,7 @@ function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
   return a.photo && b?.photo && a.photo !== b.photo ? 'Different saved photo pairings.' : null;
 }
 
-function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, googlePhotos, linkReviewEvidence, mailboxReviewRefs }:
+function prepareLinkPeople({ snapshot, peopleLinks, selfLinks, observations, gmail, gmailNames, linkReviewEvidence, mailboxReviewRefs }:
   Pick<LoadedContactImport, 'snapshot' | 'peopleLinks' | 'selfLinks' | 'observations' | 'gmail' | 'gmailNames' | 'googlePhotos' | 'linkReviewEvidence' | 'mailboxReviewRefs'>,
 graph: ConnectionModel, localPhotos = false) {
   if (!linkReviewEvidence) return null;
@@ -64,9 +63,6 @@ graph: ConnectionModel, localPhotos = false) {
   const contactIndex = new Map(contacts.map((contact, index) => [contact.key, index]));
   const byChat = new Map(chats.map(chat => [chat.id, chat]));
   const byContact = new Map<string, GraphNode[]>();
-  const digestByFile = new Map(graph.linkedPhotos.map(photo => [photo.file, photo.digest]));
-  const pairingDigest = (node: GraphNode) => linkEvidence?.get(node.id)?.legacyPhotoDigest ??
-    (node.photoSource === 'contacts' ? digestByFile.get(node.photo) : undefined);
   for (const node of nodes) if (node.sheetContactKey) {
     const bound = byContact.get(node.sheetContactKey) ?? [];
     bound.push(node); byContact.set(node.sheetContactKey, bound);
@@ -78,14 +74,6 @@ graph: ConnectionModel, localPhotos = false) {
   const boundFacts = contacts.map(contact => (byContact.get(contact.key) ?? []).map(node => ({ id: node.id, ...factsFor(node) })));
   const groupChats = (node: GraphNode) => node.chats.filter(id => byChat.get(id)?.kind === 'group');
   const groupByContact = contacts.map(contact => new Set((byContact.get(contact.key) ?? []).flatMap(groupChats)));
-  const photoOwners = new Map<string, Set<typeof directory[number]>>();
-  for (const contact of snapshot.contacts) for (const address of contact.addresses)
-    indexGooglePhotoAddress(photoOwners, googlePhotoAddressKey(address), contact);
-  const googlePairings = googlePhotos ? matchGooglePhotosByAddress(photoOwners, googlePhotos) : new Map();
-  const photosByContact = directory.map(contact => new Set([
-    ...(byContact.get(contact.sourceKey) ?? []).map(pairingDigest),
-    googlePairings.get(contact)?.digest
-  ].filter(Boolean)));
 
   const named = (name: string | null) => displayNaming(name) === 'named' ? comparableName(name) : null;
   const memberAddressEvidence = (member: ChartMember) =>
@@ -183,7 +171,7 @@ graph: ConnectionModel, localPhotos = false) {
         localParts.push(email.split('@')[0].split(/[._+-]+/).filter(token => token.length >= 2));
       }
     }
-    const groups = new Set(groupChats(node)), facts = factsFor(node), photo = pairingDigest(node);
+    const groups = new Set(groupChats(node)), facts = factsFor(node);
     const sameChat = node.chats.some(id => [...labels].some(name => (repeated.get(id)?.get(name) ?? 0) > 1));
     const warnings = sameChat ? ['This name is repeated within a chat. Review the distinct participants.'] :
       [...labels].some(name => chartNames.get(name) > 1) ? ['More than one chart person has this name.'] : [];
@@ -210,8 +198,6 @@ graph: ConnectionModel, localPhotos = false) {
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const addressMatch = exact.some(owners => owners.has(contact.sourceKey));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
-      const photoMatch = photo && photosByContact[index].has(photo);
-      if (photoMatch) evidence.push('Same saved photo pairing');
       if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
       const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
       const given = shortEligible && name === nickname && contact.sheet ?
@@ -229,9 +215,9 @@ graph: ConnectionModel, localPhotos = false) {
       else if (conflicting) cautions.push('Observed and saved email or phone differ; verify before linking.');
       if (sheetNames.get(name) > 1) cautions.push('Multiple Sheet contacts have this name.');
       return [{ contact: index, evidence, warnings: cautions, blocked: Boolean(hard),
-        strength: addressMatch || photoMatch ? 2 : given ? 1 : 0,
-        score: evidence.reduce((score, reason) => score + (reason === 'Same saved photo pairing' ? 8 :
-          reason === 'Same normalized name' || reason === 'Saved email display name matches' ? 4 : 1), 0) }];
+        strength: addressMatch ? 2 : given ? 1 : 0,
+        score: evidence.reduce((score, reason) => score +
+          (reason === 'Same normalized name' || reason === 'Saved email display name matches' ? 4 : 1), 0) }];
     }).sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.strength - a.strength || b.score - a.score || a.contact - b.contact)
       .map(({ strength: _strength, score: _score, ...choice }) => choice);
     const latest = dated[0];
@@ -245,7 +231,7 @@ graph: ConnectionModel, localPhotos = false) {
     rows.push({ id: node.id, key: memberGroupKey(refs),
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts?.trackingAccounts, graph.linkRosterRefs),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
-      initials: node.initials, photo: photos.get(node.photo), ...(node.nameMissing ? { nameMissing: true as const } : {}),
+      initials: node.initials, photo: photos.get(node.photo), portraitKey: node.portraitKey, ...(node.nameMissing ? { nameMissing: true as const } : {}),
       activity: latest.chat.kind === 'one-to-one' && latest.chat.members.length === 1 ? 'One-to-one' :
         latest.chat.kind === 'group' || latest.chat.kind === 'shared-email' ? 'Shared activity only on this date' : 'Chat type unknown',
       sources: node.platformLabels, members, facts, warnings, choices, exactTargets, observed: observedKeys, directDay, bulkTarget,
