@@ -34,10 +34,9 @@ const gmailOriginals = (preview: ContactPreview): [string, Buffer][] => {
   return gmailFiles(preview).map((file, index) => [file, sources[index].originalBytes]);
 };
 
-function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
+function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string, buildAt = new Date().toISOString()) {
   const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
-  const buildAt = new Date().toISOString();
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
   const graph = contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
   graph.photoThumbnails = photoThumbnails(graph.linkedPhotos);

@@ -279,14 +279,13 @@ const extra=[...own.keys()].flatMap(id=>{
 });
 return [...history,...extra].flatMap(row=>{
  const {chat}=row;
- if(chat.kind!=='group'&&chat.kind!=='shared-email'){
-  const fallback=contactFallbackDays.get(chat.id);
-  return [!eligible(row)&&fallback?{...row,day:fallback,dayOnly:true}:row];
- }
+ const fallback=contactFallbackDays.get(chat.id);
+ const latest=!eligible(row)&&fallback?{...row,day:fallback,dayOnly:true}:row;
+ if(chat.kind!=='group'&&chat.kind!=='shared-email')return [latest];
  if(chat.unresolved)return [];
  const at=exactChats.has(chat.id)?own.get(chat.id):chat.groupActivity?.members
   .filter(([id])=>ids.has(id)).map(([,at])=>at).sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
- if(!at||!Number.isFinite(Date.parse(at)))return [row];
+ if(!at||!Number.isFinite(Date.parse(at)))return [latest];
  const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
  const parts=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(new Date(at)).map(p=>[p.type,p.value]));
  return [{...row,dayOnly,day:dayOnly?at:parts.year+'-'+parts.month+'-'+parts.day,at}];

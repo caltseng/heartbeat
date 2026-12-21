@@ -3459,3 +3459,25 @@ test('a group with per-member dates rings and lists each member by the same date
   const recent: [string, string][] = JSON.parse(dashboard.match(/id="home-recent-data" type="application\/json">(.*?)<\/script>/)[1]);
   assert.deepEqual(recent.map(([key, day]) => [key, day]), [[bo.sheetContactKey, bo.lastActivity], [ann.sheetContactKey, ann.lastActivity]]);
 });
+
+test('Gmail keeps morning correspondence and ignores future-only conversations at a noon build', () => {
+  const buildAt = '2026-11-28T12:00:00Z', owner = 'owner@example.invalid';
+  const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nMorning Fixture,morning@example.invalid\nFuture Fixture,future@example.invalid\n'),
+    'synthetic', buildAt);
+  const sent = (hour: number, mailbox: string): GmailRow => ({
+    timestamp: `2026-11-28T${hour}:00:00Z`, direction: 'sent', from: owner, to: [`${mailbox}@example.invalid`], cc: []
+  });
+  const gmail = { account: owner, coverage: { start: '2026-11-01T00:00:00Z', end: '2026-11-29T00:00:00Z',
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [sent(10, 'morning'), sent(13, 'morning'), sent(14, 'future')] };
+  const graph = connectionModel({ observations: null, gmail, contacts: snapshot.contacts, timeZone: 'UTC', buildAt });
+  const morning = graph.nodes.find(node => node.label === 'Morning Fixture');
+  const future = graph.nodes.find(node => node.label === 'Future Fixture');
+  assert.equal(morning?.lastActivity, '2026-11-28');
+  assert.equal(morning?.ring, 'today');
+  assert.equal(future?.ring, 'unknown');
+  const reach = prepareReachOut({ snapshot, graph, observations: null, buildAt });
+  const members = reach.candidates.flatMap(row => row.members);
+  const recent = (key: string) => reachOutRecency(members.find(member => member.id === key), '2026-11-28', Date.parse(buildAt))?.latest.day;
+  assert.equal(recent(snapshot.contacts[0].sourceKey), '2026-11-28');
+  assert.equal(recent(snapshot.contacts[1].sourceKey), undefined);
+});

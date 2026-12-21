@@ -55,16 +55,20 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
       add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size: activity.size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
-    if (chat.latest === null || !Number.isFinite(Date.parse(chat.latest))) continue;
-    const dayOnly = /^\d{4}-\d\d-\d\d$/.test(chat.latest);
-    const day = dayOnly ? chat.latest : localDate(chat.latest, zone);
-    if (day > asOfDay || !dayOnly && Date.parse(chat.latest) > asOfInstant) continue;
+    let at = chat.latest;
+    if (at !== null && !/^\d{4}-\d\d-\d\d$/.test(at) && Date.parse(at) > asOfInstant) {
+      at = graph.contactFallbackDays?.get(chat.id) ?? at;
+    }
+    if (at === null || !Number.isFinite(Date.parse(at))) continue;
+    const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
+    const day = dayOnly ? at : localDate(at, zone);
+    if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
     const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
     for (const identity of new Set(chat.members)) {
       const { node, key } = contactKey(identity);
       if (!key || dated.has(key)) continue;
       dated.add(key);
-      add(key, { day, at: dayOnly ? null : chat.latest, snapshot: chat.asOf, size, ...where,
+      add(key, { day, at: dayOnly ? null : at, snapshot: chat.asOf, size, ...where,
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
   }

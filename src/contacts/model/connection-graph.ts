@@ -2216,12 +2216,12 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
   };
   const contactFallbackDays = new Map<string, string>();
   for (const chat of chats) {
-    if (chat.kind !== 'one-to-one' || contactDay(chat.latest)) continue;
+    if (chat.kind !== 'one-to-one' && chat.kind !== 'shared-email' || contactDay(chat.latest)) continue;
     const latestDay = dayOf(chat.latest);
-    const nativeEvents = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme';
     let fallback: string | null = null;
-    for (const day of context.activityDatesByChat.get(chat.id) ?? []) {
-      if (day <= ringDay && (nativeEvents || day !== latestDay) && (!fallback || day > fallback)) fallback = day;
+    for (const at of context.activityDatesByChat.get(chat.id) ?? []) {
+      const day = contactDay(at);
+      if (day && !(chat.platform === 'messages' && day === latestDay) && (!fallback || day > fallback)) fallback = day;
     }
     if (fallback) contactFallbackDays.set(chat.id, fallback);
   }
