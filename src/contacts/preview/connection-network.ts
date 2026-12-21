@@ -190,7 +190,6 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
     ...(model.ringDay && { ringDay: model.ringDay }),
     ...(buildAt && { buildAt }),
     ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
-    ...(model.latestSnapshotDays?.size && { latestSnapshotDays: [...model.latestSnapshotDays] }),
     ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }

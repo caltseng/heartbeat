@@ -1423,18 +1423,25 @@ test('browser chooses the latest eligible group contact without guessing times',
   const person = { id: '200001', name: 'Reader Fixture' };
   const dayOnlyPeer = { id: '200002', name: 'Neighbor Fixture' };
   const roomPeer = { id: '200003', name: 'Member Fixture' };
+  const latePeer = { id: '200004', name: 'Recent Fixture' };
+  const futurePeer = { id: '200005', name: 'Future Fixture' };
   const participants = [direct.participants[0], person];
   const source: GraphRecency = { ...base, records: [
     { ...direct, participants, reportedLatestSentAt: '2026-11-10T09:00:00Z' },
     { ...direct, reportedChatId: 'day-only-direct', participants: [participants[0], dayOnlyPeer],
       reportedLatestSentAt: '2026-11-25' },
     { ...direct, reportedChatId: 'older-direct', participants: [participants[0], roomPeer],
+      reportedLatestSentAt: '2026-11-10T09:00:00Z' },
+    { ...direct, reportedChatId: 'late-direct', participants: [participants[0], latePeer],
+      reportedLatestSentAt: '2026-11-10T09:00:00Z' },
+    { ...direct, reportedChatId: 'future-member-direct', participants: [participants[0], futurePeer],
       reportedLatestSentAt: '2026-11-10T09:00:00Z' }
   ] };
   const refreshed: GraphRecency = { ...base, retrievedAt: '2026-11-11T12:00:00Z', records: [
     { ...group, groupName: 'Fixture Book Circle', reportedLatestSentAt: '2026-11-25T12:00:00Z',
-      latestSnapshotAt: now, participants: [...participants, dayOnlyPeer, roomPeer],
-      groupParticipation: { size: 4, members: [[1, '2026-11-10T12:00:00Z']] } }
+      latestSnapshotAt: '2026-11-12T12:00:00Z', participants: [...participants, dayOnlyPeer, roomPeer, latePeer, futurePeer],
+      groupParticipation: { size: 6, members: [[1, '2026-11-10T12:00:00Z'], [4, '2026-11-18T12:00:00Z'],
+        [5, '2026-11-26T13:00:00Z']] } }
   ] };
   const graph = connectionModel({ observations: null, buildAt: now, muse: [source, refreshed, {
     source: 'instagram', retrievedAt: now, records: [{ ...direct, chatType: 'direct',
@@ -1449,14 +1456,15 @@ test('browser chooses the latest eligible group contact without guessing times',
   assert.equal(peer.lastActivity, '2026-11-10');
   const room = graph.chats.find(chat => chat.label === 'Fixture Book Circle');
   assert.ok(room);
-  const invalidRooms = [
-    { id: 'after-source', latest: '2026-11-12T13:00:00Z', asOf: '2026-11-11' },
-    { id: 'after-build', latest: '2026-11-26T13:00:00Z', asOf: '2026-11-26' }
-  ];
-  for (const invalid of invalidRooms) {
-    graph.chats.push({ ...room, ...invalid, members: [peer.id], groupActivity: undefined });
-    peer.chats.push(invalid.id);
-  }
+  graph.chats.push({ ...room, id: 'after-build', latest: '2026-11-26T13:00:00Z', asOf: '2026-11-26',
+    members: [peer.id], groupActivity: undefined });
+  peer.chats.push('after-build');
+  const late = graph.nodes.find(node => node.label === latePeer.name);
+  const future = graph.nodes.find(node => node.label === futurePeer.name);
+  assert.ok(late && future);
+  assert.equal(late.lastActivity, '2026-11-18');
+  assert.equal(late.ring, 'fortnight');
+  assert.equal(future.lastActivity, '2026-11-10');
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nSynthetic,\n'), 'synthetic', '2026-11-24T12:00:00Z');
   fs.writeFileSync(file, renderWorkspace({ snapshot, observations: null, suggestions: [], graph, buildAt: now }).connections);
   runChecks(path.join(folder, 'browser.html'), `
@@ -1480,13 +1488,21 @@ const dayOnlyTie=/^Last contacted Nov 25(?:, 2026)? on Messenger$/.test(summary(
 select(roomPeer.id);
 const updatedRoom=title(roomPeer.id).includes('Contacted Nov 25')&&
   /^Last contacted Nov 25(?:, 2026)? in Fixture Book Circle$/.test(summary());
+const late=${JSON.stringify(late.id)},future=${JSON.stringify(future.id)};
+select(late);
+const pastSnapshot=title(late).includes('Contacted Nov 18')&&
+  /^Last contacted Nov 18(?:, 2026)? in Fixture Book Circle$/.test(summary())&&
+  [...doc.querySelectorAll('[data-network-band-label]')].some(el=>el.textContent==='7–13 days');
+select(future);
+const rejectsFutureMember=title(future).includes('Contacted Nov 10')&&
+  /^Last contacted Nov 10(?:, 2026)? on Messenger$/.test(summary());
 const fallback=chart.nodes.find(n=>n.label==='Fallback Fixture');
 select(fallback.id);
 const keptEarlierContact=title(fallback.id).includes('Contacted Nov 22')&&
   /^Last contacted Nov 22(?:, 2026)? on Instagram$/.test(summary());
 doc.querySelector('[data-platform-filter][value="instagram"]').click();
 select();
-finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,updatedRoom,keptEarlierContact,
+finishBrowserCheck({unfiltered,roomUnchanged,dayOnlyTie,updatedRoom,pastSnapshot,rejectsFutureMember,keptEarlierContact,
   messengerOnly:correct()&&!title(peer).includes('Instagram')});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);

@@ -47,14 +47,12 @@ const chatDates=new Map(chronology.map(({chat,day,dayOnly,instant},rank)=>[chat.
 const groupContact=chat=>chat.kind==='group'||chat.kind==='shared-email';
 const directContact=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
 const contactFallbackDays=new Map(model.contactFallbackDays);
-const latestSnapshotDays=new Map(model.latestSnapshotDays);
 const groupDates=new Map(model.groupDates);
 for(const chat of model.chats){
 if(chat.unresolved||!groupContact(chat)||!chat.groupActivity)continue;
-const {members,snapshot}=chat.groupActivity;
-for(const [id,at] of members){
+for(const [id,at] of chat.groupActivity.members){
 const dates=groupDates.get(id)??[];
-dates.push([chat.id,at,snapshot]);groupDates.set(id,dates);}}
+dates.push([chat.id,at]);groupDates.set(id,dates);}}
 let personHistory=new WeakMap(),personContacts=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
@@ -98,7 +96,6 @@ const todayParts=Object.fromEntries(todayFormat.formatToParts(new Date()).map(p=
 const today=todayParts.year+'-'+todayParts.month+'-'+todayParts.day;
 const contactDay=model.ringDay||today,buildInstant=model.buildAt?Date.parse(model.buildAt):Date.now();
 const withinBuild=(day,dayOnly,instant)=>day&&day<=contactDay&&(dayOnly||instant<=buildInstant);
-const withinSource=(day,asOf)=>!asOf||day<=asOf;
 const calendarDay=day=>(day.slice(0,4)===todayParts.year?shortDay:dayFormat).format(new Date(day));
 const contacted=day=>day?'Contacted '+calendarDay(day):'Contact date unknown';
 function relativeAge(day){
@@ -270,26 +267,29 @@ const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
 return {...date,chat,nameMatched:nameMatches.has(id)};});
 const dates=[],verified=new Map();
-if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,asOf] of groupDates.get(id)??[]){
+if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at] of groupDates.get(id)??[]){
 const instant=Date.parse(at);
 if(!Number.isFinite(instant))continue;
 const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
 const p=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(instant).map(part=>[part.type,part.value]));
 const day=dayOnly?at:p.year+'-'+p.month+'-'+p.day;
-if(withinBuild(day,dayOnly,instant)&&withinSource(day,asOf)&&(!verified.has(chatId)||instant>verified.get(chatId).instant)){
-verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),instant});}}
-// Use a member's own date in place of the room date, even if the room date is newer.
+const previous=verified.get(chatId);
+if(withinBuild(day,dayOnly,instant)&&(!previous||instant>previous.instant)){
+verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),instant});}
+else if(!verified.has(chatId))verified.set(chatId,null);}
+// Like savedGroupDates, do not substitute the room date for a member's future date.
 for(const {day,dayOnly,chat,instant} of rows){
 if(chat.unresolved)continue;
+if(verified.has(chat.id)){
 const own=verified.get(chat.id);
-if(own){dates.push(own);verified.delete(chat.id);continue;}
-const asOf=groupContact(chat)?latestSnapshotDays.get(chat.id)??chat.asOf:null;
+if(own)dates.push(own);
+verified.delete(chat.id);continue;}
 if(withinBuild(day,dayOnly,instant)){
-if(withinSource(day,asOf))dates.push({day,dayOnly,chat,instant});
+dates.push({day,dayOnly,chat,instant});
 }else{
 const fallback=contactFallbackDays.get(chat.id);
-if(withinBuild(fallback,true)&&withinSource(fallback,asOf))dates.push({day:fallback,dayOnly:true,chat});}}
-dates.push(...verified.values());
+if(withinBuild(fallback,true))dates.push({day:fallback,dayOnly:true,chat});}}
+for(const own of verified.values())if(own)dates.push(own);
 dates.sort((a,b)=>b.day.localeCompare(a.day)||Number(a.dayOnly)-Number(b.dayOnly)||(a.dayOnly?0:b.instant-a.instant));
 personContacts.set(n,dates);
 personHistory.set(n,rows.sort((a,b)=>Number(!a.day)-Number(!b.day)||a.rank-b.rank));}

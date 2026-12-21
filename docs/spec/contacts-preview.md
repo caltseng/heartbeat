@@ -155,8 +155,8 @@ Undated chats don't establish a contact date.
 
 Home, People, Connections and Reach out share this date. **Recently in touch**
 ranks up to five saved people. Prefer member dates, then the latest chat date.
-Rings count back from build day in the configured time zone. Snapshot dates
-show source freshness, not contact age. **Activity** remains one-to-one history.
+Rings count back from build day in the configured time zone. Snapshots show
+source freshness; contact dates stop at build time. **Activity** remains one-to-one history.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
