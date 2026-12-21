@@ -146,7 +146,7 @@ export function persistNativeMetaLineages(location: StoreLocation, period: Perio
   });
 }
 
-export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPeriod, builtAt: string) {
+export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPeriod, builtAt: string, sampleStart = window.start) {
     requireSyntheticV2(tx.metadata.dataClass);
     const imports = tx.prepare<[string], ImportLineage>(`SELECT i.id, i.account_id AS accountId,
       a.platform, i.scope_id AS scopeId, i.observed_at AS observedAt, i.retrieved_at AS retrievedAt, i.status FROM imports i
@@ -173,9 +173,11 @@ export function nativeMetaProjection(tx: StoreTransaction, window: ResolvedPerio
       const recent = { day: localDate(row.at, window.timeZone), at: row.at, importId: row.importId };
       const group = groups.get(groupKey) ?? { personId: row.personId, account, days: new Map<string, Set<string>>(), latest: recent };
       if (recent.at > group.latest.at || recent.at === group.latest.at && recent.importId < group.latest.importId) group.latest = recent;
-      const days = group.days.get(row.importId) ?? new Set<string>();
-      days.add(recent.day);
-      group.days.set(row.importId, days);
+      if (row.at >= sampleStart) {
+        const days = group.days.get(row.importId) ?? new Set<string>();
+        days.add(recent.day);
+        group.days.set(row.importId, days);
+      }
       groups.set(groupKey, group);
     }
     const lineages: Lineage[] = [], exclusions: Exclusions[] = [];

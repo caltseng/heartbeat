@@ -85,16 +85,16 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     requireValue(!tx.prepare(`SELECT id FROM imports LIMIT 1 OFFSET ${MAX_SOURCES}`).get(),
       'Dashboard source budget exceeded; narrow the synthetic store before generating a page.', 'dashboard_budget_exhausted');
     const evidence = nativeMetaProjection(tx, window, builtAt);
-    // Reach out uses retained contact history, independent of the selected activity window.
-    const reachStart = new Date(Date.parse(window.asOf) - 731 * 86400000).toISOString();
-    const reachWindow = { ...window, start: reachStart, end: window.asOf };
-    const reachEvidence = nativeMetaProjection(tx, reachWindow, builtAt);
+    // Keep retained last-contact dates even after they age out of the cadence sample.
+    const sampleStart = new Date(Date.parse(window.asOf) - 731 * 86400000).toISOString();
+    const reachWindow = { ...window, start: '0001-01-01T00:00:00.000Z', end: window.asOf };
+    const reachEvidence = nativeMetaProjection(tx, reachWindow, builtAt, sampleStart);
     const imports = new Map(evidence.imports.map(source => [source.id, source]));
     function summarizeDirect(projection: typeof evidence, lineage: typeof evidence.lineage.lineages[number]): DirectSource {
       const key = JSON.stringify([lineage.personId, lineage.accountId]);
       const days = projection.chosenDays.get(key), latest = projection.latestDays.get(key);
-      requireValue(latest && days?.length && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
-      const first = days[0], last = days[days.length - 1];
+      requireValue(latest && days && days.length === lineage.count, 'Inconsistent dashboard lineage.', 'store_integrity_failure');
+      const first = days[0], last = days.at(-1) ?? latest.day;
       const gaps = days.slice(1).map((day, i) => (Date.parse(day) - Date.parse(days[i])) / 86400000).sort((a, b) => a - b);
       const medianGap = gaps.length >= 3 && Date.parse(last) - Date.parse(first) >= 21 * 86400000 ?
         (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2 : null;
