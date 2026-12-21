@@ -151,14 +151,13 @@ Use the earlier of your and the other person's latest messages, never roster-onl
 A newer group date delays Reach out by 14 days for up to six members, seven for
 seven to twelve, otherwise zero. Direct cadence, Snooze and Reached out are unchanged.
 
-Home, Connections, People and Tag share a wide aside or narrow sheet. Person
-details show a portrait, last contact, actions, tags and chats. Groups show
-group activity, members and **Tag group** where eligible; on Tag it opens the
-group editor in place and returns focus to **Tag group**. Home and People draft
-edits locally for review in Tag. Chats sort newest first, undated last; data
-notes collapse. UTC fallback preserves rings; selection cancels stale fills.
-**Same person as** searches names, sources, emails, phones. Confirm a local
-Sheet link; **Not combined** explains why not. Undo with **Undo** or **Separate again**.
+Home, Connections, People and Tag share a wide aside or narrow sheet. People
+show portrait, last contact, actions, tags and chats; groups show shared activity,
+members and **Tag group**. Tag's inline editor restores focus. Home and People
+draft locally for Tag. Chats sort newest first, undated last. Notes collapse,
+UTC preserves rings, and selection cancels stale fills. **Same person as**
+searches names, sources, email and phone. Confirm locally; **Not combined**
+explains refusals. Reverse with **Undo** or **Separate again**.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
 [before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
@@ -218,8 +217,11 @@ Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/m
 
 ## Profile photos and owner links
 
-Merged people show one portrait: Sheet/Google Contacts, then GroupMe, then
-other saved photos. Fallbacks are initials or numbered group badges.
+Portrait priority: exact Google account, GroupMe member, then Facebook account
+or confirmed pairing. Names, households and group photos don't assign portraits.
+The build counts shared files or bytes and uses initials unless one pairing is
+confirmed. **Wrong photo** follows the portrait account across rebuilds and
+contact links; **Undo** restores it through the helper. Originals stay unchanged.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -248,11 +250,10 @@ Save a rule:
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-A name rule or exported **Link people** confirmation joins both names to one Sheet
-contact across sources barring email, phone or rejection conflicts.
-Chats, dates, photos and sources follow; groups stay
-shared. Remove a rule with `--not-same`, or export **Not the same** and rebuild.
-Exact links survive. No chaining, owner names or separated names.
+Name rules and exported **Link people** confirmations join sources unless email,
+phone or rejections conflict. Chats and dates follow; groups remain shared.
+Remove rules with `--not-same` or export **Not the same** and rebuild. Exact links
+survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 [`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
 

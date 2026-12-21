@@ -649,6 +649,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   const photo = 'fixture.png', bytes = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   f.graph.nodes[0].photo = photo;
+  f.graph.contactPhotos = new Map([[f.graph.nodes[0].sheetContactKey!, photo]]);
   f.graph.linkedPhotos.push({ key: 'fixture', file: photo, bytes, digest: hash(bytes) });
   const household = f.prepare().candidates.find(candidate => candidate.members.length === 5);
   assert.ok(household, 'Fixture must have a household');

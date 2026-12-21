@@ -28,6 +28,14 @@ const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
+const portraitURLs=new Map(photos);
+const portraitKey=n=>n.portraitKey??n.id;
+function syncPortraits(){
+ for(const n of model.nodes){if(!n.photo||!portraitURLs.has(n.photo))continue;
+ if(window.heartbeatPortrait?.hidden(portraitKey(n)))photos.delete(n.photo);
+ else photos.set(n.photo,portraitURLs.get(n.photo));}
+}
+syncPortraits();
 ${GROUP_TAG_CHART_SOURCE}
 const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
@@ -180,11 +188,11 @@ let T=target;
 for(const n of people){if(n===target)continue;
 const keep=newer(n,T)?n:T,other=keep===n?T:n,platforms=[...new Set([...T.platforms,...n.platforms])];
 const kind=[keep.kind,other.kind].includes('direct')?'direct':[keep.kind,other.kind].includes('text')?'text':keep.kind;
-const rank=['contacts','groupme','facebook'],portrait=n.photo&&(!T.photo||rank.indexOf(n.photoSource)<rank.indexOf(T.photoSource))?n:T;
 const sheetContactKey=T.sheetContactKey??n.sheetContactKey;
+const keepPortrait=!sheetContactKey||T.sheetContactKey===sheetContactKey;
 // A browser-only combine cannot verify an identity for Sheet edits.
 const inferredSheetLink=sheetContactKey&&![T,n].every(person=>person.sheetContactKey===sheetContactKey&&!person.inferredSheetLink);
-const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:portrait.photo,photoSource:portrait.photoSource,legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
+const merged={...keep,label:T.label,nameMissing:T.nameMissing,editLabel:T.editLabel,editKey:T.editKey??n.editKey,businessTag:T.businessTag,sheetContactKey,inferredSheetLink,initials:T.initials,photo:keepPortrait?T.photo:null,photoSource:keepPortrait?T.photoSource:undefined,portraitKey:portraitKey(T),legacyPhotoPairing:n.legacyPhotoPairing||T.legacyPhotoPairing,ownerHousehold:n.ownerHousehold||T.ownerHousehold,kind,chats:[...new Set([...keep.chats,...other.chats])],
 nameMatchedChats:[...new Set([...(n.nameMatchedChats??[]),...(T.nameMatchedChats??[])])],
 observedNameTags:[...new Set([...(n.observedNameTags??[]),...(T.observedNameTags??[])])],
 addressKeys:[...new Set([...(n.addressKeys??[]),...(T.addressKeys??[])])],sheetAddressKeys:T.sheetAddressKeys??n.sheetAddressKeys,sharedName:n.sharedName||T.sharedName,
@@ -332,6 +340,8 @@ const badge=profileBadge(n.initials,n.groupChat?null:photos.get(n.photo));
 badge.classList.add('ui-avatar','ui-tone-'+avatarTone(n.label));
 if(n.groupChat){const portrait=groupPortrait(groupMembers(chats.get(n.groupChat)),photos,n,'detail-portrait-'+n.id);if(portrait)badge.append(portrait);}
 document.getElementById('connection-avatar').replaceChildren(badge);
+if(changed)detail.querySelector('[data-wrong-photo]').parentElement.querySelector('[role=status]').textContent='';
+window.heartbeatPortrait?.action(detail,n.groupChat?null:portraitKey(n),portraitURLs.get(n.photo));
 const sources=document.getElementById('connection-platforms');
 sources.replaceChildren();
 for(const {platform,label} of icons){
@@ -756,6 +766,7 @@ window.addEventListener('storage',event=>{
 if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Sources remain available.';throw error;}
+document.addEventListener('heartbeat-portraits',()=>{syncPortraits();filter();});
 window.heartbeatRefreshChart=refreshChartEdits;
 window.heartbeatOpenGraphPerson=(id,from)=>{
  id=livePersonId(id);
@@ -771,7 +782,7 @@ new MutationObserver(paintMembers).observe(host,{childList:true,subtree:true});
 }
 const embedded=[...photos].filter(([,uri])=>uri.startsWith('data:'));
 if(embedded.length)Promise.all(embedded.map(async ([file,uri])=>{const image=new Image();image.src=uri;
-try{await image.decode();}catch{photos.delete(file);}})).then(()=>filter());
+try{await image.decode();}catch{photos.delete(file);portraitURLs.delete(file);}})).then(()=>filter());
 })();`;
 const CONNECTIONS_SCRIPT = connectionsScript();
 

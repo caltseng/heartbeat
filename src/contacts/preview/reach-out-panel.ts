@@ -203,7 +203,7 @@ const el=text('span',initials(member.name),compact?'ui-avatar ui-tone-'+avatarTo
 if(!compact){
 let hue=0;for(const char of member.name)hue=(hue*31+char.codePointAt(0))>>>0;
 el.dataset.hue=String(hue%5);}
-if(src){const img=document.createElement('img');img.alt='';img.hidden=true;
+if(src){window.heartbeatPortrait?.mark(el,member.id);const img=document.createElement('img');img.alt='';img.hidden=true;
 img.addEventListener('load',()=>{img.hidden=false;},{once:true});img.src=src;el.append(img);}
 return el;}
 function observedTime(value,label){const time=text('time',label);time.setAttribute('datetime',value);return time;}
