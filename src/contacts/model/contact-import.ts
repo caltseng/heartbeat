@@ -451,15 +451,20 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
 }
 
 function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
+  const hasLinks = Boolean(options.peopleLinksFile || options.peopleLinksValue);
+  const withoutLinks: Pick<ContactImportOptions, 'peopleLinksFile' | 'peopleLinksValue'> = {
+    peopleLinksFile: undefined, peopleLinksValue: undefined
+  };
+  if (hasLinks) yield loadContactImport({ ...options, ...withoutLinks });
+  if (!current.reviewedMuse.length) return;
+
   const baseline = reviewedMuseOptions(options, current);
   try {
     yield loadContactImport(baseline);
   } catch (error) {
     if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
   }
-  if (baseline.peopleLinksFile || baseline.peopleLinksValue) {
-    yield loadContactImport({ ...baseline, peopleLinksFile: undefined, peopleLinksValue: undefined });
-  }
+  if (hasLinks) yield loadContactImport({ ...baseline, ...withoutLinks });
 }
 
 function loadReviewedContactImport(options: ContactImportOptions) {

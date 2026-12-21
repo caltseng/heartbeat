@@ -214,7 +214,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const inputPeopleLinks = imported.originalPeopleLinks;
   const hasLegacy = resolved.saved.some(choice => !encodedAccounts(choice.person));
   const verified = new Map<string, ReturnType<typeof legacyChoices>>();
-  if (imported.linkReviewEvidence && imported.reviewedMuse.length && hasLegacy) {
+  if (imported.linkReviewEvidence && hasLegacy) {
     for (const baseline of loadLegacyJournalBaselines(original, imported)) {
       const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
       const { scope, keys } = verifiedLegacyChoices(data, baseline);
