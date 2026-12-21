@@ -1807,6 +1807,7 @@ const DENSE_GROUP_NAME = 'Moonlight Adventure and Walking Club';
 
 function syntheticGroupConnections(dense = true, named = true) {
   const owner = { name: 'Example Owner', id: '100001' };
+  const asOf = '2026-11-30T23:00:00Z';
   const records: MuseRecency['records'] = [];
   (dense ? ['30', '26', '20', '09'] : ['30']).forEach((day, ring) => {
     const reportedLatestSentAt = `2026-11-${day}T12:00:00Z`;
@@ -1826,9 +1827,9 @@ function syntheticGroupConnections(dense = true, named = true) {
       participants: [owner, ...people.slice(i, 12 - i)]
     });
   });
-  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', RETRIEVED);
+  const snapshot = projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', asOf);
   return renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC',
-    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: '2026-11-30T23:00:00Z', records, gaps: [] }] }).connections;
+    muse: [{ source: 'messenger', selfIds: [owner.id], retrievedAt: asOf, records, gaps: [] }] }).connections;
 }
 
 function syntheticSharedContact(month = '11') {

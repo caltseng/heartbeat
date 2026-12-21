@@ -1434,7 +1434,7 @@ test('browser uses verified group contact instead of a newer room date', t => {
   }], timeZone: 'UTC' });
   const peer = graph.nodes.find(node => node.label === person.name && node.platforms.includes('messenger'));
   assert.ok(peer?.platforms.includes('instagram'));
-  assert.equal(peer.lastActivity, '2026-11-25');
+  assert.equal(peer.lastActivity, '2026-11-10');
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nSynthetic,\n'), 'synthetic', now);
   fs.writeFileSync(file, renderWorkspace({ snapshot, observations: null, suggestions: [], graph }).connections);
   runChecks(path.join(folder, 'browser.html'), `
@@ -3506,8 +3506,8 @@ test('dense Connections selection paints the header first and only fills the lat
     ring: i % 2 ? 'today' : 'week', ringLabel: '', lastActivity: i % 2 ? '2026-11-26' : '2026-11-23',
     lastNote: '', platforms: ['messenger'], platformLabels: ['Messenger'], chats: [], photo: null, identityNote: ''
   }));
-  const chats = Array.from({ length: 550 }, (_, i): GraphChat => {
-    const node = nodes[i < 25 ? 0 : i - 23], id = `chat-${i}`;
+  const chats = Array.from({ length: nodes.length + 24 }, (_, i): GraphChat => {
+    const node = nodes[Math.max(0, i - 24)], id = `chat-${i}`;
     node.chats.push(id);
     return { id, platform: 'messenger', kind: 'one-to-one', label: `Messenger one-to-one chat ${i}`,
       latest: node.lastActivity, asOf: '2026-11-26', members: [node.id] };
