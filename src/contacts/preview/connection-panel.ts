@@ -508,6 +508,11 @@ for(const mark of host.querySelectorAll('button[data-network-member]')){
 mark.classList.toggle('connection-member-tagged',Boolean(isTagged(byId.get(mark.dataset.networkMember))));
 }}
 window.heartbeatPaintChartTags=paintChartTags;
+function updateGroupPortraitScale(){
+const portrait=host.querySelector('[data-group-portrait]');
+// At small screen sizes the group initials read better than several tiny tiles.
+host.classList.toggle('compact-group-portraits',!!portrait&&portrait.getBoundingClientRect().width<28);
+}
 function paintPortraits(rosters){
 for(const mark of host.querySelectorAll('[data-network-node]')){
 const prior=mark.querySelector('[data-group-portrait],image[data-local-portrait]');
@@ -528,7 +533,7 @@ portrait.addEventListener('error',()=>portrait.remove(),{once:true});
 portrait.setAttribute('href',uri);
 }
 mark.append(portrait);
-}paintChartTags();}
+}updateGroupPortraitScale();paintChartTags();}
 function paintMemberPortraits(){
 for(const button of host.querySelectorAll('button[data-network-member]')){
 const face=button.querySelector('.gn-member-face:not([data-local-portrait])'),uri=localPortrait(button.dataset.networkMember);
@@ -598,16 +603,17 @@ const status=host.querySelector('.gn-status');
 if(status?.textContent==='Observation updated.')status.textContent='';
 else if(status?.textContent==='Selection cleared: record is not in the new observation.')
 status.textContent='Selected entry is no longer shown.';}
-else {graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
+else {graph=mount(GraphitiNetwork,host,next,{onSelection(id,updated){
 if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
 if(updated&&id===selection&&group&&member&&!groupMembers(chats.get(group)).some(n=>n.id===member)){
 member=null;graph.clearSelection();return;}
 if(id!==selection)openGroupDetails=false;
 if(!updated||id!==selection||!group)member=null;
-selection=id;paint();},(groupId,id)=>{
+selection=id;paint();},onMember(groupId,id){
 graph.select({kind:'node',id:groupId});member=id;paint();
-});
+},onViewChange:updateGroupPortraitScale});
+new ResizeObserver(updateGroupPortraitScale).observe(host.querySelector('.gn-map'));
 const controls=host.querySelector('.gn-controls');
 host.querySelector('.gn-info>.gn-chooser')?.remove();
 host.querySelector('.gn-band-key')?.remove();
@@ -839,6 +845,8 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn{--page:var(--surface);--ink:var(--text);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation){display:none}
 #connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
+#connections-map.compact-group-portraits [data-group-mosaic]{display:none}
+#connections-map.compact-group-portraits [data-group-initials]{display:inline}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}

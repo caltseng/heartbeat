@@ -214,7 +214,7 @@ function friendshipTagPanel(options: Parameters<typeof friendshipTagData>[0] & {
 </div>
 ${storeBacked ? '' :
     `<details class="tag-sheet" id="tag-sheet-saving">
-<summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span></summary>
+<summary>${icon('sync')}<span data-tag-sheet-mode>Using saved Sheet</span><span id="tag-quick-save-status" hidden></span></summary>
 ${sheetSyncBanner(true)}</details>`}
 <section class="panel" id="friendship-tags" role="tabpanel" aria-labelledby="tag-all-tab">
 <template id="tag-card-icons"><span data-icon="look">${icon('users')}</span><span data-icon="skip">${icon('skip')}</span><span data-icon="undo">${icon('undo')}</span><span data-icon="remove">${icon('x')}</span><span data-icon="check">${icon('check')}</span></template>

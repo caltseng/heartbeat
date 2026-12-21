@@ -110,8 +110,9 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
 }
 export type WorkspaceChrome = ReturnType<typeof workspaceChrome>;
 
-export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCount?: number, saveStatus = false): string {
+export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCount?: number, saveStatus = false, inlineSheetStatus = false): string {
   const current = WORKSPACE_PAGES.find(entry => entry.page === page)?.label ?? page;
+  const savedSheet = hasSheet && !inlineSheetStatus;
   const count = (key: string, value?: number) =>
     `<span class="ui-count" data-nav-count="${key}"${value ? '' : ' hidden'}>${value || ''}</span>`;
   const search = `<button type="button" class="ui-icon-button app-mobile-search" data-find aria-label="Find anyone" title="Find anyone">${icon('search')}</button>`;
@@ -133,7 +134,7 @@ export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCo
 </picture></a><span class="app-mobile-title">${current}</span>
 ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggle navigation" aria-expanded="false" aria-controls="app-nav" title="Menu">${icon('menu')}</button>
 </div><nav id="app-nav" class="site-nav" aria-label="Workspace pages"><ul>${nav}</ul></nav>
-<div class="app-sheet-status"${hasSheet || saveStatus ? '' : ' hidden'}${saveStatus ? ' data-save-status' : ''}>${icon('sync')}<span id="workspace-save-label" role="status">${saveStatus ? 'Checking saves' : hasSheet ? 'Using saved Sheet' : ''}</span>${saveStatus ?
+<div class="app-sheet-status"${savedSheet || saveStatus ? '' : ' hidden'}${saveStatus ? ' data-save-status' : ''}>${icon('sync')}<span id="workspace-save-label" role="status">${saveStatus ? 'Checking saves' : savedSheet ? 'Using saved Sheet' : ''}</span>${saveStatus ?
     '<button id="workspace-save-retry" class="ui-button" type="button" aria-label="Retry saving changes" hidden>Retry</button>' +
     '<button id="workspace-save-approve" class="ui-button" type="button" hidden>Add Christian column</button>' +
     '<p id="workspace-save-warning" role="status" hidden></p>' +

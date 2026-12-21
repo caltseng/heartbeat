@@ -38,6 +38,8 @@ The sidebar lists pages in this order, each with an icon and label:
   an unknown count as zero.
 - The current page uses the accent fill with white text and `aria-current="page"`.
 - The bottom of the sidebar shows Sheet sync status, such as "Sheet synced · just now".
+  When Tag has an inline Sheet connection control, don't repeat that connection
+  status in the sidebar. Keep any separate pending-save warnings available.
 - The page title repeats the page name, except Home, which greets the owner.
 
 ## Brand
@@ -63,6 +65,7 @@ favicon on every workspace page.
 - The side panel is always present on wide screens. With nothing selected it shows
   a short empty state.
 - Pages do not scroll horizontally. Main scrolls vertically; sidebar and panel stay fixed.
+- Do not reserve a blank scrollbar gutter at the outside edge of the workspace.
 
 ## Narrow screens
 
@@ -123,6 +126,9 @@ Below 900 px wide:
   name. Initials are 38% of the size and never clipped. Colours: `#a76652`,
   `#607d64`, `#5a7997`, `#8b6b96`, `#937135`, `#4c7f81`, `#b05d72`, `#807563`,
   `#6074ae`, `#717c3f`.
+- **Group avatar:** use the group initials when a map mark is too small for
+  readable member tiles. Keep the mosaic at larger scales and in the group
+  details, and prefer the group photo when available.
 - **Couple avatar:** two avatars overlapping by at most a quarter of their size,
   with a surface-coloured ring. Both sets of initials stay fully readable.
 - **Empty state:** a muted icon, one sentence saying what will appear and one
@@ -169,4 +175,6 @@ These changes keep the reference look while meeting contrast and polish rules:
 - Plain, short and friendly: "It has been a while", "Mark reached out".
 - Sentence case for labels and headings.
 - Show at most one "Last updated" date and no internal notes or jargon.
+- Display saved activity days in readable form (for example, "Nov 24, 2026");
+  keep ISO values in machine-readable date attributes and data only.
 - Prefer counts and times people understand: "120 to go · about 15 minutes".
