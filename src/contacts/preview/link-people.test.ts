@@ -6,8 +6,8 @@ import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { browserResult, cli, tempFolder } from '../dev/fixtures.ts';
 import { importContactCSV } from './contact-csv.ts';
-import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople,
-  type LinkPeopleData, type LinkRow } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople, unpackLinkPeopleData,
+  type LinkPeopleData, type LinkRow, type PackedLinkPeopleData } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
 import type { ChartMember, ConfirmedPerson, GraphNode, SavedLinkRejection } from '../model/connection-types.ts';
 import type { FieldCoverageReport } from '../model/field-coverage.ts';
@@ -207,7 +207,7 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
     assert.ok(match, `${id} is present on ${file}`);
     return JSON.parse(match[1]);
   };
-  const review = (dir = first) => data<LinkPeopleData>(dir, 'link-people.html', 'link-people-data');
+  const review = (dir = first) => unpackLinkPeopleData(data<PackedLinkPeopleData>(dir, 'link-people.html', 'link-people-data'));
   const graph = (dir = first) => data<{ nodes: GraphNode[] }>(dir, 'connections.html', 'connections-data');
   const triage = (dir = first) => data<{ contacts: { id: string; activity: TriageActivity | null }[] }>(
     dir, 'triage.html', 'friendship-tag-data').contacts;
@@ -239,28 +239,35 @@ test('Sheet review drops an approval when its target acquires the owner address'
 });
 
 test('a Sheet rename retains a stable confirmation without relaxing address ownership', t => {
-  const f = fixture(t), review = f.review(), contact = f.target('groupme-direct');
-  const row = review.rows.find(row => row.label === 'GroupMe Direct');
-  const decision = linkPeopleFile(review, [{ person: row.key, contact, kind: 'confirmed' }], now);
-  const peopleLinksFile = f.save('approved.json', decision);
+  const f = fixture(t), contact = f.target('groupme-direct');
   const sheet: { tabs: { values: [string, string, unknown, { label: string; value: string }[]][] }[] } =
     JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
   const target = sheet.tabs[0].values.find(row => row[0] === 'groupme-direct');
-  target[1] = 'Renamed Fixture';
+  target[1] = 'Earlier Fixture Name';
+  const reviewedSheetFile = f.save('initial-sheet.json', sheet), original = f.output('before-rename');
+  importContactCSV({ ...f.options, sheetFile: reviewedSheetFile, output: original });
+  const review = f.review(original), row = review.rows.find(row => row.label === 'GroupMe Direct');
+  const decision = linkPeopleFile(review, [{ person: row.key, contact, kind: 'confirmed' }], now);
+  const peopleLinksFile = f.save('approved.json', decision);
+  target[1] = row.label;
   const rebuild = (name: string) => {
     const output = f.output(name);
-    importContactCSV({ ...f.options, sheetFile: f.save(`${name}.json`, sheet), reviewedSheetFile: f.options.sheetFile,
+    importContactCSV({ ...f.options, sheetFile: f.save(`${name}.json`, sheet), reviewedSheetFile,
       peopleLinksFile, output });
     return output;
   };
   const renamed = rebuild('renamed');
-  assert.deepEqual(f.review(renamed).reviewAttention, []);
+  const after = f.review(renamed);
+  assert.deepEqual(after.reviewAttention, []);
   assert.ok(f.graph(renamed).nodes.some(node => node.sheetContactKey === contact && node.confirmed && node.label === target[1]));
+  const linked = after.rows.find(candidate => candidate.identity.person === row.identity.person);
+  assert.equal(linked?.confirmedMatch, 'review');
+  assert.deepEqual(linkPeopleFile(after, [{ person: linked.key, contact, kind: 'rejected' }], now).people, []);
   const other = sheet.tabs[0].values.find(row => row[0] === 'groupme-shared');
   other[3].push(...target[3]);
   const conflict = rebuild('address-conflict');
   assert.deepEqual(f.review(conflict).people, []);
-  assert.deepEqual(f.review(conflict).reviewAttention, [{ kind: 'Confirmation', label: 'GroupMe Direct', reason: 'conflict' }]);
+  assert.deepEqual(f.review(conflict).reviewAttention, [{ kind: 'Confirmation', label: 'Earlier Fixture Name', reason: 'conflict' }]);
   assert.deepEqual(linkPeopleFile(f.review(conflict), [], now).people, decision.people);
 });
 
@@ -1365,7 +1372,12 @@ test('a nearly full v3 export upgrades and re-exports without dropping decisions
   assert.deepEqual(fs.readFileSync(path.join(output, 'preview', 'people-links.original.json')), original);
   const expected = file.rejections.map(({ contact }) => ({ ...row.identity, contact, label: row.label }));
   assert.deepEqual(readPeopleLinks(upgraded, 'private').rejections, expected);
-  const reexported = linkPeopleFile(f.review(output), [], now);
+  const payload = f.data<PackedLinkPeopleData>(output, 'link-people.html', 'link-people-data');
+  assert.equal('identityFrom' in payload.rejections[1] && payload.rejections[1].identityFrom, 0);
+  const reviewAfterUpgrade = f.review(output);
+  assert.deepEqual(reviewAfterUpgrade.rejections, expected);
+  assert.deepEqual(reviewAfterUpgrade.activeRejections, [expected[0]]);
+  const reexported = linkPeopleFile(reviewAfterUpgrade, [], now);
   assert.equal(reexported.rejections.length, expected.length);
   assert.deepEqual(reexported.rejections[1], { ...file.rejections[1], person: row.identity.person, identityFrom: 0 });
   const reexportedFile = f.save('large-v4.json', reexported);

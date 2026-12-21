@@ -134,6 +134,7 @@ function createConnectionContext(options: ConnectionOptions) {
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
     confirmedSheetNames: new Map<SavedContact, Set<string>>(),
+    reviewedSheetRoots: new Map<string, string>(),
     unplacedRejections: [] as string[],
     addressNames: new Map<string, string>(),
     activityDatesByChat: new Map<string, Set<string>>(), exactContactKeysByChat: new Map<string, string>(),
@@ -801,6 +802,7 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
       context.contactAnchors.set(roots[0], contact);
       if (contact.business) context.businessAnchors.add(roots[0]);
       if (contact.sheet && reviewed) {
+        context.reviewedSheetRoots.set(roots[0], contact.sourceKey);
         const names = new Set([comparableName(contact.displayName)]);
         for (const member of person.members) {
           const entry = byRef.get(memberRef(member));
@@ -1392,7 +1394,7 @@ function groupReviewEvidence(context: ConnectionContext) {
 function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnType<typeof groupReviewEvidence>) {
   const { entries, find, personOf, nodes, linkedPeople, sameAsJoined, sameNameJoined, contactFor, linkEvidence } = context;
   const sheetKeys = sheetKeysByRoot(context);
-  const reviewedNames = new Set([...context.confirmedSheetNames.keys()].map(contact => contact.sourceKey));
+  const reviewedRoots = new Map([...context.reviewedSheetRoots].map(([root, contact]) => [find(root), contact]));
   const separateNames = new Set((context.selfLinks?.separateNames ?? []).map(name => fullNameKey(name) ?? name));
   const refs = new Map<string, Set<string>>();
   const musePeers = new Map<string, (string | undefined)[]>();
@@ -1433,7 +1435,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     }
     if (sheetKeys.has(key)) {
       node.sheetContactKey = sheetKeys.get(key);
-      if (reviewedNames.has(node.sheetContactKey) && linkedPeople.has(key)) node.reviewableSheetLink = 'review';
+      if (reviewedRoots.get(key) === node.sheetContactKey) node.reviewableSheetLink = 'review';
       else if (sameAsJoined.has(key)) node.reviewableSheetLink = 'rule';
       else if (sameNameJoined.has(key)) node.inferredSheetLink = true;
       const matched = context.nameMatchedChats.get(key);

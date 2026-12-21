@@ -285,6 +285,19 @@ graph: ConnectionModel, localPhotos = false) {
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
+function packLinkPeopleData<T extends LinkPeopleData>(data: T) {
+  return { ...data, rejections: packReviewRejections(data.rejections), activeRejections: packReviewRejections(data.activeRejections) };
+}
+
+type PackedLinkPeopleData = ReturnType<typeof packLinkPeopleData>;
+
+function unpackLinkPeopleData(data: PackedLinkPeopleData): LinkPeopleData {
+  // The page's packer points directly to inline evidence. Imported files are validated separately.
+  const expand = (rows: PackedLinkPeopleData['rejections']): SavedLinkRejection[] => rows.map(row =>
+    'identityFrom' in row ? { ...rows[row.identityFrom], contact: row.contact } : row);
+  return { ...data, rejections: expand(data.rejections), activeRejections: expand(data.activeRejections) };
+}
+
 function rejectionMatches(rejection: SavedLinkRejection, row: Pick<LinkRow, 'key' | 'identity' | 'rejectedContacts'>) {
   return rejection.accounts ? row.rejectedContacts?.includes(rejection.contact) ||
     rejection.accounts.every(account => row.identity?.accounts.includes(account)) : rejection.person === row.key;
@@ -433,5 +446,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
 }
 
 export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, pendingLinkSuggestions, prepareLinkPeople,
-  rejectionMatches };
-export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };
+  packLinkPeopleData, rejectionMatches, unpackLinkPeopleData };
+export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow, PackedLinkPeopleData };

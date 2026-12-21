@@ -1,53 +1,43 @@
 # Heartbeat identity review: CONTACTS-022
 
-Synthetic-only canonical overlays use the
-[`contacts-identity-review` skill](../../.agents/skills/contacts-identity-review/SKILL.md).
-No live acquisition, aggregation, rendering or note editing.
-[CONTACTS-027](contacts-curated-records.md) captures notes against these IDs.
+Synthetic canonical overlays: [skill](../../.agents/skills/contacts-identity-review/SKILL.md)
+and [notes](contacts-curated-records.md). No live acquisition, aggregation,
+rendering or note editing.
 
 ## Separate offline preview candidate review
 
 [Review links](contacts-preview.md#saved-people-identity-source-and-per-build-review)
-never writes Sheet or canonical identities.
+doesn't edit Sheet or canonical identities. Unique mailboxes bind; only
+Gmail/Googlemail fold case, dots and plus suffixes. Refresh rechecks shared
+mailboxes, contradictions and owner aliases.
 
-Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
-plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
-shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
+Full names fold case, accents, punctuation and parentheticals, even without IDs
+or across Muse/native copies. Distinct profiles, shared chats, competing Sheet
+IDs, address/household conflicts, rejections and owner exceptions block joins.
+Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
-Full names fold case, accents, punctuation and parentheticals, even for ID-less
-entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
-IDs, address or household conflicts, and owner exceptions block joins. Exact
-chat overlaps retain IDs; Instagram folder usernames are hashed.
+**Unlink**, export and rebuild to reverse an approval without undoing exact
+address matches. Inferred matches say “matched by name”; nicknames and prefixes
+only suggest. Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
+dates; Wrapped and tags are unchanged.
 
-Confirmed other names join one Sheet contact across sources unless email,
-phone or rejection conflicts.
-**Unlink**, export and rebuild to reverse name links; exact links survive.
-Inferred links say “matched by name.” Gmail
-Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
-
-The private gate checks pairs, separations, Reach out gaps (including Messages
-rosters), joins and nicknames. Missing eligible name activity fails;
+The private gate checks joins, separations, Reach out gaps (including Messages
+rosters) and nicknames. Missing eligible name activity fails.
 `identityReview.gainedActivity` counts newly dated Sheet contacts.
-
-**Same person as** prefills search. Nicknames, first names and short prefixes
-only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ### Saved Review links decisions
 
-Version 4 pairs conversation accounts (or saved chat and participant evidence,
-never name alone) with a Sheet Contact ID. Refreshes preserve choices.
-**Saved links to check** lists missing, split or conflicting pairs individually.
-A Sheet rename keeps the link. Accounts confirmed together stay together;
-separately confirmed links to the same contact can still apply on their own.
+V4 pairs source accounts or saved chat and participant evidence (never just
+names) with Sheet Contact IDs. Refreshes and renames preserve decisions.
+**Saved links to check** lists missing, split,
+unverified or conflicting pairs. Jointly confirmed accounts stay together;
+independent decisions still apply.
 
-Upgrade v3 by rebuilding with the original inputs and `--people-links "<old-file>"`.
-Heartbeat verifies the old binding, preserves the original and writes
-`preview\people-links.json` for reuse without reapproval. Unplaceable rejections
-remain saved for review, not applied to the whole contact. Keep both files
-private and out of Git. Separate CLI candidate approvals still pin exact inputs.
-Older v4 chat links without account keys stay saved but need review.
-Version 4 shares repeated rejection evidence across contact IDs and allows
-16 MiB for the saved choices. Older files remain limited to 1 MiB.
+Rebuild v3 against its original inputs with `--people-links "<old-file>"`.
+Heartbeat verifies the binding, keeps the original and writes
+`preview\people-links.json` for reuse without reapproval. Unplaceable choices
+stay saved, not applied. Keep both files private and out of Git. CLI candidate
+approvals still pin inputs. V4 shares rejection evidence (16 MiB; older files 1 MiB).
 
 ## Request and workflow
 

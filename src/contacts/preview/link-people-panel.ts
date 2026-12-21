@@ -1,7 +1,8 @@
 import { escape, jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
 import { MAX_STABLE_PEOPLE_LINK_BYTES, packReviewRejections } from '../links/link-files.ts';
-import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, rejectionMatches } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, packLinkPeopleData,
+  rejectionMatches, unpackLinkPeopleData } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
@@ -54,7 +55,7 @@ ${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-l
 <details class="panel link-disclosure" id="link-not-tracking" hidden><summary>People you don't track</summary><ul id="link-not-tracking-list"></ul></details>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
 </div>`,
-    data: `<script id="link-people-data" type="application/json">${jsonForHtml({ ...data, sheetUrl, trackingScope })}</script>`,
+    data: `<script id="link-people-data" type="application/json">${jsonForHtml(packLinkPeopleData({ ...data, sheetUrl, trackingScope }))}</script>`,
     scripts: [LINK_PEOPLE_SCRIPT]
   };
 }
@@ -126,7 +127,7 @@ const exportOptions={ref:memberRef,pack:${packReviewRejections.toString()},maxBy
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
 const readTrackingChoices=${readTrackingChoices.toString()};
-const data=JSON.parse(document.getElementById('link-people-data').textContent);
+const data=(${unpackLinkPeopleData.toString()})(JSON.parse(document.getElementById('link-people-data').textContent));
 const rows=document.getElementById('link-rows'),status=document.getElementById('link-status');
 const linkedPanel=document.getElementById('link-linked'),linkedSummary=document.getElementById('link-linked-summary');
 const linkedList=document.getElementById('link-linked-list');
