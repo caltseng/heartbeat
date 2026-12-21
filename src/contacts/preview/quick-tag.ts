@@ -59,9 +59,9 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-tag .tag-choice{min-height:28px;min-width:28px}
 #quick-tag .tag-choice .ui-icon{width:16px;height:16px;flex:none}
 #quick-tag .tag-choice:is([aria-pressed="true"],.suggested)::before{display:none}
-#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]{background:var(--surface);border-color:#9a6537;color:#784216}
-#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]:is(:hover,:active){background:var(--warm-soft);border-color:#784216}
-#quick-tag .tag-choice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]{background:var(--surface);border-color:var(--warm);color:var(--text)}
+#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]:is(:hover,:active){background:var(--warm-soft);border-color:var(--warm)}
+#quick-tag .tag-choice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 #quick-tag .tag-choice[aria-pressed="true"]:is(:hover,:active){background:var(--accent-hover)}
 #quick-tag #quick-household-offer .primary{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
 #quick-tag #quick-household-offer .primary:hover{border-color:var(--accent)}
