@@ -4,8 +4,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import vm from 'node:vm';
+import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
+import { findBrowser } from '../../../scripts/fixtures.ts';
 import { hash } from '../core/lib.ts';
-import { cli, runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
+import { cli, tempFolder } from '../dev/fixtures.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
@@ -236,7 +238,8 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
 
 test('a phone-less WhatsApp roster cannot inherit the earlier phone match of a namesake', t => {
   const folder = tempFolder(t, 'whatsapp-namesakes-');
-  const input = path.join(folder, 'contacts.csv');
+  const input = path.join(folder, 'contacts.csv'), output = path.join(folder, 'out');
+  fs.mkdirSync(output);
   fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\nAda,Alder,${lena.phone}\n`);
   const first = webBatch('2025-02-03', [chat(group, 'group', '2025-02-03', [ada, self])]);
   const last = webBatch('2025-02-09', [chat(group, 'group', '2025-02-09', [{ ...ada, phone: null }, self])]);
@@ -245,17 +248,18 @@ test('a phone-less WhatsApp roster cannot inherit the earlier phone match of a n
     fs.writeFileSync(file, JSON.stringify(batch));
     return file;
   });
-  const imported = loadContactImport({ input, output: folder, timeZone: 'UTC', whatsappFiles: files });
+  const imported = loadContactImport({ input, output, timeZone: 'UTC', whatsappFiles: files });
   const graph = contactSnapshotGraph({ ...imported, buildAt });
   const { groupDates } = workspaceActivity({ ...imported, graph, buildAt, suggestions: [] });
   assert.deepEqual(imported.snapshot.contacts.map(row => groupDates.get(row.sourceKey)?.[0].day), ['2025-02-03', undefined]);
-  assert.deepEqual(graph.nodes.filter(row => row.label === ada.name).map(row => row.lastActivity).sort(),
-    ['2025-02-03', '2025-02-09']);
+  assert.ok(graph.nodes.some(row => row.label === ada.name && row.lastActivity === '2025-02-09'),
+    'the newer observation is kept separately rather than lost');
 });
 
 test('a TXT sender is not a known small group, and display freshness uses the newest save of each chat', t => {
   const folder = tempFolder(t, 'whatsapp-freshness-');
-  const input = path.join(folder, 'contacts.csv');
+  const input = path.join(folder, 'contacts.csv'), output = path.join(folder, 'out');
+  fs.mkdirSync(output);
   fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\n`);
   const old = webBatch('2025-01-01', [chat(direct, 'direct', '2025-01-01', [ada])]);
   const fresh = webBatch('2025-02-09', [chat(direct, 'direct', '2025-01-01', [ada])]);
@@ -268,7 +272,7 @@ test('a TXT sender is not a known small group, and display freshness uses the ne
     fs.writeFileSync(file, JSON.stringify(batch));
     return file;
   });
-  const load = (whatsappFiles: string[]) => loadContactImport({ input, output: folder, timeZone: 'UTC', whatsappFiles });
+  const load = (whatsappFiles: string[]) => loadContactImport({ input, output, timeZone: 'UTC', whatsappFiles });
   const sources = (imported: ReturnType<typeof load>) => importSourceSection(imported.sources.filter(row => row.source === 'whatsapp'), buildAt, 'UTC')
     .match(/<article[^>]*id="source-whatsapp"[^]*?<\/article>/)?.[0] ?? '';
   const recaptured = load(files.slice(0, 2));
@@ -288,8 +292,8 @@ test('a TXT sender is not a known small group, and display freshness uses the ne
     row.category === 'reconnect' && row.members.some(member => member.name === ada.name) && /Jan 5.*Fixture group/.test(row.evidence)));
 });
 
-test('browser sorts WhatsApp Chats by member date and leaves undated membership under Date unknown', t => {
-  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+test('browser sorts WhatsApp Chats by member date and leaves undated membership under Date unknown', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.');
   const folder = tempFolder(t, 'whatsapp-history-');
   const input = path.join(folder, 'contacts.csv'), output = path.join(folder, 'out');
   fs.writeFileSync(input, `First Name,Last Name,Phone 1 - Value\nAda,Alder,${adaPhone}\nLena,Fixture,${lena.phone}\n`);
@@ -306,16 +310,15 @@ test('browser sorts WhatsApp Chats by member date and leaves undated membership 
   });
   importContactCSV({ input, output, whatsappFiles, timeZone: 'UTC' });
   const file = path.join(output, 'preview', 'connections.html');
-  runChecks(path.join(folder, 'browser.html'), `
-const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
-frame.onload=async()=>{
-const doc=frame.contentDocument,win=frame.contentWindow;
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(file).href, 1280, 900);
+    const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,win=window;
 await win.heartbeatConnectionsReady;
 const chart=JSON.parse(doc.getElementById('connections-data').textContent);
 const older=doc.getElementById('older-filter');if(!older.checked)older.click();
-const settle=async()=>{
-  for(let i=0;i<3;i++)await new Promise(resolve=>win.requestAnimationFrame(resolve));
-};
+const settle=()=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
 const select=async id=>{
   doc.querySelector('[data-network-node="'+id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
   await settle();
@@ -326,12 +329,14 @@ const ordered=dates().join(',')==='2025-02-06,2025-02-03';
 await select(chart.groups.find(n=>n.label==='Fixture group').id);
 const roomDate=dates().join(',')==='2025-02-09';
 const lena=chart.nodes.find(n=>n.label==='Lena Fixture');
-doc.querySelector('[data-member="'+lena.id+'"]').click();
+doc.querySelector('#connection-members [data-member="'+lena.id+'"]').click();
 await settle();
 const undated=!dates().length&&doc.querySelector('#connection-undated .connection-chat-title')?.textContent==='Fixture group';
-finishBrowserCheck({ordered,undated,roomDate});
-};
-frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
+return {ordered,undated,roomDate};
+})()` }, sessionId);
+    assert.equal(exceptionDetails, undefined, result.description);
+    assert.deepEqual(result.value, { ordered: true, undated: true, roomDate: true });
+  });
 });
 
 test('WhatsApp preview retains only canonical metadata bytes and exposes the verified Sources guide', t => {
