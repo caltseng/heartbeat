@@ -16,6 +16,9 @@ const STRICT_FILES = [
   'src/contacts/preview/private-refresh-publish.ts',
   'src/contacts/preview/private-refresh.test.ts',
   'scripts/fixtures.ts',
+  'src/contacts/core/name-variants.ts',
+  'src/contacts/core/name-variants.test.ts',
+  'src/contacts/preview/name-auto-join.test.ts',
 ];
 
 function load(root: string) {
