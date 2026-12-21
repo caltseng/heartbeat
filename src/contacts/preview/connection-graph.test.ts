@@ -2410,7 +2410,9 @@ test('Connections hides older bands until toggled, searched or selected, without
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\n' +
     'Today Person,namesake@example.invalid\nUndated Person,linked@example.invalid\n'), 'synthetic', '2026-11-26T01:00:00.000Z');
   person.sheetContactKey = snapshot.contacts.find(contact => contact.displayName === undated.name).sourceKey;
-  const { connections: html, reachOut } = renderWorkspace({ graph, snapshot, observations: null, suggestions: [] });
+  const activityGraph = { ...graph, chats: graph.chats.map(chat => person.chats.includes(chat.id)
+    ? { ...chat, latest: '2026-09-01' } : chat) };
+  const { connections: html, reachOut } = renderWorkspace({ graph, activityGraph, snapshot, observations: null, suggestions: [] });
   assert.ok(Buffer.byteLength(html) < 512 * 1024);
   const pages = new Map([
     ['/connections.html', html], ['/reach-out.html', reachOut],
@@ -2605,12 +2607,14 @@ search.dispatchEvent(new Event('change'));`);
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
     const suggestions = await openPage(browser, `${origin}/reach-out.html`, 797, 900);
     const { result: links, exceptionDetails } = await browser.send('Runtime.evaluate', {
-      returnByValue: true, expression: `['Today Person','Undated Person'].map(label=>
-document.querySelector('summary[aria-label="Details for '+label+'"]').parentElement
-  .querySelector('[data-reach-out-connection]')?.getAttribute('href')??null)`
+      returnByValue: true, expression: `(() => {
+const details=label=>document.querySelector('summary[aria-label="Details for '+label+'"]');
+return {namesake:!!details('Today Person'),linked:details('Undated Person')?.parentElement
+  .querySelector('[data-reach-out-connection]')?.getAttribute('href')};
+})()`
     }, suggestions.sessionId);
     assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
-    assert.deepEqual(links.value, [null, `connections.html#connection=${encodeURIComponent(person.id)}`]);
+    assert.deepEqual(links.value, { namesake: false, linked: `connections.html#connection=${encodeURIComponent(person.id)}` });
     await browser.send('Target.closeTarget', { targetId: suggestions.targetId });
     const reveal = `location.hash=${JSON.stringify(`#connection=${encodeURIComponent(person.id)}`)};
 dispatchEvent(new HashChangeEvent('hashchange'));`;

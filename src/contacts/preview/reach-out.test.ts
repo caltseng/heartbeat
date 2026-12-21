@@ -31,7 +31,7 @@ function snapshot(contacts: PreviewContact[]): ContactSnapshot {
   return { schemaVersion: 1, dataClass: 'synthetic', source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     namespace: 'sheet:synthetic', inputDigest: hash(JSON.stringify(contacts)), importedAt: now, contacts, ignoredRows: 0,
     sheet: { spreadsheetId: 'synthetic-sheet', selectedTab: 'Contacts', retrievedAt: now, asOf: now,
-      households: { home: { label: 'Fixture household', people: contacts.filter(c => c.sheet.householdId === 'home').map(c => c.personId) } },
+      households: { home: { label: 'Fixture household', people: contacts.filter(c => c.sheet?.householdId === 'home').map(c => c.personId) } },
       friendshipTagsColumn: true, identityFingerprint: hash('synthetic identity') } };
 }
 function fixture(contacts = [contact('a'), contact('b', ['Old friends']), contact('c')]) {
@@ -644,7 +644,7 @@ const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.names
 const panel=doc.querySelector('.reach-out-panel');
 const hasPanel=()=>panel.parentElement===doc.querySelector('main');
 if(phase===0){
-checks.noInitialWrite=stored().length===0;checks.six=rows().length===6;
+checks.noInitialWrite=stored().length===0;checks.initialCount=rows().length===${people.length};
 checks.reachOutPage=hasPanel();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<356);
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
@@ -704,7 +704,7 @@ checks.savedDates=rows().every(row=>row.querySelector('.reach-out-date time'));
 first=rowFor('a').dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
 const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
 clickExclude('a');
-checks.exclusionNoPause=!ids().includes(first)&&rows().length===5&&!win.localStorage.getItem(key)&&
+checks.exclusionNoPause=!ids().includes(first)&&rows().length===${people.length - 1}&&!win.localStorage.getItem(key)&&
 !doc.querySelector('#reach-out-save, #reach-out-save-status');
 doc.getElementById('reach-out-undo').click();
 checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
@@ -716,7 +716,7 @@ checks.snoozeChoices=[...rowFor('a').querySelectorAll('[data-reach-out-snooze]')
   .filter(el=>el.checkVisibility()).map(el=>el.textContent).join('|')==='1 week|1 month|3 months';
 rowFor('a').querySelector('[data-reach-out-snooze="week"]').click();
 const snoozed=JSON.parse(win.localStorage.getItem(key));
-checks.snoozed=snoozed.kind==='snoozed'&&snoozed.until==='2026-12-25'&&!ids().includes(first)&&rows().length===5;
+checks.snoozed=snoozed.kind==='snoozed'&&snoozed.until==='2026-12-25'&&!ids().includes(first)&&rows().length===${people.length - 1};
 second=rows()[0].dataset.reachOutId;rows()[0].querySelector('[data-reach-out-done]').click();
 const done=JSON.parse(win.localStorage.getItem(data.namespace+second));
 checks.reportedOnly=done.kind==='reached-out'&&done.on==='2026-12-18'&&done.until==='2027-01-18'&&
@@ -1229,7 +1229,8 @@ for(const action of ['snooze','exclude','business','not tracking']){
 return outcomes;
 })()`), { snooze: true, exclude: true, business: true, 'not tracking': true }, `Home actions ${width}px`);
     }
-    const mixed = fixture([...['j', 'k', 'l'].map(id => contact(id)), ...['m', 'n', 'o'].map(id => contact(id, [], 'home'))]);
+    const mixed = fixture([...['j', 'k', 'l'].map(id => contact(id, ['Fixture friends'])),
+      ...['m', 'n', 'o'].map(id => contact(id, [], 'home'))]);
     for (const [index, person] of mixed.saved.contacts.entries())
       mixed.addChat(person, 'one-to-one', index < 3 ? '2022-10-01' : '2024-10-01', 'instagram');
     const mixedHome = page('mixed.html', undefined, mixed);
@@ -1241,7 +1242,7 @@ card.querySelector('[data-reach-out-done]').click();
 const household=rows()[1],box=household.getBoundingClientRect();
 const tools=[...household.querySelectorAll('.home-reach-tools > details > summary,[data-reach-out-done]')];
 return {
-  replacement:household.classList.contains('home-reach-household'),
+  replacement:!card.classList.contains('home-reach-household')&&household.classList.contains('home-reach-household'),
   sameBounds:rect(household)===bounds,
   stationary:unchanged(peers),
   toolsFit:tools.length===3&&tools.every(el=>{const r=el.getBoundingClientRect();
