@@ -367,11 +367,12 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
             return key !== null && self.has(key);
           }), 'A confirmed self link conflicts with the reported owner.');
         if (link && reported && reported !== link.key) {
-          requireValue((photoAliases.get(reported) ?? link.key) === link.key &&
-            (photoAliases.get(link.key) ?? reported) === reported,
+          const reportedAccount = `${platform}|${reported}`, approvedAccount = `${platform}|${link.key}`;
+          requireValue((photoAliases.get(reportedAccount) ?? approvedAccount) === approvedAccount &&
+            (photoAliases.get(approvedAccount) ?? reportedAccount) === reportedAccount,
           'A confirmed photo link conflicts with another approved participant identity.');
-          photoAliases.set(reported, link.key);
-          photoAliases.set(link.key, reported);
+          photoAliases.set(reportedAccount, approvedAccount);
+          photoAliases.set(approvedAccount, reportedAccount);
         }
         use(photoMatches, usedLinks, promotedApprovals.photo);
         use(selfMatches, usedSelf, promotedApprovals.self);
@@ -436,23 +437,18 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
     if (!selfMatched && !source.selfOmitted) selfIdentified = false;
   }
   if (photoAliases.size) {
-    for (const { source, records } of muse) {
-      if (source !== 'messenger') continue;
-      for (const { participants } of records) {
-        const reported = new Set<string>();
-        for (const { id } of participants) {
-          const key = participantKey(source, id);
-          if (key === null) continue;
-          const alias = photoAliases.get(key);
-          if (alias === undefined) continue;
-          requireValue(!reported.has(alias), 'A confirmed photo link would join distinct reported participants in a chat.');
-          reported.add(key);
-        }
-      }
+    const accountsByChat = new Map<string, Set<string>>();
+    for (const { chat, key } of context.entries) {
+      const alias = photoAliases.get(key);
+      if (alias === undefined) continue;
+      const accounts = accountsByChat.get(chat.id) ?? new Set<string>();
+      requireValue(!accounts.has(alias), 'A confirmed photo link would join distinct participants in a chat.');
+      accounts.add(key);
+      accountsByChat.set(chat.id, accounts);
     }
     // Apply the exact joins before inferred name joins; numeric IDs sort first.
     for (const [key, alias] of photoAliases)
-      if (key < alias) context.parent.set(`messenger|${alias}`, `messenger|${key}`);
+      if (key < alias) context.parent.set(alias, key);
   }
   Object.assign(context, { selfIdentified, selfHidden });
 }

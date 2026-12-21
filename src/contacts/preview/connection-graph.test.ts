@@ -2379,8 +2379,10 @@ test('photo and self approvals follow participants across refreshes and keep unr
   assert.throws(() => build(identified, 'approved', ['100001'], [
     { name: 'Reported by ID', id: '100002' },
     { name: 'Reported by profile', id: 'https://www.facebook.com/ada.fixture' }
-  ]), /confirmed photo link would join distinct reported participants/,
+  ]), /confirmed photo link would join distinct participants/,
   'an approved pairing cannot collapse two reported slots in an unapproved roster');
+  assert.throws(() => build(identified, 'approved', ['100001'], [{ name: 'Reported by ID', id: '100002' }, other]),
+    /confirmed photo link would join distinct participants/, 'a photo-derived account key is also subject to the roster guard');
 });
 
 test('positional business identities are scoped to the exact capture without a time zone', () => {
