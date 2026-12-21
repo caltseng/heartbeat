@@ -17,6 +17,9 @@ IDs, address/household conflicts, rejections and owner exceptions block joins.
 An address conflict keeps only the conflicting mailbox or number apart: the
 rest of the name still joins, and each pair left apart cites that conflict.
 Sender names that shorten or vary a saved mailbox's name don't conflict with it.
+When several name variants match one Sheet contact, a variant whose address
+conflicts stays apart and cites that conflict; the others still join, so it
+never detaches accounts or chats already joined to the contact.
 Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
 **Unlink**, export and rebuild to reverse an approval without undoing exact

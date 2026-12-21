@@ -1606,15 +1606,37 @@ function joinUniqueFullNames(context: ConnectionContext) {
       const existing = [...facts.keys()].filter(root => anchored.has(find(root)) &&
         (!context.sheetAliasNames.has(contact) || facts.get(root).names.has(contactName)));
       if (existing.some(root => context.linkedPeople.has(root) || context.linkedPeople.has(find(root)))) continue;
-      const added = new Set(list.flatMap(offer => [...offer.roots]));
-      const roots = new Set([...existing, ...added]);
-      const allowed = new Set([contactName, ...list.map(offer => offer.name)]);
-      const { guards, unsafe } = evaluate(contactName, roots, [contact], contact, allowed);
-      if (guards.length || unsafe) {
-        for (const offer of list) nameMatches.keptApart.add(offer.label);
+      const batch = (offered: Offer[]) => {
+        const added = new Set(offered.flatMap(offer => [...offer.roots]));
+        const roots = new Set([...existing, ...added]);
+        const allowed = new Set([contactName, ...offered.map(offer => offer.name)]);
+        return { added, roots, ...evaluate(contactName, roots, [contact], contact, allowed) };
+      };
+      let accepted = list, result = batch(list);
+      // An address conflict that cites an offered root keeps only that offer apart, never the offers or earlier joins
+      // the conflict says nothing about; the offer left apart records the conflict that separated it.
+      while (!result.unsafe && result.guards.length && accepted.length > 1) {
+        const offeredConflict = (guard: RootNameGuard) => guard.scope !== 'bucket' &&
+          (guard.reason === 'conflicting-email' || guard.reason === 'conflicting-phone') &&
+          guard.evidenceRoots.some(root => result.added.has(root));
+        if (!result.guards.every(offeredConflict)) break;
+        const cited = new Set(result.guards.flatMap(guard => guard.evidenceRoots));
+        const apart = accepted.filter(offer => [...offer.roots].some(root => cited.has(root)));
+        if (apart.length === accepted.length) break;
+        for (const offer of apart) {
+          const own = result.guards.filter(guard => guard.evidenceRoots.some(root => offer.roots.has(root)));
+          context.nameGuards.set(offer.name, [...context.nameGuards.get(offer.name) ?? [], ...own]);
+          nameMatches.keptApart.add(offer.label);
+        }
+        accepted = accepted.filter(offer => !apart.includes(offer));
+        result = batch(accepted);
+      }
+      if (result.guards.length || result.unsafe) {
+        for (const offer of accepted) nameMatches.keptApart.add(offer.label);
         continue;
       }
-      joinVariant(roots, added, contact, list.length === 1 ? list[0].reason : list.map(offer => offer.reason).sort()[0], list[0].label);
+      joinVariant(result.roots, result.added, contact,
+        accepted.length === 1 ? accepted[0].reason : accepted.map(offer => offer.reason).sort()[0], accepted[0].label);
       nameMatches.autoJoined++;
     }
     const activeNames = new Map([...sheetNames].flatMap(([name, rows]) => {
