@@ -114,7 +114,7 @@ async function drawSaves(){
     undo.disabled=true;savesStatus.textContent='Undoing…';
     try{
      const result=await helperCall('/v1/saves/undo',{id:save.id});
-     savesStatus.textContent=result.state==='saved'?(save.kind==='tags'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
+     savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
      document.dispatchEvent(new Event('heartbeat-sheet-undo'));
     }catch(error){savesStatus.textContent=error.message;}
     await drawSaves();void sheetStatus();
@@ -239,9 +239,12 @@ householdForm.onsubmit=async event=>{
 // People with no saved email or phone can add one here; it goes to the Sheet through the helper, is read back and can be undone.
 function contactAdd(area,person){
  contactAreas.set(area,person);
- area.querySelector('.app-contact-add-wrap')?.remove();
- if(!onHelper||!helperReady||!person?.taggable||!area.querySelector('.ci-empty'))return;
- const wrap=el('div','','app-contact-add-wrap'),add=el('button','Add','ui-button app-contact-add');add.type='button';
+ const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&person?.taggable&&area.querySelector('.ci-empty');
+ // Status refreshes (window focus, read-back) keep an open form or a running save for the same person.
+ if(ok&&old?.dataset.key===person.key)return;
+ old?.remove();
+ if(!ok)return;
+ const wrap=el('div','','app-contact-add-wrap');wrap.dataset.key=person.key,add=el('button','Add','ui-button app-contact-add');add.type='button';
  add.setAttribute('aria-label','Add contact info for '+person.name);
  const form=el('form','','app-contact-form');form.hidden=true;form.noValidate=true;
  const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.name=name;input.type=type;
