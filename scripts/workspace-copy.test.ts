@@ -168,6 +168,17 @@ test('workspace copy stays plain across pages and after editing actions', async 
           return !!button && !download.disabled && !!cue?.checkVisibility();
         })()`), true, 'Missing fictional reviewed link or its visible download warning');
         await check('reviewed');
+        assert.equal(await evaluate(`(() => {
+          const encode = TextEncoder.prototype.encode;
+          TextEncoder.prototype.encode = () => ({ length: Number.MAX_SAFE_INTEGER });
+          try {
+            document.getElementById('link-export').click();
+            return document.getElementById('link-status').textContent;
+          } finally {
+            TextEncoder.prototype.encode = encode;
+          }
+        })()`), 'Too many links to download at once.');
+        await check('reviewed links download limit');
       } else if (name === 'linked') {
         assert.equal(await evaluate(`(() => {
           const panel = document.getElementById('link-linked');
@@ -187,8 +198,9 @@ test('workspace copy stays plain across pages and after editing actions', async 
         })()`), true, 'Undo unlink should restore the linked state');
         await check('unlink undone');
       } else if (name === 'held') {
-        assert.equal(await evaluate(`document.querySelector('section[aria-labelledby="saved-link-attention"] li') !== null`),
-          true, 'Missing the fictional saved link that needs attention');
+        assert.equal(await evaluate(`document.querySelector('section[aria-labelledby="saved-link-attention"] li') !== null &&
+          document.getElementById('link-status').textContent === 'No new choices yet.'`),
+          true, 'Saved links needing attention must not be confused with new choices');
       }
       await browser.send('Target.closeTarget', { targetId });
     }

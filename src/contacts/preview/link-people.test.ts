@@ -482,7 +482,7 @@ frame.onload=()=>{
   }
   if(phase===1){
     checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&
-      $('link-status').textContent==='2 saved decisions.'&&!hidden.hidden&&hidden.textContent.startsWith('1 choice hidden');
+      $('link-status').textContent==='2 new choices saved.'&&!hidden.hidden&&hidden.textContent.startsWith('1 choice hidden');
     checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&
       $('link-group-scope').querySelector('a').textContent==='Show all people';
     undo.click();undoBulk.click();

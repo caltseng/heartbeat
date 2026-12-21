@@ -536,7 +536,7 @@ frame.onload=async()=>{
    try{
      $('quick-accept').click();
      checks.partialDraftStaysOnCard=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),all)&&
-       !$('quick-retry').hidden&&$('quick-message').textContent.includes('Could not restore all choices. Reload before retrying.');
+       !$('quick-retry').hidden&&$('quick-message').textContent.includes('Some choices were not saved. Retry before leaving this page.');
      $('quick-retry').click();
      await Promise.resolve();
      checks.partialRetryStillStaysOnCard=name()==='Ada Fixture'&&!done(a)&&!$('quick-retry').hidden&&

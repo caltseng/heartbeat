@@ -264,7 +264,7 @@ function load(edits){
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     const count=stored.reduce((total,d)=>total+(dismissal(d)?1-d.count:1),0);
-    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
+    status.textContent=count ? count+' new '+(count===1?'choice saved.':'choices saved.') : 'No new choices yet.';
   }catch(error){canSave=false;status.textContent='Could not read link choices.';}
 }
 function save(next,persisted,message,focus){
@@ -609,8 +609,13 @@ undo.onclick=()=>{
 download.onclick=()=>{
   const edits=readChoices(),working=exportable(edits);
   if(!canSave||!working.length){render();return;}
+  let file;
+  try{file=linkPeopleFile(data,working,new Date().toISOString(),exportOptions);}
+  catch(error){
+    status.textContent=error instanceof RangeError ? 'Too many links to download at once.' : 'Could not download reviewed links.';
+    return;
+  }
   try{
-    const file=linkPeopleFile(data,working,new Date().toISOString(),exportOptions);
     const url=URL.createObjectURL(new Blob([JSON.stringify(file)],{type:'application/json'}));
     const a=el('a');a.href=url;a.download='${LINK_PEOPLE_EXPORT}';document.body.append(a);a.click();a.remove();
     setTimeout(()=>URL.revokeObjectURL(url),1000);

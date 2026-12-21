@@ -15,8 +15,8 @@ Suggested Sheet matches come first, ordered by recent one-to-one activity.
   Keep it private: it may contain contact details.
 
 Choices don't edit the Sheet. In groups: **Show all people**, then **Undo**.
-Restore exclusions before batch undo. Only undecided links count.
-Downloaded choices survive refreshes. See **Saved links to check** for exceptions or
+Restore exclusions before batch undo. The badge counts undecided links and **Saved links to check**.
+Downloaded choices survive refreshes. Check exceptions or
 [upgrade an older file](../spec/contacts-identity-review.md#saved-review-links-decisions).
 
 ## Same person or not

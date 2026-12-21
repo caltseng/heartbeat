@@ -163,7 +163,7 @@ if(localStorage.getItem(key)!==next)throw new Error('Draft changed');
 if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous);
 storedDrafts.set(key,previous);}
 status('Could not save the batch choices. This contact was not changed.');return false;}
-catch{unsaved.add(id);status('Could not restore all choices. Reload before retrying.');return false;}}
+catch{unsaved.add(id);status('Some choices were not saved. Retry before leaving this page.');return false;}}
 unsaved.add(id);status(declined&&!declinedDefault.has(id)?
 'Could not save the unchecked choice. Retry before choosing Done.':
 writes.length?'Only some changes were saved. Retry before leaving.':

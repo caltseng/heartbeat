@@ -443,7 +443,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
   if (result.people.length > 500 || result.rejections.length > 10000 || mailboxReviewRefs.size > 10000 ||
       new TextEncoder().encode(JSON.stringify(result)).length > maxBytes)
-    throw new Error('Too many links to download at once.');
+    throw new RangeError('Too many links to download at once.');
   return result;
 }
 
