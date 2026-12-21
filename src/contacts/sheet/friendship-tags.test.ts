@@ -1097,6 +1097,43 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};document.body.append(frame);`);
 });
 
+test('Quick tag can undo an edit to a Done card and then undo the original Done', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-tag-previous-undo-'), triage = path.join(folder, 'triage.html');
+  const snapshot = project(withStatus(sheet(['', '', '', '']), []));
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, friendshipTagCatalogue: ['Westside'] }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const win=frame.contentWindow,doc=win.document,$=id=>doc.getElementById(id),storage=win.localStorage;
+ const name=$('quick-name').textContent,primary=$('quick-done'),undo=$('quick-undo');
+ const key='heartbeat.friendshipTagReview.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'contact-a']);
+ const tag=()=>$('quick-chips').querySelector('[data-quick-tag="westside"]');
+ const editAndUndo=()=>{
+   primary.click();
+   const revision=storage.getItem(key);
+   $('quick-previous').click();
+   tag().click();
+   undo.click();
+   const restored=storage.getItem(key);
+   return revision?.startsWith('done:')&&restored?.startsWith('done:')&&restored!==revision&&
+     tag().getAttribute('aria-pressed')==='false'&&primary.textContent==='Next';
+ };
+ const undoEditRestoresDone=editAndUndo();
+ undo.click();
+ const undoDoneReturnsToFirst=storage.getItem(key)===null&&$('quick-name').textContent===name&&
+   $('quick-previous').disabled&&primary.textContent==='Done';
+ const restoresAgain=editAndUndo();
+ const external='done:1-2-3-4';
+ storage.setItem(key,external);
+ undo.click();
+ const preservesExternalReview=storage.getItem(key)===external;
+ finishBrowserCheck({undoEditRestoresDone,undoDoneReturnsToFirst,restoresAgain,preservesExternalReview});
+};
+frame.src=${JSON.stringify(pathToFileURL(triage).href + '#quick-tag')};document.body.append(frame);`);
+});
+
 test('Quick tag waits for review of Christian defaults when picking or repeating tags', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
