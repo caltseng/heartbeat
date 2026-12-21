@@ -1996,7 +1996,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
         ![contact.displayName, ...context.sheetAliasNames.get(contact) ?? []]
           .some(label => fullNameKey(label) === sheetName && heldApart.has(comparableName(label))));
       if (!match) continue;
-      const { contact, reason, sheetName } = match;
+      const { contact, reason } = match;
       const refused = rejectedRoots.get(contact.sourceKey);
       if ([...roots].some(root => refused?.has(root))) {
         for (const fact of held) for (const label of fact.labels) nameMatches.keptApart.add(label);
