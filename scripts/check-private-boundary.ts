@@ -10,7 +10,8 @@ const MANUAL_FILE = /^(?:manual-handoff|projected-run)(?:\.synthetic)?(?:\.json|
 const PREVIEW_FILE = /^(?:contacts(?:\.original)?\.(?:csv|json)|people\.json|contact-import\.json|candidate-links\.json|people-link-candidates\.json|people-links(?:\.original)?\.json|messages-member-(?:candidates|links(?:\.original)?)\.json|messages-identities-\d+\.original\.json|friendship-tag-(?:changes|plan|readback)(?:[ -]?\(\d+\))?\.json|friendship-tag-(?:catalogue|proposals)(?:\.original)?\.json|triage-sync(?:\.json|-receipts\.jsonl)|heartbeat-edits\.jsonl(?:\.\d+\.tmp)?|gmail-names(?:\.original)?\.json|gmail-gwscli-metadata\.json|gmail-gwscli\.lock|wrapped\.(?:json|md)(?:\.[a-f0-9-]+\.tmp)?|messages(?:-\d+)?\.original\.json|muse-(?:messenger|instagram)\.original\.json|(?:dashboard|connections|people|activity|sources|triage|link-people)\.html(?:\.[a-f0-9-]+\.tmp)?|.+\.private\.(?:json|csv))$/i;
 const PHOTO_FILE = /^(?:profile-photos\.json|(?:profile|google|native)-photo-[a-f0-9]{64}\.(?:jpg|png|webp)|google-photos\.json|gallery\.html)$/i;
 const SHEET_FILE = /^(?:sheet-(?:workbook|seed|request|snapshot|aliases(?:\.original)?|refresh(?:-failure)?)|(?:baseline-sheet|reviewed-sheet|refresh-request|get-(?:values|spreadsheet)-(?:schema|[12]))\.original)(?:\.synthetic)?(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
-const STORE_FILE = /\.(?:db|sqlite3?|zip)(?:-(?:wal|shm|journal))?$/i;
+const STORE_FILE = /\.(?:db|sqlite3?|zip|mbox)(?:-(?:wal|shm|journal))?$/i;
+const TAKEOUT_FILE = /^gmail-takeout-metadata(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const STORE_EXPORT = /^heartbeat-(?:original|export|decision-recovery|store-generation|dashboard)-.+\.(?:json|html|[a-f0-9-]+\.tmp)$/i;
 const PROTECTED_RUN_FILE = /^(?:native-meta-(?:instagram|messenger)|run-(?:receipt|failure|request))(?:\.json|\.[a-f0-9-]+\.tmp)$/i;
 const REFRESH_FILE = /^(?:private-refresh(?:-(?:receipt|step|browser|native|generation|recovery))?(?:\.json(?:\.\d+\.tmp)?|\.[a-f0-9-]+\.tmp)|duplicate-coverage\.failed(?:\.json|\.[a-f0-9-]+\.tmp)|\.heartbeat-refresh(?:\.lock|-[a-f0-9-]+\.tmp))$/i;
@@ -35,7 +36,7 @@ function checkBoundary(root = REPO_ROOT, extraOutputs: string[] = []) {
     const name = parts[parts.length - 1];
     if (parts.some(part => part.toLowerCase() === '.private' || /^\.email-staging-/i.test(part) ||
         /^acquisition-/i.test(part) && isDigest(part.slice(12).toLowerCase()) || part === '.photo-staging') || PRIVATE_FILE.test(name) || WHATSAPP_FILE.test(name) || MANUAL_FILE.test(name) || PREVIEW_FILE.test(name) || PHOTO_FILE.test(name) ||
-        SHEET_FILE.test(name) || STORE_FILE.test(name) || STORE_EXPORT.test(name) || PROTECTED_RUN_FILE.test(name) || REFRESH_FILE.test(name) ||
+        SHEET_FILE.test(name) || STORE_FILE.test(name) || TAKEOUT_FILE.test(name) || STORE_EXPORT.test(name) || PROTECTED_RUN_FILE.test(name) || REFRESH_FILE.test(name) ||
         parts.some(part => /^\.refresh-stage-|^recovery-\d+(?:-staging-.+)?$/i.test(part)) ||
         /^\.env(?:\.|$)/i.test(name) || /\.(?:pem|key|pfx|p12)$/i.test(name)) {
       throw new Error('Private operational artifact is a Git delivery candidate; move it outside tracked paths.');

@@ -546,6 +546,23 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-previous', `${complete}
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      $('quick-skip').click();
+      await waitFor(() => !document.querySelector('.quick-exit'));
+      const previous = $('quick-previous');
+      previous.click();
+      if (previous.disabled || $('quick-done').textContent !== 'Next' || document.activeElement !== $('quick-name')) {
+        throw new Error('Quick tag did not reopen the skipped card.');
+      }
+      const target = previous.getBoundingClientRect();
+      if (innerWidth < 900 && Math.min(target.width, target.height) < 44) {
+        throw new Error('The Previous touch target is too small.');
+      }
+      if (document.elementFromPoint(target.x + target.width / 2, target.y + target.height / 2)?.closest('button') !== previous) {
+        throw new Error('Previous is not reachable on the historical card.');
+      }
+    `, '#quick-card'],
     ['tag-quick-save-failure', `${quick}
       const done = $('quick-done');
       const doneRect = () => done.getBoundingClientRect();
