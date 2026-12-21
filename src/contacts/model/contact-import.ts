@@ -421,7 +421,7 @@ function loadContactImport(options: ContactImportOptions) {
     }
     if (peopleLinks.reviewEvidenceDigest) {
       const old = migratingPeople ? baseline : imported;
-      const options = { ...old, muse: old.graphMuse, memberLinks: imported.originalMemberLinks, collectLinkEvidence: true,
+      const options = { ...old, muse: old.graphMuse, collectLinkEvidence: true,
         peopleLinks: originalPeopleLinks, mailboxReviewRefs: new Set(originalPeopleLinks.mailboxReviewRefs) };
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
       const after = contactSnapshotGraph(options, { onMailboxConflict: () => {} });

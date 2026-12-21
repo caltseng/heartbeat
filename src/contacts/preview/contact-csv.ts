@@ -201,7 +201,7 @@ function contactImportManifest(preview: ContactPreview) {
         eligibleConnections: googlePhotos.connections.filter(connection => connection.photo !== null).length,
         linked: linkedGooglePhotos.length, directory: linkedGooglePhotos.length ? 'photos' : null,
         assets: linkedGooglePhotos.map(photo => ({ file: photo.file, sha256: photo.digest })),
-        linkRule: 'unique exact normalized email/phone only; CONTACT before PROFILE; no default photos; Google before GroupMe before Facebook; ambiguous evidence stays unattached',
+        linkRule: 'account PROFILE photos with unique exact normalized email/phone only; no default photos; Google before GroupMe before Facebook; ambiguous evidence stays unattached',
         coverage: 'partial' } : null,
       ownerConfirmedSelf: selfLinks ? { file: 'self-links.original.json', inputDigest: selfLinks.inputDigest,
         museInputDigest: selfLinks.museInputDigest ?? null, confirmedAt: selfLinks.confirmedAt,
@@ -298,6 +298,7 @@ function publishContactPreview(preview: ContactPreview) {
     fs.renameSync(staging, path.join(folder, 'preview'));
     published = true;
     return { file: path.join(folder, 'preview', 'dashboard.html'), contacts: snapshot.contacts.length, exitCode: 2,
+      duplicatePortraitFiles: preview.graph.photoCoverage?.duplicatePortraitFiles ?? 0,
     datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel };
   } finally {
     if (!published && fs.existsSync(staging)) {
@@ -338,6 +339,7 @@ export function main() {
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
+    process.stdout.write(`Portrait files with conflicting person assignments: ${result.duplicatePortraitFiles}.\n`);
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     return result.exitCode;

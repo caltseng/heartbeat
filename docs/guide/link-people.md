@@ -1,36 +1,29 @@
 # Review links
 
-**Review links** (`link-people.html`) lists suggested Sheet matches first, then
-people without suggestions. Recent one-to-one chats come first in each group.
+**Review links** (`link-people.html`) lists suggested Sheet matches first,
+ordered by recent one-to-one activity.
 
 ![Review links matching a fictional conversation](../assets/screenshots/review-links.png)
 
-- **Same person** confirms a match. **None of these** rejects suggestions and
-  visible search results; **Undo** restores them together.
-- No suggestion? **Add to Sheet** opens the Sheet. **Find in Sheet** searches
-  for someone saved under another name. **Not someone I track** hides them here
-  and from reach-out suggestions. Restore them under **People you don't track**.
-  Snapshot-only identities aren't carried to new snapshots.
-- **Later** (or **Skip** for suggested matches) defers a person until reload.
-  Reopen from **For later**.
-- **Preview exact matches** shows which links can be confirmed together.
-  **Undo all exact matches** reverses the batch.
-- **Export reviewed links** downloads `people-links.json` for a private rebuild:
-  `--people-links "<that file>"`.
+- **Same person** confirms. **None of these** rejects suggestions and visible
+  search results together; **Undo** restores them.
+- Use **Find in Sheet** or **Add to Sheet** when suggestions miss. **Not someone
+  I track** also hides reach-out suggestions. Restore from **People you don't
+  track**; choices without a lasting identity only apply to this build.
+- **Later** or **Skip** defers until reload. Reopen from **For later**.
+- **Preview exact matches** shows a batch; **Undo all exact matches** reverses
+  it. Restore exclusions first; excluded drafts aren't exported.
 
-Drafts don't edit the Sheet. Use **Show all people** to undo drafts. Excluded
-drafts aren't exported; restore exclusions before undoing a batch.
-The Review links count includes possible matches and links that need a decision.
-
-Saved choices carry over when you refresh your sources. If one needs another
-look, **Saved links to check** explains why without holding up the other choices.
-For an older export, follow the [one-time upgrade](../spec/contacts-identity-review.md#saved-review-links-decisions).
+Drafts don't edit the Sheet. Undo via **Show all people**. **Export reviewed
+links** saves `people-links.json`; rebuild privately with `--people-links "<file>"`.
+The Review links count includes suggestions and links awaiting a decision.
+Choices survive refreshes. **Saved links to check** explains individual exceptions.
+[Upgrade older files](../spec/contacts-identity-review.md#saved-review-links-decisions).
 
 ## Same person or not
 
-Namesakes, exceptions and conflicts prevent full-name matches. With the same
-surname, nicknames and first-name prefixes of at least three letters suggest
-links. Email, phone and photo rank higher; shared groups never suggest links
-on their own. Gmail ignores dots and `+` suffixes.
-For chart-only choices, see [Connections](connections.md#same-person-choices).
-For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).
+Namesakes, exceptions and conflicts block matches. Same-surname nicknames and
+first-name prefixes (three or more letters) only suggest. Email, phone and photo
+rank higher; shared groups alone never suggest. Gmail ignores dots and `+` suffixes.
+See [chart choices](connections.md#same-person-choices) and
+[other review files](../spec/contacts-preview.md#people-across-chats-and-sources).

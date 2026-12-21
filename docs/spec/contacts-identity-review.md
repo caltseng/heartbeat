@@ -7,23 +7,20 @@ No live acquisition, aggregation, rendering or note editing.
 
 ## Separate offline preview candidate review
 
-[Link people](contacts-preview.md#saved-people-identity-source-and-per-build-review)
+[Review links](contacts-preview.md#saved-people-identity-source-and-per-build-review)
 never writes Sheet or canonical identities.
 
 Unique Sheet mailboxes bind. Gmail/Googlemail ignore local-part case, dots and
 plus suffixes. Other domains and stored addresses stay unchanged. Refresh checks
 shared-mailbox transfers; contradicted approvals and owner aliases stay unbound.
 
-Full names fold case, accents, punctuation and parentheticals, even for ID-less
-entries and Muse/native copies. Distinct profiles, shared chats, competing Sheet
-IDs, address or household conflicts, and owner exceptions block joins. Exact
-chat overlaps retain IDs; Instagram folder usernames are hashed.
-
-Confirmed other names join one Sheet contact across sources unless email,
-phone or rejection conflicts.
-Group rosters stay shared. **Not the same** and rebuilding reverse
-name links; exact links survive. Inferred links say “matched by name.” Gmail
-Triage prefers owner-sent dates, not thread recency. Wrapped and tags are unchanged.
+Full-name matching folds case, accents, punctuation and parentheticals, including
+ID-less entries and Muse/native copies. Distinct profiles, shared chats,
+competing Sheet IDs, address/household conflicts, owner exceptions and pair
+rejections prevent attribution. Exact overlaps retain IDs; Instagram folder
+usernames are hashed. **Not the same** reverses inferred links on rebuild, not
+exact bindings. Inferred links say “matched by name.” Group rosters stay shared;
+Gmail Triage prefers owner-sent dates. Wrapped and tags are unchanged.
 
 The private gate checks pairs, separations, Reach out gaps (including Messages
 rosters), joins and nicknames. Missing eligible name activity fails;
@@ -34,22 +31,15 @@ only suggest until confirmed. Bulk confirmation rechecks safe exact drafts.
 
 ### Saved Review links decisions
 
-Review links exports version 4. A confirmation or rejection pairs the saved
-source accounts for a conversation person with a Sheet Contact ID. It does not
-pin Gmail, name rules or other source files. Entries with no provider account ID
-use the saved chat and participant evidence instead; a display name alone is
-not an account ID. If a contact or source account is gone, the accounts split
-into different people, or new evidence conflicts with a confirmation, **Saved
-links to check** explains that choice. Other saved decisions still apply.
+Version 4 pairs conversation accounts (or saved chat and participant evidence,
+never name alone) with a Sheet Contact ID. Refreshes preserve choices.
+**Saved links to check** lists missing, split or conflicting pairs individually.
 
-To upgrade a version 3 Review links file, rebuild once with the saved inputs it
-was reviewed against and the usual `--people-links "<old-file>"` option.
-Heartbeat verifies the old input binding, keeps the original unchanged, and
-writes `preview\people-links.json`. Use this replacement on future builds; no
-new confirmation is needed. If the old file already contained an unplaceable
-rejection, its original record is retained and shown for review, not applied
-to every person at that contact. Keep both files private and out of Git.
-The separate CLI approval of `candidate-links.json` still pins exact inputs.
+Upgrade v3 by rebuilding with the original inputs and `--people-links "<old-file>"`.
+Heartbeat verifies the old binding, preserves the original and writes
+`preview\people-links.json` for reuse without reapproval. Unplaceable rejections
+remain saved for review, not applied to the whole contact. Keep both files
+private and out of Git. Separate CLI candidate approvals still pin exact inputs.
 
 ## Request and workflow
 
