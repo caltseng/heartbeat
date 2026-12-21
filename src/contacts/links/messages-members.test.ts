@@ -241,10 +241,11 @@ test('a Messages title name rejection survives rebuilding and only separates tha
   const build = (peopleLinks?: ReturnType<typeof validatePeopleLinks>) =>
     contactSnapshotGraph({ snapshot, observations, peopleLinks, collectLinkEvidence: true });
   const before = build(), robert = snapshot.contacts[0];
-  const review = { snapshot, observations, selfLinks: null, gmail: null, gmailNames: null,
+  const review: Omit<Parameters<typeof prepareLinkPeople>[0], 'peopleLinks'> = {
+    snapshot, observations, selfLinks: null, gmail: null, gmailNames: null,
     googlePhotos: null, mailboxReviewRefs: new Set(), linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest,
-      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, gmailInputDigest: null, reviewEvidenceDigest: 'd'.repeat(64) } } satisfies
-    Omit<Parameters<typeof prepareLinkPeople>[0], 'peopleLinks'>;
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, gmailInputDigest: null, reviewEvidenceDigest: 'd'.repeat(64) }
+  };
   const data = prepareLinkPeople({ ...review, peopleLinks: null }, before);
   const summary = autoJoinSummary(data, before, snapshot.contacts);
   const { account } = before.messagesTitleNameJoins.find(join => join.chatId === before.textThreadChats.get('title') &&
