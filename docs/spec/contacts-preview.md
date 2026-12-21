@@ -241,7 +241,8 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 ## People across chats and sources
 
 [Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
-join unique full names barring conflicts or exceptions.
+join unique full names or [obvious variants](../../AGENTS.md#owner-rules) unless
+blocked; **Joined automatically** offers **Not the same**.
 `contacts:people-links` suggests same-name slots without IDs and shared contact addresses:
 
 ```powershell

@@ -2945,10 +2945,9 @@ test('a name-linked GroupMe account still blocks its duplicate portrait on anoth
   assert.equal(graph.photoCoverage.duplicatePortraitFiles, 1);
 });
 
-test('confirming a Sheet nickname joins every source without turning group activity into direct activity', t => {
+test('an obvious Sheet nickname joins every source automatically without turning group activity into direct activity', t => {
   const { folder, base, rule, removed, full, nickname, sourceKey, snapshot, build, review } = sheetNicknameFixture(t);
   const before = build(base);
-  assert.deepEqual(before.nodes.map(node => node.platforms.sort()), [['instagram', 'messenger'], ['gmail', 'groupme']]);
   const joined = (graph: ConnectionModel) => {
     assert.equal(graph.nodes.length, 1);
     const [person] = graph.nodes;
@@ -2962,6 +2961,9 @@ test('confirming a Sheet nickname joins every source without turning group activ
     assert.deepEqual([...contactsByChat].map(([id, contact]) => [graph.chats.find(chat => chat.id === id).platform, contact.sourceKey]).sort(),
       ['gmail', 'instagram', 'messenger'].map(source => [source, sourceKey]));
   };
+  joined(before);
+  assert.equal(before.nodes[0].autoJoinReason, 'nickname');
+  assert.equal(before.nameMatches.byReason.nickname, 1);
   const ruled = build(rule);
   joined(ruled);
   assert.equal(ruled.nodes[0].photo, null, 'a name rule does not establish a portrait pairing');
@@ -2974,35 +2976,20 @@ test('confirming a Sheet nickname joins every source without turning group activ
     fs.writeFileSync(file, JSON.stringify(value));
     return readPeopleLinks(file, 'synthetic');
   };
-  const draft = review(before, base), candidate = draft.rows.find(row => row.label === nickname);
-  assert.ok(candidate.choices.some(choice => !choice.blocked && draft.contacts[choice.contact].key === sourceKey));
-  assert.equal(pendingLinkSuggestions(draft).suggested, 2);
-  const links = writeLinks('reviewed', linkPeopleFile(draft, [{ person: candidate.key, contact: sourceKey, kind: 'confirmed' }], now));
-  const reviewed = build(base, links);
-  joined(reviewed);
-  const reopened = review(reviewed, base, links), row = reopened.rows.find(row => row.label === full);
-  assert.equal(row.confirmedMatch, 'review');
-  assert.ok(row.choices.some(choice => !choice.blocked), 'the confirmed link still has a separation choice');
-  assert.equal(linkPeopleQueueRows(reopened.rows).some(candidate => candidate.id === row.id), false,
-    'confirmed links are not in the question queue');
-  assert.equal(pendingLinkSuggestions(reopened).suggested, 0, 'a confirmed link can be separated but is not pending');
-  const renderReview = (graph: ConnectionModel, data: typeof reopened) => renderWorkspace({
-    snapshot, graph, observations: null, suggestions: [], linkPeopleIds: linkPeopleQueueRows(data.rows).map(row => row.id),
-    linkPeopleCount: pendingLinkSuggestions(data).suggested,
-  });
-  const pendingPages = renderReview(before, draft);
-  const confirmedPages = renderReview(reviewed, reopened);
-  for (const page of ['connections', 'people'] as const) {
-    assert.match(pendingPages[page], /2 links need a look/);
-    assert.doesNotMatch(confirmedPages[page], /links need a look/);
-  }
-  assert.match(pendingPages.connections, /id="link-person"/, 'unlinked people remain reachable for review');
-  assert.doesNotMatch(confirmedPages.connections, /id="link-person"/, 'confirmed links are not offered as unlinked candidates');
-  const rejected = writeLinks('separated', linkPeopleFile(reopened, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
+  const draft = review(before, base), row = draft.rows.find(row => row.label === full);
+  assert.deepEqual(row.autoJoin, { reason: 'nickname', name: 'Will Alder', text: 'Will is a nickname for William, same last name' });
+  assert.ok(row.choices.some(choice => !choice.blocked), 'the automatic join has a separation choice');
+  assert.equal(pendingLinkSuggestions(draft).suggested, 0, 'an automatic join is listed but is not pending');
+  const pages = renderWorkspace({ snapshot, graph: before, observations: null, suggestions: [],
+    linkPeopleIds: linkPeopleQueueRows(draft.rows).map(row => row.id), linkPeopleCount: pendingLinkSuggestions(draft).suggested });
+  for (const page of ['connections', 'people'] as const) assert.doesNotMatch(pages[page], /links need a look/);
+  assert.equal(linkPeopleQueueRows(draft.rows).some(candidate => candidate.id === row.id), false, 'automatic joins are not in the question queue');
+  const rejected = writeLinks('separated', linkPeopleFile(draft, [{ person: row.key, contact: sourceKey, kind: 'rejected' }], now));
   assert.deepEqual(rejected.people, []);
   const apart = build(rule, rejected);
   assert.equal(apart.sameAsUnjoined, 1);
-  assert.deepEqual(apart.nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms), [['gmail']]);
+  assert.deepEqual(apart.nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms.slice().sort()), [['gmail', 'groupme']],
+    'the exact-name GroupMe join stays when the nickname join is undone');
   assert.ok(apart.nodes.some(node => node.label === nickname && node.platforms.length === 2));
   assert.deepEqual(build(base, rejected).nodes, apart.nodes, 'the saved rejection also prevents the nickname rule from rejoining the sources');
   const ruleReview = review(ruled, rule), ruleRow = ruleReview.rows.find(row => row.label === full);
@@ -3011,7 +2998,8 @@ test('confirming a Sheet nickname joins every source without turning group activ
     'name-rule links are not in the question queue');
   const rejectedRule = writeLinks('rejected-rule', linkPeopleFile(ruleReview,
     [{ person: ruleRow.key, contact: sourceKey, kind: 'rejected' }], now));
-  assert.deepEqual(build(rule, rejectedRule).nodes, apart.nodes, 'a rule can be rejected without a prior manual link');
+  assert.deepEqual(build(rule, rejectedRule).nodes.filter(node => node.sheetContactKey === sourceKey).map(node => node.platforms), [['gmail']],
+    'a rule can be rejected without a prior manual link');
 
   const { contacts } = snapshot;
   const otherContact: SavedContact = { ...contacts[0], displayName: nickname, sourceKey: 'another-fixture', addresses: [] };

@@ -29,7 +29,8 @@ import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActiv
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
-  type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+  type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
+import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
@@ -58,8 +59,8 @@ const PEOPLE: Person[] = [
 ];
 const json = (value: unknown) => JSON.stringify(value);
 
-function sheet() {
-  const rows = PEOPLE.map(([id, name, email, phone, household, tags], index) => [id, name, '[]',
+function sheet(people = PEOPLE) {
+  const rows = people.map(([id, name, email, phone, household, tags], index) => [id, name, '[]',
     json(email ? [{ label: 'Home', value: email }] : []), json(phone ? [{ label: 'Mobile', value: phone }] : []), '[]',
     json([index + 2]), household, tags.length ? json(tags) : '']);
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'google-sheets-contacts', spreadsheetId: 'example-sheet',
@@ -307,18 +308,20 @@ async function checkReviewControls(browser: Browser, sessionId: string) {
     if (result.exceptionDetails) throw new Error(`Review controls: ${JSON.stringify(result.exceptionDetails)}`);
     return result.result.value;
   };
-  const confirm = `document.querySelector(${json(selector)})`;
+  // Tab from the row's last suggestion to the next control: the Sheet search for an open suggestion, else None of these.
+  const confirm = `[...document.querySelector(${json(selector)}).closest('.link-row').querySelectorAll('[data-confirm]:not(:disabled)')].at(-1)`;
   await read(`${confirm}.focus()`);
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-  if (!await read(`document.activeElement===${confirm}.closest('.link-row').querySelector('[data-none]')&&
-    getComputedStyle(document.activeElement).outlineWidth==='2px'`))
-    throw new Error('Review keyboard tab did not reach None of these with a visible focus ring');
+  const next = `(${confirm}.closest('.link-row').querySelector('.link-other>summary')??${confirm}.closest('.link-row').querySelector('[data-none]'))`;
+  if (!await read(`document.activeElement===${next}&&getComputedStyle(document.activeElement).outlineWidth==='2px'`))
+    throw new Error(`Review keyboard tab did not reach the next row control with a visible focus ring (reached ${
+      await read('document.activeElement.outerHTML.slice(0,160)')})`);
   await send('DOM.enable');
   await send('CSS.enable');
   const { root } = await send('DOM.getDocument');
   const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  const color = () => read(`getComputedStyle(${confirm}).backgroundColor`);
+  const color = () => read(`getComputedStyle(document.querySelector(${json(selector)})).backgroundColor`);
   const base = await color();
   for (const pseudo of ['hover', 'active']) {
     await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [pseudo] });
@@ -919,7 +922,10 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
       fs.writeFileSync(target, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 2));
       return target;
     };
-    const sheetBytes = Buffer.from(JSON.stringify(sheet(), null, 2));
+    // The review fixture saves a different address for Chidi than the Gmail one, so the pair stays a suggestion
+    // instead of joining automatically by name.
+    const sheetBytes = Buffer.from(JSON.stringify(sheet(reviewFixture ? PEOPLE.map((person): Person =>
+      person[0] === 'c-chidi' ? [person[0], person[1], 'chidi@example.com', person[3], person[4], person[5]] : person) : PEOPLE), null, 2));
     const mail = reviewFixture ? { ...gmail, observations: [...gmail.observations,
       { timestamp: '2026-11-29T16:00:00Z', direction: 'sent', from: gmail.account, to: ['chidi.okafor@example.invalid'],
         cc: [], headerNames: [{ address: 'chidi.okafor@example.invalid', name: 'Chidi Okafor' }] }] } : gmail;
@@ -1048,6 +1054,25 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         bulkTarget: null }] };
     return namesakes;
   });
+  const reviewAutoJoin = reviewWith('polish-review-auto-join', data => {
+    const daniel = data.contacts.findIndex(candidate => candidate.id === 'c-daniel');
+    const candidate = data.rows.find(row => row.inferredTarget === undefined && !row.exactTargets.length);
+    if (daniel < 0 || !candidate) throw new Error('Missing fictional automatic-join fixture');
+    const text = nameMatchReasonText('nickname', 'Dan Rivera', data.contacts[daniel].name);
+    const joined: LinkPeopleData['rows'][number] = { ...candidate, id: 'example-auto-join', key: 'example-auto-join-key',
+      label: 'Dan Rivera', initials: 'DR', nameMissing: undefined, warnings: [], inferredTarget: daniel,
+      autoJoin: { reason: 'nickname', name: 'Dan Rivera', text }, choices: [{ contact: daniel, evidence: [text], warnings: [], blocked: false }], bulkTarget: null };
+    return { ...data, rows: [joined, ...data.rows] };
+  });
+  const autoJoins: AutoJoinSummary = { draftScope: 'example-auto-join', byReason: { nickname: 1, 'first-name-prefix': 1, 'middle-name': 1 },
+    items: ([['Dan Rivera', 'Daniel Rivera', 'nickname'], ['Tom Lindqvist', 'Tomas Lindqvist', 'first-name-prefix'],
+      ['Priya S. Natarajan', 'Priya Natarajan', 'middle-name']] as const).map(([label, name, reason], index) => ({
+      person: `example-auto-${index}`, contact: `example-contact-${index}`, label, contactName: name, reason,
+      text: nameMatchReasonText(reason, label, name) })),
+    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'] as [string, string], reason: 'middle-name',
+      text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') }] };
+  const sourcesAutoJoin = save('polish-sources-auto-join',
+    renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC', autoJoins }).sources);
   const reviewVariant = (kind: 'unlinked' | 'linked' | 'rejected') => {
     const fixture = fictionalReviewVariant(html, kind);
     return { page: save(`polish-review-${kind}`, fixture.html), rowId: fixture.rowId };
@@ -1144,7 +1169,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         if(notice.querySelectorAll('li').length!==2||!notice.textContent.includes('now appear as separate people'))
           throw Error("Saved links needing attention should explain each decision");` },
     { page: review, name: 'review-comparison', script: choose +
-      `if(!row.textContent.includes('Chidi Okafor')||row.querySelector('input[type=search]'))throw Error("Fixed pair should not offer directory search");
+      `if(!row.textContent.includes('Chidi Okafor')||!row.textContent.includes('Observed and saved email or phone differ'))
+        throw Error("Ambiguous pair should explain the conflicting address");
       row.scrollIntoView({block:"nearest"});` },
     { page: review, name: 'review-saved', script: choose + 'row.querySelector("[data-confirm]:not(:disabled)").click();' },
     { page: review, name: 'review-hidden-draft', script: hideDraft + 'window.scrollTo(0,0);' },
@@ -1207,6 +1233,19 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: reviewEmpty, name: 'review-empty', script: `if(!document.querySelector('#link-rows .ui-empty') ||
       !document.querySelector('[data-nav-count="link-people"]').hidden)throw Error("Missing empty state");` },
     { page: reviewStore, name: 'review-store-empty', script: 'if(!document.querySelector(".ui-empty"))throw Error("Missing store empty state");' },
+    { page: reviewAutoJoin, name: 'review-auto-join', script: `const auto=document.getElementById('link-auto');
+      if(auto.hidden||!auto.querySelector('summary').textContent.includes('Joined automatically'))throw Error("Missing automatic joins");
+      auto.open=true;
+      if(!auto.textContent.includes('Dan is a nickname for Daniel, same last name'))throw Error("Missing plain-words reason");
+      ${show('#link-auto')}` },
+    { page: reviewAutoJoin, name: 'review-auto-join-separated', script: `const auto=document.getElementById('link-auto');auto.open=true;
+      Array.from(auto.querySelectorAll('button')).find(button=>button.textContent==='Not the same').click();
+      if(!document.getElementById('link-auto').textContent.includes('Separation draft saved'))throw Error("Missing separation draft");
+      ${show('#link-auto')}` },
+    { page: sourcesAutoJoin, name: 'sources-auto-join', script: `const section=document.getElementById('joined-automatically');
+      if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.textContent.includes('Possible duplicates in your Sheet'))
+        throw Error("Missing Joined automatically section");
+      ${show('#joined-automatically')}` },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
     { page: review, name: 'review-read-error', init: `const get=Storage.prototype.getItem;
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,

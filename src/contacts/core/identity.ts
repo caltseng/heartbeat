@@ -40,21 +40,16 @@ function exactContact<T extends SavedContact>(contacts: readonly T[], type: 'ema
 const comparableName = (name: string | null | undefined) =>
   typeof name !== 'string' ? null : name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') || null;
 const nameParts = (name: string | null) => name?.match(/^(\p{L}[\p{L}\p{M}.'’-]*) (\p{L}[\p{L}\p{M}.'’-]*(?: \p{L}[\p{L}\p{M}.'’-]*)*)$/u);
-const shortForms = new Map([
-  ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
-  ['jim', ['james']], ['johnny', ['john', 'jonathan']], ['jon', ['jonathan', 'john']], ['jonny', ['jonathan', 'john']],
-  ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
-  ['sam', ['samantha', 'samuel']], ['sammi', ['samantha', 'samuel']], ['sammy', ['samantha', 'samuel']],
-  ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
-]);
-export const nicknameMatch = (short: string, full: string) => short !== full &&
-  (shortForms.get(short)?.includes(full) || (full.startsWith(short) && (short.match(/\p{L}/gu)?.length ?? 0) >= 3));
 // A preview full-name key, not an address key, a nickname match or a canonical ID.
 function fullNameKey(value: string | null | undefined): string | null {
   if (!value) return null;
-  let name = value.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1');
+  // Emoji, symbols and invisible format marks are decoration, not part of a name.
+  let name = value.normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1')
+    .replace(/[\p{Extended_Pictographic}\p{So}\p{Sk}\p{Cf}\u20E3\uFE0E\uFE0F]/gu, ' ');
   while (/\([^()]*\)/.test(name)) name = name.replace(/\([^()]*\)/g, ' ');
-  if (/[@&/;<>\p{N}()]/u.test(name)) return null;
+  // A leftover unmatched parenthesis is stray punctuation.
+  name = name.replace(/[()]/g, ' ');
+  if (/[@&/;<>\p{N}]/u.test(name)) return null;
   name = name.replace(/['\u2019]/gu, '').replace(/\p{P}/gu, ' ');
   const key = comparableName(name);
   return nameParts(key) ? key : null;

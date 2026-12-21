@@ -1,5 +1,6 @@
 import { hashJSON } from '../core/lib.ts';
-import { capturedPhoneKey, comparableName, displayNaming, fullNameKey, mailboxKey, nameParts, nicknameMatch } from '../core/identity.ts';
+import { capturedPhoneKey, comparableName, displayNaming, fullNameKey, mailboxKey, nameParts } from '../core/identity.ts';
+import { firstNamePrefix, nicknameOf } from '../core/name-variants.ts';
 import type { PreviewContact } from './contact-data.ts';
 
 type Rules = { ownerName?: string; ownerAddresses?: string[]; separateNames?: string[];
@@ -54,7 +55,7 @@ export function sheetDuplicatePairs(contacts: PreviewContact[], rules?: Rules): 
       for (let i = 0; i < group.length && pairs.size < 250; i++) for (let j = i + 1; j < group.length && pairs.size < 250; j++) {
         if (reason === 'nickname') {
           const a = nameParts(nameKey(group[i].displayName))[1], b = nameParts(nameKey(group[j].displayName))[1];
-          if (!nicknameMatch(a, b) && !nicknameMatch(b, a)) continue;
+          if (!nicknameOf(a, b) && !firstNamePrefix(a, b)) continue;
         }
         record(group[i], group[j], reason);
       }

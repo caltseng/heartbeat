@@ -1,4 +1,5 @@
 import type { SavedContact } from '../core/identity.ts';
+import type { NameMatchReason } from '../core/name-variants.ts';
 import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
@@ -65,6 +66,11 @@ interface GraphNode {
   businessTag?: string;
   sheetContactKey?: string;
   inferredSheetLink?: true;
+  // Why Connections joined this person to the Sheet contact by name; set only with `inferredSheetLink`.
+  autoJoinReason?: NameMatchReason;
+  // For an obvious name-variant join: the chat name that was joined, and the member refs that Not the same separates.
+  autoJoinLabel?: string;
+  autoJoinRefs?: string[];
   reviewableSheetLink?: 'rule' | 'review';
   observedNameTags?: string[];
   // Digests of observed email/phone keys, and of the linked Sheet contact's saved ones, for browser combine guards.
@@ -103,6 +109,7 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
+interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason }
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
   scope: 'bucket' | 'contact' | 'pair' | 'root';
@@ -110,7 +117,9 @@ interface NameGuard {
 }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
-  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]> };
+  nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]>;
+    // Name joins to a Sheet contact by reason, and Sheet rows whose names obviously belong to one person.
+    byReason?: Partial<Record<NameMatchReason, number>>; sheetDuplicates?: readonly SheetNameDuplicate[] };
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
   addressNames?: Map<string, string>;
@@ -168,4 +177,4 @@ interface ConnectionOptions {
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
   ConfirmedPerson, ReviewPersonKey, SavedLinkRejection,
   GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
-  NameSeparation, NameGuard, ConnectionModel, ConnectionOptions };
+  NameSeparation, NameGuard, SheetNameDuplicate, ConnectionModel, ConnectionOptions };

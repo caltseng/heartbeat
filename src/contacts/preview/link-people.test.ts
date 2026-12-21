@@ -99,7 +99,8 @@ helper.listen().then(port => process.stdout.write('port ' + port + '\\n'));`;
 const helperKeyScript = `localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)},${JSON.stringify(HELPER_KEY)});`;
 
 interface ImportReport {
-  identityReview: { autoJoined: number; suggested: number; keptApart: number; gainedActivity: number };
+  identityReview: { autoJoined: number; suggested: number; keptApart: number; gainedActivity: number;
+    autoJoinedByReason: Record<string, number>; sheetDuplicates: number };
   fieldCoverage: FieldCoverageReport;
 }
 
@@ -553,7 +554,7 @@ document.body.append(frame);`, served('activity.html')));
     excludedManualDraftStaysSaved: true, restoredManualDraftExports: true });
 });
 
-test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions individual and unambiguous', t => {
+test('Sheet review binds unique Gmail mailboxes and auto-joins obvious nicknames individually and unambiguously', t => {
   const f = fixture(t, false, true), review = f.review(), graph = f.graph();
   const row = (label: string) => review.rows.find(row => row.label === label);
   const choice = (label: string, id: string) => row(label)?.choices.find(c => review.contacts[c.contact].id === id);
@@ -571,11 +572,14 @@ test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions i
   assert.equal(sharedMailbox.exactTargets[0].length, 2);
   assert.ok(choice(sharedMailbox.label, 'mailbox-b').evidence.includes('Exact email or phone is shared by multiple contacts'));
   assert.deepEqual(choice(sharedMailbox.label, 'mailbox-b').warnings, []);
-  for (const [label, id, given] of [['Sam Valley', 'nickname', 'Samantha'], ['Bill Canyon', 'short-form', 'William']]) {
-    assert.deepEqual(choice(label, id)?.evidence, [`Nickname of ${given}, same last name`]);
-    assert.equal(row(label).bulkTarget, null);
-    assert.ok(!exactLinkBatch(review, []).some(decision => decision.person === row(label).key));
-    assert.equal(graph.nodes.find(node => node.id === row(label).id).sheetContactKey, undefined);
+  for (const [alias, id, given] of [['Sam', 'nickname', 'Samantha'], ['Bill', 'short-form', 'William']]) {
+    const node = graph.nodes.find(node => node.sheetContactKey === f.target(id));
+    assert.equal(node?.autoJoinReason, 'nickname', id);
+    const joined = review.rows.find(row => row.id === node.id);
+    assert.equal(joined?.autoJoin?.text, `${alias} is a nickname for ${given}, same last name`);
+    assert.equal(joined.needsDecision, undefined);
+    assert.equal(joined.bulkTarget, null);
+    assert.ok(!exactLinkBatch(review, []).some(decision => decision.person === joined.key));
   }
   const namesakes = review.rows.filter(row => row.label === 'Alex Summit');
   assert.equal(namesakes.length, 2);
@@ -583,7 +587,7 @@ test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions i
   assert.deepEqual(row('Chris Orchard').choices, [], 'two plausible short forms stay in manual search');
 });
 
-test('curated Sheet nicknames appear in Review links and confirmation joins their chat sources', t => {
+test('curated Sheet nicknames and long first-name prefixes join their chat sources automatically', t => {
   const f = fixture(t);
   const pairs = [
     ['Jonny Fixturepine', 'Jonathan Fixturepine'],
@@ -608,23 +612,20 @@ test('curated Sheet nicknames appear in Review links and confirmation joins thei
   importContactCSV({ ...options, output });
   const review = f.review(output), graph = f.graph(output);
   const rowFor = (label: string) => review.rows.find(row => row.label === label);
-  const decisions = pairs.map(([alias, full]) => {
-    const row = rowFor(alias);
-    assert.ok(row);
-    assert.deepEqual(row.choices.map(choice => [review.contacts[choice.contact].name, choice.evidence]),
-      [[full, [`Nickname of ${full.split(' ')[0]}, same last name`]]]);
-    assert.equal(row.bulkTarget, null);
-    assert.equal(graph.nodes.find(node => node.id === row.id).sheetContactKey, undefined);
-    return { person: row.key, contact: review.contacts[row.choices[0].contact].key, kind: 'confirmed' as const };
-  });
-  for (const label of names.slice(pairs.length)) assert.deepEqual(rowFor(label)?.choices, [], label);
-  const confirmed = f.output('nickname-confirmed');
-  importContactCSV({ ...options, output: confirmed,
-    peopleLinksFile: f.save('nickname-confirmed.json', linkPeopleFile(review, decisions.slice(0, 2), now)) });
-  for (const { contact } of decisions.slice(0, 2)) {
-    const nodes = f.graph(confirmed).nodes.filter(node => node.sheetContactKey === contact);
-    assert.deepEqual(nodes.map(node => [...node.platforms].sort()), [['groupme', 'messenger']]);
+  for (const [[alias, full], reason, platforms] of [[pairs[0], 'nickname', ['groupme', 'messenger']],
+    [pairs[1], 'nickname', ['groupme', 'messenger']], [pairs[2], 'first-name-prefix', ['messenger']]] as const) {
+    const contact = review.contacts.find(contact => contact.name === full);
+    const nodes = graph.nodes.filter(node => node.sheetContactKey === contact.key);
+    assert.deepEqual(nodes.map(node => [node.label, node.autoJoinReason, [...node.platforms].sort()]), [[full, reason, platforms]], alias);
+    assert.ok(!rowFor(alias), `${alias} is listed under its Sheet name`);
   }
+  for (const label of names.slice(pairs.length)) {
+    assert.deepEqual(rowFor(label)?.choices, [], label);
+    assert.equal(graph.nodes.find(node => node.label === label)?.sheetContactKey, undefined, label);
+  }
+  const report: ImportReport = JSON.parse(f.page(output, 'contact-import.json'));
+  assert.equal(report.identityReview.autoJoinedByReason.nickname, 2);
+  assert.equal(report.identityReview.autoJoinedByReason['first-name-prefix'], 1);
 });
 
 test('default full-name matching joins across saved sources without confusing namesakes or guesses', (t: TestContext) => {
@@ -672,27 +673,28 @@ test('default full-name matching joins across saved sources without confusing na
   assert.ok(inferred);
   assert.deepEqual(inferred.choices.map(choice => [review.contacts[choice.contact].id, choice.blocked]), [['mailbox', false]]);
   assert.equal(inferred.bulkTarget, null);
-  assert.match(f.page(output, 'connections.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
+  // Obvious same-name joins are listed under Joined automatically, not queued for review.
+  assert.equal(inferred.autoJoin?.reason, 'same-name');
+  assert.doesNotMatch(f.page(output, 'connections.html'), new RegExp(`data-people="[^"]*\\b${inferred.id}\\b[^"]*"[^>]*>Link to a saved contact`));
   assert.deepEqual(named('Multi Source')[0].platforms.sort(), ['groupme', 'instagram', 'messenger']);
   assert.equal(named('Multi Source').length, 1);
   for (const [name, count] of [['Separated Person', 2], ['Duplicate Ridge', 3], ['Same Fixture', 3], ['Solo', 2]] as const)
     assert.equal(named(name).length, count, name);
   const singleName = review.rows.find(row => row.label === 'Samantha');
   assert.deepEqual(singleName.choices, [], 'a first name alone stays in manual search');
-  const nickname = review.rows.find(row => row.label === 'Sam Valley');
-  assert.deepEqual(nickname.choices.find(choice => review.contacts[choice.contact].id === 'nickname')?.evidence,
-    ['Nickname of Samantha, same last name']);
-  assert.equal(nickname.bulkTarget, null);
+  const nickname = nodes.find(node => node.sheetContactKey === f.target('nickname'));
+  assert.equal(nickname?.autoJoinReason, 'nickname', 'Sam Valley joins Samantha Valley automatically');
   for (const row of review.rows.filter(row => ['River Meadow', 'Jordan Prairie'].includes(row.label)))
     assert.equal(nodes.find(node => node.id === row.id).sheetContactKey, undefined);
   assert.deepEqual(exactLinkBatch(review, []), []);
   const report: ImportReport = JSON.parse(f.page(output, 'contact-import.json'));
   const counts = report.identityReview;
-  assert.ok(counts.autoJoined >= 3 && counts.suggested >= 2 && counts.keptApart >= 3, JSON.stringify(counts));
+  assert.ok(counts.autoJoined >= 3 && counts.keptApart >= 3, JSON.stringify(counts));
+  assert.ok(counts.autoJoinedByReason.nickname >= 2, JSON.stringify(counts.autoJoinedByReason));
   const { merged, nicknameSuggestions, pairs, sheetNoMessages, unexplainedPairs, unexplainedNoMessages } =
     report.fieldCoverage.duplicates;
   assert.equal(merged, counts.autoJoined);
-  assert.ok(nicknameSuggestions >= 2 && nicknameSuggestions < counts.suggested);
+  assert.ok(nicknameSuggestions <= counts.suggested);
   assert.deepEqual([unexplainedPairs, unexplainedNoMessages], [0, 0]);
   assert.equal(pairs.filter(pair => pair.name === 'duplicate ridge' && pair.reason === 'namesake').length, 3);
   assert.equal(sheetNoMessages.some(row => row.contactKey === f.target('group')), false);
@@ -705,7 +707,8 @@ test('default full-name matching joins across saved sources without confusing na
   assert.deepEqual(initialGaps.filter(row => row.contactKey === f.target('groupme-shared'))
     .map(row => [row.reason, row.person.sources]), [['owner-separate', ['groupme']]],
     'an unlinked Sheet contact and its group-only native namesake are audited without attributing the group activity');
-  assert.equal(counts.gainedActivity, 3, 'group-only and direct name matches count, but prior exact Gmail activity does not');
+  assert.equal(counts.gainedActivity, 5,
+    'group-only, direct and obvious-nickname name matches count, but prior exact Gmail activity does not');
   const activity = (dir: string, id: string) => f.triage(dir).find(contact => contact.id === id).activity;
   assert.deepEqual(activity(output, 'group'),
     { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true });
@@ -986,7 +989,8 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const read = browserResult(t);
   if (!read) return;
   const f = fixture(t, false, true), data = f.review(), direct = data.rows[0];
-  const nickname = data.rows.find(row => row.label === 'Sam Valley');
+  // A cautioned suggestion stays in individual review and is never bulk-eligible.
+  const cautioned = data.rows.find(row => row.label === 'fixturerivermeadow+work@example.invalid');
   const group = data.rows.find(row => row.label === 'Group Fixture');
   const native = data.rows.find(row => row.members[0].source === 'instagram');
   const groupMeDirect = data.rows.find(row => row.label === 'GroupMe Direct');
@@ -995,7 +999,7 @@ test('real offline drafts, undo and export rebuild the chart, triage, People and
   const repeated = data.rows.filter(row => row.label === 'Same Fixture');
   const served = await serveHelper(t, path.join(f.first, 'preview'), f.options.sheetFile);
   const reviewURL = served('link-people.html'), chartURL = served('connections.html');
-  const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', nickname.id]])}`;
+  const groupReviewURL = `${reviewURL}#${new URLSearchParams([['member', group.id], ['member', cautioned.id]])}`;
   const result: { file: ReturnType<typeof linkPeopleFile> } =   JSON.parse(read(path.join(f.first, 'preview', 'activity.html'), `${helperKeyScript}
 const frame=document.createElement('iframe');
 let phase=0;
@@ -1005,10 +1009,10 @@ frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
   if(phase===0){
     phase++;
-    d.querySelector('[data-network-node="${nickname.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
+    d.querySelector('[data-network-node="${cautioned.id}"]').dispatchEvent(new w.MouseEvent('click',{bubbles:true}));
     const link=d.getElementById('link-person');
     check(!link.hidden&&link.textContent==='Link to a saved contact'&&
-      link.href===${JSON.stringify(`${reviewURL}?search=1#${nickname.id}`)},'selected chart person links to its review search');
+      link.href===${JSON.stringify(`${reviewURL}?search=1#${cautioned.id}`)},'selected chart person links to its review search');
     check(d.getElementById('connection-link-review').hidden,'eligible row offers one link review action');
     link.click();
     return;
@@ -1022,19 +1026,19 @@ frame.onload=()=>{
   const fits=width=>d.documentElement.clientWidth<=width&&d.documentElement.scrollWidth<=d.documentElement.clientWidth;
   if(phase===1){
     phase++;
-    const row=card(${JSON.stringify(nickname.id)}),input=row.querySelector('input[type=search]');
+    const row=card(${JSON.stringify(cautioned.id)}),input=row.querySelector('input[type=search]');
     check(input.closest('details').open,'chart deep link opens the selected person search');
-    check(input.value==='Sam Valley','chart deep link prefills the selected person search');
+    check(input.value===${JSON.stringify(cautioned.label)},'chart deep link prefills the selected person search');
     check(d.activeElement===input,'chart deep link focuses the selected person search, not '+d.activeElement?.tagName);
-    check(row.textContent.includes('Nickname of Samantha, same last name')&&!row.querySelector('[data-confirm="nickname"]').disabled,
-      'nickname is shown for individual review');
+    check(row.textContent.includes('Observed and saved email or phone differ')&&!row.querySelector('[data-confirm="nongmail"]').disabled,
+      'a cautioned suggestion is shown for individual review');
     check(fits(797),'797px layout fits');
     frame.src=${JSON.stringify(groupReviewURL)};
     return;
   }
   if(phase===2){
     phase++;
-    check(!!card(${JSON.stringify(group.id)})&&!!card(${JSON.stringify(nickname.id)})&&
+    check(!!card(${JSON.stringify(group.id)})&&!!card(${JSON.stringify(cautioned.id)})&&
       !card(${JSON.stringify(native.id)})&&!d.getElementById('link-group-scope').hidden,
       'group link review shows only the requested members');
     frame.width='320';
@@ -1146,7 +1150,7 @@ frame.onload=()=>{
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'undo restores confirmation choices');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(d.getElementById('link-confirm-exact').disabled&&d.getElementById('link-exact-list').children.length===0,
-      'bulk excludes namesakes, marked-separate names and nickname matches');
+      'bulk excludes namesakes, marked-separate names and cautioned matches');
     control(${JSON.stringify(group.id)},'confirm','group').click();
     check(card(${JSON.stringify(group.id)}).textContent.includes('Link accepted; not yet applied.'),'a marked-separate name can be reviewed individually');
     d.getElementById('link-undo').click();
@@ -1162,14 +1166,14 @@ frame.onload=()=>{
     control(${JSON.stringify(group.id)},'confirm','group').click();
     control(${JSON.stringify(groupMeShared.id)},'confirm','groupme-shared').click();
     const drafts=JSON.parse(w.localStorage.getItem(storage));
-    drafts.push(${JSON.stringify({ person: nickname.key, contact: f.target('nickname'), kind: 'confirmed', batch: 900 })});
+    drafts.push(${JSON.stringify({ person: cautioned.key, contact: f.target('nongmail'), kind: 'confirmed', batch: 900 })});
     w.localStorage.setItem(storage,JSON.stringify(drafts));
     w.location.reload();
     return;
   }
   check(card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'draft restored after reload');
   check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Link accepted; not yet applied.'),'individual draft restored');
-  check(!card(${JSON.stringify(nickname.id)}).textContent.includes('Link accepted; not yet applied.')&&
+  check(!card(${JSON.stringify(cautioned.id)}).textContent.includes('Link accepted; not yet applied.')&&
     !d.getElementById('link-hidden-drafts').hidden,'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;
@@ -1183,7 +1187,7 @@ frame.onload=()=>{
 frame.src=${JSON.stringify(chartURL)};
 document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(result.file.rejections, [], 'the earlier no-match decision was undone');
-  assert.ok(!result.file.people.some(person => person.displayName === 'Samantha Valley'));
+  assert.ok(!result.file.people.some(person => person.displayName === 'River Meadow'));
   assert.deepEqual(result.file.people.find(person => person.displayName === 'GroupMe Direct').members[1],
     { source: 'groupme', userId: '12' });
   const links = f.save('people-links.json', result.file), next = f.output('rebuilt');
