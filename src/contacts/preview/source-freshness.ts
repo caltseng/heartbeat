@@ -52,15 +52,17 @@ const countLabel = (count: number, unit: string) => `${count.toLocaleString('en-
 
 export function coverageLedgerSection(ledger: CoverageLedger): string {
   const details = ledger.sources.map(row => {
-    const counts = `Chats or threads saved: ${row.captured ?? 'unknown'}. Total known: ${row.known ?? 'unknown'}.`;
-    const freshness = row.asOf ? `Data as of ${escape(formatDay(row.asOf))} (${countLabel(row.daysStale!, 'day')} old).` :
-      'Data date unknown.';
+    const counts = `Saved chats or threads: ${row.captured ?? 'unknown'}. Total: ${row.known ?? 'unknown'}.`;
+    const freshness = row.asOf ? `As of ${escape(formatDay(row.asOf))} (${row.daysStale === 0 ? 'same day' : `${countLabel(row.daysStale!, 'day')} old`}).` :
+      'Date unknown.';
     const { resolved, unresolved } = row.ownerMisses;
-    return `<li><strong>${escape(row.label)}</strong>: ${escape(row.completeness)}. ${freshness} ${counts}
-${resolved || unresolved ? `Reported misses: ${resolved} found, ${unresolved} still missing. ` : ''}
-${row.nextAction ? `Next: ${escape(row.nextAction)}` : ''}</li>`;
+    const status = { complete: 'Complete', partial: 'Partial', missing: 'Not saved', unknown: 'Coverage unknown' }[row.completeness];
+    return `<li><strong>${escape(row.label)}</strong> <span class="coverage-status">${status}</span>
+<p>${freshness} ${counts}</p>
+${resolved || unresolved ? `<p>Reported misses: ${resolved} found, ${unresolved} still missing.</p>` : ''}
+${row.nextAction ? `<p class="source-next">${escape(row.nextAction)}</p>` : ''}</li>`;
   }).join('');
-  return `<section id="source-coverage"><h2>Source coverage</h2><ul>${details}</ul></section>`;
+  return `<section class="source-overview" id="source-coverage"><h2>Source coverage</h2><ul>${details}</ul></section>`;
 }
 
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
@@ -162,6 +164,12 @@ ${missing.length ? `<details class="panel source-more"><summary>Sources you can 
 
 const FRESHNESS_STYLE = `
 .source-overview{margin-bottom:var(--space-section)}.source-overview>h2{font-size:var(--text-heading);margin-bottom:var(--space-3)}
+#source-coverage ul{list-style:none;margin:0;padding:var(--space-1) var(--space-4);background:var(--surface);
+  border:1px solid var(--line);border-radius:var(--radius-panel)}
+#source-coverage li{padding:var(--space-2) 0}
+#source-coverage li+li{border-top:1px solid var(--line-soft)}
+#source-coverage p{margin:0;font-size:var(--text-small)}
+.coverage-status{color:var(--muted);font-size:var(--text-small);margin-inline-start:var(--space-2)}
 .fresh-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid)}
 .fresh-grid:has(>.fresh-card details[open]){align-items:start}
 .fresh-card{display:flex;flex-direction:column;min-width:0;padding:var(--space-card);background:var(--surface);

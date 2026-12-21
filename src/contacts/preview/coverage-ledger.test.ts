@@ -78,7 +78,9 @@ test('an exact Sheet phone in a captured group counts until that contact reaches
   const node = { ...model.nodes[0], id: 'synthetic', sheetContactKey: contact.sourceKey };
   const group: GraphChat = { id: 'chat', label: 'Fictional Group', platform: 'messages', kind: 'group',
     members: [], latest: null, asOf: null };
-  const input = { snapshot, observations, sources: [], gmail: null, graphMuse: [], selfLinks: null };
+  const input: Parameters<typeof buildCoverageLedger>[0] = {
+    snapshot, observations, sources: [], gmail: null, graphMuse: [], selfLinks: null
+  };
   const run = (members: string[]) => buildCoverageLedger(input,
     { ...model, nodes: [node], chats: [{ ...group, members }], textThreadChats: new Map([['fixture', group.id]]) },
     null, builtAt).unusedEvidence.exactParticipantPhone;
