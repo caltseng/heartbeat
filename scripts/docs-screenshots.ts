@@ -13,7 +13,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { REPO_ROOT } from '../src/contacts/core/lib.ts';
+import { hash, REPO_ROOT } from '../src/contacts/core/lib.ts';
 import { resolvePeriod } from '../src/contacts/core/period.ts';
 import { projectGoogleCSV } from '../src/contacts/model/contact-data.ts';
 import { loadContactImport } from '../src/contacts/model/contact-import.ts';
@@ -388,7 +388,7 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
 
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
-  if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
+  if ($('quick-card').hidden || undo.disabled || !$('quick-notice').hidden || !$('tag-toast').hidden) {
     throw new Error('Quick tag did not advance with a single visible Undo action.');
   }
   const y = scrollY;
@@ -526,7 +526,8 @@ function tagPolishShots(page: string): Shot[] {
     if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
     bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
       '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
-    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+    if (${kind === 'saved'} ? !$('quick-notice').hidden : $('quick-notice').hidden ||
+        !$('quick-message').textContent.includes('The Sheet changed.')) {
       throw new Error('Missing fictional Sheet result.');
     }
   `;
@@ -545,6 +546,31 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-save-failure', `${quick}
+      const done = $('quick-done');
+      const doneRect = () => done.getBoundingClientRect();
+      const isAvailable = ({left, top, right, bottom}) =>
+        left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight &&
+        document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest('button') === done;
+      const before = doneRect();
+      const originalScroll = scrollY;
+      const store = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('heartbeat.friendshipTagReview.v1:')) throw new DOMException('Fictional quota', 'QuotaExceededError');
+        return store.call(this, key, value);
+      };
+      done.click();
+      Storage.prototype.setItem = store;
+      const after = doneRect();
+      if (!isAvailable(before) || !isAvailable(after) || scrollY !== originalScroll ||
+          ['left', 'top', 'right', 'bottom'].some(edge => Math.abs(before[edge] - after[edge]) > 1)) {
+        throw new Error('Done did not remain visible and reachable during the fictional save failure.');
+      }
+      if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden ||
+          $('workspace-save-label').textContent !== '1 change not saved') {
+        throw new Error('Missing fictional save failure actions.');
+      }
+    `],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
@@ -787,6 +813,14 @@ function quickTagStateShots(folder: string): Shot[] {
         }
         await $('quick-avatar').querySelector('img').decode();
         scrollTo({ top: 0, behavior: 'instant' });
+        if (${width === 390 && file === 'no-tags'}) {
+          const chip = card.querySelector('#quick-chips button');
+          const {left, top, width, height, bottom} = chip.getBoundingClientRect();
+          if (bottom > card.querySelector('.quick-card-body').getBoundingClientRect().bottom ||
+              document.elementFromPoint(left + width / 2, top + height / 2)?.closest('button') !== chip) {
+            throw new Error('The first Quick Tag choice is not fully visible and reachable on mobile.');
+          }
+        }
         const { top, bottom } = card.getBoundingClientRect();
         const header = document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
         const scrollWidth = document.documentElement.scrollWidth;
@@ -1070,16 +1104,31 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
 
 async function captureHelper(output: string) {
   const snapshot = projectPreviewSheet(Buffer.from(json(sheet())), DATA_CLASS, RETRIEVED);
-  const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const maya = snapshot.contacts.find(contact => contact.id === 'c-maya');
+  if (!maya) throw new Error('Missing fictional photo owner');
+  const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
+  const photo = { key: 'synthetic', file: 'portrait.png', bytes, digest: hash(bytes) };
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  graph.linkedPhotos.push(photo);
+  graph.contactPhotos = new Map([[maya.sourceKey, photo.file]]);
+  graph.contactPortraitKeys = new Map([[maya.sourceKey, 'synthetic-portrait-account']]);
+  const pages = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], timeZone: 'UTC' });
+  const portraitTag = renderTriagePage({
+    snapshot: { ...snapshot, contacts: [{ ...maya, sheet: { ...maya.sheet, friendshipTags: [] } }] },
+    graph, observations: null, photoFor: () => `data:image/png;base64,${bytes.toString('base64')}`
+  });
   const duplicateSheet = sheet(), duplicateRows = duplicateSheet.tabs[0].values;
   duplicateRows.push(['c-maya-copy', 'Maya Rivera', '[]', duplicateRows[1][3], '[]', '[]', '[20]', '', '']);
   const duplicateSnapshot = projectPreviewSheet(Buffer.from(json(duplicateSheet)), DATA_CLASS, RETRIEVED);
-  const duplicateOptions = { snapshot: duplicateSnapshot, observations: null, suggestions: [], timeZone: 'UTC' };
+  const duplicateOptions: Parameters<typeof renderWorkspace>[0] = {
+    snapshot: duplicateSnapshot, observations: null, suggestions: [], timeZone: 'UTC'
+  };
   const duplicateActivity = workspaceActivity(duplicateOptions);
   const duplicatePages = renderWorkspace(duplicateOptions, duplicateActivity);
   const privatePages = new Map([
     ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
-    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/duplicate-people.html', duplicatePages.people],
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/portrait-tag.html', portraitTag],
+    ['/duplicate-people.html', duplicatePages.people],
     ['/link-people.html', renderLinkPeoplePage({ snapshot: duplicateSnapshot, sources: [], chrome: duplicateActivity.chrome,
       data: null, businessData: '', reachActions: null })]
   ].map(([name, html]) => [name, withHelperUI(html)] as const));
@@ -1088,6 +1137,8 @@ async function captureHelper(output: string) {
   const paused = TRIAGE_SYNC_KEY + '.paused.' + json(['example-sheet', 'Contacts']);
   const household = { id: 'hh-rivera', name: 'Rivera household', members: ['c-maya', 'c-daniel'],
     notes: 'Ask about the neighborhood garden.' };
+  const portraitKey = 'heartbeat.wrongPhoto.v1:synthetic-portrait-account';
+  let portraitEdit: string | null = null;
   let revision = 1;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
@@ -1097,13 +1148,28 @@ async function captureHelper(output: string) {
     switch (`${req.method} ${url.pathname}`) {
       case `GET ${EDIT_STORE_PATH}`:
         res.end(json({ kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION, revision, imported: [],
-          entries: !url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {},
+          entries: {
+            ...(!url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {}),
+            ...(portraitEdit === null ? {} : { [portraitKey]: portraitEdit })
+          },
           changes: {} }));
         break;
       case `POST ${EDIT_STORE_IMPORT_PATH}`:
         req.resume(); res.end(json({ revision, added: 0, kept: 0, already: false, unchanged: 0, skipped: 0, skippedKeys: [] })); break;
-      case `POST ${EDIT_STORE_PATH}`:
-        req.resume(); res.end(json({ ok: true, revision: ++revision })); break;
+      case `POST ${EDIT_STORE_PATH}`: {
+        req.setEncoding('utf8');
+        let body = '';
+        req.on('data', (chunk: string) => { body += chunk; });
+        req.on('end', () => {
+          const edit = JSON.parse(body);
+          if (edit.key === portraitKey) {
+            if (edit.expected !== portraitEdit) { res.writeHead(409); res.end(json({ current: portraitEdit, revision })); return; }
+            portraitEdit = edit.value;
+          }
+          res.end(json({ ok: true, revision: ++revision }));
+        });
+        break;
+      }
       case 'GET /v1/status':
         res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true,
           aliasRevision: sheetAliasRevision(snapshot.sheet), mergedIds: [] })); break;
@@ -1158,6 +1224,44 @@ async function captureHelper(output: string) {
         if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
       })()`
     });
+    const wrongPhotoShot = (width: number, height: number) =>
+      shot('people.html', 'wrong-photo', width, height, `
+        const select=doc=>[...doc.querySelectorAll('.contact-select')].find(row=>row.dataset.person==='c-maya').click();
+        select(document);
+        const button=await wait('[data-wrong-photo]'),badge=$('#selected-avatar [data-person-portrait]');
+        await badge.querySelector('img').decode();
+        if(button.textContent==='Undo')button.click();
+        if(button.disabled||button.textContent!=='Wrong photo'||badge.hasAttribute('data-portrait-hidden'))
+          throw Error('Wrong photo is not available for a saved portrait');
+        button.click();
+        if(button.textContent!=='Undo'||!badge.hasAttribute('data-portrait-hidden'))throw Error('Portrait was not removed');
+        const fresh=document.createElement('iframe');fresh.hidden=true;fresh.src='people.html';
+        await new Promise(resolve=>{fresh.onload=resolve;document.body.append(fresh);});
+        if(!fresh.contentDocument.querySelector('[data-person-portrait]').hasAttribute('data-portrait-hidden'))
+          throw Error('A freshly opened page showed the removed portrait');
+        fresh.remove();
+        const checkTagPortraits=async hidden=>{
+          const tag=document.createElement('iframe');tag.hidden=true;tag.src='portrait-tag.html';
+          await new Promise(resolve=>{tag.onload=resolve;document.body.append(tag);});
+          try{
+            const doc=tag.contentDocument;
+            const check=async (selector,label)=>{
+              const avatar=await until(()=>doc.querySelector(selector),label);
+              await avatar.querySelector('img').decode();
+              if(avatar.hasAttribute('data-portrait-hidden')!==hidden||
+                (tag.contentWindow.getComputedStyle(avatar.querySelector('img')).display==='none')!==hidden)
+                throw Error(label+' did not follow the saved portrait correction');
+            };
+            await check('[data-contact-id="c-maya"] .tag-avatar','Tag portrait');
+            doc.getElementById('tag-quick-link').click();
+            await check('#quick-avatar[data-id="c-maya"]','Quick Tag portrait');
+          }finally{tag.remove();}
+        };
+        ${width >= 900 ? 'await checkTagPortraits(true);' : ''}
+        button.click();
+        if(button.textContent!=='Wrong photo'||badge.hasAttribute('data-portrait-hidden'))throw Error('Undo did not restore the portrait');
+        ${width >= 900 ? 'await checkTagPortraits(false);' : ''}
+        button.click();`);
     const reachOutShot = (width: number, height: number, confirmation = false) =>
       shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
         const done=await wait('#reach-out-list [data-reach-out-done]');
@@ -1195,6 +1299,7 @@ async function captureHelper(output: string) {
         const merge=await wait('.app-selection .app-merge-panel .ui-primary');
         if(merge.textContent!=='Merge rows')throw Error('Missing side-panel duplicate row action');
         merge.scrollIntoView({block:'center'});`),
+      wrongPhotoShot(width, height),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');

@@ -34,8 +34,8 @@ test('synthetic Google photo matching builds 3,000 graph nodes in under one seco
   const googlePhotos: GooglePhotoSet = {
     inputDigest: 'synthetic', observedAt, saved: photoCount, skippedDefault: 0,
     connections: Array.from({ length: photoCount }, (_, i) => ({
-      resourceName: `people/${i}`, addresses: [{ type: 'phone', value: phone(i) }],
-      photo: { key: `people/${i}`, file: `photo-${i}.png`, digest: `synthetic-${i}`, bytes: Buffer.alloc(0) }
+      resourceName: `people/${i}`, addresses: [{ type: 'phone', value: phone(i), profileSourceId: String(i) }],
+      photo: { key: `people/${i}`, file: `photo-${i}.png`, digest: `synthetic-${i}`, bytes: Buffer.alloc(0), profileSourceId: String(i) }
     }))
   };
   const start = performance.now();

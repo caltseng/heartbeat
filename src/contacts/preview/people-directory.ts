@@ -50,8 +50,10 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const sources = [...new Set([directory, ...nodes.flatMap(node => node.platformLabels),
       ...activities.map(row => PLATFORMS[row.platform])])];
-    const households = (contact.sheet?.householdIds ?? [contact.sheet?.householdId])
-      .flatMap(id => snapshot.sheet?.households[id]?.label ?? []);
+    const households = (contact.sheet?.householdIds ?? [contact.sheet?.householdId]).flatMap(id => {
+      const label = snapshot.sheet?.households[id]?.label;
+      return label === undefined ? [] : [label];
+    });
     const household = households.length ? `${households.length === 1 ? 'Household' : 'Households'}: ${households.join(' · ')}` : '';
     return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
@@ -72,9 +74,9 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
       escape(isReachOutDay(row.shared.day) ? shortAge(reachOutAge(row.shared.day, today)) : 'Date unknown')}</span></span>` : '<span>No saved date</span>';
   const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
 <button type="button" class="contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
-<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
+<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}" data-person-portrait="${escape(row.contact.sourceKey)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
 <span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods" title="${escape(row.methods)}">${escape(row.methods)}</small></span>
-<span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}" title="${escape(tag)}"><span>${escape(tag)}</span></span>`).join('')}${row.household ? `<span title="${escape(row.household)}" class="contact-household">Household: ${escape(row.household)}</span>` : ''}</span>
+<span class="contact-chips">${row.tags.map(tag => `<span class="ui-chip" data-contact-tag="${escape(tag)}" title="${escape(tag)}"><span>${escape(tag)}</span></span>`).join('')}${row.household ? `<span title="${escape(row.household)}" class="contact-household">${escape(row.household)}</span>` : ''}</span>
 <span class="contact-meta"><small class="contact-sources" title="${escape(row.sources.join(' · '))}">${row.sources.map(label => `<span data-contact-source="${escape(label)}"${label === directory ? ' data-directory' : ''}>${escape(label)}</span>`).join('')}</small>
 <small class="contact-last">${lastContact(row)}</small></span>
 </button></li>`;

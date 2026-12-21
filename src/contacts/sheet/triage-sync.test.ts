@@ -1126,8 +1126,9 @@ test('Sheet merge keeps the richer row, requires an explicit status choice, and 
   assert.equal(sheet.writes.length, 0);
   const saved = JSON.parse((await commit(plan.reviewed, { christianStatus: true })).body);
   assert.deepEqual([saved.state, saved.mergedIds], ['saved', ['contact-b']]);
-  assert.deepEqual(JSON.parse(String(a[3])).map(method => method.value), ['a@example.invalid', 'b@example.invalid']);
-  assert.deepEqual(JSON.parse(String(a[5])).map(address => address.city), ['Fixture One', 'Fixture Two']);
+  const methods: { value: string }[] = JSON.parse(String(a[3])), addresses: { city: string }[] = JSON.parse(String(a[5]));
+  assert.deepEqual(methods.map(method => method.value), ['a@example.invalid', 'b@example.invalid']);
+  assert.deepEqual(addresses.map(address => address.city), ['Fixture One', 'Fixture Two']);
   assert.deepEqual([a[6], a[TAGS], a[STATUS], b[HEADERS.length]], ['[2,3]', '["Choir"]', true, 'contact-a']);
   assert.deepEqual(b.slice(0, HEADERS.length), original[1]);
   assert.equal((await sheet.helper.sync(body([{ ...ada, contactId: 'contact-b', before: ['Choir'] }])))[0].state, 'conflict');

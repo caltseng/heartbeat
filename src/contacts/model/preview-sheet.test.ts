@@ -135,11 +135,16 @@ test('Sheet merged rows resolve through chains and share the survivor across exp
   assert.deepEqual(survivor.sheet.householdIds, ['household-fixture', 'second-household']);
   assert.deepEqual(merged.sheet.households['second-household'].people, [survivor.personId]);
   assert.deepEqual(sheetDuplicatePairs(merged.contacts), []);
-  const options = { snapshot: merged, observations: null, suggestions: [], timeZone: 'UTC' };
+  const options: Parameters<typeof renderWorkspace>[0] = {
+    snapshot: merged, observations: null, suggestions: [], timeZone: 'UTC'
+  };
   const pages = renderWorkspace(options);
-  const renderedData = (page: string, id: string) => JSON.parse(new RegExp(`<script id="${id}"[^>]*>([^<]*)</script>`).exec(page)[1]);
-  assert.deepEqual(renderedData(pages.people, 'workspace-data').people.map(contact => contact[1]), [survivor.id]);
-  assert.deepEqual(renderedData(renderTriagePage(options), 'friendship-tag-data').contacts.map(contact => contact.id), [survivor.id]);
+  const renderedData = <T>(page: string, id: string): T =>
+    JSON.parse(new RegExp(`<script id="${id}"[^>]*>([^<]*)</script>`).exec(page)[1]);
+  const { people } = renderedData<{ people: [unknown, string][] }>(pages.people, 'workspace-data');
+  const { contacts } = renderedData<{ contacts: { id: string }[] }>(renderTriagePage(options), 'friendship-tag-data');
+  assert.deepEqual(people.map(contact => contact[1]), [survivor.id]);
+  assert.deepEqual(contacts.map(contact => contact.id), [survivor.id]);
   assert.deepEqual(dashboardSources({ snapshot: merged, observations: null, muse: [], photoRounds: [] })[0].savedCount,
     { value: 1, unit: 'contact' });
   rows[1][9] = 'contact-fixture-c';
@@ -154,11 +159,13 @@ test('prior links for merged Sheet rows give one chart contact but conflicting p
     { source: 'google-contacts' as const, sourceKey: contact.sourceKey },
     { source: 'groupme' as const, userId: String(i + 12) }
   ] }));
-  const participants = ['12', '13'].map(id => ({ id, name: null }));
+  const participants = ['12', '13'].map((id): { id: string; name: string | null } => ({ id, name: null }));
   const muse = [{ source: 'groupme' as const, retrievedAt: now, selfOmitted: true as const,
     records: participants.map(participant => ({ chatType: 'one_to_one' as const, reportedChatId: `11_${participant.id}`,
       participants: [participant], reportedLatestSentAt: asOf })) }];
-  const options = { observations: null, muse, peopleLinks: { people }, timeZone: 'UTC' };
+  const options: Omit<Parameters<typeof contactSnapshotGraph>[0], 'snapshot'> = {
+    observations: null, muse, peopleLinks: { people }, timeZone: 'UTC'
+  };
   const linked = (snapshot: typeof before) => contactSnapshotGraph({ ...options, snapshot }).nodes.filter(node => node.confirmed);
   assert.equal(linked(before).length, 2);
   value.tabs[0].values[0].push('merged_into');
