@@ -101,8 +101,9 @@ export interface NativeGroupDate {
   day: string; at: string; size: number; snapshot: string;
 }
 
-export function nativeGroupDates(tx: StoreTransaction, window: ResolvedPeriod, builtAt: string,
-  imports: readonly ImportLineage[], people: ReadonlySet<string>, limit: number) {
+export function nativeGroupDates(tx: StoreTransaction, window: ResolvedPeriod, {
+  builtAt, imports, people, limit
+}: { builtAt: string; imports: readonly ImportLineage[]; people: ReadonlySet<string>; limit: number }) {
   const byId = new Map(imports.map(source => [source.id, source]));
   const dates = new Map<string, NativeGroupDate>(), scopes = new Set<string>();
   const evidence = tx.prepare<[string, string, string, string, string],

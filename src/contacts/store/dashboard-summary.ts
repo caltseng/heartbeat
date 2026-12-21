@@ -98,8 +98,8 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const since = `${Number(asOf.slice(0, 4)) - 1}${asOf.endsWith('-02-29') ? '-02-28' : asOf.slice(4)}`;
     const history: { day: string; platform: DirectSource['platform']; importId: string }[] = [];
     const ids = new Set(people.map(person => person.id));
-    const group = nativeGroupDates(tx, window, builtAt, evidence.imports,
-      new Set(people.filter(person => !person.isAlias && person.isSelf !== 1).map(person => person.id)), MAX_ROWS);
+    const group = nativeGroupDates(tx, window, { builtAt, imports: evidence.imports, limit: MAX_ROWS,
+      people: new Set(people.filter(person => !person.isAlias && person.isSelf !== 1).map(person => person.id)) });
     for (const lineage of evidence.lineage.lineages) {
       if (!ids.has(lineage.personId)) continue;
       const key = JSON.stringify([lineage.personId, lineage.accountId]);
