@@ -441,7 +441,8 @@ window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.acti
 const actions=document.getElementById('connection-reach-actions');
 actions.replaceChildren();personStatus.textContent='';
 sources.parentElement.hidden=!sources.children.length;
-window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;});
+window.heartbeatRenderConnectionActions?.(person,actions,message=>{personStatus.textContent=message;},
+threadOnly(n)?null:{tag:businessTag(n),basis:sourceBasis(n),name:n.label,id:'connection-business'});
 {const a=document.getElementById('connection-contact'),k=n.groupChat||threadOnly(n)||bizNow(n)?null:verifiedSheetKey(n),
 f=()=>window.heartbeatDrawContactInfo?.(a,k)||(a.hidden=true);a.hidden=true;
 if(window.heartbeatDrawContactInfo||!k)f();else addEventListener('DOMContentLoaded',f,{once:true});}
@@ -454,15 +455,13 @@ const shownPlatforms=n.platforms.filter(p=>!selectedSources||selectedSources.has
 review.hidden=${review ? '!link.hidden||' : ''}model.storeBacked||!!n.sheetContactKey||!(n.editLabel?.includes('@')||n.naming==='raw-address'&&n.label.includes('@'))||
 shownPlatforms.length!==1||shownPlatforms[0]!=='gmail';
 const tools=document.getElementById('connection-person-tools'),hide=document.getElementById('connection-hide');
-tools.hidden=hide.hidden=document.getElementById('connection-business').hidden=!!threadOnly(n);
+tools.hidden=hide.hidden=!!threadOnly(n);
 if(changed){tools.open=false;samePicker.reset();}
 if(!threadOnly(n)){
 const many=named(editTag(n)).length;same.disabled=many>1;combineNote.hidden=many<2;
 combineNote.textContent=many>1?many+' people have this name, so combining by name is unavailable for them.':'';
 hide.textContent=many>1?'Hide everyone with this name ('+many+')':'Hide from chart';
-document.getElementById('connection-separate').hidden=!n.combined;
-const state=businessState(n),mark=document.getElementById('connection-business');
-mark.textContent=state.active?'Not a business':'Mark as business';mark.disabled=state.locked;}
+document.getElementById('connection-separate').hidden=!n.combined;}
 if(!n.groupChat&&(changed||content.hidden)){content.hidden=true;detail.setAttribute('aria-busy','true');
 paintFrame=requestAnimationFrame(()=>{paintFrame=requestAnimationFrame(fill);});}
 else fill();
@@ -781,7 +780,6 @@ const id=matches[0].dataset.nodeId;
 search.value='';focusId=null;filter();focusConnection(id);return true;}
 search.addEventListener('change',chooseSearch);
 search.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing&&chooseSearch())event.preventDefault();});
-document.getElementById('connection-business').addEventListener('click',()=>{const n=selectedPerson();if(n)changeChartBusiness(n,!bizNow(n));});
 document.getElementById('connection-hide').addEventListener('click',()=>{const t=editTag(selectedPerson());
 if(!edits.hide.includes(t))edits.hide.push(t);edits.show=without(edits.show,t);if(save()){filter();notifyIdentities();}});
 function notCombined(reason){
@@ -1098,7 +1096,6 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <details id="connection-about"><summary>Contact details</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
-<button type="button" id="connection-business" class="connection-quiet" hidden>Mark as business</button>
 <button type="button" id="connection-hide" class="connection-quiet">Hide from chart</button>
 <details id="connection-person-tools" hidden><summary class="connection-quiet">Same person as</summary>
 <div class="connection-secondary">${connectionPicker('connection-same', 'Same person as')}

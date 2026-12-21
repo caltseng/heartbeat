@@ -130,6 +130,8 @@ export const businessTransfer = (scope: string) =>
 // One browser store for chart controls and directory-only business choices, including an empty chart.
 export const CHART_PREFERENCES_SCRIPT = `(()=>{
 const key=${JSON.stringify(LEGACY_CHART)},transfer=window.heartbeatDecisions,lines={direct:true,text:true,group:false};
+const revisionKey='heartbeat.businessRevisions.v1';
+const legacyRevisions=()=>new Map(Object.entries(JSON.parse(localStorage.getItem(revisionKey)||'{}')));
 ${CHART_EDIT_SOURCE}
 const BASIS={contacts:'Business: saved contact label or company-only record.',rule:'Business: saved in your name rule.',automated:'Business: automated or role email address.'};
 const data=JSON.parse(document.getElementById('sheet-business-data')?.textContent||'[]');
@@ -139,18 +141,32 @@ for(const row of data)for(const alias of row.aliases)aliasCounts.set(alias,(alia
 for(const row of data)for(const alias of row.aliases)if(aliasCounts.get(alias)===1&&!directory.has(alias))directory.set(alias,row);
 function read(){
 if(transfer)transfer.all(true);
-const v=JSON.parse((transfer?transfer.get(['chart'])?.value:localStorage.getItem(key))||'null');
+return normalize(JSON.parse((transfer?transfer.get(['chart'])?.value:localStorage.getItem(key))||'null'));}
+function normalize(v){
 if(v!==null&&![v.hide,v.show,v.combine].every(Array.isArray))throw new Error('Invalid chart edits');
 return {hide:v?.hide||[],show:v?.show||[],combine:v?.combine||[],business:Array.isArray(v?.business)?v.business:[],
 person:Array.isArray(v?.person)?v.person:[],lines:Object.fromEntries(Object.entries(lines).map(([type,on])=>
 [type,typeof v?.lines?.[type]==='boolean'?v.lines[type]:on]))};}
 function write(before,after){
 if(transfer){
-if(!transfer.save(['chart'],'chart',JSON.stringify({before,after})))throw new Error('Graph choice not persisted');
+if(!transfer.saveChart(before,after))throw new Error('Graph choice not persisted');
 return read();}
-const next=applyChartEdit(read(),before,after);localStorage.setItem(key,JSON.stringify(next));return next;}
+const current=read(),next=applyChartEdit(current,before,after);
+const revisions=legacyRevisions(),changed=new Set();
+for(const field of ['business','person']){
+const previous=new Set(current[field]),updated=new Set(next[field]);
+for(const tag of new Set([...previous,...updated]))if(previous.has(tag)!==updated.has(tag)){
+changed.add(directory.get(tag)?.tag??tag);
+}}
+for(const canonical of changed){
+if(flags(next,canonical).some(pair=>pair.some(Boolean)))revisions.set(canonical,crypto.randomUUID());
+else revisions.delete(canonical);
+}
+if(changed.size)localStorage.setItem(revisionKey,JSON.stringify(Object.fromEntries(revisions)));
+localStorage.setItem(key,JSON.stringify(next));return next;}
 const tagsFor=tag=>{const row=directory.get(tag);return row?[row.tag,...row.aliases.filter(alias=>directory.get(alias)===row)]:[tag];};
 const flags=(edits,tag)=>tagsFor(tag).map(t=>[edits.business.includes(t),edits.person.includes(t)]);
+const legacyRevision=tag=>legacyRevisions().get(tagsFor(tag)[0])??null;
 function businessState(edits,tag,basis){
 const source=directory.has(tag)?directory.get(tag).basis:basis,states=edits?flags(edits,tag):[];
 const marked=states.some(state=>state[0]),dismissed=states[0]?.[1]||!states[0]?.[0]&&states.some(state=>state[1]);
@@ -163,17 +179,43 @@ for(const [i,key] of ['business','person'].entries()){
 after[key]=edits[key].filter(value=>!tags.includes(value));
 tags.forEach((t,j)=>{if(next[j][i])after[key].push(t);});}
 return after;}
+function changeBusinessFlags(tag,expected,next,revision){
+try{const stamp=transfer?.businessRevision(tagsFor(tag));
+const before=stamp?normalize(stamp.chart):read();
+if(JSON.stringify(flags(before,tag))!==JSON.stringify(expected))return null;
+if(revision!==undefined&&(stamp?stamp.revision:legacyRevision(tag))!==revision)return null;
+const after=withFlags(before,tag,next);
+if(transfer){const saved=transfer.saveChart(before,after,stamp?.head);return saved?{revision:saved}:null;}
+write(before,after);return {revision:legacyRevision(tag)};}
+catch(error){return null;}}
+const recentKey='heartbeat.businessUndo.v1:'+(transfer?.businessUndoScope??'chart');
+let recent=[];
+const validFlags=value=>Array.isArray(value)&&value.every(pair=>Array.isArray(pair)&&pair.length===2&&pair.every(flag=>typeof flag==='boolean'));
+try{const saved=JSON.parse(sessionStorage.getItem(recentKey)||'[]');
+if(Array.isArray(saved))recent=saved.filter(row=>typeof row?.tag==='string'&&typeof row.name==='string'&&typeof row.on==='boolean'&&typeof row.revision==='string'&&
+validFlags(row.before)&&validFlags(row.after)).slice(0,10);}
+catch(error){/* The current page can still offer Undo if tab storage is unavailable. */}
+function saveRecent(next){
+recent=next;
+try{sessionStorage.setItem(recentKey,JSON.stringify(recent));}
+catch(error){/* Keep Undo available on this page. */}
+document.dispatchEvent(new Event('heartbeat-business-saves'));}
 function directoryChoice(tag,basis){
 let current=null;try{current=read();}catch(error){}
 const initial=current&&flags(current,tag),state=businessState(current,tag,basis);
-function change(expected,next){
-try{const before=read();if(JSON.stringify(flags(before,tag))!==JSON.stringify(expected))return false;
-write(before,withFlags(before,tag,next));}
-catch(error){return false;}
-notify();return true;}
-return {...state,change(on){
+return {...state,change(on,name){
 const next=initial?.map((_,i)=>i===0?[on,!on]:[false,false]);
-return initial&&change(initial,next)?()=>change(next,initial):null;}};}
+const saved=initial&&changeBusinessFlags(tag,initial,next);
+if(!saved)return null;
+if(name&&saved.revision)saveRecent([{tag,name,on,revision:saved.revision,before:initial,after:next},...recent.filter(save=>tagsFor(save.tag)[0]!==tagsFor(tag)[0])].slice(0,10));
+notify();
+return ()=>{
+if(!changeBusinessFlags(tag,next,initial))return false;
+notify();return true;
+};}};}
+function undoBusinessSave(save){
+if(!recent.includes(save)||!changeBusinessFlags(save.tag,save.after,save.before,save.revision))return false;
+saveRecent(recent.filter(entry=>entry!==save));notify();return true;}
 function notify(){
 window.heartbeatRefreshChart?.(false);
 if(emptyChart)refreshDirectory();
@@ -262,6 +304,7 @@ note.textContent=imported+' decisions imported; existing choices kept.'+(unknown
 }catch(error){note.textContent='Could not import that business decision file. No choices changed.';}
 finally{input.value='';}};}
 window.heartbeatChartPreferences={read,write,directoryChoice,businessState,renderBusinessList,
+recentBusinessSaves:()=>recent,undoBusinessSave,
 renderProbable,
 businessLabels:()=>uniqueRows().map(({tag,label})=>[tag,label]),
 canonicalBusinessTag:tag=>directory.get(tag)?.tag??tag,

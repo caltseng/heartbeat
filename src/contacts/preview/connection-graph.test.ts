@@ -2739,7 +2739,7 @@ dispatchEvent(new HashChangeEvent('hashchange'));`;
     const beforeBusiness = await measure(`doc.querySelector('[data-platform-filter][value="messenger"]').click();older.click();${fit}${zoom}
       map.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));click(id);`);
     assert.equal(beforeBusiness.selected, 'Undated Person');
-    const afterBusiness = await measure("const button=doc.getElementById('connection-business');button.focus();button.click();");
+    const afterBusiness = await measure("const button=doc.getElementById('connection-business');button.closest('details').open=true;button.focus();button.click();");
     assert.equal(afterBusiness.count, 2);
     assert.equal(afterBusiness.placed['Undated Person'], undefined);
     assert.equal(afterBusiness.selected, null);

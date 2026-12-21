@@ -85,6 +85,14 @@ border:1px solid var(--line);border-radius:var(--radius-input);background:var(--
 }
 .app-sheet-status [hidden],.app-sheet-status[hidden]{display:none}
 .app-main-head{display:flex;justify-content:space-between;align-items:center;gap:var(--space-grid);margin-bottom:var(--space-card)}
+.app-head-actions{display:flex;align-items:center;gap:var(--space-2);min-width:0}
+.app-head-actions [data-business-saves]{flex:none}
+.app-head-actions:has([data-business-saves]:not([hidden])) .app-find{flex:0 1 280px;min-width:0}
+@media(min-width:900px){body:has(.app-saves-open:not([hidden])) [data-business-saves]{display:none}}
+.recent-save-list{list-style:none;margin:0;padding:0}
+.recent-save{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);
+min-height:48px;padding:var(--space-2) 0;border-bottom:1px solid var(--line-soft)}
+.recent-save .ui-icon-button{flex:none}.recent-save-status:empty{display:none}
 [data-workspace-page="home"] .app-main-head{margin-bottom:0}
 .home-heading p,.app-page-heading p{margin:var(--space-1) 0 0}
 .app-page-heading{min-width:0}
@@ -135,6 +143,10 @@ border-radius:var(--radius-panel) 0 0 var(--radius-panel);box-shadow:var(--shado
 .app-person-tools{display:flex;align-items:flex-start;justify-content:flex-end;flex-wrap:wrap;gap:var(--space-2);margin-inline-start:auto}
 .app-person-tools details{margin:0}.app-person-tools summary{list-style:none}.app-person-tools summary::-webkit-details-marker{display:none}
 .app-person-tools details[open]{display:flex;flex-wrap:wrap;gap:var(--space-1);max-width:100%}
+.app-person-tools details.app-person-menu[open]{display:grid;justify-items:end}
+.app-person-menu-options{display:grid;
+gap:var(--space-1);padding:var(--space-1);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input)}
+.app-person-menu-options button{justify-content:flex-start}
 .app-person-actions .reach-out-method-links{display:flex;gap:var(--space-1);align-items:center;flex-wrap:wrap}
 .app-person-actions .connection-methods{min-width:0}.app-person-actions .connection-methods:empty{display:none}
 .app-person-actions .connection-methods a:has(span){width:auto;max-width:100%;padding-inline:var(--space-2);overflow-wrap:anywhere;white-space:normal}
