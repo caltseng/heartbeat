@@ -799,16 +799,10 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus]),#connections-map .gn-focus-view .gn-edge[data-network-focus=muted] .gn-arrow{visibility:hidden}
 #connections-map .gn-focus-view .gn-edge:not([data-network-focus=group]) .gn-edge-hit{pointer-events:none}
 #connections-map .gn-grid{position:relative}
-#connections-map .gn-grid>div:has(>.gn-band-overflow){position:relative}
 #connections-map .gn-controls{justify-content:flex-end;gap:4px}
 #connections-map .gn-count-pill{background-color:var(--count);color:var(--text-2);border-color:var(--line);border-radius:var(--radius-pill)}
-#connections-map .gn-caption:not(.gn-caption-band)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
-#connections-map :is(.gn-caption>span,.gn-band-overflow li){overflow-wrap:normal}
-#connections-map .gn-band-overflow{position:absolute;bottom:8px;left:8px;right:8px;width:fit-content;margin:0;padding:3px 6px;border-radius:6px;background:#fffdf9ed;pointer-events:none}
-#connections-map .gn-band-overflow:has(>li[hidden])::before{content:"More ranges";font-weight:600}
-@media(max-width:360px){
-#connections-map .gn-band-overflow{position:static;width:auto;margin-top:var(--space-1)}
-}
+#connections-map .gn-caption:not(.gn-caption-band,.gn-caption-record)>span{display:block;white-space:nowrap;text-overflow:ellipsis}
+#connections-map .gn-record-overflow{overflow-wrap:anywhere}
 #connections-map .gn-controls button,.graph-icon-button{display:grid;place-items:center;width:var(--icon-button);min-height:var(--icon-button);padding:0;font:inherit;font-size:var(--text-small);background:var(--surface)}
 #connections-map .gn-controls button:hover{background:var(--sunken)}
 #connections-map .gn-controls button:active{background:var(--accent-line)}

@@ -191,5 +191,5 @@ Synthetic summaries, [opportunities](spec/contacts-opportunities.md) and
 [aggregate](spec/contacts-aggregation.md) without recounting.
 Graphiti owns layout, camera, inputs and typed selection; Heartbeat owns
 evidence, identity, filters and decisions. Connections embeds the MIT notice from
-the unmodified, commit/SHA-512-pinned [Graphiti pack](https://github.com/caltseng/graphiti/actions/runs/50572623363/artifacts/17343577959).
+the unmodified, commit/SHA-512-pinned [Graphiti pack](https://github.com/caltseng/graphiti/actions/runs/50677895546/artifacts/17387231366).
 [Decision log](decisions.md).

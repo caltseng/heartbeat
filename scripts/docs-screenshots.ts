@@ -1462,21 +1462,7 @@ export async function main() {
         if (drawnGroups.length !== 16 || new Set(drawnGroups.map(node => node.ring)).size !== 4) {
           throw new Error('Expected 16 fictional groups across four chart rings');
         }
-        if (${json(zoom)} === 'fit') {
-          if (innerWidth === 1440) {
-            const fitsSmallMark = drawnGroups.some(({ id }) => {
-              const pill = map.querySelector('[data-network-count-pill="' + id + '"]');
-              if (!pill || !/^\\d{2}$/.test(pill.textContent) ||
-                  !pill.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
-              const mark = map.querySelector('[data-network-node="' + id + '"] .gn-node-shape').getBoundingClientRect();
-              const box = pill.getBoundingClientRect();
-              const rimRadius = box.top + box.height / 2 - (mark.top + mark.height / 2);
-              return pill.offsetWidth > 2 * rimRadius + 8;
-            });
-            if (!fitsSmallMark) throw new Error('Expected a readable two-digit pill on a small mark at desktop Fit');
-          }
-          return;
-        }
+        if (${json(zoom)} === 'fit') return;
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
         const shape = map.querySelector('[data-network-node="' + group?.id + '"] .gn-node-shape');
         if (!shape) throw new Error('Missing fictional chart group');
@@ -1488,22 +1474,15 @@ export async function main() {
         await nextFrame();
         const after = shape.getBoundingClientRect().width;
         if (${json(zoom)} === 'in' ? after <= before.width : after >= before.width) throw new Error('Chart did not zoom');
-        if (innerWidth === 390 && ${json(zoom)} === 'in') {
-          const readable = [...map.querySelectorAll('[data-network-count-pill]')].some(pill => {
-            if (!pill.checkVisibility({checkOpacity: true, checkVisibilityCSS: true})) return false;
-            const box = pill.getBoundingClientRect();
-            return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight;
-          });
-          if (!readable) throw new Error('Expected an unobscured group count in the mobile zoom-in capture');
-        }
       `);
       const longGroupName = interact(`
-        const caption = [...document.querySelectorAll('#connections-map .gn-caption:not([hidden])>span')]
-          .find(el => el.textContent === ${json(DENSE_GROUP_NAME)});
-        if (!caption || caption.scrollWidth <= caption.clientWidth ||
-          getComputedStyle(caption).textOverflow !== 'ellipsis') {
-          throw new Error('Expected a visible single-line ellipsis for the long group name');
+        const block = [...document.querySelectorAll('#connections-map [data-network-label-node]')]
+          .find(el => el.checkVisibility() && el.firstElementChild.textContent === ${json(DENSE_GROUP_NAME)});
+        if (!block || !/members?$/.test(block.querySelector('.gn-record-secondary')?.textContent ?? '') ||
+          block.scrollWidth > block.clientWidth) {
+          throw new Error('Expected the full group name and count together');
         }
+        block.scrollIntoView({ block: 'nearest' });
       `);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
@@ -1517,7 +1496,7 @@ export async function main() {
           shot('connections', 'connections', `${checkConnections};${CHECK_REVIEW_NOTICE_TARGET}`),
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
-          ...(width === 1440 ? [shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`)] : []),
+          shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
