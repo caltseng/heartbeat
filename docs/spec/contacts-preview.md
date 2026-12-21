@@ -309,7 +309,10 @@ without match details. All groups count for recency, not cadence; newer groups
 delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
 **Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
 **More** selects members, excludes, marks businesses, and shows dates and details.
-Announce replacements, restore focus on Undo, and respect reduced motion.
+Cross-fade replacements in place and focus their first action without scrolling.
+Collapse only trailing empty slots. Undo restores the original slot and focus.
+Reopening See all shows any split household suggestions deferred to avoid moving cards.
+Announce changes and respect reduced motion.
 
 The helper autosaves choices with shared status; other private copies are read-only.
 Synthetic backups: **Sources → Reach-out backup → Download backup**; restore via
