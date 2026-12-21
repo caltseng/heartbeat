@@ -9,17 +9,18 @@ function isEncodedFragment(fragment: string, offset: number, name: string): bool
     // A Latin letter followed by punctuation is weak evidence except for common mojibake leads.
     if (!/^[\u00c2\u00c3\u00d0\u00d1\u00d7-\u00d9]/.test(fragment)) return false;
     if (fragment[1] === '\u00a0' && (fragment[0] !== '\u00c3' ||
-      !/[a-z]$/.test(name.slice(Math.max(0, offset - 1), offset)) || /[A-Z]/.test(name[offset + 2] ?? ''))) return false;
+      !/[a-z]/.test(name[offset - 1] ?? '') || /[A-Z]/.test(name[offset + 2] ?? ''))) return false;
   }
   const bytes = Buffer.from(fragment, 'latin1');
-  return isUtf8(bytes) && !/[\p{White_Space}\u0080-\u009f\ufeff\ufffd]/u.test(bytes.toString('utf8'));
+  return isUtf8(bytes) && !/[\u0080-\u009f\ufeff\ufffd]/.test(bytes.toString('utf8'));
 }
 
 export function repairMetaName<T extends string | null | undefined>(name: T): string | T {
   if (typeof name !== 'string' || !nonAscii.test(name) || nonLatin1.test(name)) return name;
   if (nonAscii.test(name.replace(multibyte, (fragment: string, offset: number) =>
     isEncodedFragment(fragment, offset, name) ? '' : fragment))) return name;
-  return Buffer.from(name, 'latin1').toString('utf8');
+  const decoded = Buffer.from(name, 'latin1').toString('utf8');
+  return decoded.trim() ? decoded : name;
 }
 
 export function hasNameMojibake(name: string | null | undefined): boolean {

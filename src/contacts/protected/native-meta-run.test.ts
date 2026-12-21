@@ -522,7 +522,8 @@ test('saved Meta exports repair display names without rewriting attribution or t
   await fixture.run();
   const file = path.join(fixture.outputRoot, 'run', 'native-meta-messenger.json');
   const [record] = readNativeMetaInput(file, 'synthetic', NOW).records;
-  assert.deepEqual(record.participants, [{ name: emoji, id: null }]);
+  const participants: typeof record.participants = [{ name: emoji, id: null }];
+  assert.deepEqual(record.participants, participants);
   assert.deepEqual(record.directEvents, [[millis(1), 'incoming']]);
   const [group] = readNativeMetaInput(path.join(fixture.outputRoot, 'run', 'native-meta-instagram.json'), 'synthetic', NOW).records;
   assert.deepEqual(group.participants.map(member => member.name), [cjk, accent, 'Correct \u00c5se \u{1f600}']);
