@@ -946,6 +946,15 @@ function sheetOriginsByRoot(context: ConnectionContext) {
 }
 
 // Both sides have an email (or phone) and none of them match: evidence of two different people.
+// A display name that shortens the saved name, or is an obvious variant of it, names the same person.
+function sameNameVariant(label: string, saved: string) {
+  const shown = fullNameKey(label) ?? comparableName(label), name = fullNameKey(saved) ?? comparableName(saved);
+  if (!shown || !name || shown === name || obviousNameMatch(shown, name) || obviousNameMatch(name, shown)) return true;
+  const tokens = name.split(' '), own = shown.split(' ');
+  if (own.every(token => tokens.includes(token))) return true;
+  return own.length === 1 && tokens.length > 1 && !!obviousNameMatch(`${shown} ${tokens.at(-1)}`, name);
+}
+
 function addressConflict(left: Iterable<string>, right: Iterable<string>): NameSeparation | null {
   const a = [...left], b = new Set(right);
   for (const type of ['email', 'phone'] as const) {
@@ -1226,7 +1235,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
   const factsFor = () => ({ names: new Set<string>(), labels: new Set<string>(), platforms: new Set<Platform>(),
     identities: new Map<string, Set<string>>(),
     addresses: new Set<string>(), chats: new Set<string>(), photos: new Set<string>(), textNames: 0, blocked: false,
-    capturedPhone: false, addressGuard: null as NameSeparation | null });
+    headerConflict: false, capturedPhone: false, addressGuard: null as NameSeparation | null });
   const facts = new Map<string, ReturnType<typeof factsFor>>();
   const groups = new Map<string, Map<string, string>>();
   const addName = (root: string, fact: ReturnType<typeof factsFor>, value: string | null) => {
@@ -1252,8 +1261,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
     addName(root, fact, fallback ?? header);
     const reviewedOrigin = context.sheetAliases?.get(context.reviewedSheetOrigins.get(root));
     addName(root, fact, reviewedOrigin?.name ?? personOf.get(root));
-    if (headerEvidence?.size > 1 || header && fallback &&
-      (fullNameKey(header) ?? comparableName(header)) !== (fullNameKey(fallback) ?? comparableName(fallback))) fact.blocked = true;
+    // A saved name governs its mailbox: header names that are the same person's variants do not conflict with it.
+    const headerLabels = headerEvidence ? [...headerEvidence.values()] : header ? [header] : [];
+    if (fallback && headerLabels.some(label => !sameNameVariant(label, fallback))) fact.headerConflict = true;
+    else if (!fallback && headerEvidence?.size > 1) fact.blocked = true;
     fact.platforms.add(entry.platform);
     const addIdentity = (namespace: string, id: string) => {
       const ids = fact.identities.get(namespace) ?? new Set<string>();
@@ -1341,6 +1352,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
       }
       unsafe ||= fact.blocked || [...fact.names].some(other => allowed ? !allowed.has(other) : other !== name);
       keepApart(fact.addressGuard, [key], [], 'root');
+      // The mailbox's own sender names disagree with its saved name, so no name match can be attributed to it.
+      keepApart(fact.headerConflict ? 'conflicting-email' : null, [key], [], 'root');
       const targetConflict = addressConflict(fact.addresses, targetAddresses);
       keepApart(targetConflict, [key], [contact?.sourceKey],
         fact.capturedPhone && targetConflict === 'conflicting-phone' ? 'root' : 'pair');
@@ -1386,6 +1399,62 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   // The last reason recorded for a root wins; counts are taken once all name joins are done.
   const recordReason = (root: string, reason: NameMatchReason) => context.nameJoinReasons.set(root, reason);
+  // An address conflict keeps only the conflicting observations apart: the rest of the name still joins, and every
+  // pair left apart cites the conflict that separated it.
+  const addressConflictGuard = (guard: RootNameGuard) => guard.scope !== 'bucket' && guard.evidenceRoots.length > 0 &&
+    (guard.reason === 'conflicting-email' || guard.reason === 'conflicting-phone');
+  const keepConflictsApart = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null,
+    guards: RootNameGuard[], label: string): { joined: boolean; guards: RootNameGuard[] } | null => {
+    if (!guards.length || !guards.every(addressConflictGuard)) return null;
+    const used = [...guards], added: RootNameGuard[] = [], excluded = new Set<string>();
+    // A root bound to the contact by its own address stays with it; the conflicting other side is set apart.
+    const boundToContact = (root: string) => !!contact && !!bound.get(root)?.has(contact);
+    let core = new Set<string>(), target = contact, targets = directory;
+    for (let pending = guards; ;) {
+      const before = excluded.size;
+      for (const guard of pending) {
+        const evidence = guard.evidenceRoots.filter(root => roots.has(root));
+        if (evidence.some(root => excluded.has(root))) continue;
+        const loose = evidence.filter(root => !boundToContact(root));
+        for (const root of loose.length ? loose : evidence) excluded.add(root);
+      }
+      if (excluded.size === before) return null;
+      // A conflict on the contact's own mailbox leaves the contact with that mailbox, not with name matches.
+      if ([...excluded].some(boundToContact)) [target, targets] = [null, []];
+      core = new Set([...roots].filter(root => !excluded.has(root)));
+      if (!core.size) return null;
+      const next = evaluate(name, core, targets, target);
+      if (next.unsafe || !next.guards.every(addressConflictGuard)) return null;
+      if (!next.guards.length) break;
+      used.push(...next.guards);
+      added.push(...next.guards);
+      pending = next.guards;
+    }
+    const [anchor] = core;
+    let joined = core.size > 1 || !!target?.sheet && !bound.get(anchor)?.has(target);
+    if (joined) join(core, target, label);
+    for (const guard of used) {
+      // A root guard already covers every pair, a conflict with the joined Sheet contact covers its own pair, and
+      // evidence already naming the joined person covers it.
+      if (guard.scope === 'root' || guard.evidenceRoots.some(root => core.has(root)) || target?.sheet &&
+        guard.evidenceRoots.length === 1 && guard.evidenceContacts.includes(target.sourceKey)) continue;
+      added.push({ ...guard, roots, scope: 'pair', evidenceRoots: [...guard.evidenceRoots, anchor] });
+    }
+    const rest = new Set([...excluded].filter(root => find(root) === root));
+    if (rest.size > 1) {
+      const local = evaluate(name, rest, [], null);
+      if (!local.unsafe && !local.guards.length) {
+        join(rest, null, label);
+        joined = true;
+      } else if (!local.unsafe) {
+        added.push(...local.guards);
+        const inner = keepConflictsApart(name, rest, [], null, local.guards, label);
+        added.push(...inner?.guards ?? []);
+        joined ||= !!inner?.joined;
+      }
+    }
+    return { joined, guards: added };
+  };
   // Decide from pre-rule roots. Safe same-platform roots and the unique cross-source target can join atomically.
   for (const [name, group] of groups) {
     const namedContacts = contactsByName.get(name) ?? [];
@@ -1430,7 +1499,12 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     for (const fact of held) for (const label of fact.labels) nameMatches.keptApart.add(label);
     for (const row of affected) nameMatches.keptApart.add(comparableName(row.displayName));
-    if (guards.length) context.nameGuards.set(name, [...reviewGuards, ...guards]);
+    const settled = unsafe ? null : keepConflictsApart(name, roots, directory, contact, guards, group.values().next().value);
+    if (guards.length) context.nameGuards.set(name, [...reviewGuards, ...guards, ...settled?.guards ?? []]);
+    if (settled?.joined) {
+      nameMatches.autoJoined++;
+      continue;
+    }
     // A blocked cross-source join need not leave duplicate observations of another platform apart.
     // An existing cross-platform identity is not a candidate for this smaller join.
     let joined = false;
