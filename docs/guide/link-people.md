@@ -24,8 +24,9 @@ The Review links count includes possible matches and links that need a decision.
 
 ## Same person or not
 
-Namesakes, saved exceptions and conflicting evidence prevent full-name matches.
-Nicknames only suggest links. Shared chats explain suggestions, not create them.
-Gmail ignores dots and `+` suffixes.
+Namesakes, exceptions and conflicts prevent full-name matches. With the same
+surname, nicknames and first-name prefixes of at least three letters suggest
+links. Email, phone and photo rank higher; shared groups never suggest links
+on their own. Gmail ignores dots and `+` suffixes.
 For chart-only choices, see [Connections](connections.md#same-person-choices).
 For other review files, see the [preview spec](../spec/contacts-preview.md#people-across-chats-and-sources).
