@@ -57,8 +57,8 @@ const PEOPLE: Person[] = [
 ];
 const json = (value: unknown) => JSON.stringify(value);
 
-function sheet() {
-  const rows = PEOPLE.map(([id, name, email, phone, household, tags], index) => [id, name, '[]',
+function sheet(people = PEOPLE) {
+  const rows = people.map(([id, name, email, phone, household, tags], index) => [id, name, '[]',
     json(email ? [{ label: 'Home', value: email }] : []), json(phone ? [{ label: 'Mobile', value: phone }] : []), '[]',
     json([index + 2]), household, tags.length ? json(tags) : '']);
   return { schemaVersion: 1, dataClass: DATA_CLASS, kind: 'google-sheets-contacts', spreadsheetId: 'example-sheet',
@@ -810,7 +810,10 @@ export async function withFictionalPreview(use: (preview: (name: string) => stri
       fs.writeFileSync(target, typeof value === 'string' || Buffer.isBuffer(value) ? value : JSON.stringify(value, null, 2));
       return target;
     };
-    const sheetBytes = Buffer.from(JSON.stringify(sheet(), null, 2));
+    // The review fixture saves a different address for Chidi than the Gmail one, so the pair stays a suggestion
+    // instead of joining automatically by name.
+    const sheetBytes = Buffer.from(JSON.stringify(sheet(reviewFixture ? PEOPLE.map((person): Person =>
+      person[0] === 'c-chidi' ? [person[0], person[1], 'chidi@example.com', person[3], person[4], person[5]] : person) : PEOPLE), null, 2));
     const mail = reviewFixture ? { ...gmail, observations: [...gmail.observations,
       { timestamp: '2026-11-29T16:00:00Z', direction: 'sent', from: gmail.account, to: ['chidi.okafor@example.invalid'],
         cc: [], headerNames: [{ address: 'chidi.okafor@example.invalid', name: 'Chidi Okafor' }] }] } : gmail;
