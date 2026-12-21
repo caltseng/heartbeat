@@ -1129,7 +1129,31 @@ async function captureHelper(output: string) {
         if(document.documentElement.scrollWidth>innerWidth)throw Error('Page overflows');
       })()`
     });
-    await capture([[1440, 900], [390, 844]].flatMap(([width, height]) => [
+    const reachOutShot = (width: number, height: number, confirmation = false) =>
+      shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
+        const done=await wait('#reach-out-list [data-reach-out-done]');
+        const label=await wait('#workspace-save-label');
+        done.click();
+        const panel=$('.reach-out-panel'),message=$('#reach-out-status');
+        if(label.textContent!=='All changes saved'||!message.textContent.includes('Marked reached out')||
+          panel.querySelector('#reach-out-save, #reach-out-save-status')||
+          /Saved in this browser|Save reach-outs/.test(panel.textContent))throw Error('Reach out did not use shared saving');
+        const undo=await wait('#reach-out-undo'),heading=$('.reach-out-heading');
+        await Promise.allSettled(panel.getAnimations({subtree:true}).map(animation=>animation.finished));
+        const narrow=matchMedia('(max-width: 899px)').matches;
+        const sidebar=$('.app-sidebar');
+        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus')" : 'heading'};
+        if(narrow)window.scrollBy({top:frame.getBoundingClientRect().top-sidebar.getBoundingClientRect().bottom-12,behavior:'instant'});
+        const visible=(node,top=0)=>{
+          const rect=node.getBoundingClientRect();
+          return rect.top>=top&&rect.bottom<=innerHeight&&rect.left>=0&&rect.right<=innerWidth&&rect.height>0;
+        };
+        const contentTop=narrow?sidebar.getBoundingClientRect().bottom:0;
+        if(!visible(label)||!(${confirmation ? 'visible(frame,contentTop)&&visible(message,contentTop)' :
+          'visible(heading,contentTop)&&visible(undo,contentTop)&&(narrow||visible(message))'}))
+          throw Error('Reach out evidence is outside the visible viewport');`);
+    await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
+      reachOutShot(width, height),
       shot('sources.html?pending=1', 'paused', width, height, `
         await wait('#workspace-save-retry');
         const label=$('#workspace-save-label');
@@ -1231,7 +1255,7 @@ async function captureHelper(output: string) {
         input.value='Rivera household';
         form.requestSubmit();
         await wait('.app-household-edit');
-        if(label.textContent!=='Saved to Sheet')throw Error('Confirmed household save did not clear the warning');
+        if(label.textContent!=='All changes saved')throw Error('Confirmed household save did not clear the warning');
         select('Priya Natarajan');
         const create=await wait('.app-household-edit'),firstId=crypto.randomUUID(),random=crypto.randomUUID;
         crypto.randomUUID=()=>firstId;create.click();crypto.randomUUID=random;
@@ -1312,7 +1336,7 @@ async function captureHelper(output: string) {
           if (result.exceptionDetails) throw new Error(`Household draft: ${JSON.stringify(result.exceptionDetails)}`);
         }
       }
-    ]), output);
+    ])], output);
   } finally {
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
