@@ -3,7 +3,7 @@ import { replayEditJournal } from '../sheet/edit-store.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
 import { memberGroupKey, memberRef } from '../model/connection-identity.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { loadContactImport, reviewedMuseOptions, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
+import { loadContactImport, loadLegacyJournalBaseline, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
@@ -215,7 +215,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const hasLegacy = resolved.saved.some(choice => !encodedAccounts(choice.person));
   const verified = new Map<string, ReturnType<typeof legacyChoices>>();
   if (imported.linkReviewEvidence && imported.reviewedMuse.length && hasLegacy) {
-    const baseline = loadContactImport(reviewedMuseOptions(original, imported));
+    const baseline = loadLegacyJournalBaseline(original, imported);
     const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
     const { scope, keys } = verifiedLegacyChoices(data, baseline);
     verified.set(scope, keys);

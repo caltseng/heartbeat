@@ -1823,6 +1823,14 @@ test('replacing a Muse export preserves historical and stable choices, including
     rejections: [{ person: rejection.legacyKey, contact: rejectedContact }] };
   const { inputs, rejections: _rejections, ...unpinned } = pinnedLinks;
   assert.ok(inputs.reviewEvidenceDigest);
+  const currentPin = f.output('current-pin-with-retained-export');
+  importContactCSV({ ...beforeOptions, output: currentPin, reviewedMuseFiles: [afterMuse],
+    peopleLinksFile: f.save('current-pin.json', pinnedLinks),
+    reviewEditsFile: journal('unknown-history.json', legacyDecisions, 'unknown-history') });
+  const currentPinReview = f.review(currentPin);
+  assert.deepEqual([currentPinReview.people.length, currentPinReview.activeRejections.length], [1, 1]);
+  const { reviewEdits: currentPinEdits } = importManifest(currentPin);
+  assert.deepEqual([currentPinEdits.applied, currentPinEdits.alreadyApplied, currentPinEdits.stale.length], [0, 1, 1]);
   const held = f.output('unpinned-links');
   const unpinnedResult = importContactCSV({ ...refresh, output: held, reviewedMuseFiles: [beforeMuse],
     peopleLinksFile: f.save('unpinned-links.json', { ...unpinned, schemaVersion: 1,

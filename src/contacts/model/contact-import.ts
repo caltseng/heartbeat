@@ -20,7 +20,7 @@ import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPre
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
 import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetContactsBy, sheetMemberBindings, sheetModelContacts,
   validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
+import { CollectionError, hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
@@ -29,6 +29,12 @@ import { contactSnapshotGraph } from './connection-graph.ts';
 import { confirmationConflict, migrateReviewLinks, reviewSourceGroups, stablePeopleReview, type ReviewAttention } from './people-review.ts';
 import type { PeopleLinks } from './connection-types.ts';
 import { parseCriticalFieldExclusion, type CriticalFieldExclusion } from './field-coverage.ts';
+
+class PeopleReviewEvidenceMismatch extends CollectionError {
+  constructor() {
+    super('stale_people_review', 'To upgrade this older link file, rebuild once with the saved inputs it was reviewed against.');
+  }
+}
 
 interface ContactImportOptions {
   input?: string;
@@ -356,9 +362,10 @@ function readContactImport(options: ContactImportOptions) {
     sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
     reviewEvidenceDigest: sourceEvidenceDigest(snapshot.sheet.identityFingerprint, memberLinks?.inputDigest)
   } : null;
-  requireValue(!peopleLinks?.reviewEvidenceDigest || peopleLinks.reviewEvidenceDigest ===
-    sourceEvidenceDigest(peopleLinks.sheetIdentityFingerprint, originalMemberLinks?.inputDigest),
-    'To upgrade this older link file, rebuild once with the saved inputs it was reviewed against.', 'stale_people_review');
+  if (peopleLinks?.reviewEvidenceDigest && peopleLinks.reviewEvidenceDigest !==
+    sourceEvidenceDigest(peopleLinks.sheetIdentityFingerprint, originalMemberLinks?.inputDigest)) {
+    throw new PeopleReviewEvidenceMismatch();
+  }
   let migratedPeopleLinks: Record<string, unknown> | null = null;
   if (peopleLinks && snapshot.sheet && (changedSheetReview || translatedLegacy ||
     peopleLinks.reviewEvidenceDigest && memberLinks !== originalMemberLinks ||
@@ -424,7 +431,12 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
     const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
     return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
   }
-  // Older pinned approvals must be verified on their original inputs before using them on the new roster.
+  try {
+    return loadReviewedContactImport({ ...options, peopleLinksValue: supplied });
+  } catch (error) {
+    if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
+  }
+  // A pin that does not match the current inputs must match the retained roster exactly.
   const readMuse = (file: string) => readMuseRecency(path.resolve(file), 'private');
   const baseline = loadReviewedContactImport(reviewedMuseOptions({ ...options, peopleLinksValue: supplied },
     { muse: (options.museFiles ?? []).map(readMuse), reviewedMuse: options.reviewedMuseFiles.map(readMuse) }));
@@ -436,6 +448,16 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
     baseline.peopleLinks.rejections));
   const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
   return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
+}
+
+function loadLegacyJournalBaseline(options: ContactImportOptions, current: LoadedContactImport) {
+  const baseline = reviewedMuseOptions(options, current);
+  try {
+    return loadContactImport(baseline);
+  } catch (error) {
+    if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
+    return loadContactImport({ ...baseline, peopleLinksFile: undefined, peopleLinksValue: undefined });
+  }
 }
 
 function loadReviewedContactImport(options: ContactImportOptions) {
@@ -530,5 +552,5 @@ function loadReviewedContactImport(options: ContactImportOptions) {
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
-export { contactImportArgs, loadContactImport, reviewedMuseOptions };
+export { contactImportArgs, loadContactImport, loadLegacyJournalBaseline };
 export type { ContactImportOptions, LoadedContactImport };
