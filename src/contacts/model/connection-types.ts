@@ -164,6 +164,7 @@ interface ConnectionOptions {
   gmail?: GmailSource | null;
   peopleLinks?: PeopleLinks | null;
   contacts?: readonly SavedContact[] | null;
+  sheetAliases?: ReadonlyMap<string, { contact: SavedContact; name: string | null }>;
   googlePhotos?: GooglePhotoSet | null;
   gmailNames?: GmailNames | null;
   memberLinks?: MessagesMemberLinks | null;

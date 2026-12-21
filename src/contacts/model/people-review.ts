@@ -112,7 +112,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
       attention.push({ kind: 'Confirmation', label: person.displayName, reason: 'missing-contact' });
       return [];
     }
-    const anchors = contact ? [{ ...anchor, sourceKey: contact.sourceKey }] : [];
+    const anchors = contact ? [anchor] : [];
     if (!person.identity) {
       attention.push({ kind: 'Confirmation', label: person.displayName,
         reason: hasChatSlot(person) ? 'unverified-person' : 'missing-person' });

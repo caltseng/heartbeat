@@ -221,6 +221,78 @@ test('an owner same-person rule joins a merged Sheet row with a saved unnamed so
   assert.deepEqual(people.filter(node => node !== joined[0]), []);
 });
 
+test('a Sheet merge carries different names, owner rules and exact addresses to one survivor until Undo', t => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[0].push('merged_into');
+  rows[1][1] = 'Robert Alder';
+  rows[1][4] = [{ label: 'Home', value: '+12025550177' }];
+  rows[2][1] = 'Morgan Finch';
+  const { selfLinks } = nameRule(t, ['Chat Alias=Robert Alder']);
+  const source = (platform: MuseSource['source'], names: string[]): MuseSource => ({
+    source: platform, retrievedAt: now, selfOmitted: true,
+    records: names.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `${platform}-${index}`,
+      participants: [{ id: platform === 'groupme' ? String(12 + index) : null, name }], reportedLatestSentAt: asOf }))
+  });
+  const muse = [source('messenger', ['Chat Alias', 'Morgan Finch', 'a@example.invalid', '+12025550177', 'b@example.invalid']),
+    source('instagram', ['Robert Alder']), source('groupme', ['Bob Alder'])];
+  const graph = (snapshot = project(value), exactIdentitiesOnly = false) =>
+    contactSnapshotGraph({ snapshot, observations: null, muse, selfLinks, exactIdentitiesOnly, collectLinkEvidence: true, timeZone: 'UTC' });
+  const activity = (model: ReturnType<typeof graph>) => model.nodes.filter(node => node.chats.length).map(node => ({
+    key: node.sheetContactKey, name: node.label, chats: [...node.chats].sort(),
+    accounts: [...new Set(model.linkEvidence.get(node.id).accounts.values())].sort()
+  }));
+  const [old, survivor] = project(value).contacts;
+  const before = activity(graph());
+  assert.deepEqual(before.map(({ key, chats, accounts }) => [key, chats.length, accounts.length]),
+    [[old.sourceKey, 5, 5], [survivor.sourceKey, 2, 2]]);
+  rows[1][9] = survivor.id;
+  assert.deepEqual(activity(graph()), [{ key: survivor.sourceKey, name: survivor.displayName,
+    chats: before.flatMap(node => node.chats).sort(), accounts: before.flatMap(node => node.accounts).sort() }]);
+  const exact = activity(graph(project(value), true));
+  assert.deepEqual(exact.filter(node => node.key).map(({ key, chats }) => [key, chats.length]), [[survivor.sourceKey, 3]]);
+  rows[3][1] = old.displayName;
+  const namesake = graph();
+  assert.ok(namesake.nodes.some(node => node.label === 'Robert Alder' && !node.sheetContactKey));
+  rows[3][1] = '';
+  rows[1][9] = '';
+  assert.deepEqual(activity(graph()), before);
+});
+
+test('independent v4 approvals of different accounts survive a Sheet merge without collapsing a shared roster', () => {
+  const value = fixture(), rows = value.tabs[0].values;
+  rows[0].push('merged_into');
+  rows[1][1] = 'Robert Alder';
+  rows[2][1] = 'Morgan Finch';
+  const participants = [{ id: '12', name: 'Profile One' }, { id: '13', name: 'Profile Two' }];
+  const direct: MuseSource = { source: 'groupme', retrievedAt: now, selfOmitted: true,
+    records: participants.map(participant => ({ chatType: 'one_to_one', reportedChatId: `11_${participant.id}`,
+      participants: [participant], reportedLatestSentAt: asOf })) };
+  const [old, survivor] = project(value).contacts;
+  const build = (peopleLinks?: PeopleLinks, source = direct) => contactSnapshotGraph({
+    snapshot: project(value), observations: null, muse: [source], peopleLinks, collectLinkEvidence: true, timeZone: 'UTC'
+  });
+  const baseline = build();
+  const peopleLinks: PeopleLinks = { stableReview: true, people: [old, survivor].map((contact, index) => {
+    const { members, accounts } = baseline.linkEvidence.get(baseline.nodes[index].id);
+    return { displayName: contact.displayName, members: [{ source: 'google-contacts', sourceKey: contact.sourceKey }, ...members],
+      identity: { accounts: [...accounts.values()] } };
+  }) };
+  const keys = (graph: typeof baseline) => graph.nodes.filter(node => node.confirmed).map(node => node.sheetContactKey);
+  assert.deepEqual(keys(build(peopleLinks)), [old.sourceKey, survivor.sourceKey]);
+  rows[1][9] = survivor.id;
+  const merged = build(peopleLinks);
+  assert.deepEqual(keys(merged), [survivor.sourceKey]);
+  assert.equal(merged.nodes.length, 1);
+  assert.deepEqual([...merged.linkEvidence.get(merged.nodes[0].id).accounts.values()].sort(),
+    peopleLinks.people.flatMap(person => person.identity.accounts).sort());
+
+  const shared = build(peopleLinks, { ...direct, records: [...direct.records,
+    { chatType: 'group', reportedChatId: '11', participants, reportedLatestSentAt: asOf }] });
+  assert.equal(shared.chats.find(chat => chat.kind === 'group').members.length, 2);
+  rows[1][9] = '';
+  assert.deepEqual(keys(build(peopleLinks)), [old.sourceKey, survivor.sourceKey]);
+});
+
 test('identity keys and the connection pipeline tolerate unnamed entries from every source', t => {
   assert.deepEqual([emailKey(null), mailboxKey(null), mailboxKey(undefined), normalized('phone', null)], [null, null, null, null]);
   const value = fixture();

@@ -41,9 +41,11 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 ### Merging duplicate Sheet rows
 
 The helper unions details, sources, tags and households, preserves business
-classification, and verifies writes. Reviews follow aliases without rewriting IDs or combining
-distinct roster slots. Undo verifies cells and alias paths. Previously shared
-phones can suspend conflicting Messages approvals without losing them.
+classification, and verifies writes. Prior name rules, reviewed links and name,
+email and phone matches follow the surviving row without changing saved
+decisions or source accounts. Undo restores each row's links. Different people
+in the same chat roster stay distinct, and previously shared phones can suspend
+conflicting Messages approvals without losing them.
 
 ## Request and workflow
 

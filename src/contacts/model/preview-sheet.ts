@@ -2,8 +2,8 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
   isBlankCell, parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
-import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster } from './connection-identity.ts';
-import { capturedPhoneKey, comparableName, emailKey, mailboxKey, phoneResolver } from '../core/identity.ts';
+import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
+import { capturedPhoneKey, emailKey, mailboxKey, phoneResolver } from '../core/identity.ts';
 import { memberEvidenceDigest, type MessagesMemberBinding, type MessagesMemberLinks } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionOptions, TextObservations } from './connection-types.ts';
@@ -151,19 +151,42 @@ export function sheetContactsBy(snapshot: Pick<ContactSnapshot, 'contacts' | 'sh
     ...(snapshot.sheet?.aliases ?? []).map(alias => [alias[key], byId.get(alias.targetId)] as const)]);
 }
 
+export function sheetModelContacts({ contacts, sheet }: Pick<ContactSnapshot, 'contacts' | 'sheet'>) {
+  if (!sheet?.aliases?.length) return contacts;
+  const inherited = new Map<string, PreviewContact['addresses']>();
+  for (const alias of sheet.aliases) {
+    const addresses = inherited.get(alias.targetId) ?? [];
+    addresses.push(...alias.addresses);
+    inherited.set(alias.targetId, addresses);
+  }
+  return contacts.map(contact => {
+    const addresses = inherited.get(contact.id);
+    if (!addresses?.length) return contact;
+    const unique = new Map([...contact.addresses, ...addresses].map(address => [JSON.stringify([address.type, address.value]), address]));
+    return { ...contact, addresses: [...unique.values()] };
+  });
+}
+
+export function sheetModelAliases({ sheet }: Pick<ContactSnapshot, 'sheet'>, contacts: readonly PreviewContact[]) {
+  if (!sheet?.aliases?.length) return undefined;
+  const byId = new Map(contacts.map(contact => [contact.id, contact]));
+  return new Map(sheet.aliases.map(alias => [alias.sourceKey, { contact: byId.get(alias.targetId), name: alias.displayName }]));
+}
+
 export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>,
   links: MessagesMemberLinks, observations: Pick<TextObservations, 'threads' | 'groupThreads' | 'messages'> | null,
   { selfLinks, participantIdentities }: Pick<ConnectionOptions, 'selfLinks' | 'participantIdentities'>) {
   const aliases = snapshot.sheet?.aliases;
   const separateRosterSlots = new Map<string, Map<string, Set<string>>>();
   if (!aliases?.length) return { bindings: links.bindings, held: [], separateRosterSlots };
-  const contacts = sheetContactsBy(snapshot, 'sourceKey');
+  const modelContacts = sheetModelContacts(snapshot);
+  const contacts = sheetContactsBy({ ...snapshot, contacts: modelContacts }, 'sourceKey');
   const names = new Map(aliases.map(alias => [alias.sourceKey, alias.displayName]));
   const threadKey = (scope: string, id: string) => JSON.stringify([scope, id]);
   const threads = new Map(observations?.threads?.map(thread => [threadKey(thread.scope, thread.sourceThreadUiId), thread]));
   const rosters = new Map(observations?.groupThreads?.map(group => [group.threadUiId, group.memberNames]));
   const retained = new Set(observations?.messages.map(message => message.threadUiId));
-  const phone = phoneResolver(snapshot.contacts);
+  const phone = phoneResolver(modelContacts);
   const phoneOwners = exactAddressOwners([...snapshot.contacts, ...aliases], undefined, capturedPhoneKey);
   const inherited = new Map([...snapshot.contacts.map(row => [row.sourceKey, row.sheet?.inheritedPhoneKeys] as const),
     ...aliases.map(row => [row.sourceKey, row.inheritedPhoneKeys] as const)]);
@@ -178,7 +201,8 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     targets.add(alias.targetId);
     formerlyShared.set(key, targets);
   }
-  const owner = messagesOwner(snapshot.contacts, selfLinks, observations?.threads, phone);
+  const owner = messagesOwner(modelContacts, selfLinks, observations?.threads, phone,
+    sheetAliasOwner(modelContacts, sheetModelAliases(snapshot, modelContacts), selfLinks?.ownerName));
   const mergedTargets = new Set(aliases.map(alias => alias.targetId));
   const held = new Set<MessagesMemberBinding>();
   const bindingCounts = new Map<string, number>();
@@ -196,7 +220,7 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
       { ...binding, contactName: target.displayName, contactId: target.id, contactSourceKey: target.sourceKey } : binding;
     const key = threadKey(binding.scope, binding.threadUiId), thread = threads.get(key);
     if (thread?.kind === 'direct' && bindingCounts.get(key) === 1 && binding.member.startsWith('details-name:') && !rosters.has(thread.threadUiId) &&
-      retained.has(thread.threadUiId) && target?.displayName && comparableName(target.displayName) !== selfLinks?.ownerName) {
+      retained.has(thread.threadUiId) && target?.displayName && !owner.contact(target)) {
       const slot = directParticipantSlot(thread, participantIdentities ?? null);
       if (slot?.identity && slot.identity.evidenceDigest === binding.evidenceDigest &&
         slot.participantIndex === Number(binding.member.slice('details-name:'.length))) {
@@ -364,8 +388,9 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
   const aliasKeys = new Set([...(before.sheet.aliases ?? []), ...(after.sheet.aliases ?? [])].map(alias => alias.sourceKey));
   const splitTargets = new Set((before.sheet.aliases ?? []).filter(alias =>
     current.get(alias.sourceKey)?.sourceKey === alias.sourceKey).map(alias => alias.targetId));
-  const oldOwners = exactAddressOwners(before.contacts, mailboxKey), newOwners = exactAddressOwners(after.contacts, mailboxKey);
-  const oldLiteralOwners = exactAddressOwners(before.contacts), newLiteralOwners = exactAddressOwners(after.contacts);
+  const priorModel = sheetModelContacts(before), currentModel = sheetModelContacts(after);
+  const oldOwners = exactAddressOwners(priorModel, mailboxKey), newOwners = exactAddressOwners(currentModel, mailboxKey);
+  const oldLiteralOwners = exactAddressOwners(priorModel), newLiteralOwners = exactAddressOwners(currentModel);
   const currentAliasRows = new Map((after.sheet.aliases ?? []).map(alias => [alias.sourceKey, alias.addresses]));
   let legacy: ReturnType<typeof legacyAddressEvidence> | undefined;
   const row = (entry: PreviewContact) => {

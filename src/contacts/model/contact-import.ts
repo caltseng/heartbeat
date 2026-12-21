@@ -16,7 +16,8 @@ import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPreviousGmailCoverage, requireGmailKept,
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
-import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetContactsBy, sheetMemberBindings, validateSheetReviewBinding } from './preview-sheet.ts';
+import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetContactsBy, sheetMemberBindings, sheetModelContacts,
+  validateSheetReviewBinding } from './preview-sheet.ts';
 import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
@@ -289,7 +290,7 @@ function readContactImport(options: ContactImportOptions) {
     const context = { selfLinks, participantIdentities };
     const held = new Set(sheetMemberBindings(snapshot, memberLinks, observations, context).held);
     const priorHeld = new Set(sheetMemberBindings(reviewedSnapshot, memberLinks, observations, context).held);
-    const priorPhone = phoneResolver(reviewedSnapshot.contacts), currentPhone = phoneResolver(snapshot.contacts);
+    const priorPhone = phoneResolver(sheetModelContacts(reviewedSnapshot)), currentPhone = phoneResolver(sheetModelContacts(snapshot));
     const threads = new Map(observations.threads?.map(thread =>
       [JSON.stringify([thread.scope, thread.sourceThreadUiId]), thread] as const));
     const bindings = memberLinks.bindings.filter(binding => {
