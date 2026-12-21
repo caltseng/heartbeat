@@ -36,6 +36,10 @@ const gmail = (): GmailSource => ({ account: 'owner@example.invalid',
   coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'synthetic fixture' },
   observations: [{ timestamp: '2026-11-26T12:00:00Z', direction: 'sent', from: 'owner@example.invalid',
     to: ['ada@example.invalid'], cc: [] }] });
+const adaGmailName = {
+  names: new Map([['ada@example.invalid', new Map([['ada fixture', 'Ada Fixture']])]]),
+  inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic')
+};
 
 test('only an unambiguous account PROFILE is eligible, not a local CONTACT photo', t => {
   const profileBytes = Buffer.concat([png, Buffer.from('other synthetic picture')]), profileDigest = hash(profileBytes);
@@ -249,10 +253,7 @@ test('adding Gmail by name keeps only an unambiguous portrait from the existing 
       reportedLatestSentAt: now
     }))
   };
-  const mail = { gmail: gmail(), gmailNames: {
-    names: new Map([['ada@example.invalid', new Map([['ada fixture', name]])]]),
-    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic')
-  } };
+  const mail = { gmail: gmail(), gmailNames: adaGmailName };
   assert.equal(connectionModel({ observations: null, googlePhotos, ...mail }).nodes[0].photo, filename);
   const build = (source = groupme, withMail = true) => connectionModel({
     observations: null, muse: [source], googlePhotos, ...(withMail ? mail : {})
@@ -285,6 +286,29 @@ test('adding Gmail by name keeps only an unambiguous portrait from the existing 
   const broaderJoin = connectionModel({ observations: null, muse: [groupme, otherSource], googlePhotos, ...mail });
   assert.deepEqual(broaderJoin.nodes.map(node => node.platforms), [['groupme', 'instagram', 'gmail']]);
   assert.equal(broaderJoin.nodes[0].photo, null, 'a join of additional sources is not just a Gmail addition');
+});
+
+test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t => {
+  const { read } = fixture(t), googlePhotos = read();
+  const bytes = Buffer.concat([png, Buffer.from('synthetic Facebook portrait')]);
+  const facebook = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes, digest: hash(bytes) };
+  const options: ConnectionOptions = {
+    observations: null, gmail: gmail(), googlePhotos, photos: { inputDigest: 'synthetic', photos: [facebook] },
+    muse: [{ source: 'messenger', records: ['Ada Fixture', '+12025550100'].map((name, index) => ({
+      chatType: 'direct', reportedChatId: `fixture-${index}`, participants: [{ id: '123456', name }],
+      reportedLatestSentAt: now
+    })) }]
+  };
+  const separate = connectionModel(options);
+  assert.equal(separate.nodes.length, 2);
+  const messenger = separate.nodes.find(node => node.platforms.includes('messenger'));
+  assert.equal(messenger?.photo, facebook.file);
+  assert.equal(separate.nodes.find(node => node.platforms.includes('gmail'))?.photo, null);
+
+  const joined = connectionModel({ ...options, gmailNames: adaGmailName });
+  assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
+    [[['messenger', 'gmail'], facebook.file, messenger.portraitKey]]);
+  assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [facebook.file]);
 });
 
 test('off-chart accounts still block copies of a portrait on another account', () => {

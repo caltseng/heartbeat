@@ -1992,7 +1992,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     return contact && rootsByContact.get(contact)?.size === 1 ? contact : nodes.get(root);
   };
   type Person = NonNullable<ReturnType<typeof personFor>>;
-  const owners = new Map<string, Set<Person>>();
+  const owners = new Map<string, Set<Person | string>>();
   const blockedAliases = new Map<string, Set<Person>>();
   const inferredRoots = new Set([...context.sameNameJoined, ...context.sameAsJoined].map(find));
   const gmailAdditions = new Set<string>(), otherAdditions = new Set<string>();
@@ -2032,11 +2032,14 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     if (entry.platform === 'groupme' || !entry.name) continue;
     const root = find(entry.key), person = personFor(root);
     if (ownerMails.has(context.contactEmailKey(entry.name)) || ownerPhones.has(ownerPhoneKey(entry.name))) ownerRoots.add(root);
-    if (inferredRoots.has(root) && (blocksPortrait(root) || exactRoots.get(entry.key) !== root)) continue;
+    if (blocksPortrait(root)) continue;
+    const exactRoot = exactRoots.get(entry.key) ?? entry.key;
+    // An added mailbox still counts as a separate owner for ambiguity, but cannot supply a portrait.
+    const photoOwner = inferredRoots.has(root) && exactRoot !== root ? exactRoot : person;
     const phone = normalized('phone', entry.name);
     const email = emailKey(entry.name);
-    if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, person);
-    if (email) indexGooglePhotoAddress(owners, `email:${email}`, person);
+    if (phone) indexGooglePhotoAddress(owners, `phone:${phone}`, photoOwner);
+    if (email) indexGooglePhotoAddress(owners, `email:${email}`, photoOwner);
   }
   for (const contact of contacts ?? []) {
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
@@ -2057,7 +2060,8 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
   };
   const matchedGoogle = new Map<string, Person>();
   if (googlePhotos) for (const [person, photo] of matchGooglePhotosByAddress(owners, googlePhotos,
-    (key, person) => !blockedAliases.get(key)?.has(person))) {
+    (key, person) => typeof person !== 'string' && !blockedAliases.get(key)?.has(person))) {
+    if (typeof person === 'string') continue;
     const sourceId = photo.profileSourceId ?? photo.key;
     matchedGoogle.set(sourceId, person);
     offer(person, 'contacts', photo, sourceId);
