@@ -36,7 +36,7 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
     tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
       'Postal addresses', 'Source CSV rows', 'Household (review)'], ...sheetRows] }] })), 'synthetic', now);
   const inputs: MuseSource[] = [{ source: 'messenger', retrievedAt: now, records: [
-    ...['Riley Holt', 'Riley Frost', 'Avery Page'].map((name, index) => ({ chatType: 'one_to_one',
+    ...['Riley Holt', 'Riley Frost', 'Avery Page'].map((name, index): MuseSource['records'][number] => ({ chatType: 'one_to_one',
       reportedChatId: `fixture-direct-${index}`, participants: [{ name, id: null }], reportedLatestSentAt: now })),
     { chatType: 'group', reportedChatId: 'fixture-group', participants: [{ name: 'Sky Frost', id: null },
       { name: 'Morgan Lane', id: null }], reportedLatestSentAt: now }
