@@ -1228,18 +1228,18 @@ frame.onload=()=>{
     'the linked Sheet namesake is identified visually and in the Unlink label');
   check(!item().querySelector('.link-warning')&&!item().textContent.includes('could not be linked automatically'),
     'confirmed status is not accompanied by contradictory warnings');
-  const avatars=[...item().querySelectorAll('.link-linked-person .ui-avatar')];
+  const avatar=index=>item().querySelectorAll('.link-linked-person .ui-avatar')[index];
   const keys=[${JSON.stringify(portraitKey)},${JSON.stringify(target)}];
   const aliases=new Map(JSON.parse(d.getElementById('workspace-data').textContent).portraitKeys);
   for(const [index,key] of keys.entries()){
-    const storedKey='heartbeat.wrongPhoto.v1:'+(aliases.get(key)??key),avatar=avatars[index];
-    check(avatar.querySelector('img')&&!avatar.hasAttribute('data-portrait-hidden'),'linked portrait starts visible');
+    const storedKey='heartbeat.wrongPhoto.v1:'+(aliases.get(key)??key);
+    check(avatar(index).querySelector('img')&&!avatar(index).hasAttribute('data-portrait-hidden'),'linked portrait starts visible');
     w.localStorage.setItem(storedKey,'1');
     w.dispatchEvent(new w.StorageEvent('storage',{key:storedKey,newValue:'1'}));
-    check(avatar.hasAttribute('data-portrait-hidden'),'linked portrait respects Wrong photo');
+    check(avatar(index).hasAttribute('data-portrait-hidden'),'linked portrait respects Wrong photo');
     w.localStorage.removeItem(storedKey);
     w.dispatchEvent(new w.StorageEvent('storage',{key:storedKey,oldValue:'1'}));
-    check(!avatar.hasAttribute('data-portrait-hidden'),'linked portrait comes back on Undo');
+    check(!avatar(index).hasAttribute('data-portrait-hidden'),'linked portrait comes back on Undo');
   }
   item().querySelector('.link-unlink').click();
   check(item().querySelector('.link-unlink').textContent==='Undo unlink'&&!item().querySelector('.link-result').hidden,
