@@ -446,7 +446,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
 
   const museDm: MuseRecency['records'][number] = { chatType: 'one_to_one', reportedChatId: '9000',
     participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: at(1), nativeEvidenceVerified: false };
-  const secureDm = { ...dm, reportedChatId: 'local-secure-dm', participants: museDm.participants,
+  const secureDm: typeof dm = { ...dm, reportedChatId: 'local-secure-dm', participants: museDm.participants,
     reportedLatestSentAt: at(19), activityDays: undefined };
   const updated = mergeNativeMeta([{ ...muse, records: [museDm] }],
     [{ ...secure, records: [secureDm] }, { ...facebook, records: [dm] }]);

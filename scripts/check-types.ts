@@ -53,22 +53,19 @@ function checkTypes(root = REPO_ROOT) {
   const errors = ts.getPreEmitDiagnostics(program).filter(row => row.category === ts.DiagnosticCategory.Error);
   const strict = new Set(STRICT_FILES.map(file => path.resolve(root, file)));
   const missing = [...strict].filter(file => !program.getSourceFile(file)).map(file => path.relative(root, file));
-  const strictErrors = errors.filter(row => row.file && strict.has(path.resolve(row.file.fileName)))
-    .map(row => ts.formatDiagnostic(row, host));
-  const overflow = errors.length > IMPLICIT_ANY_CAP ? ts.formatDiagnostics(errors, host) : '';
-  return { implicitAny: errors.length, strictErrors, overflow, missing, wideExports: wideExports(program) };
+  const strictErrors = errors.filter(row => row.file && strict.has(path.resolve(row.file.fileName))).map(row => {
+    const { line } = row.file.getLineAndCharacterOfPosition(row.start ?? 0);
+    return `${path.relative(root, row.file.fileName)}:${line + 1} ${ts.flattenDiagnosticMessageText(row.messageText, '\n')}`;
+  });
+  return { implicitAny: errors.length, strictErrors, missing, wideExports: wideExports(program) };
 }
-
-const host: ts.FormatDiagnosticsHost = {
-  getCanonicalFileName: file => file, getCurrentDirectory: () => REPO_ROOT, getNewLine: () => '\n',
-};
 
 if (require.main === module) {
   if (process.argv.length > 2) {
     process.stderr.write('Usage: check:types (no arguments)\n');
     process.exit(1);
   }
-  const { implicitAny, strictErrors, overflow, missing, wideExports: wide } = checkTypes();
+  const { implicitAny, strictErrors, missing, wideExports: wide } = checkTypes();
   const failures = [
     ...(implicitAny > IMPLICIT_ANY_CAP ? [`noImplicitAny errors: ${implicitAny} exceeds the cap of ${IMPLICIT_ANY_CAP}.`] : []),
     ...missing.map(file => `Strict file is not in the project: ${file}`),
@@ -76,7 +73,6 @@ if (require.main === module) {
     ...wide.map(row => `Exported function takes more than ${MAX_EXPORTED_PARAMETERS} parameters; use an options object: ${row}`),
   ];
   for (const failure of failures) process.stderr.write(failure + '\n');
-  if (overflow) process.stderr.write(overflow);
   if (!failures.length) process.stdout.write(`Type ratchet ok: ${implicitAny}/${IMPLICIT_ANY_CAP} noImplicitAny errors.\n`);
   process.exitCode = failures.length ? 1 : 0;
 }

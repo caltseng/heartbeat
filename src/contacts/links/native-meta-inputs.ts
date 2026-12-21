@@ -391,7 +391,7 @@ function retainFacebookSlots(peers: Peer[], chats: NativeChat[], pinned: ReturnT
   usedIds: Set<string | null>, peerIds: Set<string | null>) {
   const byId = new Map<string, Peer[]>();
   for (const peer of peers) if (peer.record.reportedChatId !== null) {
-    const rows: Peer[] = byId.get(peer.record.reportedChatId) ?? [];
+    const rows = byId.get(peer.record.reportedChatId) ?? [];
     rows.push(peer);
     byId.set(peer.record.reportedChatId, rows);
   }
