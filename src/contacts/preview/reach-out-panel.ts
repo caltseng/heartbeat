@@ -499,18 +499,23 @@ li.append(tools,done);
 const controls=text('div','','reach-out-controls');controls.append(done,snooze.details,more.details);
 li.append(methods,controls);}
 return li;}
+const categoryLabels={regular:'People you usually contact',reconnect:'People to reconnect with'};
 function trimGrid(){
 const slots=gridSlots(),last=slots.findLast(slot=>slot.row),lastTop=compact?last?.node.offsetTop:null;
 let trailing=true;
 for(const group of [...groups].reverse()){
-const live=group.slots.some(slot=>slot.row);
 for(const slot of [...group.slots].reverse()){
 if(slot.row)trailing=false;
 else slot.node.hidden=trailing&&(!compact||!last||slot.node.hidden||slot.node.offsetTop!==lastTop);
 }
 if(group.heading){
+const categories=new Set(group.slots.flatMap(slot=>slot.row?[slot.row.category]:[]));
+const category=categories.values().next().value??group.category;
+const label=categories.size>1?'People you could reach out to':categoryLabels[category];
+const title=group.heading.firstElementChild;
+if(title.textContent!==label)title.textContent=label;
 group.heading.hidden=trailing||!group.slots.length;
-group.heading.classList.toggle('reach-out-empty-section',!live);
+group.heading.classList.toggle('reach-out-empty-section',!categories.size);
 }}
 }
 function addGroup(category,label){
@@ -519,7 +524,7 @@ if(heading){heading.setAttribute('role','presentation');heading.append(text('h3'
 const group={category,heading,slots:[]};groups.push(group);return group;
 }
 function updateGrid(queue,today,utcToday,now,expanded,{celebrate,restore,reveal}){
-const sections=expanded?[['regular','People you usually contact'],['reconnect','People to reconnect with']]:[[null,'']];
+const sections=expanded?Object.entries(categoryLabels):[[null,'']];
 const initial=!gridInitialized;
 gridInitialized=true;
 if(reveal&&expanded)expandedLimit+=pageSize;

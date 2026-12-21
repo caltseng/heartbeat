@@ -1342,13 +1342,16 @@ return {firstPage,secondPage,revealFocus,appended,replaced,restored,exhausted,fi
     assert.deepEqual(await evaluate(`(async()=>{${setup}
 const card=rows()[0],id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
 const more=document.getElementById('reach-out-show-more');
+const title=card.previousElementSibling.querySelector('h3'),before=title.textContent;
 snooze(card);await settle();
 const replacement=rows()[0];
 const filled=rows().length===18&&replacement.dataset.reachOutId!==id&&rect(replacement)===bounds&&
   firstAction(replacement)===document.activeElement&&unchanged(peers)&&more.hidden;
+const updatedHeading=before==='People you usually contact'&&title.textContent==='People to reconnect with';
 undo.click();await settle();
-return {filled,restored:rows().length===18&&rows()[0].dataset.reachOutId===id&&rect(rows()[0])===bounds&&unchanged(peers)&&!more.hidden};
-})()`), { filled: true, restored: true }, 'a suggestion from the other category replaces the last regular in its slot');
+return {filled,updatedHeading,restored:rows().length===18&&rows()[0].dataset.reachOutId===id&&
+  rect(rows()[0])===bounds&&unchanged(peers)&&!more.hidden&&title.textContent===before};
+})()`), { filled: true, updatedHeading: true, restored: true }, 'a suggestion from the other category replaces the last regular in its slot');
     await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock.identifier }, sessionId);
     const aliases = ['u', 'v', 'w', 'x'].map(id => contact(id));
     for (const person of aliases.slice(0, 2)) person.addresses.push({ type: 'email', value: 'shared@example.invalid' });
