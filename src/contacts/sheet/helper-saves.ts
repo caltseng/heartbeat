@@ -13,7 +13,7 @@ export interface SavedCell {
 }
 export type SaveState = 'saved' | 'undone' | 'undo-failed';
 export interface SaveEntry {
-  id: string; at: string; kind: 'tags' | 'household' | 'merge'; summary: string; state: SaveState; message?: string;
+  id: string; at: string; kind: 'tags' | 'household' | 'contact' | 'merge'; summary: string; state: SaveState; message?: string;
   sheetIds: Partial<Record<SavedTab, number>>; cells: SavedCell[];
   merge?: { ids: [string, string]; before: string; after: string; guard?: 'written-cells' };
 }

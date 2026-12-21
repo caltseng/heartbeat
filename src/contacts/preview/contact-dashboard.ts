@@ -44,6 +44,7 @@ import { icon, pageHeading, workspaceChrome, workspaceGroups, workspaceHeader, w
   PORTRAIT_SCRIPT, PORTRAIT_STYLE,
   type WorkspacePage, type WorkspaceChrome } from './workspace-ui.ts';
 import { WORKSPACE_STYLE } from './workspace-style.ts';
+import { CONTACT_INFO_SCRIPT, CONTACT_INFO_STYLE } from './contact-info.ts';
 
 // Shared page typography and controls for every workspace page, including the standalone triage page.
 const BASE_STYLE = `.cards.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-grid);margin-bottom:var(--space-section)}
@@ -133,7 +134,7 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
   // Owner pages keep every edit in the helper's store; the edit store script must run before any page script reads storage.
   const owner = snapshot.dataClass === 'private';
   const saveStatus = owner;
-  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), PORTRAIT_SCRIPT, ...scripts,
+  const all = [...(owner ? [EDIT_STORE_SCRIPT] : []), CONTACT_INFO_SCRIPT, PORTRAIT_SCRIPT, ...scripts,
     ...(reachActions ? [reachActions.storeBacked ? STORE_REACH_OUT_SCRIPT : REACH_OUT_SCRIPT] : []), FRESHNESS_SCRIPT, WORKSPACE_SCRIPT,
     ...(saveStatus ? [WORKSPACE_SAVING_SCRIPT] : [])];
   const pinned = [...new Set([...all, ...pins])].map(scriptHash).sort();
@@ -149,7 +150,8 @@ function pageShell({ page, title, snapshot, sources, style, stylePins = [], body
 ${PROFILE_BADGE_STYLE}${PORTRAIT_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
-${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
+${WORKSPACE_STYLE}
+${CONTACT_INFO_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
   const pinnedStyles = [css, ...stylePins].map(scriptHash).join(' ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${pinnedStyles}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">

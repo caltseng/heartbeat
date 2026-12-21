@@ -9,7 +9,7 @@ import type { TriageActivity, TriageGroups } from './triage-activity.ts';
 import { contactName } from './contact-name.ts';
 import { capturedPhoneKey, emailKey } from '../core/identity.ts';
 import { QUICK_TAG_STYLE, quickTagPanel } from './quick-tag.ts';
-import { contactMethods } from './reach-out.ts';
+import { savedMethods, savedPostal } from './contact-info.ts';
 import { CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { icon } from './workspace-ui.ts';
 
@@ -115,17 +115,6 @@ ${CONTACT_METHOD_STYLE}
 ${QUICK_TAG_STYLE}
 `;
 
-// Saved emails and phones with the Email, Text and Call actions each one supports; unusable values stay visible without actions.
-function savedMethods(addresses: ContactSnapshot['contacts'][number]['addresses']) {
-  const seen = new Set<string>();
-  return addresses.flatMap(address => {
-    const type = address.type === 'email' ? 'email' : 'phone', key = type + '\n' + address.value;
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [{ type, value: address.value, links: contactMethods([address]).map(({ label, href }) => ({ label, href })) }];
-  });
-}
-
 function friendshipTagData({ snapshot, catalogue, proposals, activity, business, groups, storeBacked = false,
   includeFaith = !storeBacked, addressNames, photoFor }: {
   snapshot: ContactSnapshot; catalogue: FriendshipTagCatalogue | null;
@@ -146,7 +135,7 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
     const more = groups?.moreByContact.get(contact.id), platforms = groups?.platformsByContact.get(contact.id);
     const named = Boolean(!resolved.nameMissing && resolved.name?.trim() && !/^[+\d\s().-]+$/.test(resolved.name) &&
       resolved.name.toLowerCase() !== contact.id.toLowerCase());
-    const domains = new Set<string>(), areaCodes = new Set<string>();
+    const domains = new Set<string>(), areaCodes = new Set<string>(), postal = savedPostal(contact);
     let hasIdentity = named;
     for (const { type, value } of contact.addresses) {
       const key = type === 'email' ? emailKey(value) : type === 'phone' ? capturedPhoneKey(value) : null;
@@ -167,6 +156,7 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
     ...(groups?.byContact.has(contact.id) ? { shared: groups.byContact.get(contact.id) } : {}),
     ...(more ? { sharedMore: more } : {}), ...(platforms?.length ? { platforms } : {}),
     ...(photo ? { photo, portraitContactKey: contact.sourceKey } : {}), saved: savedMethods(contact.addresses),
+    ...(postal.length ? { postal } : {}),
     ...(householdIds.length === 1 && { household: householdIds[0] }),
     ...(householdIds.length > 1 && { householdIds }),
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
