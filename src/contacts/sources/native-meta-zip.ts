@@ -79,12 +79,12 @@ export async function scanMetaZip(input: StoreLocation & { archive: string; arch
 export async function scanMetaArchive(access: ArchiveAccess, archive: {
   profile: string | null; file: string; digest: string; images?: {
     paths: () => Iterable<string>; accept: (name: string, bytes: Buffer) => void
-  }; invalidJson?: (code: string) => void
+  }; invalidJson?: (code: string) => void; budget?: { expanded: number }
 }, limits: MetaZipLimits, select: (name: string) => boolean,
-  accept: (name: string, value: unknown) => void, budget = { expanded: limits.expanded }): Promise<{ skippedJson: number }> {
+  accept: (name: string, value: unknown) => void): Promise<{ skippedJson: number }> {
   requireArchiveAccess(access, { profile: archive?.profile, file: archive?.file, digest: archive?.digest,
     profilePhotos: !!archive?.images });
-  const { file, digest, images } = archive;
+  const { file, digest, images, budget = { expanded: limits.expanded } } = archive;
   let fd: number | undefined;
   try {
     const before = fs.lstatSync(file);

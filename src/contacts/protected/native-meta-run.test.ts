@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import type { SavedContact } from '../core/identity.ts';
 import { hash, hashJSON, PNG_SIGNATURE } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { tempFolder, tsx } from '../dev/fixtures.ts';
@@ -360,7 +361,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(mergedDM.reportedChatId, secure.records.find(chat => chat.chatType === 'one_to_one')?.reportedChatId);
   assert.equal(mergedDM.directEvents?.length, 2);
 
-  const contacts = group.participants.map(({ name }, index) => ({ displayName: name, sourceKey: `sheet-${index}`, addresses: [],
+  const contacts = group.participants.map(({ name }, index): SavedContact => ({ displayName: name, sourceKey: `sheet-${index}`, addresses: [],
     sheet: { householdId: null } }));
   const model = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC' });
   const dates = savedGroupDates(model, NOW.toISOString());

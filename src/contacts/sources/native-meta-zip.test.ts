@@ -11,10 +11,10 @@ function fixture(t: TestContext) {
   const file = path.join(tempFolder(t, 'heartbeat-zip-reader-'), 'fixture.zip');
   const records: unknown[] = [];
   return { records, scan(bytes: Buffer, limits: MetaZipLimits = META_ZIP_LIMITS,
-    budget?: Parameters<typeof scanMetaArchive>[5]) {
+    budget?: Parameters<typeof scanMetaArchive>[1]['budget']) {
     fs.writeFileSync(file, bytes);
-    return scanMetaArchive({ dataClass: 'synthetic' }, { profile: null, file, digest: hash(bytes) }, limits,
-      name => name.startsWith('selected/'), (name, value) => records.push([name, value]), budget);
+    return scanMetaArchive({ dataClass: 'synthetic' }, { profile: null, file, digest: hash(bytes), budget }, limits,
+      name => name.startsWith('selected/'), (name, value) => records.push([name, value]));
   } };
 }
 

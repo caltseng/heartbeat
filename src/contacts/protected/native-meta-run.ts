@@ -198,7 +198,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
         const key = location.thread;
         const data = threads.get(key);
         const activityDays = facebook ? data?.activityDays ?? new Map<string, string>() : undefined;
-        const { latest, directEvents, authors } = activityDays ?
+        const { latest, directEvents, authors }: Pick<ThreadData, 'latest' | 'directEvents' | 'authors'> = activityDays ?
           { latest: facebookActivity(rows, activityDays), directEvents: [], authors: new Map<number, string>() } :
           projectActivity(shard, rows, input);
         const undated = rows.filter(row => row.occurredAt === null).length;
@@ -247,8 +247,8 @@ async function scanRunArchives(access: ArchiveAccess, input: RunInput,
   let skippedJson = 0;
   const budget = { expanded: PROTECTED_META_ZIP_LIMITS.expanded };
   for (const { archive, archiveSha256 } of runArchives(input)) {
-    const scan = await scanMetaArchive(access, { profile: input.profile, file: archive, digest: archiveSha256, ...options },
-      PROTECTED_META_ZIP_LIMITS, select, accept, budget);
+    const scan = await scanMetaArchive(access, { profile: input.profile, file: archive, digest: archiveSha256, ...options, budget },
+      PROTECTED_META_ZIP_LIMITS, select, accept);
     skippedJson += scan.skippedJson;
   }
   return { skippedJson };
