@@ -137,17 +137,16 @@ async function main() {
     'Use a call cap from 1 to 60 and --execute yes or no.');
   requireValue(options.sheetFile && options.output, 'Provide a selected Sheet and a fresh output directory.');
   const imported = loadContactImport(options);
-  const nativeGroupMe = imported.nativeMeta.find(source => source.source === 'groupme');
+  const references = imported.nativeMeta.find(source => source.source === 'groupme')?.avatarUrls;
   const groupFile = flags.get('--groupme-list');
-  requireValue(!nativeGroupMe || !groupFile, 'Choose either a GroupMe --native-meta input or --groupme-list, not both.');
-  requireValue(nativeGroupMe || groupFile || flags.has('--people-index'), 'Provide at least one saved portrait source.');
+  requireValue(!references || !groupFile, 'Use --groupme-list only with GroupMe metadata that predates avatar references.');
+  requireValue(references || groupFile || flags.has('--people-index'), 'Provide at least one saved portrait source.');
   const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
   const contacts = new Map(imported.snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const knownPhotos = new Set(imported.googlePhotos?.connections.map(({ resourceName }) => resourceName));
   const knownGroups = new Set(imported.graphMuse.flatMap(source => [...source.avatarPhotos?.keys() ?? []]));
-  const references = nativeGroupMe?.avatarUrls ?? [];
   const groupList = groupFile ? groupMeRoster(readPrivateJSON(groupFile, 'private', 'Saved GroupMe roster').value)
-    : groupMePortraits(references);
+    : groupMePortraits(references ?? []);
   const google = new Map<string, Set<string>>();
   const index = flags.get('--people-index');
   if (index) {

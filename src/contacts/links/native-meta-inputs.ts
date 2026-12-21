@@ -195,7 +195,8 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     retrievedAt: row.retrievedAt as string,
     builtAt: row.builtAt as string, expiresAt: row.expiresAt as string, retentionBasis: row.retentionBasis as string,
     limitations: [...row.limitations as string[]], gaps: [...row.gaps as string[]], records, inputDigest,
-    ...(photos && { photos }), ...(avatarPhotos.size && { avatarPhotos }), ...(avatarUrls.size && { avatarUrls }) };
+    ...(photos && { photos }), ...(avatarPhotos.size && { avatarPhotos }),
+    ...(Object.hasOwn(row, 'avatarUrls') && { avatarUrls }) };
 }
 
 const isGroup = (chatType: string) => chatType === 'group';

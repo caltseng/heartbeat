@@ -453,7 +453,7 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
             'Message text, reactions, message media, links and conversation titles are not retained in this file.',
           ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : [],
           ...canary.missingNames ? ['Some GroupMe participants have no saved display name; re-run contacts:retrieve-save with a fresh GroupMe export.'] : []
-        ], records, ...(avatarUrls.length && { avatarUrls }),
+        ], records, ...(platform === 'groupme' && { avatarUrls }),
         ...(avatarsResult && { avatarPhotos: [...avatarsResult.saved].sort(([a], [b]) => a.localeCompare(b)) }) };
       const serialized = JSON.stringify(projection) + '\n';
       metaCheck(Buffer.byteLength(serialized) <= MAX_NATIVE_META_INPUT_BYTES, 'native_meta_input_limit');

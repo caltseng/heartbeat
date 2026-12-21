@@ -665,6 +665,7 @@ test('legacy ID-only GroupMe slim output imports with explicit missing-name guid
   const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
   assert.equal(receipt.inputs[0].canary.missingNames, 2);
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  assert.deepEqual(groupMe.avatarUrls, new Map());
   assert.ok(groupMe.records.some(row => row.participants.some(person => person.name === null)));
   assert.ok(groupMe.gaps.some(gap => /display name.*fresh GroupMe export/i.test(gap)));
   assert.doesNotMatch(JSON.stringify(groupMe), /DO-NOT-KEEP-(?:BODY|MEDIA)/);
