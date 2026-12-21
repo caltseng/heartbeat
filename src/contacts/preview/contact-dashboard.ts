@@ -210,7 +210,7 @@ function workspaceActivity(options: DashboardOptions) {
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business, groupDates, buildAt });
-  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, whatsappGraph, buildAt);
+  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, { whatsappGraph, buildAt });
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);

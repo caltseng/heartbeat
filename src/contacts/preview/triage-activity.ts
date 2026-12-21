@@ -110,8 +110,8 @@ function nameMatchedChats(graph: ConnectionModel) {
     [[node.id, new Set(node.nameMatchedChats)] as const] : []));
 }
 
-function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
-  observations: Observations | null, gmail: GmailSource | null, whatsappGraph = graph, buildAt = graph.buildAt): Map<string, TriageActivity> {
+function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null, gmail: GmailSource | null,
+  { whatsappGraph = graph, buildAt = graph.buildAt }: { whatsappGraph?: ConnectionModel; buildAt?: string } = {}): Map<string, TriageActivity> {
   const people = linkedContactIds(snapshot, graph);
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const nameMatches = nameMatchedChats(graph);
