@@ -296,7 +296,8 @@ test('static publication reads a bounded direct summary, not overlapping or grou
 test('Reach out uses cadence outside the selected dashboard period', t => {
   const f = fixture(t);
   syntheticDirect(f);
-  const period = { ...window, start: '2026-03-30T00:00:00.000Z' };
+  const end = '2026-03-31T00:00:00.000Z';
+  const period = { ...window, start: time, end, asOf: end };
   const published = publishStoreDashboard(f.location, period, retention);
   const projection = readDashboardProjection(f.location, published.generation);
   assert.deepEqual(projection.direct, []);
