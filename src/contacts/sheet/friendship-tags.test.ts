@@ -971,11 +971,20 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
       assert.equal((await sample()).visible, false);
       await evaluate(`document.getElementById('quick-undo').click();document.getElementById('quick-undo').click();`);
+      const beforeShortcuts = await sample();
+      assert.equal(beforeShortcuts.focus, 'quick-name');
+      let shortcutName = beforeShortcuts.name;
+      // Synthetic keyboard events do not reset Chromium's recent-input window for layout shifts.
       for (const key of ['s', 'z', 'Enter']) {
-        await evaluate(`document.getElementById('quick-name').dispatchEvent(new KeyboardEvent('keydown',
-          {key:${JSON.stringify(key)},bubbles:true,cancelable:true}));`);
+        const code = key === 'Enter' ? key : `Key${key.toUpperCase()}`;
+        const windowsVirtualKeyCode = key === 'Enter' ? 13 : key.toUpperCase().charCodeAt(0);
+        for (const type of ['rawKeyDown', 'keyUp']) {
+          await browser.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode }, sessionId);
+        }
         const after = await sample();
         stable(after);
+        assert.notEqual(after.name, shortcutName, `${key} should change the current contact`);
+        shortcutName = after.name;
         assert.equal(after.focus, 'quick-name');
         assert.equal(after.visible, false);
         assert.deepEqual(after.statusText, previous.statusText);
