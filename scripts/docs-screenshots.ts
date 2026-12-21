@@ -1511,10 +1511,15 @@ async function captureHelper(output: string) {
         (await wait('[data-contact] [data-person="c-maya"]')).click();
         const merge=await wait('.app-selection .app-merge-panel .ui-primary');
         if(merge.textContent!=='Merge rows')throw Error('Missing side-panel duplicate row action');
-        merge.scrollIntoView({block:'nearest'});
         const separate=merge.nextElementSibling;
-        if(!separate||merge.getBoundingClientRect().top!==separate.getBoundingClientRect().top)
-          throw Error('Duplicate row actions should stay together');`),
+        const sheet=merge.closest('.app-sheet');
+        if(sheet)await Promise.all(sheet.getAnimations().map(animation=>animation.finished));
+        await until(()=>{
+          merge.scrollIntoView({block:'center',behavior:'instant'});
+          const a=merge.getBoundingClientRect(),b=separate?.getBoundingClientRect(),panel=sheet?.getBoundingClientRect();
+          return b&&a.top===b.top&&a.top>=Math.max(0,panel?.top??0)&&
+            Math.max(a.bottom,b.bottom)<=Math.min(innerHeight,panel?.bottom??innerHeight);
+        },'both duplicate row actions in the viewport');`),
       ...(width === 390 ? [{ ...shot('duplicate-people.html', 'mobile-merge-saves', width, height, `
         (await wait('[data-contact] [data-person="c-maya"]')).click();
         const inspector=$('#app-mobile-details'), dialog=$('#app-sheet-merge');

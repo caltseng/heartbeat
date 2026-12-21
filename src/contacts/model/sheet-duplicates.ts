@@ -1,6 +1,6 @@
 import { hashJSON } from '../core/lib.ts';
-import { capturedPhoneKey, comparableName, displayNaming, fullNameKey, mailboxKey, nameParts } from '../core/identity.ts';
-import { firstNamePrefix, nicknameOf } from '../core/name-variants.ts';
+import { capturedPhoneKey, comparableName, displayNaming, fullNameKey, mailboxKey } from '../core/identity.ts';
+import { obviousNameMatch } from '../core/name-variants.ts';
 import type { PreviewContact } from './contact-data.ts';
 
 type Rules = { ownerName?: string; ownerAddresses?: string[]; separateNames?: string[];
@@ -21,14 +21,14 @@ export function sheetDuplicatePairs(contacts: PreviewContact[], rules?: Rules): 
     group.push(contact);
   };
   for (const contact of contacts) {
-    const name = nameKey(contact.displayName);
+    const fullName = fullNameKey(contact.displayName);
+    const name = fullName ?? comparableName(contact.displayName);
     if (!contact.sheet || name && (name === ownerName || apart.has(name)) ||
       contact.addresses.some(({ type, value }) => type === 'email' && ownerMail.has(mailboxKey(value)))) continue;
     if (name && (contact.business || displayNaming(contact.displayName) === 'named')) {
       add(byName, name, contact);
       add(groups, `name:${name}`, contact);
-      const parts = nameParts(name);
-      if (parts && !contact.business) add(groups, `nickname:${parts[2]}`, contact);
+      if (fullName && !contact.business) add(groups, `nickname:${fullName.split(' ').at(-1)}`, contact);
     }
     const addresses = new Set(contact.addresses.flatMap(({ type, value }) => {
       const key = type === 'email' ? mailboxKey(value) : type === 'phone' ? capturedPhoneKey(value) : null;
@@ -54,8 +54,8 @@ export function sheetDuplicatePairs(contacts: PreviewContact[], rules?: Rules): 
       if (!key.startsWith(`${reason}:`)) continue;
       for (let i = 0; i < group.length && pairs.size < 250; i++) for (let j = i + 1; j < group.length && pairs.size < 250; j++) {
         if (reason === 'nickname') {
-          const a = nameParts(nameKey(group[i].displayName))[1], b = nameParts(nameKey(group[j].displayName))[1];
-          if (!nicknameOf(a, b) && !firstNamePrefix(a, b)) continue;
+          const match = obviousNameMatch(fullNameKey(group[i].displayName), fullNameKey(group[j].displayName));
+          if (match !== 'nickname' && match !== 'first-name-prefix') continue;
         }
         record(group[i], group[j], reason);
       }

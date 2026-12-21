@@ -390,10 +390,8 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   { ref, pack, maxBytes } = { ref: memberRef, pack: packReviewRejections, maxBytes: MAX_STABLE_PEOPLE_LINK_BYTES }) {
   const aliases = data.contactAliases;
   const people = [...data.savedPeople];
-  const anchors = people.map(person => {
-    const key = person.members.find(member => member.source === 'google-contacts')?.sourceKey;
-    return key === undefined ? key : aliases[key] ?? key;
-  });
+  const originalAnchors = people.map(person => person.members.find(member => member.source === 'google-contacts')?.sourceKey);
+  const anchors = originalAnchors.map(key => key === undefined ? key : aliases[key] ?? key);
   const rejections = [...data.rejections];
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
   const reversed = new Set<number>();
@@ -447,7 +445,8 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     }
     const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
       ...data.applied.filter(i => people[i].carriedLegacy && anchors[i] === contact)])]
-      .filter(i => !absorbed.has(i) && people[i].carriedLegacy);
+      // A separate confirmation must not move a legacy approval off an alias that Undo can restore.
+      .filter(i => !absorbed.has(i) && people[i].carriedLegacy && anchors[i] === originalAnchors[i]);
     const groups = [...(row.identity.together ?? [row.identity.accounts])];
     const accounts = new Set(row.identity.accounts);
     const members = new Map(row.members.map(member => [ref(member), member]));

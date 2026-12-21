@@ -1589,6 +1589,30 @@ test('Sheet merge projects saved review decisions without rewriting their export
   const unmerged = build({ ...options, sheetFile: reviewedSheetFile, reviewedSheetFile: sheetFile,
     peopleLinksFile: save('kept.json', kept) });
   assert.ok(unmerged.graph.nodes.some(node => node.sheetContactKey === duplicate && node.confirmed));
+
+  const otherFile = save('other-muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'instagram', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'other-fixture-chat', reportedLatestSentAt: instant(23),
+      nativeEvidenceVerified: false, participants: [{ id: null, name: 'Other Fixture' }] }] });
+  const both = { ...options, museFiles: [museFile, otherFile] };
+  const { review: bothBefore } = build({ ...both, sheetFile: reviewedSheetFile });
+  const { displayName, members } = confirmedFile.people[0];
+  const legacy = { ...v3Review(bothBefore), people: [{ displayName, members }] };
+  const carried = { ...confirmedFile, people: [{ ...confirmedFile.people[0], carriedLegacy: true }] };
+  for (const input of [legacy, carried]) {
+    const merged = build({ ...both, sheetFile, reviewedSheetFile, peopleLinksFile: save(`v${input.schemaVersion}.json`, input) });
+    const other = merged.review.rows.find(row => row.label === 'Other Fixture');
+    assert.ok(other);
+    assert.ok(merged.graph.nodes.some(node => node.sheetContactKey === survivor && node.confirmed));
+    const exported = linkPeopleFile(merged.review, [{ person: other.key, contact: survivor, kind: 'confirmed' }], now);
+    assert.equal(exported.people.length, 2);
+    assert.deepEqual(exported.people[0], merged.review.savedPeople[0], `untouched v${input.schemaVersion} approval`);
+    const undone = build({ ...both, sheetFile: reviewedSheetFile, reviewedSheetFile: sheetFile,
+      peopleLinksFile: save(`after-v${input.schemaVersion}.json`, exported) });
+    assert.deepEqual(undone.review.reviewAttention, []);
+    assert.deepEqual(undone.graph.nodes.filter(node => node.confirmed).map(node => node.sheetContactKey).sort(),
+      [survivor, duplicate].sort());
+  }
 });
 
 test('adding a Sheet anchor preserves prior approvals already bound through exact email', (t: TestContext) => {

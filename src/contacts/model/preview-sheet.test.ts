@@ -93,17 +93,17 @@ test('malformed selected Sheet fails explicitly rather than selecting a differen
 
 test('Sheet duplicate review distinguishes normalized names, nicknames and confirmed rules', () => {
   const value = fixture(), rows = value.tabs[0].values;
-  rows[1][1] = 'Alex Fixture';
-  rows[2][1] = 'Alexander Fixture';
-  rows[3][1] = ' Álex  Fixture ';
+  rows[1][1] = 'Bob Fixture';
+  rows[2][1] = 'Robert Q. Fixture';
+  rows[3][1] = ' Bób  Fixture ';
   const snapshot = project(value);
   const pairs = sheetDuplicatePairs(snapshot.contacts);
   assert.deepEqual(pairs.map(pair => pair.reason), ['name', 'nickname', 'nickname']);
   rows[3][1] = '';
   assert.deepEqual(sheetDuplicatePairs(project(value).contacts, {
-    sameAs: [{ name: 'Alex Fixture', as: 'Alexander Fixture' }]
+    sameAs: [{ name: 'Bob Fixture', as: 'Robert Q. Fixture' }]
   }).map(pair => pair.reason), ['confirmed']);
-  assert.deepEqual(sheetDuplicatePairs(snapshot.contacts, { separateNames: ['Alex Fixture'] }), []);
+  assert.deepEqual(sheetDuplicatePairs(snapshot.contacts, { separateNames: ['Bob Fixture'] }), []);
 });
 
 test('Sheet duplicate review uses normalized mailbox and phone evidence', () => {
