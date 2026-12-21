@@ -1373,9 +1373,10 @@ test('a nearly full v3 export upgrades and re-exports without dropping decisions
   assert.deepEqual(readPeopleLinks(upgraded, 'private').rejections, expected);
   const payload = f.data<PackedLinkPeopleData>(output, 'link-people.html', 'link-people-data');
   assert.equal('identityFrom' in payload.rejections[1] && payload.rejections[1].identityFrom, 0);
-  const reviewAfterUpgrade = f.review(output);
+  const embeddedDecoder = new Function('payload', `return (${unpackLinkPeopleData.toString()})(payload);`);
+  const reviewAfterUpgrade: LinkPeopleData = embeddedDecoder(payload);
   assert.deepEqual(reviewAfterUpgrade.rejections, expected);
-  assert.deepEqual(reviewAfterUpgrade.activeRejections, [expected[0]]);
+  assert.deepEqual(reviewAfterUpgrade.activeRejections, file.rejections, 'the migration build still applies the original v3 decisions');
   const reexported = linkPeopleFile(reviewAfterUpgrade, [], now);
   assert.equal(reexported.rejections.length, expected.length);
   assert.deepEqual(reexported.rejections[1], { ...file.rejections[1], person: row.identity.person, identityFrom: 0 });

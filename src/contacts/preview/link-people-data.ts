@@ -293,10 +293,11 @@ function packLinkPeopleData<T extends LinkPeopleData>(data: T) {
 type PackedLinkPeopleData = ReturnType<typeof packLinkPeopleData>;
 
 function unpackLinkPeopleData(data: PackedLinkPeopleData): LinkPeopleData {
-  // The page's packer points directly to inline evidence. Imported files are validated separately.
-  const expand = (rows: ReturnType<typeof packReviewRejections>): SavedLinkRejection[] => rows.map(row =>
-    'identityFrom' in row ? { ...rows[row.identityFrom], contact: row.contact } : row);
-  return { ...data, rejections: expand(data.rejections), activeRejections: expand(data.activeRejections) };
+  // Keep the embedded decoder free of transpiler helpers; page references point directly to inline evidence.
+  const [rejections, activeRejections] = [data.rejections, data.activeRejections].map(
+    (rows: ReturnType<typeof packReviewRejections>) => rows.map(row =>
+      'identityFrom' in row ? { ...rows[row.identityFrom], contact: row.contact } : row));
+  return { ...data, rejections, activeRejections };
 }
 
 function rejectionMatches(rejection: SavedLinkRejection, row: Pick<LinkRow, 'key' | 'identity' | 'rejectedContacts'>) {
