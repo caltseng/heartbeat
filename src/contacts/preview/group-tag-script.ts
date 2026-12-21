@@ -235,7 +235,7 @@ write(latest.key,{chartTags:latest.state.chartTags,rules:[...rules.values()]});r
 catch{blocked+=charts;charts=0;rememberFailed=true;}}
 const actions=undo.splice(start),total=sheets+charts;
 if(!total&&!restoreGroup){
-issue.textContent=blocked||rememberFailed?'No changes saved. Check member eligibility or browser storage.':'No members need these tags.';return;}
+issue.textContent=blocked||rememberFailed?'No changes saved. Check member choices.':'No members need these tags.';return;}
 const action={kind:'batch',id:actions[0]?.id??current,actions,restoreGroup,chartCount:charts,groupId:group.id};
 undo.push(action);if(!inline)dialog.close();
 const summary=total?total+' '+(total===1?'member':'members')+' tagged.':'New-member exceptions saved.';
@@ -303,7 +303,7 @@ const hasRules=!!chartGroup.key&&!!exportGroupTagging(settings,chartGroup.key);
 return {ids:new Set([...ids].filter(id=>stateText(id)||done(id))),key:chartGroup.key,
 exportable:!!pending||completedIds(ids).length>0,hasRules,
 message:[pending?pending+' '+(pending===1?'member has':'members have')+' changes ready to save.':'',
-saved?saved+' '+(saved===1?'member':'members')+' saved to the Sheet and read back.':''].filter(Boolean).join(' ')};}
+saved?saved+' '+(saved===1?'member':'members')+' saved to the Sheet.':''].filter(Boolean).join(' ')};}
 catch{status('Saved member choices could not be read.');return null;}
 }};
 }

@@ -22,33 +22,25 @@ export function workspaceReachOutData(data: ReachOutData): string {
   return `<script id="reach-out-data" type="application/json">${jsonForHtml({ ...data, candidates })}</script>`;
 }
 
-function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {},
-  { compact = false, helperManaged = false } = {}): string {
+function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, { compact = false } = {}): string {
   return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
 <div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">Reach out</h2>${compact ?
     '<span class="muted reach-out-caption">It has been a while</span><a href="connections.html#reach-out-heading" id="home-reach-all" hidden>See all</a>' : ''
-}<div class="reach-out-heading-actions"><button type="button" id="reach-out-undo" hidden>Undo</button>${helperManaged ? '' :
-    '<button type="button" id="reach-out-save" aria-describedby="reach-out-save-status" hidden>Save reach-outs</button>'}</div></div>
-${compact ? '' : '<p class="muted reach-out-caption">A few people you might like to contact.</p>'}
+}<div class="reach-out-heading-actions"><button type="button" id="reach-out-undo" hidden>Undo</button></div></div>
 <ul id="reach-out-list" class="reach-out-list"></ul>
 <p id="reach-out-empty" class="ui-empty" hidden>${compact ? icon('users') : ''}People you might want to contact will appear here.</p>
 <p id="reach-out-status" role="status" aria-live="polite"></p>
-${helperManaged ? '' : '<p id="reach-out-save-status" class="muted" role="status"></p>'}
 <details class="reach-out-decisions"><summary id="reach-out-decisions-label">Snoozed &amp; reached out</summary><ul id="reach-out-decisions"></ul></details>
 <details class="reach-out-decisions"><summary id="reach-out-excluded-label">Excluded people</summary>
-<p class="muted">Exclusions don't expire. Restore someone to make them eligible again without changing their Snoozes or contact history.</p>
 <ul id="reach-out-excluded"></ul></details>
-<noscript><p>Enable JavaScript to see the queue and save choices. <a href="people.html">People</a> remains available; no action is recorded.</p></noscript>
+<noscript><p>Reach out needs JavaScript. <a href="people.html">See people</a>.</p></noscript>
 <script id="reach-out-data" type="application/json">${jsonForHtml({ ...data, ...display })}</script></section>`;
 }
 
-function reachOutAbout(saveMode: 'helper' | 'record' | 'transfer' = 'record'): string {
-  return `<h3>Reach-out suggestions</h3>
-<p>Suggestions use saved one-to-one chats and group chats where you both took part. Smaller groups count more. Saved tags or contact methods can also suggest people when history is missing. Contact with one household member isn't contact with everyone.</p>
-<p>Reached out pauses the suggestion for one month. Neither it nor Snooze changes contact history or sends a message.
-${saveMode === 'helper' ? 'Changes are saved in Heartbeat when connected.' :
-    saveMode === 'transfer' ? 'Export and import decisions locally, then rebuild to keep them.' :
-    'Use Save reach-outs and include the decision file in your next rebuild to keep these choices.'}</p>`;
+function reachOutBackup(): string {
+  return `<details class="panel"><summary>Reach-out backup</summary>
+<button class="ui-button" type="button" id="reach-out-backup">Download backup</button>
+<p id="reach-out-backup-status" role="status"></p></details>`;
 }
 
 const reachOutScript = (storeBacked: boolean) => `(()=>{
@@ -56,8 +48,6 @@ const source=document.getElementById('reach-out-data');if(!source)return;
 const data=JSON.parse(source.textContent),$=id=>document.getElementById(id);
 const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPreferences;
 const exclusionStore=transfer||window.heartbeatReachExclusions;
-const helperManaged=!!window.heartbeatEditStore;
-const pendingMessage=helperManaged?'':' Saved in this browser only.';
 const panel=source.closest('.reach-out-panel');
 const isReachOutDay=${isReachOutDay.toString()},isReachOutInstant=${isReachOutInstant.toString()};
 const reachOutAge=${reachOutAge.toString()};
@@ -76,13 +66,12 @@ const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
 const day=(inZone=zone,date=new Date())=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:inZone,year:'numeric',month:'2-digit',day:'2-digit'})
 .formatToParts(date).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day;};
-let state=Object.create(null),exclusions={},exclusionsReadable=true,signature='',undo=null,readable=true,saving=false;
+let state=Object.create(null),exclusions={},exclusionsReadable=true,signature='',undo=null,readable=true;
 const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
-const list=$('reach-out-list'),saveButton=$('reach-out-save'),saveStatus=$('reach-out-save-status');
+const list=$('reach-out-list');
 const compact=panel?.classList.contains('home-reach'),seeAll=$('home-reach-all');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
-${storeBacked ? '' : 'let savedRecord=JSON.stringify(record(embedded)),downloadRecord=null,recordConfirmed=!!data.savedDecisions;'}
 let readError='';
 function status(message){if(panel)$('reach-out-status').textContent=message;else readError=message;}
 const people=data.candidates.flatMap(candidate=>candidate.members);
@@ -96,7 +85,7 @@ const links=ids.filter(id=>byConnection.has(id)).map(id=>byConnection.get(id));
 return links.length===1?links[0]?.member:null;
 };
 if(data.storeBacked&&!transfer){
- const message='Browser decision transfer is unavailable; no decisions can be saved.';
+ const message='Reach-out choices are unavailable.';
  status(message);window.heartbeatRenderWorkspaceActions=(_item,_element,report)=>{report(message);return false;};return;
 }
 const tagCounts=new Map();
@@ -112,74 +101,42 @@ readable=false;
 try{for(const candidate of legacyTargets){const raw=localStorage.getItem(data.namespace+candidate.id);if(raw===null)continue;
 if(raw===returned){delete next[candidate.id];continue;}
 try{const decision=JSON.parse(raw);if(isReachOutDecision(decision))next[candidate.id]=decision;else invalid++;}catch(e){invalid++;}}}
-catch(e){status('This browser could not read saved reach-out decisions; previous Snoozes may not be reflected.');return;}
-state=next;readable=!invalid;if(invalid)status(invalid+' saved reach-out decision(s) could not be read. They were not changed.');}`}
+catch(e){status('Could not read reach-out choices.');return;}
+state=next;readable=!invalid;if(invalid)status('Some reach-out choices could not be read.');}`}
 function readExclusions(){let next={};exclusionsReadable=true;try{const v=preferences.read();
 for(const key of ['hide','show','business','person']){
 next[key]=v[key].filter(x=>typeof x==='string');}
 next.activeBusinessTags=new Set(people.flatMap(member=>member.filters.filter(filter=>
 preferences.businessState(v,filter.tag,filter.business).active).map(filter=>filter.tag)));}
-catch(e){exclusionsReadable=false;status('This browser could not read chart exclusions. Reach-out suggestions are unavailable until they can be read.');}
+catch(e){exclusionsReadable=false;status('Reach-out suggestions are unavailable.');}
 const nextSignature=JSON.stringify([exclusionsReadable,next,[...(next.activeBusinessTags??[])]]),changed=signature!==nextSignature;
 exclusions=next;signature=nextSignature;return changed;}
 function store(id,value,report=status){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
 else localStorage.removeItem(data.namespace+id);}
-catch(e){report('This browser could not save that decision. Nothing was marked or snoozed; keep this page open and try again.');return false;}
+catch(e){report('Could not save this choice. Try again.');return false;}
 if(value)state[id]=value;else delete state[id];return true;}
-function showSave(pending){
-if(!pending&&document.activeElement===saveButton)$('reach-out-heading').focus();
-saveButton.hidden=!pending;}
-${storeBacked ? `function updateSaveStatus(){
-const {saved,pending,readable}=transfer.reachOutSaveState();
-showSave(pending);
-saveStatus.textContent=!readable?'Browser decision storage could not be read.':
-pending?'Saved in this browser. Use Save reach-outs, then import and rebuild to keep your changes.':
-saved?'Saved to Heartbeat.':'';}
-saveButton?.addEventListener('click',()=>{saveStatus.textContent=transfer.exportDecisions();});` : `
-function record(decisions){return {schemaVersion:1,scope:data.recordScope,
-decisions:Object.fromEntries(Object.entries(decisions).sort(([a],[b])=>a.localeCompare(b)))};}
-function updateSaveStatus(){
-if(saving)return;
-const payload=JSON.stringify(record(state));
-const pending=payload!==savedRecord||(downloadRecord!==null&&payload!==downloadRecord);
-showSave(!!data.recordScope&&pending);
-saveStatus.textContent=!readable?'Browser reach-out storage could not be fully read. The local record was not changed.':
-pending?'Saved in this browser. Use Save reach-outs to keep a local copy.':
-recordConfirmed?'Saved to Heartbeat (local decision file).':'';
-}
-saveButton?.addEventListener('click',async()=>{
-if(saving)return;
-load();updateSaveStatus();
-if(!readable)return;
-const snapshot=record(state),payload=JSON.stringify(snapshot),filename='heartbeat-decision-recovery-reach-out.json';
+${storeBacked ? '' : `$('reach-out-backup')?.addEventListener('click',()=>{
+const note=$('reach-out-backup-status');
+load();
+if(!readable){note.textContent='Could not read reach-out choices.';return;}
+const payload=JSON.stringify({schemaVersion:1,scope:data.recordScope,
+decisions:Object.fromEntries(Object.entries(state).sort(([a],[b])=>a.localeCompare(b)))});
 if(Object.keys(state).length>${TRANSFER_ROWS}||new TextEncoder().encode(payload).length>${TRANSFER_BYTES}){
-saveStatus.textContent='Reach-out record exceeds its limit. Saved in this browser only; nothing was cleared.';return;}
-saving=true;saveButton.setAttribute('aria-disabled','true');
+note.textContent='Backup is too large to download.';return;}
 try{
-if(typeof window.showSaveFilePicker==='function'&&window.top===window){
-const handle=await window.showSaveFilePicker({suggestedName:filename,types:[{description:'Heartbeat decisions',accept:{'application/json':['.json']}}]});
-const file=await handle.createWritable();
-try{await file.write(payload);await file.close();}catch(error){await file.abort();throw error;}
-savedRecord=payload;downloadRecord=null;recordConfirmed=true;
-}else{
 const url=URL.createObjectURL(new Blob([payload],{type:'application/json'})),link=document.createElement('a');
-link.href=url;link.download=filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
-downloadRecord=payload;saving=false;updateSaveStatus();
-saveStatus.textContent='Download requested. Keep the completed file and include it in the next rebuild. Download completion could not be verified.';return;
-}
-}catch(error){
-saveStatus.textContent=(error?.name==='AbortError'?'Save canceled.':'Could not write the Heartbeat decision file.')+' Browser decisions were kept.';return;
-}finally{saving=false;saveButton.removeAttribute('aria-disabled');}
-updateSaveStatus();
+link.href=url;link.download='heartbeat-decision-recovery-reach-out.json';link.click();
+setTimeout(()=>URL.revokeObjectURL(url),2000);note.textContent='Download requested.';
+}catch(error){note.textContent='Could not download the backup.';}
 });`}
 function change(id,value,message,card,report=status){const before=state[id]||null;if(!store(id,value,report))return false;
 undo={id,before,card};decisionRender(card,value?.kind==='reached-out',message,false,report);return true;}
 function journalChange(bridge,target,action,value,on,message,card,report=status){
 const previous=bridge.get(target),before=previous?.value??null;
 if(!bridge.save(target,action,value,on,zone,previous?.id??null)){
-report('This browser could not save that decision. Suggestions and saved decisions were not changed.');return false;}
+report('Could not save this choice. Try again.');return false;}
 undo={bridge,target,before,beforeZone:previous?.zone??null,after:bridge.get(target)?.id,card};
-decisionRender(card,action==='reached_out',message+pendingMessage,false,report);return true;}
+decisionRender(card,action==='reached_out',message,false,report);return true;}
 function transferChange(target,action,value,message,card,report){
 return journalChange(transfer,target,action,value?JSON.stringify(value):null,value?.on??day(),message,card,report);}
 function exclude(id,active,card,report){
@@ -189,7 +146,7 @@ function text(tag,value,className){const el=document.createElement(tag);el.textC
 function button(label,action,name=label){const el=text('button',label);el.type='button';el.setAttribute('aria-label',name);el.addEventListener('click',action);return el;}
 const durations=[['week','1 week'],['month','1 month'],['quarter','3 months']];
 function markReached(apply){const on=day();return apply('reached_out',{kind:'reached-out',on,until:snoozeUntil(on,'month')},
-'Marked reached out. Suggestions are paused for one month.');}
+'Marked reached out.');}
 function snoozeFor(apply,value,label){const on=day();return apply('snooze',{kind:'snoozed',on,until:snoozeUntil(on,value)},'Snoozed for '+label+'.');}
 function cardDisclosure(kind,label,name,mark){
 const details=text('details','','reach-out-menu reach-out-'+kind),summary=text('summary','','reach-out-icon');
@@ -261,7 +218,7 @@ const finish=()=>{effects=effects.filter(effect=>effect!==animation);clean?.();}
 animation.finished.then(finish,finish);
 }
 function decisionRender(card,celebrate,message,restoring=false,report=status){
-if(!panel){render();report(message+(helperManaged?'':' Use Save reach-outs in Connections to keep your choices.'));return;}
+if(!panel){render();report(message);return;}
 for(const effect of effects)effect.cancel();
 panel.querySelectorAll('.reach-out-exiting,.reach-out-sparks').forEach(el=>el.remove());
 if(report!==status){render();report(message);return;}
@@ -318,10 +275,17 @@ const {member}=link;
 const allowed=()=>exclusionsReadable&&visibleReachOutMembers(link.candidate,exclusions).includes(member);
 const actions=text('div','','app-person-actions');
 const id=reachOutExclusionId(member,data.storeBacked),excluded=()=>id&&excludedIds.has(id);
+const canAct=reachOut=>{
+if(reachOut)load();
+readExclusions();readDecisionExclusions();
+if((reachOut&&!readable)||!exclusionsReadable||!decisionExclusionsReadable){
+report('Could not check reach-out choices. Nothing changed. Try again.');return false;}
+if(!allowed()||(reachOut&&excluded())){
+report('This person is no longer eligible.');return false;}
+return true;
+};
 const apply=(action,value,message)=>{
-load();readExclusions();readDecisionExclusions();
-if(!readable||!allowed()||!decisionExclusionsReadable||excluded()){
-report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return false;}
+if(!canAct(true))return false;
 return transfer?transferChange(['person',member.id],action,value,message,link.candidate.id,report):
 change(member.legacyPersonId??link.candidate.id,value,message,link.candidate.id,report);};
 const done=button('Mark reached out',()=>markReached(apply),'Mark reached out to '+member.name);
@@ -339,9 +303,7 @@ snooze.open=false;summary.focus();}},'Snooze '+member.name+' for '+label);
 option.className='ui-button ui-ghost';snooze.append(option);}
 tools.append(snooze);
 const toggle=id&&exclusionStore?button('',()=>{
-readExclusions();readDecisionExclusions();
-if(!allowed()||!decisionExclusionsReadable){
-report('That decision could not be saved. Check this person’s reach-out eligibility and saved decisions.');return;}
+if(!canAct(false))return;
 exclude(id,!excluded(),link.candidate.id,report);
 }):null;
 const more=toggle?document.createElement('details'):null;
@@ -393,9 +355,9 @@ const label=choice.active?'Not a business':'Mark as business';
 const action=button(label,()=>{
 const current=getChoice();
 const restore=current&&current.active===choice.active&&current.change(!choice.active);
-if(!restore){status('This browser could not save that business choice. Suggestions and saved decisions were not changed.');return;}
+if(!restore){status('Could not save the business choice.');return;}
 undo={restoreBusiness:restore,card:row.id};readExclusions();
-decisionRender(row.id,false,member.name+(choice.active?' marked not a business.':' marked as business.')+pendingMessage);
+decisionRender(row.id,false,member.name+(choice.active?' marked not a business.':' marked as business.'));
 },label+': '+member.name);
 if(row.members.length>1)action.textContent=label+': '+member.name;
 action.dataset.reachOutBusiness='';return action;}
@@ -408,7 +370,7 @@ decisionExclusionsReadable=true;
 try{heads=(exclusionStore?.all(true)??[]).filter(op=>op.target[0]==='reach-exclusion'&&op.value==='1');
 const tracking=new Set(readTrackingChoices(data.trackingScope,data.trackingUpgrades).flatMap(choice=>choice.members));
 untrackedPeople=new Set(people.filter(member=>member.trackingKeys?.some(key=>tracking.has(key))).map(member=>member.id));}
-catch(e){decisionExclusionsReadable=false;status('This browser could not read saved exclusions. Reach-out suggestions are unavailable until they can be read.');}
+catch(e){decisionExclusionsReadable=false;status('Reach-out suggestions are unavailable.');}
 excludedIds=new Set(heads.map(op=>op.target[1]));
 blockedMethods=reachOutBlockedMethods(data,excludedIds);
 return heads;}
@@ -573,16 +535,15 @@ const label=ids.map(id=>names.get(id)||'Unavailable person').join(' & '),li=docu
 li.append(text('span',label+': '+(previous?'Prior target; membership changed. ':'')+
 (decision.kind==='snoozed'?'Snoozed':'You marked reached out on '+formatDay(decision.on))+'; pause until '+formatDay(decision.until)+
 (op.zone?' ('+op.zone+')':' (original time zone unknown)')+'. '));
-const clear=button('Return to queue',()=>transferChange(target,'return',null,'Decision removed. Suggestions still follow the saved evidence.'));
+const clear=button('Return to queue',()=>transferChange(target,'return',null,'Choice cleared.'));
 clear.setAttribute('aria-label','Return '+label+' to queue');li.append(clear);decisions.append(li);}
 }else for(const candidate of legacyTargets){const decision=state[candidate.id],members=exclusionsReadable?visibleReachOutMembers(candidate,exclusions):[];if(!decision||!members.length)continue;
 const label=candidate.label&&members.length===candidate.members.length?candidate.label:members.map(member=>member.name).join(' & ');
 const li=document.createElement('li');li.append(text('span',label+': '+(decision.kind==='snoozed'?'Snoozed':'You marked reached out on '+formatDay(decision.on))+
 '; '+(decision.until>today?'returns ':'pause ended ')+formatDay(decision.until)+'. '));
-const clear=button('Return to queue',()=>change(candidate.id,null,'Decision removed. Suggestions still follow the saved evidence.'));
+const clear=button('Return to queue',()=>change(candidate.id,null,'Choice cleared.'));
 clear.setAttribute('aria-label','Undo decision for '+label);li.append(clear);decisions.append(li);}
 $('reach-out-decisions-label').textContent='Snoozed & reached out ('+decisions.children.length+')';
-if(saveButton)updateSaveStatus();
 refreshConnectionActions?.();}
 function closeOtherMenu(event){
 const open=list.querySelector('.reach-out-menu[open]');
@@ -596,13 +557,12 @@ if(event.key==='Escape'&&open){
 event.stopPropagation();open.open=false;open.querySelector('summary').focus();}});
 $('reach-out-undo').addEventListener('click',()=>{if(!undo)return;const previous=undo;
 if(previous.restoreBusiness){
-if(!previous.restoreBusiness()){status('This browser could not save Undo. The business choice was not changed.');return;}
+if(!previous.restoreBusiness()){status('Could not undo the business choice.');return;}
 readExclusions();
 }else{
 if(previous.bridge?!previous.after||!previous.bridge.save(previous.target,'undo',previous.before,day(),previous.before?previous.beforeZone:null,previous.after):!store(previous.id,previous.before)){
-if(previous.bridge)status('This browser could not save Undo. The decision was not changed.');return;}}
-undo=null;decisionRender(previous.card,false,'Undone. Original source evidence is unchanged.'+
-(previous.bridge||previous.restoreBusiness&&data.storeBacked?pendingMessage:''),true);});
+if(previous.bridge)status('Could not undo this choice.');return;}}
+undo=null;decisionRender(previous.card,false,'Undone.',true);});
 }
 function refresh(){readError='';load();readExclusions();render();}
 refresh();
@@ -730,8 +690,8 @@ ${CONTACT_METHOD_STYLE}
 .reach-out-details [data-reach-out-connection]{display:inline-flex;align-items:center;min-height:44px}
 .reach-out-saved-methods{margin:4px 0;padding-inline-start:20px;overflow-wrap:anywhere}
 .reach-out-decisions,.reach-out-help{margin:4px 0 0}.reach-out-decisions ul{padding-left:18px}.reach-out-decisions li{margin:8px 0}
-#reach-out-status,#reach-out-save-status{font-size:var(--text-small);margin:8px 0}
-#reach-out-status:empty,#reach-out-save-status:empty{margin:0}#reach-out-empty{margin:8px 0}
+#reach-out-status{font-size:var(--text-small);margin:8px 0}
+#reach-out-status:empty,#reach-out-backup-status:empty{margin:0}#reach-out-empty{margin:8px 0}
 @media(width < 900px){.reach-out-panel{padding:12px}
 .reach-out-list{grid-template-columns:minmax(0,1fr)}
 .reach-out-item,.reach-out-exiting{padding:12px}}
@@ -740,4 +700,4 @@ body[data-workspace-page="connections"]>main{padding-inline:8px}
 .reach-out-panel,.reach-out-item,.reach-out-exiting{padding:8px}}
 @media(prefers-reduced-motion:reduce){.reach-out-panel *{transition:none}}`;
 
-export { reachOutPanel, reachOutAbout, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE, HOME_REACH_STYLE };
+export { reachOutPanel, reachOutBackup, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE, HOME_REACH_STYLE };

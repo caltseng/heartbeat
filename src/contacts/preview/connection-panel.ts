@@ -130,8 +130,8 @@ edits=next;
 if(identitiesChanged){replayCombines();queueMicrotask(notifyIdentities);}
 personLine.checked=edits.lines.direct;
 saved=JSON.stringify(edits);return true;}
-catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='This browser could not save your changes. The previous graph preferences remain in effect.';return false;}
-note.textContent='This browser could not save your changes; they last until you close this page.';return true;}}
+catch(e){if(model.storeBacked||rollback){edits=JSON.parse(rollback??saved);note.textContent='Could not save chart changes.';return false;}
+note.textContent='Chart changes not saved.';return true;}}
 const without=(list,t)=>list.filter(x=>x!==t);
 const labelOf=new Map(model.nodes.map(n=>[editTag(n),n.editLabel??n.label]));
 const platformLabel=new Map(icons.map(({platform,label})=>[platform,label]));
@@ -203,8 +203,8 @@ isOwner:n.isOwner||T.isOwner,reportedOn:[...new Set([...(n.reportedOn||[]),...(T
 platforms,platformLabels:platforms.map(p=>platformLabel.get(p)),combined:[...(T.combined||[]),...(n.combined||[])],
 connectionIds:[...(n.connectionIds??[n.id]),...(T.connectionIds??[T.id])],
 unmatchedAddresses:[...(n.unmatchedAddresses??[]),...(T.unmatchedAddresses??[])],
-identityNote:target.sheetContactKey?'You confirmed these names belong to one person in this browser. '+target.identityNote:
-'You combined '+n.label+' into '+T.label+' in this browser. '+T.identityNote};
+identityNote:target.sheetContactKey?'Confirmed: same person. '+target.identityNote:
+'Combined with '+n.label+'. '+T.identityNote};
 byId.set(keep.id,merged);absorbed.set(other.id,keep.id);
 for(const id of other.chats){const c=chats.get(id);c.members=[...new Set(c.members.map(m=>m===other.id?keep.id:m))];}
 T=merged;}
@@ -225,7 +225,7 @@ try{
 const current=readEdits(),snapshot=JSON.stringify(current);
 if(snapshot!==saved){edits=current;saved=snapshot;replayCombines();personLine.checked=edits.lines.direct;filter();if(notify)notifyIdentities();}
 return true;
-}catch(e){note.textContent='This browser could not read your saved graph preferences. The business choice was not changed.';return false;}}
+}catch(e){note.textContent='Could not check chart choices. Business choice unchanged.';return false;}}
 function uniqueChartPerson(tags){
 const matches=tags.flatMap(t=>named(t));
 return matches.length===1?matches[0]:null;}
@@ -377,11 +377,11 @@ if(groupDate){
 'Last activity ')+calendarDay(latest.day)+(direct||!group?' on '+platformLabel.get(latest.chat.platform):'')+' ('+relativeAge(latest.day)+')'+
 (latest.nameMatched?' · matched by name on '+platformLabel.get(latest.chat.platform):'');
 if(changed){lastPerson=active;about.open=false;
-about.firstElementChild.textContent=n.groupChat?'About this group’s data':'About this person’s data';}
+about.firstElementChild.textContent=n.groupChat?'Group details':'Contact details';}
 const dataNote=document.getElementById('connection-data-note');
 dataNote.textContent=(!model.timeZone&&history.some(row=>row.day&&!row.dayOnly)?
-'Dates use UTC when no local time zone was saved. ':'Dates come from saved activity. ')+(history.some(row=>row.chat.memberDatesUnknown)&&!n.groupChat?
-'A saved group roster does not tell us who was there on earlier dates.':'Group activity does not count as direct contact.');
+'Dates in UTC. ':'')+(history.some(row=>row.chat.memberDatesUnknown)?
+'Past group membership unknown.':'Group activity is not one-to-one contact.');
 detail.hidden=false;empty.hidden=true;
 window.heartbeatShowWorkspaceInspector?.(detail,null,host.contains(document.activeElement)||document.activeElement===search);
 const actions=document.getElementById('connection-reach-actions');
@@ -455,13 +455,13 @@ const undo=document.getElementById('connection-undo');
 const cameraIcons=${jsonForHtml(CAMERA_ICONS)};
 function readOlder(){
 try{olderEnabled=localStorage.getItem(OLDER_KEY)==='true';}
-catch(e){note.textContent='This browser could not read the older contacts choice.';}
+catch(e){note.textContent='Could not read the older contacts setting.';}
 showOlder.checked=olderEnabled;}
 readOlder();
 showOlder.addEventListener('change',()=>{
 focusId=null;olderEnabled=showOlder.checked;
 try{localStorage.setItem(OLDER_KEY,String(olderEnabled));}
-catch(e){note.textContent='This browser could not save the older contacts choice; it lasts until you close this page.';}
+catch(e){note.textContent='Older contacts setting not saved.';}
 filter();});
 const message=document.getElementById('connections-error');
 const personLine=document.querySelector('[data-line-filter][value="direct"]');
@@ -592,7 +592,11 @@ message.textContent='The connections chart could not update. Change a filter to 
 message.hidden=false;host.hidden=true;detail.hidden=true;empty.hidden=true;
 window.heartbeatHideWorkspaceInspector?.(detail);
 if(wasInDetail)search.focus();
-throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}}
+throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}
+const status=host.querySelector('.gn-status');
+if(status?.textContent==='Observation updated.')status.textContent='';
+else if(status?.textContent==='Selection cleared: record is not in the new observation.')
+status.textContent='Selected entry is no longer shown.';}
 else {graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
 if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;
@@ -674,7 +678,7 @@ if(!node||!refreshChartEdits())return;
 const current=byId.get(node.id);
 if(current&&businessTag(current)===businessTag(node)&&bizNow(current)!==on){
 if(preferences.directoryChoice(businessTag(current),sourceBasis(current)).change(on))notifyIdentities();
-else note.textContent='This browser could not save the business choice. Check browser storage or reload Connections.';}}
+else note.textContent='Could not save the business choice.';}}
 for(const c of checks)c.addEventListener('change',()=>filter(true));
 showBiz.addEventListener('change',()=>filter());
 search.addEventListener('input',()=>{focusId=null;filter(true);});
@@ -930,17 +934,12 @@ function connectionsAbout(model: ConnectionModel, storeBacked = false): string {
   const close = (id: string, label: string) => `<button type="button" class="ui-icon-button ui-ghost" data-dismiss="${id}" aria-label="${label}" title="${label}">${icon('x')}</button>`;
   return `<div class="graph-heading"><h3>Reading the chart</h3><button type="button" id="explainers-restore" class="ui-button" hidden>Show chart notes</button></div>
 <div class="explainer" id="graph-guide" data-explainer="graph-guide"><div class="explainer-body">
-<p>The chart counts days back from the date on each saved source, not from today. Dates can be missing. A faint line to You appears only while you hover over, focus or select a person with a saved one-to-one chat. Group activity doesn't count as direct contact.</p>
-<p>Pause over, focus or select a group to show up to 40 members and their links without moving the chart. The rest of the chart fades. Group details list every available member. Select a member to inspect them. Frequency is not relationship quality.</p></div>
+<p>Rings count back from each source's saved date, not today. Group activity is not one-to-one contact.</p></div>
 ${close('graph-guide', 'Close chart guide')}</div>
 <div class="explainer" id="graph-provenance" data-explainer="graph-provenance"><div class="explainer-body"><p>${storeBacked ?
-    'This chart uses saved contact and conversation data. Activity has more detail.' :
-    `Messenger and Instagram dates may come from partial, unverified saves. Facebook photos use a matching profile ID or a link you confirmed. Google photos require a unique matching email or phone. No photos are attached by name or face.
-${typeof model.gmailHidden === 'number' ? `Gmail only shows people you wrote to in the saved mail.${model.gmailHidden ?
-      ` Not shown: ${model.gmailHidden} ${model.gmailHidden === 1 ? 'address' : 'addresses'} you didn't write to.` : ''}` : ''}
-${model.selfHidden ? `${model.selfHidden} of your own participant entries were hidden. ` : ''}${model.selfIdentified ?
-      '' : 'The saved data may not identify all of your own entries.'}`}</p>
-${!storeBacked && model.nodes.some(n => n.sheetContactKey) ? '<p>Chart choices for Sheet contacts use Contact IDs, not names. Earlier name-based choices must be confirmed again.</p>' : ''}</div>
+    'Partial history.' :
+    `Partial history.${model.gmailHidden ? ` Not shown: ${model.gmailHidden} ${model.gmailHidden === 1 ? 'address' : 'addresses'} you didn't write to.` : ''}
+${model.selfHidden ? `${model.selfHidden} of your own entries hidden.` : ''}`}</p></div>
 ${close('graph-provenance', 'Close data notes')}</div>`;
 }
 
@@ -962,8 +961,8 @@ ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><inp
 <small id="older-note" class="muted" role="status" hidden></small>
 <div class="graph-layout"><div><div class="graph-map-area">
 <button type="button" id="connection-group-details" class="ui-button" hidden><span>Group details</span></button><div id="connections-map"></div></div>
-<p id="connections-error" class="notice">The interactive chart requires JavaScript. Use <a href="people.html">People</a> and <a href="activity.html">Activity</a> to inspect saved data.</p></div>
-<div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul><p class="muted">Select a person or group to see their chats.</p></details>
+<p id="connections-error" class="notice">Chart unavailable. <a href="people.html">Browse people</a> or <a href="activity.html">see activity</a>.</p></div>
+<div><details id="connection-empty" data-inline-empty><summary>People by last activity</summary><ul id="connection-ring-summary"></ul></details>
 ${selectionPanel({ id: 'connection-detail', nameId: 'connection-name', avatarId: 'connection-avatar', summaryId: 'connection-summary',
     closeId: 'connection-clear', closeLabel: 'Clear selection',
     before: '<button type="button" id="connection-group-back" class="connection-quiet" hidden>← Back to group</button>',
@@ -985,7 +984,7 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <section class="app-members" id="connection-member-section" aria-labelledby="connection-members-heading" hidden>
 <h3 id="connection-members-heading">Members</h3>
 <p id="connection-member-count" class="muted"></p><ul id="connection-members"></ul></section>
-<details id="connection-about"><summary>About this person’s data</summary><p id="connection-data-note"></p></details></div>
+<details id="connection-about"><summary>Contact details</summary><p id="connection-data-note"></p></details></div>
 <div class="connection-secondary">
 <a id="connection-link-review" class="connection-quiet" href="sources.html#candidate-links" hidden>Review links to saved contacts</a>
 <button type="button" id="connection-business" class="connection-quiet" hidden>Mark as business</button>
@@ -996,12 +995,10 @@ ${connectionTagEditor(sheet, storeBacked, reviewLink)}
 <p id="combine-note" class="muted" role="status" hidden></p></details></div>` })}
 <button type="button" id="connection-undo" class="chip" hidden>Undo</button>
 <details id="hidden-people" class="notice"><summary>Hidden and businesses</summary><h3>Hidden from chart (<span id="hidden-count">0</span>)</h3><ul id="hidden-list"></ul>
-<p id="combined-heading" hidden>Combined in this browser</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
-<p id="edits-note" class="muted">${storeBacked ?
-  'Graph changes are display preferences, pending until exported, imported, and acknowledged by a rebuilt page. They never change identities.' :
-  'Chart choices are saved in this browser and apply to every rebuilt dashboard opened here. To keep person edits everywhere, save them to your name rule.'}</p>
-${businessList('<p class="muted">Business choices apply to personal views. They are not written to the Sheet.</p>', true)}</details>
-${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} of your "same person" names could not be combined because the entries show different people (different profiles, photos, or both in one chat).</div>` : ''}
+<p id="combined-heading" hidden>Combined names</p><ul id="combined-list"></ul><p id="combine-blocked" class="muted" hidden></p>
+<p id="edits-note" class="muted"></p>
+${businessList('', true)}</details>
+${model.sameAsUnjoined ? `<div class="notice">${model.sameAsUnjoined} ${model.sameAsUnjoined === 1 ? 'name' : 'names'} kept separate because the details conflict.</div>` : ''}
 </div></div></section>`;
 }
 

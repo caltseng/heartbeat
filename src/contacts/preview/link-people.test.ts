@@ -416,7 +416,7 @@ const storage=${JSON.stringify(`heartbeat.linkPeople.v1:${review.draftScope}`)};
 let phase=0,saved;
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument;
-  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)})?.textContent.includes('Confirmed draft:');
+  const confirmed=()=>d.getElementById(${JSON.stringify(group.id)})?.textContent.includes('Link accepted; not yet applied.');
   const bulk=d.getElementById('link-confirm-exact');
   if(phase===2){
     checks.hiddenConflictBlocked=!!d.getElementById(${JSON.stringify(other.id)})&&bulk.disabled;
@@ -436,6 +436,7 @@ frame.onload=()=>{
   d.dispatchEvent(new w.Event('heartbeat-chart-identities'));
   bulk.click();
   if(!confirmed())throw new Error('The non-business row should now qualify for bulk confirmation');
+  if(d.getElementById('link-status').textContent!=='1 exact match accepted.')throw new Error('Expected plain bulk confirmation status');
   phase++;w.location.reload();
 };
 frame.src=${JSON.stringify(served('link-people.html'))};
@@ -471,7 +472,7 @@ let phase=0,batch,single;
 const checks={};
 frame.onload=()=>{
   const w=frame.contentWindow,d=frame.contentDocument,$=id=>d.getElementById(id);
-  const confirmed=id=>$(id)?.textContent.includes('Confirmed draft:');
+  const confirmed=id=>$(id)?.textContent.includes('Link accepted; not yet applied.');
   const undo=$('link-undo'),undoBulk=$('link-undo-all'),hidden=$('link-hidden-drafts');
   if(phase===0){
     $('link-confirm-exact').click();
@@ -482,8 +483,9 @@ frame.onload=()=>{
   }
   if(phase===1){
     checks.batchFilteredOnReload=confirmed(member)&&!$(other)&&
-      $('link-status').textContent==='2 saved decisions.'&&!hidden.hidden&&hidden.textContent.startsWith('1 draft is hidden');
-    checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&$('link-group-scope').textContent.includes('Show all people to undo');
+      $('link-status').textContent==='2 new choices saved.'&&!hidden.hidden&&hidden.textContent.startsWith('1 choice hidden');
+    checks.scopedBatchUndoDisabled=undo.disabled&&undoBulk.disabled&&
+      $('link-group-scope').querySelector('a').textContent==='Show all people';
     undo.click();undoBulk.click();
     checks.scopedBatchIntact=w.localStorage.getItem(storage)===batch;
     $(shared).querySelector('[data-skip]').click();
@@ -534,8 +536,8 @@ frame.onload=()=>{
   w.Blob=class extends NativeBlob{constructor(parts,options){super(parts,options);exported=JSON.parse(parts[0]);}};
   w.HTMLAnchorElement.prototype.click=function(){};
   $('link-export').click();
-  checks.excludedManualDraftStaysSaved=!hidden.hidden&&hidden.textContent.startsWith('1 draft is hidden')&&
-    $('link-status').textContent.includes('1 hidden draft was left out.')&&
+  checks.excludedManualDraftStaysSaved=!hidden.hidden&&hidden.textContent.startsWith('1 choice hidden')&&
+    $('link-status').textContent.includes('1 hidden choice was left out.')&&
     exported.people.length===1&&exported.people[0].displayName==='Group Fixture'&&
     w.localStorage.getItem(storage)===all;
   changeOther(false);
@@ -1143,17 +1145,17 @@ frame.onload=()=>{
     check(!JSON.parse(w.localStorage.getItem(storage)).some(d=>d.kind==='rejected'),
       'undo restores suggestions and search rejections together');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
-    check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'one click saves a draft');
+    check(card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'one click saves a draft');
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'undo restores confirmation choices');
     control(${JSON.stringify(direct.id)},'confirm','same-b').click();
     check(d.getElementById('link-confirm-exact').disabled&&d.getElementById('link-exact-list').children.length===0,
       'bulk excludes namesakes, marked-separate names and cautioned matches');
     control(${JSON.stringify(group.id)},'confirm','group').click();
-    check(card(${JSON.stringify(group.id)}).textContent.includes('Confirmed draft:'),'a marked-separate name can be reviewed individually');
+    check(card(${JSON.stringify(group.id)}).textContent.includes('Link accepted; not yet applied.'),'a marked-separate name can be reviewed individually');
     d.getElementById('link-undo').click();
     check(control(${JSON.stringify(group.id)},'confirm','group')&&
-      card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'undo preserves earlier decisions');
+      card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'undo preserves earlier decisions');
     control(${JSON.stringify(repeated[0].id)},'confirm','same-a').click();
     check(control(${JSON.stringify(repeated[1].id)},'confirm','same-a').disabled,'distinct chat slots cannot share a target');
     d.getElementById('link-undo').click();
@@ -1169,9 +1171,9 @@ frame.onload=()=>{
     w.location.reload();
     return;
   }
-  check(card(${JSON.stringify(direct.id)}).textContent.includes('Confirmed draft:'),'draft restored after reload');
-  check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Confirmed draft:'),'individual draft restored');
-  check(!card(${JSON.stringify(cautioned.id)}).textContent.includes('Confirmed draft:')&&
+  check(card(${JSON.stringify(direct.id)}).textContent.includes('Link accepted; not yet applied.'),'draft restored after reload');
+  check(card(${JSON.stringify(groupMeShared.id)}).textContent.includes('Link accepted; not yet applied.'),'individual draft restored');
+  check(!card(${JSON.stringify(cautioned.id)}).textContent.includes('Link accepted; not yet applied.')&&
     !d.getElementById('link-hidden-drafts').hidden,'ineligible old bulk draft stayed in individual review');
   let json,filename;
   const NativeBlob=w.Blob;
@@ -1232,7 +1234,7 @@ frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   assert.deepEqual(selected, {
     day: '2026-11-24', direct: 'Latest known one-to-one activity: 2026-11-24 · Gmail',
     shared: 'Shared activity (not one-to-one): 2026-11-24 · Messenger', sharedHasContactDate: false,
-    unknown: 'No linked dated activity in this snapshot.'
+    unknown: 'No known activity date.'
   });
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
