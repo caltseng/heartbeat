@@ -956,8 +956,8 @@ test('incremental UI-metadata batches keep raw labels, deduplicate only within o
   assert.match(fs.readFileSync(result.file, 'utf8'), /Ed National/);
 });
 
-const museTextRecord = (reportedChatId: string, chatType: 'one_to_one' | 'group', reportedLatestSentAt: string | null,
-  participants: { name?: string; id?: string; phone?: string }[], chatName?: string) =>
+const museTextRecord = (reportedChatId: string | null, chatType: 'direct' | 'one_to_one' | 'group', reportedLatestSentAt: string | null,
+  participants: { name?: string | null; id?: string | null; phone?: string }[], chatName?: string) =>
   ({ reportedChatId, chatType, reportedLatestSentAt, participants, chatName, groupName: null, nativeEvidenceVerified: false });
 
 const museTextFixture = (records: ReturnType<typeof museTextRecord>[], dataClass = 'synthetic') =>
@@ -971,10 +971,9 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   fs.mkdirSync(output);
   fs.writeFileSync(input, 'Name,Phone 1 - Value\nAda Fixture,+12025550100\nBo Fixture,+12025550101\n');
   const fixture = museTextFixture([
-    museTextRecord('direct', 'one_to_one', '2026-12-06T23:30:00-05:00',
-      [{ name: 'Bo Fixture', phone: '(202) 555-0100' }]),
-    museTextRecord('group', 'group', '2026-12-08', [{ phone: '+12025550101' }], 'Fixture Circle'),
-    ...Array.from({ length: 99 }, (_, index) => museTextRecord(`service-${index}`, 'one_to_one', null, [], '12345'))
+    museTextRecord(null, 'direct', '2026-12-06T23:30:00-05:00', [{ name: 'Bo Fixture', id: '+12025550100' }]),
+    museTextRecord(null, 'group', '2026-12-08', [{ id: '+12025550101' }], 'Fixture Circle'),
+    ...Array.from({ length: 99 }, () => museTextRecord(null, 'direct', null, [{ name: null, id: null }], '12345'))
   ], 'private');
   const original = JSON.stringify(fixture);
   fs.writeFileSync(file, original);
@@ -984,7 +983,7 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
   assert.equal(report.observations, null, 'Muse must not produce browser message events');
   const [{ records, directWithoutParticipants, directWithoutParticipantPhones, gaps }] = report.museSources;
-  assert.deepEqual([records, directWithoutParticipants, directWithoutParticipantPhones, gaps], [101, 99, 99, fixture.gaps]);
+  assert.deepEqual([records, directWithoutParticipants, directWithoutParticipantPhones, gaps], [101, 0, 99, fixture.gaps]);
   const sources = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
   assert.match(sources, /id="source-text-messages"[^]*Google Messages via Muse/);
   assert.match(sources, /Use the browser[^]*Use Muse on your device/);
@@ -1001,7 +1000,7 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   assert.equal(model.chats.filter(chat => chat.kind === 'text' && !chat.members.length).length, 99);
 });
 
-test('Muse text overlap keeps browser slots and reviewed members while using the later local contact day', t => {
+test('Two Muse text reports reconcile the same browser slots without overwriting reviewed members', t => {
   const asOf = '2026-12-07T18:00:00Z';
   const input = incrementalBatch('fixture-run', asOf, 1, [
     { id: 'direct', phones: ['+12025550100'], messages: ['m1'] },
@@ -1025,11 +1024,17 @@ test('Muse text overlap keeps browser slots and reviewed members while using the
       contactId: bea.id, contactSourceKey: bea.sourceKey, contactName: bea.displayName }] };
   const fixture = museTextFixture([
     museTextRecord('other-direct-id', 'one_to_one', '2026-12-05', [{ phone: '(202) 555-0100' }]),
-    museTextRecord('other-group-id', 'group', '2026-12-08', [{ phone: '+12025550100' }, { name: 'Cy Fixture' }], 'Fixture Circle')
+    museTextRecord('other-group-id', 'group', '2026-12-08', [{ phone: '+12025550100' },
+      { name: 'Cy Fixture', id: '+12025550102' }], 'Fixture Circle')
   ]);
-  const file = path.join(tempFolder(t, 'muse-text-overlap-'), 'texts.json');
+  const folder = tempFolder(t, 'muse-text-overlap-');
+  const file = path.join(folder, 'texts.json'), second = path.join(folder, 'texts-2.json');
   fs.writeFileSync(file, JSON.stringify(fixture));
-  const muse = [readMuseRecency(file, 'synthetic')];
+  fs.writeFileSync(second, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'direct', '2026-12-07', [{ id: '+12025550100' }]),
+    museTextRecord(null, 'group', '2026-12-07', [{ id: '+12025550102' }, { id: '+12025550100' }])
+  ])));
+  const muse = [file, second].map(path => readMuseRecency(path, 'synthetic'));
   const options = { observations, contacts: snapshot.contacts, memberLinks };
   const baseline = connectionModel(options);
   const graph = connectionModel({ ...options, muse });
@@ -1038,7 +1043,7 @@ test('Muse text overlap keeps browser slots and reviewed members while using the
   const group = graph.chats.find(row => row.kind === 'group');
   const direct = graph.chats.find(row => row.kind === 'one-to-one');
   assert.deepEqual([direct.latest, direct.latestFromMuse, group.latest, group.label, group.initials],
-    ['2026-12-06', undefined, '2026-12-08', 'Fixture Circle', baseline.chats.find(row => row.kind === 'group').initials]);
+    ['2026-12-07', true, '2026-12-08', 'Fixture Circle', baseline.chats.find(row => row.kind === 'group').initials]);
   assert.deepEqual(graph.nodes.filter(node => group.members.includes(node.id)).map(node => node.label).sort(),
     ['Ada Fixture', 'Bea Fixture', 'Cy Fixture'], 'saved review binding and the added name all survive');
   assert.equal(graph.messagesGroupMembers?.linkedByReview, 1);
@@ -1049,6 +1054,63 @@ test('Muse text overlap keeps browser slots and reviewed members while using the
   const ada = snapshot.contacts.find(contact => contact.displayName === 'Ada Fixture');
   assert.deepEqual([activity.activityByContact.get(ada.id)?.day, activity.activityByContact.get(ada.id)?.days],
     ['2026-12-08', 1], 'a newer Muse group day changes last contact but does not erase or add direct cadence');
+  const reversed = connectionModel({ ...options, muse: [...muse].reverse() });
+  assert.deepEqual(reversed.chats.map(chat => [chat.id, chat.latest, chat.label]), graph.chats.map(chat => [chat.id, chat.latest, chat.label]));
+});
+
+test('Repeatable Muse text imports keep distinct originals, project the newest days and intersect phone read gaps', async t => {
+  const folder = tempFolder(t, 'muse-two-phones-'), input = path.join(folder, 'contacts.csv');
+  const output = path.join(folder, 'out');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nAda Fixture,+12025550100\nBo Fixture,+12025550101\n');
+  const fixtures = [
+    { ...museTextFixture([
+      museTextRecord(null, 'direct', '2026-02-14', [{ name: 'Ada Fixture', id: '+12025550100' }]),
+      museTextRecord(null, 'group', '2026-12-03', [{ id: '+12025550100' }, { name: 'Bo Fixture', id: '+12025550101' }]),
+      museTextRecord(null, 'direct', null, [{ name: null, id: null }])
+    ], 'private'), gaps: [
+      'Scanned contiguously backward from 2026-12-08 to 2026-11-14 (America/New_York) and stopped at 100 conversations on 2026-11-14 before reaching 2026-11-01',
+      'No messages were returned for 2026-12-04 through 2026-12-06',
+      'A full-day read was withheld but a shorter rescan succeeded.'
+    ] },
+    { ...museTextFixture([
+      museTextRecord(null, 'direct', '2026-08-23', [{ id: '+12025550100' }]),
+      museTextRecord(null, 'group', '2026-12-08T22:14:00-05:00', [{ id: '+12025550101' }, { id: '+12025550100' }]),
+      museTextRecord(null, 'direct', null, [{ name: null, id: null }])
+    ], 'private'), retrievedAt: '2026-12-09T23:00:00-05:00', gaps: [
+      'Scanned contiguously backward from 2026-12-09 to 2026-11-10 (America/New_York) and stopped at 100 conversations on 2026-11-10 before reaching 2026-11-01',
+      'No messages were returned for 2026-12-06 through 2026-12-07 on this device'
+    ] }
+  ];
+  const files = fixtures.map((fixture, index) => {
+    const file = path.join(folder, `texts-${index + 1}.json`);
+    fs.writeFileSync(file, JSON.stringify(fixture));
+    return file;
+  });
+  await invokeCLI(path.join(__dirname, 'contact-csv.ts'), ['--input', input, '--output', output, '--time-zone', 'UTC',
+    ...files.flatMap(file => ['--muse', file])]);
+  const preview = path.join(output, 'preview');
+  const report = JSON.parse(fs.readFileSync(path.join(preview, 'contact-import.json'), 'utf8'));
+  assert.equal(report.fieldCoverage.status, 'passed');
+  assert.deepEqual(report.museSources.map(row => [row.file, row.records, row.directWithoutParticipantPhones]),
+    [['muse-text-messages.original.json', 3, 1], ['muse-text-messages-2.original.json', 3, 1]]);
+  report.museSources.forEach((row, index) => {
+    assert.deepEqual(row.gaps, fixtures[index].gaps);
+    assert.deepEqual(fs.readFileSync(path.join(preview, row.file)), fs.readFileSync(files[index]));
+  });
+  assert.deepEqual(report.museTextSharedReadGaps, [
+    { start: '2026-11-01', end: '2026-11-09' }, { start: '2026-12-06', end: '2026-12-06' }
+  ]);
+  const sources = fs.readFileSync(path.join(preview, 'sources.html'), 'utf8');
+  assert.match(sources, /Read gaps shared by all Muse files: 2026-11-01 through 2026-11-09; 2026-12-06\./);
+  assert.match(sources, /<h4>File 1<\/h4>[^]*shorter rescan succeeded[^]*<h4>File 2<\/h4>/);
+  const contacts = projectGoogleCSV(fs.readFileSync(input), 'synthetic').contacts;
+  const graph = connectionModel({ observations: null, contacts, muse: files.map(file => readMuseRecency(file, 'private')), timeZone: 'UTC' });
+  assert.deepEqual(graph.chats.map(chat => [chat.kind, chat.latest]), [
+    ['one-to-one', '2026-08-23'], ['group', '2026-12-08'], ['text', null], ['text', null]
+  ]);
+  assert.deepEqual(graph.nodes.filter(node => node.label === 'Ada Fixture' || node.label === 'Bo Fixture')
+    .map(node => [node.label, node.lastActivity]).sort(), [['Ada Fixture', '2026-12-08'], ['Bo Fixture', '2026-12-08']]);
 });
 
 test('Muse text metadata rejects message contents and impossible dates', t => {

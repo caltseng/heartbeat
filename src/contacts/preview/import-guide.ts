@@ -55,7 +55,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     museSteps: [
       'Approve the date range and fields for this run. Ask Muse on your device for Google Messages SMS and RCS chat names, direct or group type, participant names and numbers, and the latest dates. Exclude message text and attachments.',
       'Save the JSON privately as `muse-reported-chat-recency` with source `text-messages`.',
-      'Add `--muse "<texts.json>"` to the import command. Keep any saved browser batches.'
+      'Save each phone report separately. Add `--muse "<texts.json>"` for each file. Keep any saved browser batches.'
     ]
   },
   {

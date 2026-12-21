@@ -21,6 +21,7 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
   requireValue(options.muse.length <= 2 && nativeFiles.length <= 3 && options.muse.length + nativeFiles.length >= 1,
     'Choose one or two Muse snapshots and/or protected native exports.');
   const museSnapshots = options.muse.map(file => readMuseRecency(path.resolve(file), dataClass));
+  requireValue(museSnapshots.every(source => source.source !== 'text-messages'), 'Review Google Messages identities in the contact dashboard.');
   requireValue(new Set(museSnapshots.map(source => source.source)).size === museSnapshots.length, 'Duplicate Muse source snapshot.');
   const native = nativeFiles.map(file => readNativeMetaInput(path.resolve(file), dataClass));
   // Native chats use the same Muse merge as the dashboard, so candidate slots match the chart's participant slots.
@@ -38,7 +39,7 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
   for (const source of muse) {
     // GroupMe members carry user IDs only; they join people through owner-reviewed user_id members, never same-name proposals.
     const platform = source.source;
-    if (platform === 'groupme') continue;
+    if (platform === 'groupme' || platform === 'text-messages') continue;
     const self = new Set((source.selfIds ?? []).map(id => participantKey(platform, id)).filter(Boolean));
     source.records.forEach(record => record.participants.forEach((participant, participantIndex) => {
       const name = comparableName(participant.name), at = `${platform}|${record.reportedChatId}|${participantIndex}`;

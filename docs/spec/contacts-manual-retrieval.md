@@ -168,18 +168,23 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
 2. Save the metadata JSON outside Git. Use schema version `1`, `dataClass:
    private`, `kind: muse-reported-chat-recency`, `source: text-messages`,
    `coverage: partial`, a retrieval timestamp (`retrievedAt`), the
-   `requestedPeriod` and explicit `gaps`. Each record has `chatType` (`one_to_one`
+   `requestedPeriod` and explicit `gaps`. Each record has `chatType` (`direct`
    or `group`), `reportedChatId` (or `null`), optional `chatName`, `participants`
-   (with `name`, `phone` and `id` when reported), `reportedLatestSentAt`
+   (with `name` and `id` or `phone` when reported; `id` can carry an
+   international phone number), `reportedLatestSentAt`
    (the newest message in either direction, as a calendar day, ISO timestamp
    with an offset, or `null`) and
-   `nativeEvidenceVerified: false`. Do not guess missing names, numbers or dates.
-3. Add `--muse "<texts.json>"` to `npm run contacts:csv --`, alongside the other
-   private inputs. Keep every saved `--observations` browser batch. Heartbeat
-   keeps both originals and uses the later date when it can match the chat
-   unambiguously. Dates keep the reported local day. Chat names without
-   participant evidence do not link to a person, and retrieval gaps leave
-   activity unknown. The Muse report does not add message history or direction.
+   `nativeEvidenceVerified` (the report's own flag, not independent
+   verification). Leave missing names, numbers and dates as `null`.
+3. Save each phone's report separately and add one `--muse "<texts.json>"`
+   flag per file to `npm run contacts:csv --`. Keep every saved `--observations`
+   browser batch. Heartbeat keeps all originals and uses the latest reported
+   day for unambiguous matches, including the same kind and complete phone
+   roster across Muse files. Existing browser participants and reviewed links
+   are kept. Chat names alone do not link to a person. Sources shows each
+   file's scan notes and the dated gaps supported by all Muse files. A read
+   gap leaves activity unknown; it does not mean no one texted. The report
+   does not add message history or direction.
 
 ### Google clients
 

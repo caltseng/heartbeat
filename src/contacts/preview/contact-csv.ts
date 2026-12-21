@@ -9,7 +9,7 @@ import { trackingScope } from './tracking-choice.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { contactPhotoFor } from './connection-network.ts';
 import { photoThumbnails } from './photo-thumbnails.ts';
-import { sourceProvenance } from '../model/source-coverage.ts';
+import { museSourceNames, museTextCoverage, sourceProvenance } from '../model/source-coverage.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
@@ -28,6 +28,7 @@ type ReviewEditsResult = NonNullable<ReturnType<typeof loadWithReviewEdits>['rev
 const REVIEWED_PEOPLE_LINKS_FILE = 'people-links.reviewed.json';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
+const museOriginalNames = (sources: ContactPreview['muse']) => museSourceNames(sources).map(source => `${source}.original.json`);
 // Each saved Gmail copy keeps its exact bytes; the comparison names them in merge order.
 const gmailFiles = (preview: { gmailComparison: { snapshots: { file: string }[] } | null }) =>
   preview.gmailComparison?.snapshots.map(snapshot => snapshot.file) ?? [];
@@ -135,6 +136,9 @@ const photoAssets = ({ linkedPhotos, graph }: ContactPreview) => linkedPhotos.fl
 function contactImportManifest(preview: ContactPreview) {
   const { snapshot, observations, muse, photos, photoLinks, photoLinkRecords, photoRounds, selfLinks, gmail,
     gmailNames, graph, peopleLinks, googlePhotos, sources, coverage, linkedFacebookPhotos, linkedGooglePhotos } = preview;
+  const originals = museOriginalNames(muse);
+  const texts = museTextCoverage(muse);
+  const textCoverage = new Map(texts.files.map(file => [file.index, file]));
   return { schemaVersion: 1, dataClass: 'private',
       source: snapshot.source, connector: snapshot.connector, inputDigest: snapshot.inputDigest, importedAt: snapshot.importedAt,
       exportedAt: snapshot.exportedAt, sources: sources.map(sourceProvenance), namingCoverage: coverage,
@@ -194,13 +198,15 @@ function contactImportManifest(preview: ContactPreview) {
         correlated: preview.participantIdentities.entries.length,
         directLinkedByReview: graph.messagesDirectIdentities?.linkedByReview ?? 0,
         rule: 'a correlated Details name is identity evidence for one participant slot of a retained conversation in its run; it never titles a chat, dates a message or links on its own: only an owner-reviewed details-name binding of a direct conversation with one non-owner participant links it to a Sheet contact, after exact numbers' } : null,
-      museSources: muse.map(source => ({ source: source.source, file: `muse-${source.source}.original.json`,
+      museSources: muse.map((source, index) => ({ source: source.source, file: originals[index],
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
         ...(source.source === 'text-messages' && { gaps: source.gaps,
+          scanned: textCoverage.get(index)?.scanned ?? null, readGaps: textCoverage.get(index)?.readGaps ?? [],
           directWithoutParticipants: source.records.filter(row => row.chatType !== 'group' && !row.participants.length).length,
           directWithoutParticipantPhones: source.records.filter(row => row.chatType !== 'group' &&
             !row.participants.some(participant => participant.phone)).length }),
         evidenceKind: source.nativeEvidence?.kind ?? 'muse-reported-chat-recency', schemaVersion: source.nativeEvidence?.schemaVersion ?? 1 })),
+      ...(texts.files.length && { museTextSharedReadGaps: texts.sharedReadGaps }),
       nativeMetaSources: preview.nativeMeta.map(source => ({ source: source.source, profile: source.profile,
         profileStatus: source.profileStatus, inputDigest: source.inputDigest, runId: source.runId, accountId: source.accountId,
         archiveSha256: source.archiveSha256, retrievedAt: source.retrievedAt, expiresAt: source.expiresAt,
@@ -274,6 +280,7 @@ function contactImportManifest(preview: ContactPreview) {
 function publishContactPreview(preview: ContactPreview) {
   const { folder, bytes, snapshot, observations, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
+  const museOriginals = museOriginalNames(muse);
   const staging = path.join(folder, '.staging');
   fs.mkdirSync(staging);
   let published = false;
@@ -281,7 +288,8 @@ function publishContactPreview(preview: ContactPreview) {
     fs.writeFileSync(path.join(staging, sheetFile === undefined && googlePeopleFile === undefined ? 'contacts.original.csv' : 'contacts.original.json'),
       bytes, { flag: 'wx', mode: 0o600 });
     for (const batch of observations?.batches ?? []) fs.writeFileSync(path.join(staging, batch.file), batch.originalBytes, { flag: 'wx', mode: 0o600 });
-    for (const source of muse) fs.writeFileSync(path.join(staging, `muse-${source.source}.original.json`), source.originalBytes, { flag: 'wx', mode: 0o600 });
+    for (const [index, source] of muse.entries())
+      fs.writeFileSync(path.join(staging, museOriginals[index]), source.originalBytes, { flag: 'wx', mode: 0o600 });
     for (const round of photoRounds) {
       if (round.links) fs.writeFileSync(path.join(staging, round.linksFile), round.links.originalBytes, { flag: 'wx', mode: 0o600 });
     }
@@ -344,7 +352,7 @@ function publishContactPreview(preview: ContactPreview) {
         fs.rmdirSync(photoDir);
       }
       for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file),
-              ...muse.map(source => `muse-${source.source}.original.json`),
+              ...museOriginals,
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
               REVIEWED_PEOPLE_LINKS_FILE, REVIEW_EDITS_FILE,

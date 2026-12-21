@@ -118,6 +118,7 @@ interface MuseRecency {
   source: 'messenger' | 'instagram' | 'text-messages';
   retrievedAt: string;
   requestedPeriod?: string;
+  retrievedDay?: string;
   coverage?: 'partial';
   selfIds?: string[];
   // Protected native exports omit owner-identified participants instead of reporting self IDs.
@@ -939,7 +940,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   requireValue(value.schemaVersion === 2 && value.dataClass === dataClass &&
     value.kind === 'muse-selected-sourceReply-evidence' && ['messenger', 'instagram'].includes(sourceValue),
   'Invalid versioned native Muse evidence.');
-  const source = sourceValue as MuseRecency['source'];
+  const source = sourceValue as MuseNativeEvidence['source'];
   const localCapturedAt = text(value.localCapturedAt, 'local capture time');
   const retrievedAt = instant(localCapturedAt, 'local capture time');
   const reply = value.sourceReply;
@@ -1057,6 +1058,7 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   text(value.requestedPeriod, 'requested period');
   if (value.request !== undefined) text(value.request, 'retrieval request');
   const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
+  const retrievedDay = texts ? value.retrievedAt.slice(0, 10) : undefined;
   requireValue(rows.length <= (texts ? 1000 : 100), 'Muse snapshot exceeds its approved source budget.');
   const ids = new Set<string>();
   const records: MuseRecency['records'] = [];
@@ -1064,7 +1066,8 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified',
       ...(texts ? ['chatName'] : [])], 'chat recency record');
     requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', ...(texts ? [] : ['unknown'])].includes(row.chatType) &&
-      row.nativeEvidenceVerified === false, 'Muse results must preserve their unverified native evidence.');
+      (texts ? typeof row.nativeEvidenceVerified === 'boolean' : row.nativeEvidenceVerified === false),
+      'Muse results must preserve their unverified native evidence.');
     const chatName = texts && row.chatName !== undefined ? bounded(row.chatName, 'chat name', 200, true) : undefined;
     if (row.groupName !== undefined && !(texts && row.groupName === null)) {
       requireValue(row.chatType === 'group', 'Group names are supported only for group chats.');
@@ -1082,6 +1085,7 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     if (texts && typeof latest === 'string' && /^\d{4}-\d\d-\d\d$/.test(latest)) {
       requireValue(Number.isFinite(Date.parse(latest)) && new Date(latest).toISOString().slice(0, 10) === latest,
         'Reported latest date must be a real calendar day.');
+      requireValue(latest <= retrievedDay, 'Reported latest date is after Muse retrieval.');
     } else if (latest !== null) {
       const at = instant(latest, 'reported latest sent timestamp');
       if (texts) {
@@ -1094,24 +1098,30 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
       object(participant, ['name', 'id', ...(texts ? ['phone'] : [])], 'reported participant');
       const name = texts ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
       const id = texts ? participant.id ?? null : participant.id;
-      const phone = texts && participant.phone !== undefined ? bounded(participant.phone, 'participant phone', 40, true) : undefined;
-      requireValue(!phone || capturedPhoneKey(phone) !== null, 'Invalid Muse participant phone.');
       if (!texts && name !== null) text(name, 'participant name');
       if (id !== null) text(id, 'participant ID');
-      requireValue(name !== null || id !== null || !!phone, 'Participant evidence is missing.');
-      return { name: repairMetaName(name), id, ...(phone !== undefined && { phone }) };
+      const explicitPhone = texts && participant.phone !== undefined ? bounded(participant.phone, 'participant phone', 40, true) : undefined;
+      const idPhone = texts && id !== null && /^\+[1-9]\d{6,14}$/.test(id) ? capturedPhoneKey(id) : null;
+      const phoneKey = explicitPhone ? capturedPhoneKey(explicitPhone) : null;
+      requireValue(!explicitPhone || phoneKey !== null, 'Invalid Muse participant phone.');
+      requireValue(!phoneKey || !idPhone || phoneKey === idPhone, 'Muse participant phones disagree.');
+      const phone = explicitPhone ?? idPhone;
+      requireValue(texts || name !== null || id !== null, 'Participant evidence is missing.');
+      return { name: repairMetaName(name), id, ...(phone && { phone }) };
     });
     const groupName = texts && row.chatType === 'group' ? row.groupName ?? chatName : row.groupName;
     records.push({ ...row, ...(chatName !== undefined && { chatName: repairMetaName(chatName) }),
-      ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest, participants });
+      ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest, participants,
+      nativeEvidenceVerified: false });
   }
   const gaps = array(value.gaps, 'Muse gaps');
   requireValue(gaps.length > 0, 'Partial Muse snapshots need explicit gaps.');
+  requireValue(!texts || gaps.length <= 1000, 'Muse text snapshot exceeds its coverage note budget.');
   gaps.forEach(gap => text(gap, 'Muse gap'));
   const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
   selfIds?.forEach(id => text(id, 'self ID'));
   return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
-    ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
+    ...(retrievedDay && { retrievedDay }), ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
 }
 
 // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never

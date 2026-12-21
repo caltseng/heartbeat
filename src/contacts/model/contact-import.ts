@@ -180,9 +180,11 @@ function readContactImport(options: ContactImportOptions) {
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
-  requireValue(museFiles.length <= 3, 'Choose at most one snapshot per Muse source.');
+  requireValue(museFiles.length <= 12, 'Choose at most twelve Muse snapshots.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
-  requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
+  const metaMuse = muse.filter(snapshot => snapshot.source !== 'text-messages');
+  requireValue(new Set(metaMuse.map(snapshot => snapshot.source)).size === metaMuse.length, 'Duplicate Muse source snapshot.');
+  requireValue(new Set(muse.map(snapshot => snapshot.inputDigest)).size === muse.length, 'The same Muse snapshot was supplied more than once.');
   requireValue(nativeMetaFiles.length <= 3, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
   const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta);

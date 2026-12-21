@@ -93,7 +93,8 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
       const group = record.chatType === 'group';
       const others = record.participants.map((participant, position) => ({ participant, slot: `muse|${sourceIndex}|${recordIndex}|${position}` }))
-        .filter(({ slot }) => !trace?.self.has(slot));
+        .filter(({ participant, slot }) => !trace?.self.has(slot) &&
+          (!text || !!(participant.name || participant.id || participant.phone)));
       for (const { participant, slot } of others) {
         const key = participant.id ? `id|${participant.id}` : slot;
         const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
@@ -395,7 +396,8 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   input.graphMuse.forEach((source, sourceIndex) => {
     const id = (sourceIndex < input.museCount ? `muse-${source.source}` : source.source) as CoverageSource;
     source.records.forEach((record, recordIndex) =>
-      check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), record.reportedLatestSentAt));
+      check(id, chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? ''), source.source === 'text-messages' ?
+        record.reportedLatestSentAt?.slice(0, 10) : record.reportedLatestSentAt));
   });
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];

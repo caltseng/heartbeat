@@ -24,7 +24,7 @@ import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/fri
 import { ACTIVITY_SCRIPT, dashboardBrand } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
-import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
+import { dashboardSources, museTextCoverage, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
 import { savedGroupDates } from './contact-dates.ts';
@@ -332,8 +332,17 @@ ${REACH_OUT_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     return chat?.kind === 'group' && !chat.unresolved ? [`<option value="${escape(id)}">${escape(chat.label)} · ${
       chat.members.length ? 'members listed' : 'unlinked'}</option>`] : [];
   }).join('');
-  const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps),
+  const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.filter(source => source.source !== 'text-messages').flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];
+  const textCoverage = museTextCoverage(muse);
+  const readGap = ({ start, end }: { start: string; end: string }) => escape(start === end ? start : `${start} through ${end}`);
+  const textCoverageNotes = !textCoverage.files.length ? '' : `<h3>Google Messages via Muse</h3>
+<p>Read gaps leave activity unknown.</p>
+${textCoverage.files.length > 1 ? `<p>Read gaps shared by all Muse files: ${textCoverage.sharedReadGaps.length ?
+    textCoverage.sharedReadGaps.map(readGap).join('; ') : 'None confirmed'}.</p>` : ''}
+${textCoverage.files.map((file, index) => `${textCoverage.files.length > 1 ? `<h4>File ${index + 1}</h4>` : ''}
+${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
+<ul class="limits">${file.notes.map(note => `<li>${escape(note)}</li>`).join('')}</ul>`).join('')}`;
   const museActivity = (texts: boolean, title: string) => {
     const museEvidence = muse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
     const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
@@ -372,7 +381,7 @@ ${museActivity(true, 'Google Messages activity reported by Muse')}` });
   const sourcesPage = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE + (autoJoins.body ? AUTO_JOIN_STYLE : ''), reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...autoJoins.scripts],
     data: businessData + autoJoins.data + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
-    about: captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : '',
+    about: `${captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : ''}${textCoverageNotes}`,
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${autoJoins.body}
 ${reachOut.recordScope ? reachOutBackup() : ''}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}
