@@ -159,6 +159,7 @@ let historyQuick=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=
 const quickFilter=$('quick-filter'),quickCard=$('quick-card');
 const quickHelp=$('quick-help'),undoButton=$('quick-undo'),acceptButton=$('quick-accept');
 const previousButton=$('quick-previous'),doneButton=$('quick-done'),quickRecap=$('quick-recap');
+const doneIcon=doneButton.firstElementChild,nextIcon=$('quick-chat-icon').content.firstElementChild.cloneNode(true);
 const reduceQuickMotion=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const rememberTags=id=>{if(!initialTags.has(id))initialTags.set(id,new Map(explicit(id).map(tag=>[tagKey(tag),tag])));};
 function items(list,values){list.replaceChildren();for(const value of values){
@@ -307,7 +308,7 @@ if(undoButton.parentElement!==undoSlot)undoSlot.insertBefore(undoButton,showReca
 pruneHistory();undoButton.disabled=!historyQuick.length;quickSyncLast();
 if(showRecap){preparedPeople.clear();recap(businesses);if(focus)$('quick-finish').focus();return;}
 const action=needsQuickDone(id)?'Done':'Next';
-if(doneButton.textContent!==action)doneButton.innerHTML=action==='Done'?${JSON.stringify(icon('check') + 'Done')}:${JSON.stringify(icon('chev') + 'Next')};
+if(doneButton.textContent!==action)doneButton.replaceChildren(action==='Done'?doneIcon:nextIcon,action);
 $('quick-skip').hidden=back!==null;
 const person=prepareQuickPerson(id),{name,image,activity,methods,chats}=person,mine=explicit(id);
 rememberTags(id);
