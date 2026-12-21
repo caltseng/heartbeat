@@ -540,16 +540,68 @@ frame.src=${JSON.stringify(pathToFileURL(activity).href)};document.body.append(f
 `);
 });
 
-function taggedSheet() {
+function taggedSheet(tags = ['Choir']) {
   const sheet = { schemaVersion: 1, kind: 'google-sheets-contacts', dataClass: 'synthetic', spreadsheetId: 'fixture-sheet',
     selectedTab: 'Fixture People', retrievedAt: built, asOf: built, tabs: [{ title: 'Fixture People', values: [
       ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
         'Source CSV rows', 'Household (review)', 'friendship_tags'],
       ['a', 'Ada Fixture', [], [{ label: 'Home', value: 'ada@example.invalid' }], [], [], [], '', []],
-      ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', ['Choir']]
+      ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', tags]
     ] }] };
   return projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
 }
+
+test('the People sheet fits and Edit tags remains clickable at 1113px and 320px', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-person-sheet-');
+  const page = path.join(folder, 'people.html');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  const longTags = ['North', 'South'].map(direction =>
+    `NeighborhoodEmergencyPreparednessAndMutualAidVolunteers-${direction}`);
+  fs.writeFileSync(page, renderWorkspace({ snapshot: taggedSheet(['Choir', ...longTags]),
+    observations: null, suggestions: [], gmail, timeZone: 'UTC' }).people);
+  runChecks(path.join(folder, 'reader.html'), `
+const checks={};
+async function run(width) {
+ const frame=document.createElement('iframe');frame.style.cssText='width:'+width+'px;height:844px;border:0';
+ await new Promise(resolve=>{
+   frame.onload=resolve;frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+ });
+ const doc=frame.contentDocument;
+ [...doc.querySelectorAll('.contact-select')].find(button=>button.textContent.includes('Bo Fixture')).click();
+ const panel=doc.querySelector('#app-mobile-details[open]');
+ const edit=panel.querySelector('#connection-edit-tags'),editor=panel.querySelector('#connection-tag-editor');
+ await Promise.all(panel.getAnimations().map(animation=>animation.finished));
+ checks['fits '+width]=panel.scrollWidth===panel.clientWidth;
+ edit.scrollIntoView({block:'nearest',inline:'nearest'});
+ const bounds=panel.getBoundingClientRect(),box=edit.getBoundingClientRect();
+ checks['clickable '+width]=box.width>0&&box.left>=bounds.left&&box.right<=bounds.left+panel.clientWidth&&
+   edit.contains(doc.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+ edit.click();
+ const choir=editor.querySelector('[aria-label="Choir"]');
+ checks['editor '+width]=!editor.hidden&&panel.scrollWidth===panel.clientWidth&&
+   choir.textContent==='Choir'&&choir.getAttribute('aria-pressed')==='true'&&
+   getComputedStyle(choir.querySelector('svg')).visibility==='visible';
+ const choices=[...editor.querySelectorAll('.tag-choice > span')];
+ checks['long labels '+width]=${JSON.stringify(longTags)}.every(tag=>{
+   const label=choices.find(choice=>choice.textContent===tag);
+   if(!label||label.scrollWidth!==label.clientWidth||label.clientHeight<=choir.querySelector('span').clientHeight)return false;
+   const suffix=doc.createRange();
+   suffix.setStart(label.firstChild,tag.lastIndexOf('-')+1);
+   suffix.setEndAfter(label.firstChild);
+   const bounds=label.getBoundingClientRect();
+   const iconWidth=label.previousElementSibling.getBoundingClientRect().width;
+   return iconWidth===choir.querySelector('svg').getBoundingClientRect().width&&
+     [...suffix.getClientRects()].every(rect=>rect.left>=bounds.left-1&&rect.right<=bounds.right+1);
+ });
+ frame.remove();
+}
+(async()=>{for(const width of [1113,320])await run(width);finishBrowserCheck(checks);})().catch(error=>finishBrowserCheck({[String(error)]:false}));
+`);
+});
 
 test('Home and its open inspector reflect confirmed tags, not drafts or older Sheet read-backs', t => {
   const runChecks = runBrowserChecks(t);

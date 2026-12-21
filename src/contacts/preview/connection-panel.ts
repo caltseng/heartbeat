@@ -964,7 +964,7 @@ border:1.5px solid var(--surface);border-radius:50%;background:var(--accent);poi
 .connection-inline-editor :is(button,#tag-group-members label,#tag-group-link),#connection-tag-group{min-height:44px}
 .connection-inline-editor .tag-choices{max-height:7rem}
 }
-#connection-content{display:grid;gap:10px;min-width:0}
+#connection-content{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
 #connection-reach-actions:empty{display:none}
 .connection-secondary{display:flex;flex-wrap:wrap;gap:5px 9px;align-items:center;min-width:0}
 .connection-secondary .connection-picker{flex:1 1 11rem}

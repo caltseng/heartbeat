@@ -12,10 +12,14 @@
   reviewer session or routine service-owner/manual merge hop is required.
   Never bypass rules/checks or use admin overrides. Explicit ready-only, report
   and draft instructions remain ceilings, not authorization to promote or merge.
-- Run `npm run ci` before publication. Report the exact commit, PR, check results,
-  and limitations. CI's stable required check name is `Windows full CI`;
-  green CI alone is not independent review or merge authorization.
-- If your host lacks registry access, dispatch the [Phalanx registry fallback](.github/workflows/phalanx-registry-fallback.yml) from `main` for `npm run ci` and needed synthetic asset generation on the exact pushed candidate SHA; cite the run URLs before publication.
+- **Relevant validation:** As a best effort, run only the checks relevant to what
+  the change touches, and never duplicate one. Run `npm run ci` before publication.
+  Once a PR exists, its required `Windows full CI` check is the CI evidence.
+  Never rerun an already-passing check on the same head without a concrete reason,
+  such as a flake investigation recorded in the PR. Report the exact commit, PR,
+  check results and limitations; green CI alone is not independent review or
+  merge authorization.
+- If your host lacks registry access, dispatch the [Phalanx registry fallback](.github/workflows/phalanx-registry-fallback.yml) from `main` on the exact pushed candidate SHA for `npm run ci` before publication and for needed synthetic screenshots; cite the run URLs. Never dispatch its `npm run ci` for a head already covered by required CI.
 - Serialize delivery mutations, reuse the branch's open PR and reconcile uncertain
   outcomes before retrying. Integrate actual target-branch changes when PRs
   conflict, then rerun checks and obtain independent review of the new final HEAD.
@@ -72,7 +76,7 @@
 - **Businesses:** Exclude businesses everywhere ([business spec](docs/spec/contacts-preview.md#businesses)).
 - **Copy:** Use plain user-facing language, at most one `Last updated` date and no internal notes or jargon such as `snapshot`, `Ring N` or `end exclusive` ([preview spec](docs/spec/contacts-preview.md#csv-preview-and-exits)).
 - **Buttons:** Use icon-only buttons with a tooltip and an accessible name for common actions with a clear standard icon (zoom, fit, close, edit, delete, snooze, more actions and contact methods). Keep text only for primary actions or when no clear icon exists ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
-- **UI polish:** Every UI change follows the [UI language](docs/design/ui-language.md), attaches synthetic screenshots at 1440x900 and 390x844, records a pass of the [polish checklist](docs/design/polish-checklist.md) in the PR, and gets an independent visual review against the [reference](docs/design/reference/a-calm-home.png) that actually views the screenshots. Re-review after every fix until no polish issue remains; tests passing is not enough.
+- **UI polish:** Every UI change (rendered markup, styles, client scripts or visible copy) follows the [UI language](docs/design/ui-language.md), attaches synthetic screenshots of the changed pages and states at 1440x900 and 390x844, records a pass of the [polish checklist](docs/design/polish-checklist.md) in the PR, and gets an independent visual review against the [reference](docs/design/reference/a-calm-home.png) that actually views the screenshots. Re-review after every fix until no polish issue remains; tests passing is not enough. Model, importer and docs-only changes need no screenshots or visual review.
 - **Chart camera:** Never auto-zoom or pan on hover or edits ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
 - **Pickers:** Make long pickers searchable ([Connections spec](docs/spec/contacts-preview.md#connections-presentation-parity)).
 - **Flaky tests:** Quarantine flaky tests immediately and fix them separately ([CI guidance](docs/development.md#checks-and-ci)).

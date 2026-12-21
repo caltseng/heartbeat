@@ -112,8 +112,8 @@ Below 900 px wide:
 - **Icon button:** 34 px square, radius 10, 17 px icon, tooltip and accessible
   name. Use for contact methods, snooze, more, close, edit, zoom and fit.
   "Ghost" icon buttons drop the border for less important actions.
-- **Chip:** 28 px high pill with a colour dot. Inherited tags are dashed and muted.
-  "Edit tags" is an accent-soft chip with the edit icon.
+- **Chip:** 28 px pill with a colour dot. Inherited tags are dashed and muted.
+  Selected tag choices are filled and checkmarked. Long labels wrap. "Edit tags" uses an accent-soft edit icon.
 - **Card:** surface, line border, radius 16, 16 px padding, card shadow. Card
   actions sit at the bottom.
 - **Panel:** a card with an icon title and an optional link on the right.
