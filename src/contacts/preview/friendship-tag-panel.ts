@@ -168,7 +168,7 @@ function friendshipTagData({ snapshot, catalogue, proposals, activity, business,
     businessTag: chartTag('', contact.sourceKey), businessBasis: business.get(contact.id)?.basis ?? null,
     ...(includeFaith ? { christianStatus: contact.sheet.christianStatus === true,
       christianStatusNative: contact.sheet.christianStatusNative === true,
-      ...(christianDefaultTags ? { christianStatusBlank: contact.sheet.christianStatusBlank === true } : {}) } : {}) }; })
+      christianStatusBlank: contact.sheet.christianStatusBlank === true } : {}) }; })
     .sort((a, b) => (a.activity ? Number(a.activity.group) : 2) - (b.activity ? Number(b.activity.group) : 2) ||
       (b.activity?.day ?? '').localeCompare(a.activity?.day ?? '') || (b.activity?.days ?? 0) - (a.activity?.days ?? 0) ||
       (!a.activity && !b.activity ? Number(b.named) - Number(a.named) : 0) ||

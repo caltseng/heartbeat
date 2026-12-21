@@ -498,7 +498,7 @@ const pageFocus=()=>$('tag-pager').hidden?$('tag-search'):$('tag-page-label');
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
 const el=li&&[...li.querySelectorAll('button,select,input')].find(b=>b.dataset.role===role&&(key===undefined||b.dataset.tagKey===key));
 (el||(li&&li.querySelector('button'))||pageFocus()).focus({preventScroll:true});}
-function editCard(target,{add=[],remove=[],christian,business,replacement,maintenance},batch=false){
+function editCard(target,{add=[],remove=[],christian,business,replacement,maintenance,suggestedFaith},batch=false){
 if(waitForReadback(target)||waitForUndo(target))return 'waiting';
 if(batch&&unsaved.has(target)){status('Retry saving this contact’s unsaved draft before applying batch choices.');return 'waiting';}
 if(!currentDraft(target))return 'failed';
@@ -517,7 +517,8 @@ const declining=christian===false&&p.christianStatusBlank===true&&!declinedDefau
 if(christian!==undefined){
 const base=faith?faith.before:p.christianStatus;
 faith=christian===base?undefined:{before:base,after:christian};}
-else if(!business&&(maintenance==='backfill'||!maintenance&&defaultForAdditions(target,mine,tags)))
+else if(!business&&(maintenance==='backfill'||!maintenance&&
+(suggestedFaith?mayDefaultFaith(target):defaultForAdditions(target,mine,tags))))
 faith={before:false,after:true,onlyIfBlank:true,expectedTags:p.tags};
 else if(faith?.onlyIfBlank&&!same(tags,mine)&&!matchesDefault(tags))faith=undefined;
 const changed=!same(mine,tags)||d?.faith?.after!==faith?.after;
@@ -1134,7 +1135,7 @@ $('tag-toast').hidden=false;$('tag-toast-message').textContent=message;
 toastTimer=setTimeout(hideUndo,7000);}
 function hideUndo(){
 clearTimeout(toastTimer);toastAction=null;toastUndo=null;$('tag-toast').hidden=true;}
-function saveDone(id,add=[],{confirmDefault=false,unskip=false,onWriteFailure=()=>{}}={}){
+function saveDone(id,add=[],{suggestedFaith=false,unskip=false,onWriteFailure=()=>{}}={}){
 if(done(id)||!canReplaceDraft(id)||waitForUndo(id))return null;
 let reviewBefore=reviewOf(id);
 const business=reviewBefore==='business',wasKept=kept.has(id);
@@ -1142,7 +1143,7 @@ if(!business&&(draftState(id)==='conflict'||syncState(id)?.state==='conflict')){
 status('Resolve this contact’s Sheet conflict before choosing Done.');return null;}
 if(add.length&&(business||unsaved.has(id))){
 status('Clear the Business choice or retry saving the draft before accepting suggestions.');return null;}
-if(add.length&&!confirmDefault&&defaultForAdditions(id,explicit(id),add)){
+if(add.length&&!suggestedFaith&&defaultForAdditions(id,explicit(id),add)){
 if(editCard(id,{add},true)==='saved'){
 status('Suggested tags drafted. Review Christian status, then choose Done.');
 return undo.at(-1);}
@@ -1150,7 +1151,7 @@ return null;}
 if(unsaved.has(id)&&!saveCard(id)){onWriteFailure();return null;}
 let suggestionEdit;
 if(add.length){
-const result=editCard(id,{add},true);
+const result=editCard(id,{add,suggestedFaith},true);
 if(result!=='saved'){
 if(result==='blocked')status('Too many tags for this contact. Choose individual tags instead.');
 if(result==='failed')onWriteFailure();

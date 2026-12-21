@@ -450,6 +450,73 @@ test('a tag shared by three distinct peers reaches the accept threshold, but rep
   assert.equal(combined?.relatedCount, 2, 'chip order includes saved tags, but counts neither the contact nor a housemate twice');
 });
 
+test('Quick tag suggests Christian from MCCC or a tagged Christian housemate without replacing explicit choices', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'quick-faith-synthetic-');
+  const value = withStatus(sheet(['', '', '', '']), ['', '', '', false]);
+  const rows = value.tabs[0].values;
+  rows[2][7] = rows[4][7] = 'fixture-household';
+  rows.push(['housemate', 'Fixture Housemate', '[]', '[]', '[]', '[]', '[]', 'fixture-household', '', '["NJ"]', true]);
+  value.tabs.push({ title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['fixture-household', 'Fixture house']] });
+  const snapshot = project(value);
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  const ada = snapshot.contacts.find(contact => contact.id === 'contact-a');
+  graph.nodes.push({ id: ada.id, label: 'Ada Fixture', sheetContactKey: ada.sourceKey, initials: 'AF', kind: 'group',
+    ring: 'unknown', ringLabel: '', lastActivity: null, lastNote: '', platforms: ['whatsapp'],
+    platformLabels: ['WhatsApp'], chats: [], photo: null, identityNote: 'Synthetic exact link' });
+  graph.chats.push({ id: 'mccc-fixture', label: 'MCCC', members: [ada.id], platform: 'whatsapp', kind: 'group', latest: now, asOf: '2026-12-01' });
+  graph.namedGroupChats = new Set(['mccc-fixture']);
+  const triage = path.join(folder, 'triage.html');
+  fs.writeFileSync(triage, renderTriagePage({ snapshot, observations: null, graph,
+    friendshipTagCatalogue: ['MCCC', 'NJ'], friendshipTagRules: { christianDefaultTags: ['MCCC'] } }));
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe'),checks={};
+frame.style.width='390px';
+frame.onload=async()=>{
+ const win=frame.contentWindow,$=id=>frame.contentDocument.getElementById(id);
+ const faith=$('quick-faith'),summary=()=>$('quick-tag-line').textContent;
+ const accept=()=>$('quick-accept').click(),change=id=>win.heartbeatTriageSyncBridge.pending(10)?.body.changes.find(row=>row.contactId===id);
+ const both=(id,tag)=>{
+   const row=change(id),status=row?.christianStatus;
+   return row?.after.join()===tag&&status?.before===false&&status.after===true&&
+     status.onlyIfBlank===true&&status.expectedTags.length===0;
+ };
+ // The recent round keeps the fixture in name order rather than preferring household evidence.
+ await new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});$('tag-quick-link').click();});
+ $('quick-round').value='recent';$('quick-round').dispatchEvent(new win.Event('change'));
+ const mccc=$('quick-chips').querySelector('[data-quick-tag="mccc"]');
+ const style=el=>win.getComputedStyle(el);
+ checks.mcccSuggestsChristian=$('quick-name').textContent==='Ada Fixture'&&mccc.classList.contains('suggested')&&
+   faith.classList.contains('suggested')&&faith.getAttribute('aria-pressed')==='false'&&
+   faith.getAttribute('aria-description')?.includes('Suggested:')&&summary()==='No tags chosen · 2 suggested'&&
+   style(faith).borderColor===style(mccc).borderColor&&style(faith).color===style(mccc).color&&
+   style(faith.querySelector('.quick-sparkle')).display!=='none'&&!change('contact-a');
+ const bounds=()=>['quick-faith','quick-done'].map(id=>{const r=$(id).getBoundingClientRect();return [r.x,r.y,r.width,r.height];}).join();
+ const before=bounds(),scroll=win.scrollY;
+ accept();
+ checks.defaultIsQueuedWithTag=both('contact-a','MCCC')&&$('quick-name').textContent==='Ben Fixture';
+ checks.householdSuggestsWithoutADefault=$('quick-chips').querySelector('[data-quick-tag="nj"]').classList.contains('suggested')&&
+   faith.classList.contains('suggested')&&faith.title.includes('household')&&summary()==='No tags chosen · 2 suggested';
+ checks.acceptDoesNotShiftControls=bounds()===before&&win.scrollY===scroll;
+ $('quick-undo').click();
+ checks.undoRestoresBothSuggestions=!change('contact-a')&&faith.classList.contains('suggested');
+ faith.click();faith.click();
+ checks.ownerDeclineClearsSuggestion=!faith.classList.contains('suggested')&&!faith.hasAttribute('aria-description')&&
+   summary()==='No tags chosen · 1 suggested';
+ accept();
+ checks.ownerDeclineSurvivesAccept=change('contact-a')?.after.join()==='MCCC'&&!change('contact-a').christianStatus;
+ accept();
+ checks.householdFaithIsQueuedWithTag=both('contact-b','NJ');
+ checks.explicitSheetFalseIsNotSuggested=$('quick-name').textContent==='Cy <b>Fixture</b>'&&!faith.classList.contains('suggested')&&
+   summary()==='No tags chosen · 1 suggested';
+ accept();
+ checks.explicitSheetFalseSurvivesAccept=change('contact-c')?.after.join()==='NJ'&&!change('contact-c').christianStatus;
+ finishBrowserCheck(checks);
+};
+frame.src='triage.html';document.body.append(frame);`);
+});
+
 test('Quick tag separates suggestions from chosen chips and accepts all suggestions as one undoable completion', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -654,7 +721,7 @@ frame.onload=async()=>{
  checks.fiveSources=['Group chat name matches','Email domain fixture.invalid','Area code 999',
    'Household with someone tagged','3 people tagged'].every(reason=>suggested().includes(reason));
  checks.alias=suggested().includes('Group chat name matches Workshop');
- checks.suggestionsOnly=summary()==='No tags chosen · '+suggestions().length+' suggested'&&!draft(a)&&
+ checks.suggestionsOnly=summary()==='No tags chosen · '+(suggestions().length+1)+' suggested'&&!draft(a)&&
    !$('quick-card').querySelector('.tag-suggestions,[aria-label^="Dismiss"]');
  const workshop=chip('workshop'),sparkle=workshop.querySelector('svg path')?.getAttribute('d');
  checks.outlinedSuggestion=!!sparkle&&workshop.getAttribute('aria-pressed')==='false'&&
@@ -692,7 +759,7 @@ frame.onload=async()=>{
  staging.remove();
  peer().click();checks.suggestedChipStaysOnCard=name()==='Ada Fixture'&&peer().getAttribute('aria-keyshortcuts')===peerKey&&
    peer().getAttribute('aria-pressed')==='true'&&!done(a)&&!exported(a)&&!peer().classList.contains('suggested');
- checks.chosenAndSuggested=summary()==='Tags: Peer Tag · '+suggestions().length+' suggested'&&
+ checks.chosenAndSuggested=summary()==='Tags: Peer Tag · '+(suggestions().length+1)+' suggested'&&
    !!peer().querySelector('svg')&&peer().querySelector('svg path').getAttribute('d')!==sparkle&&
    win.getComputedStyle(peer()).backgroundColor!==win.getComputedStyle(chip('workshop')).backgroundColor;
  quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));$('quick-done').click();
