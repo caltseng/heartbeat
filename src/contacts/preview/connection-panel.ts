@@ -520,9 +520,11 @@ filter();});
 // Hiding group chats draws their members as people at their usual rings instead.
 const showGroups=document.getElementById('group-chat-filter'),GROUPS_KEY='heartbeat.showGroupChats.v1';
 let groupsEnabled=true;
+function readGroups(){
 try{groupsEnabled=localStorage.getItem(GROUPS_KEY)!=='false';}
 catch(e){note.textContent='Could not read the group chats setting.';}
-showGroups?.setAttribute('aria-pressed',String(groupsEnabled));
+showGroups?.setAttribute('aria-pressed',String(groupsEnabled));}
+readGroups();
 showGroups?.addEventListener('click',()=>{
 focusId=null;groupsEnabled=!groupsEnabled;showGroups.setAttribute('aria-pressed',String(groupsEnabled));
 try{localStorage.setItem(GROUPS_KEY,String(groupsEnabled));}
@@ -610,7 +612,7 @@ image.addEventListener('error',()=>image.remove(),{once:true});
 image.src=uri;face.append(image);
 }}
 function focusConnection(id,reveal=false){
-const group=byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
+const group=(groupsEnabled||reveal)&&byId.has(id)&&groupOnly(byId.get(id),chats)?focusGroups.get(id):null;
 const target=group??id;
 const wasDrawn=drawnIds.has(target);
 if(!wasDrawn){focusId=target;filter();}
@@ -630,19 +632,23 @@ for(const n of byId.values()){const gone=absorbed.has(n.id);
 const chat=n.groupChat?chats.get(n.groupChat):null,members=chat?groupMembers(chat):[];
 const matchingMembers=chat&&term?members.filter(matchesName):[];
 const groupOnlyPerson=!chat&&groupOnly(n,chats);
-const drawable=chat?groupsEnabled&&(chat.membersKnown===false||members.length>0||!!n.photo):!gone&&(!groupOnlyPerson||!groupsEnabled);
+const groupDrawable=chat&&(chat.membersKnown===false||members.length>0||!!n.photo);
+const drawable=chat?groupDrawable&&(groupsEnabled||n.id===focusId):!gone&&(!groupOnlyPerson||!groupsEnabled);
 const matches=!term||matchesName(n)||matchingMembers.length>0;
 const sourceChats=activeChats(n);
 const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
   !n.chats.length||sourceChats.some(c=>c.kind!=='group')||groupOnlyPerson&&sourceChats.length>0);
 const available=drawable&&(n.groupChat||eligible(n));
 if(available)for(const p of n.platforms)sourceCounts.set(p,(sourceCounts.get(p)||0)+1);
+if(groupDrawable&&matchesSource)for(const m of members){
+if(!focusGroups.has(m.id))focusGroups.set(m.id,n.id);
+// A person link with groups off has no group context when multiple groups match.
+else if(!groupsEnabled)focusGroups.set(m.id,null);
+}
 const ok=available&&matchesSource;
 if(ok){const view=sourceView(n),isOlder=older(view);
 searchable.set(n.id,view);
-for(const m of members){
-if(!focusGroups.has(m.id))focusGroups.set(m.id,n.id);
-if(groupOnly(m,chats))searchable.set(m.id,sourceView(m));}
+for(const m of members)if(groupOnly(m,chats))searchable.set(m.id,sourceView(m));
 if(isOlder)olderCount++;
 if(matches||n.id===focusId){
 if(!isOlder||olderEnabled||term||n.id===focusId){visible.push(view);olderShown ||= isOlder;if(chat){
@@ -650,7 +656,7 @@ if(!isOlder||olderEnabled||term||n.id===focusId){visible.push(view);olderShown |
 rosters.set(chat.id,{chat,named:namedGroupChats.has(chat.id),
 members:matchingMembers.length?[...matchingMembers,...members.filter(m=>!matchesName(m))]:members});
 if(matchingMembers.length)memberMatches.push(n.id);
-}}}}
+}}}}else if(groupDrawable&&matchesSource)searchable.set(n.id,sourceView(n));
 if(drawable)total++;}
 if(focusId&&!visible.some(n=>n.id===focusId))focusId=null;
 drawnIds=new Set(visible.map(n=>n.id));
@@ -860,13 +866,17 @@ if(link&&link.hash===location.hash){event.preventDefault();followLink();}
 });
 // History can restore the checkbox after the script has read the saved choice.
 window.addEventListener('pageshow',event=>{
-const before=olderEnabled;
+const beforeOlder=olderEnabled,beforeGroups=groupsEnabled;
 if(event.persisted)readOlder();
 else showOlder.checked=olderEnabled;
-if(before!==olderEnabled)filter();
+readGroups();
+if(beforeOlder!==olderEnabled||beforeGroups!==groupsEnabled)filter();
 });
 window.addEventListener('storage',event=>{
-if(event.key===null||event.key===OLDER_KEY){readOlder();filter();}
+const readOlderSetting=event.key===null||event.key===OLDER_KEY,readGroupSetting=event.key===null||event.key===GROUPS_KEY;
+if(readOlderSetting)readOlder();
+if(readGroupSetting)readGroups();
+if(readOlderSetting||readGroupSetting)filter();
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Sources remain available.';throw error;}
 document.addEventListener('heartbeat-portraits',()=>{syncPortraits();filter();});
