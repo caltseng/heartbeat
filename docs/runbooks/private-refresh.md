@@ -37,7 +37,7 @@ and drop legacy `cli.valuesPath`. Replay saved workbooks with `christian_status`
 strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`.
 
 `sources.manualRuns` validates and saves handoffs, not batches. Use `recipe.args`
-for batches, catalogue, reviewed people-links and permitted photo manifests/links
+for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.jsonl`, unpinned, always latest) and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
 
 For GroupMe, compute the [protected request](../spec/contacts-sources.md#protected-native-meta-run)

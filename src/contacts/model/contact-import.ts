@@ -47,6 +47,10 @@ interface ContactImportOptions {
   // Owner-given Gmail coverage losses to accept; never inferred.
   gmailRemovals?: GmailRemoval[];
   peopleLinksFile?: string;
+  // Already-read people links, used instead of peopleLinksFile when a build merges saved Review links choices.
+  peopleLinksValue?: PeopleLinks;
+  // The helper's edit store (heartbeat-edits.jsonl) or its exported edits; its saved Review links choices join peopleLinks.
+  reviewEditsFile?: string;
   googlePhotosFile?: string;
   closePortraitFolders?: string[];
   contactsExportedAt?: string;
@@ -68,7 +72,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
-    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', ...extraFlags],
+    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', '--review-edits', ...extraFlags],
   { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links',
     '--exclude-critical-field', '--gmail', '--gmail-remove', '--portrait-fill'],
     pairs: 'Expected input/output argument pairs.', invalid });
@@ -95,7 +99,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
     selfLinksFile: flags.get('--self-links'), gmailFile: lists.get('--gmail').length ? lists.get('--gmail') : undefined,
     gmailPreviousFile: flags.get('--gmail-previous'), gmailRemovals: lists.get('--gmail-remove').map(parseGmailRemoval),
-    peopleLinksFile: flags.get('--people-links'),
+    peopleLinksFile: flags.get('--people-links'), reviewEditsFile: flags.get('--review-edits'),
     googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
     closePortraitFolders: lists.get('--portrait-fill'),
     googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
@@ -195,7 +199,7 @@ function readContactImport(options: ContactImportOptions) {
   const gmailComparison = gmailRead ? gmailCoverageComparison(gmailRead.gmail, gmailRead.files.length === 1 ? ['gmail.original.json'] :
     gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals) : null;
   const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
-  let peopleLinks = peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private');
+  let peopleLinks = options.peopleLinksValue ?? (peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private'));
   const originalPeopleLinks = peopleLinks;
   let changedSheetReview = false, translatedLegacy = false;
   requireValue(!(peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest) || snapshot.sheet,
@@ -391,6 +395,7 @@ function loadContactImport(options: ContactImportOptions) {
   if (receipt && (migratingPeople || receipt.needsAttention.some(item => item.kind !== 'Legacy alias'))) {
     baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,
       peopleLinksFile: migratingPeople ? options.peopleLinksFile : undefined,
+      peopleLinksValue: migratingPeople ? options.peopleLinksValue : undefined,
       sheetAliasesFile: imported.translatedLegacy ? options.sheetAliasesFile : undefined,
       friendshipTagCatalogueFile: undefined, friendshipTagProposalsFile: undefined });
     // The original persisted review may already predate Gmail mailbox equivalence.

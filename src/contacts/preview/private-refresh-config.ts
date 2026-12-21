@@ -46,11 +46,13 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   const optionalPath = (value: unknown, label: string) => value === undefined ? undefined : resolve(value, label);
   const resolvePaths = (value: string[], label: string) => value.map(item => resolve(item, label));
   const inputs: string[] = [];
+  // The helper's edit store keeps changing between runs, so it is read fresh by each build rather than pinned.
+  const unpinned = new Set(['--review-edits']);
   // Leave non-path operands and repeated flag order to the importer.
   const args = value.recipe.args.map((item, index) => {
     if (index % 2 === 0 || literalFlags.has(value.recipe.args[index - 1])) return item;
     const file = resolve(item, 'Recipe input');
-    inputs.push(file);
+    if (!unpinned.has(value.recipe.args[index - 1])) inputs.push(file);
     return file;
   });
   const { options, flags } = contactImportArgs(args, extras, 'Unsupported or repeated refresh recipe argument.');

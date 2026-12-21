@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { contactSuggestions, withoutChristianStatus } from '../model/contact-data.ts';
-import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
+import { contactImportArgs } from '../model/contact-import.ts';
 import type { ContactImportOptions, LoadedContactImport } from '../model/contact-import.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleQueueRows, linkReviewItems, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
@@ -22,6 +22,10 @@ import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts'
 import { reachOutActivity, visibleReachOutMembers } from './reach-out.ts';
 import { localDate } from '../core/period.ts';
 import { GMAIL_COVERAGE_FILE, gmailCoverageFile } from '../sources/gmail-snapshots.ts';
+import { loadWithReviewEdits, REVIEW_EDITS_FILE } from './review-edits.ts';
+
+type ReviewEditsResult = NonNullable<ReturnType<typeof loadWithReviewEdits>['reviewEdits']>;
+const REVIEWED_PEOPLE_LINKS_FILE = 'people-links.reviewed.json';
 
 const identitiesFile = (index: number) => `messages-identities-${index + 1}.original.json`;
 // Each saved Gmail copy keeps its exact bytes; the comparison names them in merge order.
@@ -34,7 +38,8 @@ const gmailOriginals = (preview: ContactPreview): [string, Buffer][] => {
   return gmailFiles(preview).map((file, index) => [file, sources[index].originalBytes]);
 };
 
-function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string, buildAt = new Date().toISOString()) {
+function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDigest?: string; reviewEdits?: ReviewEditsResult },
+  reachOutRecordFile?: string, buildAt = new Date().toISOString()) {
   const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
@@ -243,10 +248,13 @@ function contactImportManifest(preview: ContactPreview) {
       gmailNames: gmailNames ? { file: 'gmail-names.original.json', inputDigest: gmailNames.inputDigest,
         ...graph.gmailNames,
         rule: 'one consistent nonblank Gmail header name labels an otherwise unnamed correspondent; Contacts names win, conflicts and empty names retain addresses; the optional Sheet full-name rule checks exact evidence before joining' } : null,
-      ownerConfirmedPeople: peopleLinks ? { file: 'people-links.original.json', inputDigest: peopleLinks.inputDigest,
+      ownerConfirmedPeople: peopleLinks ? { file: preview.reviewEdits?.merged ? REVIEWED_PEOPLE_LINKS_FILE : 'people-links.original.json',
+        ...(preview.reviewEdits?.merged ? { providedFile: preview.reviewEdits.inputPeopleLinks ? 'people-links.original.json' : null } : {}),
+        inputDigest: peopleLinks.inputDigest,
         ...(preview.migratedPeopleLinks ? { migratedFile: 'people-links.json' } : {}),
         confirmedAt: peopleLinks.confirmedAt, people: peopleLinks.people.length,
         rule: 'listed entries are joined into one person only as the owner confirmed' } : null,
+      ...(preview.reviewEdits ? { reviewEdits: preview.reviewEdits.report } : {}),
       coverage: 'partial', ignoredRows: snapshot.ignoredRows,
       limitations: ['Provided export snapshot only; export scope/time are not independently verified.',
         snapshot.sheet ? 'Selected Sheet Contact IDs are stable within this Sheet; this is an offline snapshot, not live synchronization.' :
@@ -276,7 +284,12 @@ function publishContactPreview(preview: ContactPreview) {
     if (selfLinks) fs.writeFileSync(path.join(staging, 'self-links.original.json'), selfLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     for (const [file, bytes] of gmailOriginals(preview)) fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
-    if (peopleLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), peopleLinks.originalBytes, { flag: 'wx', mode: 0o600 });
+    const providedLinks = preview.reviewEdits?.merged ? preview.reviewEdits.inputPeopleLinks : peopleLinks;
+    if (providedLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), providedLinks.originalBytes, { flag: 'wx', mode: 0o600 });
+    if (preview.reviewEdits?.merged) fs.writeFileSync(path.join(staging, REVIEWED_PEOPLE_LINKS_FILE),
+      preview.reviewEdits.merged.originalBytes, { flag: 'wx', mode: 0o600 });
+    if (preview.reviewEdits) publish(path.join(staging, REVIEW_EDITS_FILE),
+      { kind: 'heartbeat-edits', entries: Object.fromEntries(preview.reviewEdits.entries) });
     if (sheetAliases) fs.writeFileSync(path.join(staging, 'sheet-aliases.original.json'), sheetAliases.originalBytes, { flag: 'wx', mode: 0o600 });
     if (preview.originalMemberLinks) fs.writeFileSync(path.join(staging, 'messages-member-links.original.json'),
       preview.originalMemberLinks.originalBytes, { flag: 'wx', mode: 0o600 });
@@ -328,6 +341,7 @@ function publishContactPreview(preview: ContactPreview) {
       for (const name of ['contacts.original.csv', ...(observations?.batches ?? []).map(batch => batch.file), 'muse-messenger.original.json', 'muse-instagram.original.json',
               ...photoRounds.filter(round => round.links !== null).map(round => round.linksFile),
               'self-links.original.json', ...gmailFiles(preview), 'gmail-names.original.json', 'people-links.original.json',
+              REVIEWED_PEOPLE_LINKS_FILE, REVIEW_EDITS_FILE,
               'contacts.original.json', 'sheet-aliases.original.json', 'sheet-aliases.json', 'people-links.json',
               'reviewed-sheet.original.json', 'messages-member-links.original.json', 'messages-member-links.json', 'friendship-tag-catalogue.original.json', 'friendship-tag-proposals.original.json', 'messages-member-candidates.json',
               ...(preview.participantIdentities?.files ?? []).map((_, index) => identitiesFile(index)),
@@ -342,7 +356,11 @@ function publishContactPreview(preview: ContactPreview) {
 }
 
 function importContactCSV({ reachOutRecordFile, ...options }: ContactImportOptions & { reachOutRecordFile?: string }) {
-  return publishContactPreview(prepareContactPreview(loadContactImport(options), reachOutRecordFile));
+  const buildAt = new Date().toISOString();
+  const { imported, reviewEdits } = loadWithReviewEdits(options, buildAt);
+  const result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt));
+  return { ...result, reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
+    stale: reviewEdits.report.stale.length, ambiguous: reviewEdits.report.ambiguous.length, unreadable: reviewEdits.report.unreadable } };
 }
 
 export function main() {
@@ -350,13 +368,18 @@ export function main() {
     const { flags, options } = contactImportArgs(process.argv.slice(2),
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'), friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') });
     process.stdout.write('Private contact snapshot and offline dashboard saved locally; source coverage remains partial.\n');
     process.stdout.write(`Portrait files with conflicting person assignments: ${result.duplicatePortraitFiles}.\n`);
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
+    if (result.reviewEdits) {
+      const { applied, alreadyApplied, stale, ambiguous, unreadable } = result.reviewEdits;
+      process.stdout.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ${stale} stale, ` +
+        `${ambiguous} replaced by a newer choice, ${unreadable} unreadable.\n`);
+    }
     // Counts only; names stay in the private output.
     if (result.autoJoinedByReason) {
       const counts = Object.entries(result.autoJoinedByReason).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}`);
