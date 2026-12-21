@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { tempFolder, browserFixture } from '../dev/fixtures.ts';
-import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { projectPreviewSheet, sheetMemberBindings } from '../model/preview-sheet.ts';
 import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
 import { messagesRosterKey } from '../model/connection-identity.ts';
 import { loadContactImport } from '../model/contact-import.ts';
@@ -350,6 +350,28 @@ test('Sheet merge does not conflate same-name roster slots backed by different o
     check(before, true);
     check(after, corroborates);
     check(before, true);
+  }
+});
+
+test('Sheet merge holds a roster collision with a phone-only captured member', () => {
+  const phone = '+12025550102', scopeKey = scope('run-a', runA), before = sheet();
+  const observations = merge(batch('run-a', runA, [{ id: 'g1', phones: [phone], names: ['Displayed Fixture'] }]));
+  const snapshot = project(mergeFixtureRows(before));
+  const displayed = { scope: scopeKey, threadUiId: 'g1', member: 'member-name:0', memberName: 'Displayed Fixture',
+    contactId: 'c-ada', contactName: 'Ada Saved' };
+  const detail = { scope: scopeKey, threadUiId: 'g1', member: 'participant:0', evidenceDigest: memberEvidenceDigest([phone]),
+    contactId: 'c-bo', contactName: 'Bo Saved' };
+  for (const bindings of [[displayed], [displayed, detail]]) {
+    const memberLinks = links(bindings), prior = project(before);
+    const restore = () => contactSnapshotGraph({ snapshot: prior, observations, memberLinks }).messagesGroupMembers.reviewedBindings;
+    assert.equal(restore(), bindings.length);
+    const projected = sheetMemberBindings(snapshot, memberLinks, observations, {});
+    assert.deepEqual(projected.held, memberLinks.bindings);
+    assert.deepEqual(projected.bindings, []);
+    const merged = contactSnapshotGraph({ snapshot, observations, memberLinks }).messagesGroupMembers;
+    assert.equal(merged.reviewedBindings, 0);
+    assert.equal(merged.linkedByPhone, 1);
+    assert.equal(restore(), bindings.length);
   }
 });
 
