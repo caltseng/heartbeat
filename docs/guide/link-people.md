@@ -21,7 +21,7 @@ Downloaded choices survive refreshes. Check exceptions or
 
 ## Same person or not
 
-Conflicts and namesakes block matches. Same-surname nicknames and first-name
-prefixes (three letters minimum) only suggest. Shared groups alone never suggest.
+Obvious matches join; undo under **Joined automatically**. Others suggest;
+conflicts and namesakes block. Shared groups alone never suggest.
 See [chart choices](connections.md#same-person-choices) and
 [other review files](../spec/contacts-preview.md#people-across-chats-and-sources).

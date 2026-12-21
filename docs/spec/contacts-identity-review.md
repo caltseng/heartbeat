@@ -17,8 +17,8 @@ IDs, address/household conflicts, rejections and owner exceptions block joins.
 Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
 **Unlink**, export and rebuild to reverse an approval without undoing exact
-address matches. Inferred matches say “matched by name”; nicknames and prefixes
-only suggest. Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
+address matches. Inferred matches say “matched by name”.
+Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
 dates; Wrapped and tags are unchanged.
 
 The private gate checks joins, separations, Reach out gaps (including Messages

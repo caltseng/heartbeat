@@ -4,12 +4,13 @@ import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
-  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection } from './connection-types.ts';
+  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate } from './connection-types.ts';
 import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner } from './connection-identity.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
+import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
 import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { chartTag } from './decision-keys.ts';
@@ -128,7 +129,10 @@ function createConnectionContext(options: ConnectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, reviewAccounts, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
+    linkEvidence, reviewAccounts, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
+      byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
+    nameJoinReasons: new Map<string, NameMatchReason>(),
+    nameJoinVariants: new Map<string, { label: string; refs: string[] }>(),
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     nativePeerKeys: new Map<string, string>(),
@@ -1222,7 +1226,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
     for (const root of matched) roots.add(root);
     rejectedRoots.set(contact, roots);
   }
-  const evaluate = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null) => {
+  // `allowed` is set only for obvious name variants: those names may differ, and earlier name joins may be combined.
+  const evaluate = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null,
+    allowed?: ReadonlySet<string>) => {
     const keys = [...roots], held = keys.map(root => facts.get(root));
     const previouslyBound = new Set([...roots].flatMap(root => [...bound.get(root) ?? []]));
     const photos = new Set(held.flatMap(fact => [...fact.photos]));
@@ -1243,7 +1249,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     for (const [index, row] of householdContacts.entries()) for (const other of householdContacts.slice(0, index))
       if (row.sheet.householdId !== other.sheet.householdId) keepApart('household-conflict', [], [keyOf(row), keyOf(other)]);
     if (directory.length > 1) keepApart('namesake', [], directory.slice(0, 2).map(keyOf), 'bucket');
-    let unsafe = [...roots].filter(root => personOf.has(root)).length > 1 ||
+    let unsafe = [...roots].filter(root => personOf.has(root) && !(allowed && context.sameNameJoined.has(root))).length > 1 ||
       previouslyBound.size > 1 || previouslyBound.size > 0 && !previouslyBound.has(contact) ||
       name === ownerName || hidden.has(name) || businessKeys.has(name) || !!contact?.business || photos.size > 1 ||
       [...targetAddresses].some(ownerAddress);
@@ -1254,7 +1260,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
         if (chatIds.has(chat)) keepApart('namesake', [chatIds.get(chat), key], [], 'bucket');
         else chatIds.set(chat, key);
       }
-      unsafe ||= fact.blocked || [...fact.names].some(other => other !== name);
+      unsafe ||= fact.blocked || [...fact.names].some(other => allowed ? !allowed.has(other) : other !== name);
       keepApart(fact.addressGuard, [key], [], 'root');
       const targetConflict = addressConflict(fact.addresses, targetAddresses);
       keepApart(targetConflict, [key], [contact?.sourceKey],
@@ -1297,7 +1303,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     personOf.set(root, contact?.displayName ?? personOf.get(root) ?? label);
     context.sameNameJoined.add(root);
+    if (contact?.sheet) recordReason(root, 'same-name');
   };
+  // The last reason recorded for a root wins; counts are taken once all name joins are done.
+  const recordReason = (root: string, reason: NameMatchReason) => context.nameJoinReasons.set(root, reason);
   // Decide from pre-rule roots. Safe same-platform roots and the unique cross-source target can join atomically.
   for (const [name, group] of groups) {
     const namedContacts = contactsByName.get(name) ?? [];
@@ -1372,6 +1381,136 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     if (joined) nameMatches.autoJoined++;
   }
+  joinObviousVariants();
+  for (const [root, reason] of context.nameJoinReasons) {
+    if (find(root) !== root) context.nameJoinReasons.delete(root);
+    else nameMatches.byReason[reason] = (nameMatches.byReason[reason] ?? 0) + 1;
+  }
+
+  // A chat person whose name differs from exactly one Sheet contact only by a curated nickname, a first-name prefix,
+  // a middle name or initial, or a previous surname is the same person unless any evidence says otherwise.
+  function joinObviousVariants() {
+    const heldApart = new Set(nameMatches.keptApart);
+    const sheetNames = new Map<string, SavedContact[]>(), byToken = new Map<string, Set<string>>();
+    for (const [name, rows] of contactsByName) {
+      const sheetRows = rows.filter(row => row.sheet && !row.business);
+      if (!sheetRows.length) continue;
+      sheetNames.set(name, sheetRows);
+      for (const token of name.split(' ')) {
+        const names = byToken.get(token) ?? new Set<string>();
+        names.add(name);
+        byToken.set(token, names);
+      }
+    }
+    if (!sheetNames.size) return;
+    const blockedName = (name: string) => name === ownerName || hidden.has(name) || businessKeys.has(name) || separate.has(name);
+    const eligible = (contact: SavedContact) => {
+      const name = fullNameKey(contact.displayName);
+      return !!contact.sourceKey && !contact.business && contactsByName.get(name)?.length === 1 && !blockedName(name) &&
+        !rejectedContacts.has(contact.sourceKey) && !heldApart.has(comparableName(contact.displayName)) && !context.nameGuards.has(name) &&
+        ![...savedAddressKeys(contact)].some(ownerAddress);
+    };
+    const clusters = new Map<string, Set<string>>();
+    for (const root of facts.keys()) {
+      const current = find(root), held = clusters.get(current) ?? new Set<string>();
+      held.add(root);
+      clusters.set(current, held);
+    }
+    const offers = new Map<SavedContact, { roots: Set<string>; name: string; label: string; reason: NameMatchReason }[]>();
+    for (const [current, roots] of clusters) {
+      const held = [...roots].map(root => facts.get(root));
+      const names = new Set(held.flatMap(fact => [...fact.names]));
+      if (names.size !== 1) continue;
+      const [name] = names;
+      if (contactsByName.has(name) || blockedName(name) || context.nameGuards.has(name) || context.sheetAnchors.has(current) ||
+        context.linkedPeople.has(current) || [...roots].some(root => bound.has(root) || context.linkedPeople.has(root)) ||
+        held.some(fact => fact.blocked || [...fact.labels].some(label => heldApart.has(label)))) continue;
+      const candidates = new Set([...new Set(name.split(' '))].flatMap(token => [...byToken.get(token) ?? []]));
+      const matches = [...candidates].flatMap(sheetName => {
+        const reason = obviousNameMatch(name, sheetName);
+        return reason ? sheetNames.get(sheetName).map(contact => ({ contact, reason })) : [];
+      });
+      // Only a unique Sheet candidate is obvious; several plausible contacts stay suggestions.
+      if (matches.length !== 1 || !eligible(matches[0].contact)) continue;
+      const [{ contact, reason }] = matches;
+      const refused = rejectedRoots.get(contact.sourceKey);
+      if ([...roots].some(root => refused?.has(root))) {
+        for (const fact of held) for (const label of fact.labels) nameMatches.keptApart.add(label);
+        continue;
+      }
+      const list = offers.get(contact) ?? [];
+      list.push({ roots, name, label: held[0].labels.values().next().value, reason });
+      offers.set(contact, list);
+    }
+    for (const [contact, list] of offers) {
+      const contactName = fullNameKey(contact.displayName);
+      const anchored = new Set([...rootsByContact.get(contact) ?? []].map(find));
+      for (const [root, key] of context.sheetAnchors) if (key === contact.sourceKey) anchored.add(find(root));
+      const existing = [...facts.keys()].filter(root => anchored.has(find(root)));
+      if (existing.some(root => context.linkedPeople.has(root) || context.linkedPeople.has(find(root)))) continue;
+      const added = new Set(list.flatMap(offer => [...offer.roots]));
+      const roots = new Set([...existing, ...added]);
+      const allowed = new Set([contactName, ...list.map(offer => offer.name)]);
+      const { guards, unsafe } = evaluate(contactName, roots, [contact], contact, allowed);
+      if (guards.length || unsafe) {
+        for (const offer of list) nameMatches.keptApart.add(offer.label);
+        continue;
+      }
+      joinVariant(roots, added, contact, list.length === 1 ? list[0].reason : list.map(offer => offer.reason).sort()[0], list[0].label);
+      nameMatches.autoJoined++;
+    }
+    findSheetDuplicates(sheetNames, byToken, eligible);
+  }
+  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, reason: NameMatchReason, label: string) {
+    const currents = [...new Set([...roots].map(find))];
+    const root = currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
+      currents.find(key => personOf.has(key)) ?? currents[0];
+    const matched = new Set(context.nameMatchedChats.get(root) ?? []);
+    for (const key of currents) if (key !== root) {
+      parent.set(key, root);
+      personOf.delete(key);
+      if (context.linkedPeople.has(key)) context.linkedPeople.add(root);
+      for (const chat of context.nameMatchedChats.get(key) ?? []) matched.add(chat);
+    }
+    for (const key of added) for (const chat of facts.get(key).chats) matched.add(chat);
+    context.sheetAnchors.set(root, contact.sourceKey);
+    context.nameMatchedChats.set(root, [...matched]);
+    const textNames = [...added].reduce((count, key) => count + facts.get(key).textNames, 0);
+    context.textProjection.boundByName += textNames;
+    context.textProjection.unmatched -= textNames;
+    personOf.set(root, contact.displayName);
+    context.sameNameJoined.add(root);
+    // The variant reason replaces any same-name reason, so the owner sees why the names differ.
+    recordReason(root, reason);
+    // Not the same separates only the chat entries this join added, so earlier joins to the contact stay.
+    const joined = [...added].flatMap(key => entriesByRoot.get(key) ?? []);
+    context.nameJoinVariants.set(root, { label: joined.find(entry => comparableName(entry.label) === label)?.label ?? label,
+      refs: joined.flatMap(entry => entry.member ? [memberRef(entry.member)] : []) });
+  }
+  // Sheet rows that are obviously one person are flagged for the owner; the Sheet itself is never changed.
+  function findSheetDuplicates(sheetNames: Map<string, SavedContact[]>, byToken: Map<string, Set<string>>,
+    eligible: (contact: SavedContact) => boolean) {
+    for (const [name, rows] of sheetNames) {
+      if (rows.length !== 1 || !eligible(rows[0])) continue;
+      const candidates = new Set([...new Set(name.split(' '))].flatMap(token => [...byToken.get(token) ?? []]));
+      const matches = [...candidates].filter(other => other !== name).flatMap(other => {
+        const reason = obviousNameMatch(name, other);
+        return reason ? sheetNames.get(other).map(contact => ({ contact, reason })) : [];
+      });
+      if (matches.length !== 1) continue;
+      const [{ contact: other, reason }] = matches, [contact] = rows;
+      const otherName = fullNameKey(other.displayName);
+      // Report each pair once, from its alphabetically first name, and only when the match is unique both ways.
+      if (name > otherName || !eligible(other)) continue;
+      const back = new Set([...new Set(otherName.split(' '))].flatMap(token => [...byToken.get(token) ?? []]));
+      if ([...back].filter(candidate => candidate !== otherName && obviousNameMatch(otherName, candidate))
+        .flatMap(candidate => sheetNames.get(candidate)).length !== 1) continue;
+      const households = [contact.sheet?.householdId, other.sheet?.householdId];
+      if (addressConflict(savedAddressKeys(contact), savedAddressKeys(other)) ||
+        households[0] && households[1] && households[0] !== households[1]) continue;
+      nameMatches.sheetDuplicates.push({ contactKeys: [contact.sourceKey, other.sourceKey], reason });
+    }
+  }
 }
 
 function groupReviewEvidence(context: ConnectionContext) {
@@ -1437,7 +1576,15 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       node.sheetContactKey = sheetKeys.get(key);
       if (reviewedRoots.get(key) === node.sheetContactKey) node.reviewableSheetLink = 'review';
       else if (sameAsJoined.has(key)) node.reviewableSheetLink = 'rule';
-      else if (sameNameJoined.has(key)) node.inferredSheetLink = true;
+      else if (sameNameJoined.has(key)) {
+        node.inferredSheetLink = true;
+        node.autoJoinReason = context.nameJoinReasons.get(key) ?? 'same-name';
+        const variant = context.nameJoinVariants.get(key);
+        if (variant) {
+          node.autoJoinLabel = variant.label;
+          node.autoJoinRefs = variant.refs;
+        }
+      }
       const matched = context.nameMatchedChats.get(key);
       if (matched?.length) node.nameMatchedChats = matched;
       node.editKey = sheetKeys.get(key);

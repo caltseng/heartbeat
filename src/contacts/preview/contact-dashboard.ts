@@ -32,6 +32,8 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutBackup, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import { AUTO_JOIN_STYLE, autoJoinSection } from './auto-join-panel.ts';
+import type { AutoJoinSummary } from './link-people-data.ts';
 import { trackingScope } from './tracking-choice.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
@@ -76,6 +78,8 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   reachOutRecord?: { value: unknown };
   linkPeopleIds?: string[];
   linkPeopleCount?: number;
+  // Automatic name joins and Sheet-internal duplicates shown on Sources.
+  autoJoins?: AutoJoinSummary;
   sheetReviewReceipt?: SheetReviewReceipt;
   triageActivityByContact?: Map<string, TriageActivity>;
   friendshipTagCatalogue?: string[] | null;
@@ -356,11 +360,13 @@ ${museEvidence.length ? `<details><summary>Reported Messenger and Instagram acti
 ${museEvidence.join('')}</details>` : ''}` });
 
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
-  const sourcesPage = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE, reachActions: reachOut,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT],
-    data: businessData + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
+  const autoJoins = autoJoinSection(options.autoJoins);
+  const sourcesPage = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE + (autoJoins.body ? AUTO_JOIN_STYLE : ''), reachActions: reachOut,
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...autoJoins.scripts],
+    data: businessData + autoJoins.data + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     about: captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : '',
     body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
+${autoJoins.body}
 ${reachOut.recordScope ? reachOutBackup() : ''}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>
 <p>Contacts: ${sheetReviewReceipt.added} added, ${sheetReviewReceipt.removed} removed, ${sheetReviewReceipt.edited} edited.</p>

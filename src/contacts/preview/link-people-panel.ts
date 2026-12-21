@@ -51,6 +51,9 @@ ${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-l
 <details class="panel link-disclosure" id="link-linked" hidden><summary id="link-linked-summary">Linked</summary>
 <ul id="link-linked-list" class="link-linked-list"></ul></details>
 <div id="link-rows" class="link-rows" aria-busy="true"><div class="panel link-loading" aria-hidden="true"><span></span><span></span></div></div>
+<details class="panel link-disclosure" id="link-auto" hidden><summary>Joined automatically</summary>
+<p class="muted">These names obviously match one Sheet contact, so Connections joined them. Nothing was written to the Sheet.</p>
+<ul id="link-auto-list"></ul></details>
 <details class="panel link-disclosure" id="link-not-tracking" hidden><summary>People you don't track</summary><ul id="link-not-tracking-list"></ul></details>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
 </div>`,
@@ -93,10 +96,11 @@ margin-top:var(--space-3);border-top:1px solid var(--line-soft)}
 .link-row footer>a:hover,.link-row footer>a:active{background:var(--sunken)}
 .link-row .link-other input{display:block;margin-top:var(--space-2)}
 .link-loading>span{display:block;min-height:146px}
-#link-skipped{margin-bottom:var(--space-grid)}#link-not-tracking{margin-top:var(--space-grid)}
-#link-skipped ul,#link-not-tracking ul{list-style:none;margin:0;padding:0}
-#link-skipped li,#link-not-tracking li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-2) 0}
-#link-skipped li+li,#link-not-tracking li+li{border-top:1px solid var(--line-soft)}
+#link-skipped{margin-bottom:var(--space-grid)}#link-not-tracking,#link-auto{margin-top:var(--space-grid)}
+#link-skipped ul,#link-not-tracking ul,#link-auto ul{list-style:none;margin:0;padding:0}
+#link-skipped li,#link-not-tracking li,#link-auto li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);padding:var(--space-2) 0}
+#link-skipped li+li,#link-not-tracking li+li,#link-auto li+li{border-top:1px solid var(--line-soft)}
+#link-auto p{margin:var(--space-1) 0 var(--space-2)}#link-auto li small{display:block}
 #link-linked{margin-bottom:var(--space-grid)}
 .link-linked-list{list-style:none;padding:0;margin:0}
 .link-linked-list>li+li{border-top:1px solid var(--line-soft)}
@@ -164,7 +168,8 @@ const linkDrafts=entries=>entries.filter(d=>!dismissal(d));
 const eligible=(edits,d)=>!business(edits,rowByKey.get(d.person))&&
   (dismissal(d)||!business(edits,data.contacts[contactByKey.get(d.contact)]));
 const exportable=edits=>decisions.filter(d=>!dismissal(d)&&eligible(edits,d));
-const workingRows=edits=>data.rows.filter(row=>!business(edits,row));
+const workingRows=edits=>data.rows.filter(row=>!row.autoJoin&&!business(edits,row));
+const autoPanel=document.getElementById('link-auto'),autoList=document.getElementById('link-auto-list');
 const choicesForTracking=()=>readTrackingChoices(data.trackingScope,data.trackingUpgrades);
 const membersIn=choices=>new Set(choices.flatMap(choice=>choice.members));
 const isHidden=(row,members)=>row.trackingKeys?.some(key=>members.has(key));
@@ -389,6 +394,21 @@ function render(edits=readChoices()){
   const queue=linkPeopleQueueRows(availableRows);
   const linked=availableRows.filter(row=>row.confirmedMatch);
   const rejected=[...baseline,...decisions.filter(d=>d.kind==='rejected')];
+  const autoRows=data.rows.filter(row=>row.autoJoin&&!business(edits,row)&&inScope(row)&&
+    !business(edits,data.contacts[row.inferredTarget]));
+  autoPanel.hidden=!autoRows.length;
+  autoPanel.querySelector('summary').textContent='Joined automatically ('+autoRows.length+')';
+  autoList.replaceChildren(...autoRows.map(row=>{
+    const contact=data.contacts[row.inferredTarget],entry=el('li'),copy=el('div');
+    copy.append(el('span',row.autoJoin.name+' \u2192 '+contact.name),el('small',row.autoJoin.text));
+    copy.lastChild.className='muted';entry.append(copy);
+    if(rejected.some(d=>same(d,row,contact))){entry.append(el('small','Separation draft saved. Export and rebuild to apply.'));return entry;}
+    const reject=button('Not the same',()=>append([{person:row.key,contact:contact.key,kind:'rejected'}],
+      'Separation draft saved for '+row.autoJoin.name+'. Export and rebuild to apply.'));
+    reject.dataset.reject=contact.id;reject.disabled=!canSave;
+    reject.setAttribute('aria-label','Not the same: '+row.autoJoin.name+' and '+contact.name);
+    entry.append(reject);return entry;
+  }));
   const dismissed=new Set(decisions.filter(dismissal).map(d=>d.person));
   const confirmed=new Map(decisions.filter(d=>d.kind==='confirmed'&&eligible(edits,d)).map(d=>[d.person,d.contact]));
   const available=(row,i)=>(row.inferredTarget===undefined||row.inferredTarget===i)&&
