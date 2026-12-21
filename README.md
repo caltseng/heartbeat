@@ -2,11 +2,12 @@
 
 ![Heartbeat wordmark](docs/assets/heartbeat-wordmark.png)
 
-Heartbeat helps one person keep up with the people they care about. It reads
-your contact list from a Google Sheet, adds when you last talked to each person
-from the message history you choose to save, and shows it all as offline pages
-in your browser: who you've been close to lately, who you haven't heard from
-and who might be worth reaching out to.
+Heartbeat helps you see when you last corresponded with each person and who
+you've lost touch with. The goal is to count the latest correspondence in any
+medium: one-to-one chats, every shared group chat on every platform, and group
+emails. For most people, group chats are the only contact. Heartbeat uses your
+Google Sheet contact list and the history you choose to save, and shows it all
+as offline pages in your browser.
 
 It counts contact, not closeness. A quiet month doesn't mean a weak friendship,
 and missing data means "unknown", never "none".
