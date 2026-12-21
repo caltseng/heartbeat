@@ -6,6 +6,7 @@
 
 - Labeled rings count back from the build day. Darker shading marks more recent contact, and circle rims match their ring's hue. Source freshness is on **Sources**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
+- Turn off **Group chats** to hide group chats and their lines. Their members stay on the chart at their own rings, and the choice is saved.
 - Last contact counts one-to-one chats, shared groups, and group emails. If two chats share a date, Connections names the later chat when it knows both times.
 
 ## Finding and selecting people
