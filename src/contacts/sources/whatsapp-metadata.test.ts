@@ -12,17 +12,17 @@ import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { workspaceActivity } from '../preview/contact-dashboard.ts';
 import { linkPeopleFile, prepareLinkPeople } from '../preview/link-people-data.ts';
-import { projectIPhoneChat, readWhatsAppBatches, whatsappBatch, type WhatsAppBatch } from './whatsapp-metadata.ts';
+import { projectIPhoneChat, readWhatsAppBatches, whatsappBatch, type Participant, type WhatsAppBatch } from './whatsapp-metadata.ts';
 
 const account = '00000000-0000-4000-8000-000000000001';
 const direct = '00000000-0000-4000-8000-000000000002';
 const group = '00000000-0000-4000-8000-000000000003';
 const buildAt = '2025-02-12T12:00:00.000Z';
 const adaPhone = '+12025550100', ownerPhone = '+12025550101', sharedPhone = '+12025550102';
-const ada = { name: 'Ada Alder', phone: adaPhone, self: false, days: [] };
-const will = { name: 'Will Alder', phone: null, self: false, days: [] };
-const lena = { name: 'Lena Fixture', phone: '+12025550103', self: false, days: [] };
-const self = { name: 'Owner Fixture', phone: ownerPhone, self: true, days: [] };
+const ada: Participant = { name: 'Ada Alder', phone: adaPhone, self: false, days: [] };
+const will: Participant = { name: 'Will Alder', phone: null, self: false, days: [] };
+const lena: Participant = { name: 'Lena Fixture', phone: '+12025550103', self: false, days: [] };
+const self: Participant = { name: 'Owner Fixture', phone: ownerPhone, self: true, days: [] };
 const webBatch = (date: string, chats: WhatsAppBatch['chats']): WhatsAppBatch => ({
   schema: 'whatsapp-chat-days-v1', dataClass: 'private', method: 'web', account,
   retrievedAt: `${date}T12:00:00.000Z`, timeZone: 'UTC', chats
@@ -33,7 +33,7 @@ const chat = (id: string, kind: 'direct' | 'group', day: string, participants: W
 test('WhatsApp Web saves only the selected metadata and refuses unsafe or unsupported layouts', async () => {
   const makePanel = (groupChat: boolean, problem?: 'unread' | 'drawer' | 'roster' | 'origin') => {
     const node = (fields: Record<string, string> = {}, find: Record<string, object[]> = {}) => ({
-      children: [], getClientRects: () => [1],
+      children: [] as const, getClientRects: () => [1],
       getAttribute: (key: string) => fields[key] ?? null,
       querySelectorAll: (selector: string) => find[selector] ?? [],
       querySelector: () => problem === 'unread' ? {} : null,

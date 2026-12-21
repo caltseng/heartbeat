@@ -50,6 +50,10 @@ interface WhatsAppBatch {
   timeZone: string;
   chats: ChatDays[];
 }
+interface ChatObservations {
+  kind: ChatDays['kind'];
+  observations: { chat: ChatDays; batch: WhatsAppBatch }[];
+}
 
 function dates(value: unknown, asOf: string, limit = MAX_DAYS): string[] {
   valid(array(value, limit) && value.every((date): date is string => day(date) && date <= asOf));
@@ -98,11 +102,11 @@ function whatsappBatch(value: unknown, now = Date.now()): WhatsAppBatch {
 
 // Dates stay attached to the roster actually observed with them. Later membership is not evidence of earlier contact.
 function mergeWhatsApp(batches: readonly WhatsAppBatch[]) {
-  const chats = new Map<string, { kind: ChatDays['kind']; observations: { chat: ChatDays; batch: WhatsAppBatch }[] }>();
+  const chats = new Map<string, ChatObservations>();
   for (const batch of [...batches].sort((a, b) => a.retrievedAt.localeCompare(b.retrievedAt))) {
     for (const chat of batch.chats) {
       const key = `${batch.account}:${chat.id}`;
-      const entry = chats.get(key) ?? { kind: chat.kind, observations: [] };
+      const entry: ChatObservations = chats.get(key) ?? { kind: chat.kind, observations: [] };
       valid(entry.kind === chat.kind);
       entry.observations.push({ chat, batch });
       chats.set(key, entry);

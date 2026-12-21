@@ -19,6 +19,8 @@ const STRICT_FILES = [
   'src/contacts/core/name-variants.ts',
   'src/contacts/core/name-variants.test.ts',
   'src/contacts/preview/name-auto-join.test.ts',
+  'src/contacts/sources/whatsapp-metadata.ts',
+  'src/contacts/sources/whatsapp-metadata.test.ts',
 ];
 
 function load(root: string) {
