@@ -25,7 +25,7 @@ scrollbar-gutter:stable;overflow-anchor:none}
 #quick-avatar{--avatar-size:56px}
 .quick-recognition{display:flex;flex-wrap:wrap;gap:var(--space-2);align-items:center;margin-top:var(--space-2)}
 #quick-details{flex:1;min-width:0}
-#quick-contact:empty{display:none}#quick-contact{margin-top:var(--space-1)}
+#quick-contact:empty{display:none}#quick-contact{margin-bottom:var(--space-2)}
 #quick-contact .ci-row,#quick-contact .ci-postal>summary{min-height:28px}
 #quick-contact .ci-value{font-size:var(--text-small)}
 #quick-tag #quick-contact .ui-icon-button{--icon-button:28px;width:28px;min-height:28px}
@@ -108,9 +108,9 @@ ${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Spa
 <div class="quick-deck">
 <article id="quick-card" class="quick-card card" aria-labelledby="quick-name" hidden>
 <div class="quick-person"><span id="quick-avatar" class="ui-avatar" aria-hidden="true"></span>
-<div><h2 id="quick-name" tabindex="-1"></h2><p id="quick-activity" class="muted"></p><div id="quick-contact"></div></div>
+<div><h2 id="quick-name" tabindex="-1"></h2><p id="quick-activity" class="muted"></p></div>
 <button class="ui-icon-button" type="button" id="quick-look" title="View contact details" aria-label="View contact details">${icon('users')}</button></div>
-<div id="quick-card-body" class="quick-card-body">
+<div id="quick-card-body" class="quick-card-body"><div id="quick-contact"></div>
 <div class="quick-recognition"><div id="quick-details"></div>
 <div class="quick-flags" role="group" aria-label="Contact markers">
 ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-faith" aria-keyshortcuts="C">${icon('cross')}${flagCheck()}</button>` : ''}

@@ -489,7 +489,7 @@ function contactInfoShots(preview: (name: string) => string): Shot[] {
     ['contact-info-long', select('Priya Natarajan', `person.contact.methods[0].value = 'priya.natarajan.longer.fictional.mailbox.for.layout@example.com';`) +
       `const value = area.querySelector('.ci-value');
       if (value.scrollWidth <= value.clientWidth || value.getClientRects().length !== 1) throw new Error('Long value should truncate on one line');`],
-    ['ci-empty', `${select('Owen Brooks', 'person.contact = null;')}
+    ['contact-info-empty', `${select('Owen Brooks', 'if (person.contact) { person.contact.methods.length = 0; person.contact.postal.length = 0; }')}
       if (area.querySelector('.ci-empty')?.textContent !== 'No contact info saved') throw new Error('Missing empty state');`]
   ];
   return states.flatMap(([file, script]) => [[1440, 900], [390, 844]].map(([width, height]) => ({
