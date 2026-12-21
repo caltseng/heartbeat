@@ -42,8 +42,7 @@ function googleCdnUrl(value: unknown) {
     ? url.href : null;
 }
 
-export function groupMeRoster(value: { response?: { image_url?: unknown; members?: unknown } },
-  references: Iterable<readonly [string, Iterable<string>]> = []) {
+export function groupMeRoster(value: { response?: { image_url?: unknown; members?: unknown } }) {
   const members = value?.response?.members;
   requireValue(Array.isArray(members), 'Provide a saved GroupMe group response with response.members.');
   const groupImage = groupMePortraitUrl(value.response?.image_url);
@@ -51,15 +50,14 @@ export function groupMeRoster(value: { response?: { image_url?: unknown; members
     const url = groupMePortraitUrl(row?.image_url);
     return isGroupMeUserId(row?.user_id) && url && url !== groupImage ? [[row.user_id, [url]] as const] : [];
   });
-  return groupMePortraits([...references, ...roster], groupImage);
+  return groupMePortraits(roster);
 }
 
-export function groupMePortraits(references: Iterable<readonly [string, Iterable<string>]>, groupImage: string | null = null) {
+function groupMePortraits(references: Iterable<readonly [string, Iterable<string>]>) {
   const result = new Map<string, Set<string>>();
   const owners = new Map<string, Set<string>>();
   for (const [id, urls] of references) {
     for (const url of urls) {
-      if (url === groupImage) continue;
       const current = result.get(id) ?? new Set<string>();
       current.add(url);
       result.set(id, current);
@@ -141,13 +139,14 @@ async function main() {
   const imported = loadContactImport(options);
   const nativeGroupMe = imported.nativeMeta.find(source => source.source === 'groupme');
   const groupFile = flags.get('--groupme-list');
+  requireValue(!nativeGroupMe || !groupFile, 'Choose either a GroupMe --native-meta input or --groupme-list, not both.');
   requireValue(nativeGroupMe || groupFile || flags.has('--people-index'), 'Provide at least one saved portrait source.');
   const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
   const contacts = new Map(imported.snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const knownPhotos = new Set(imported.googlePhotos?.connections.map(({ resourceName }) => resourceName));
   const knownGroups = new Set(imported.graphMuse.flatMap(source => [...source.avatarPhotos?.keys() ?? []]));
   const references = nativeGroupMe?.avatarUrls ?? [];
-  const groupList = groupFile ? groupMeRoster(readPrivateJSON(groupFile, 'private', 'Saved GroupMe roster').value, references)
+  const groupList = groupFile ? groupMeRoster(readPrivateJSON(groupFile, 'private', 'Saved GroupMe roster').value)
     : groupMePortraits(references);
   const google = new Map<string, Set<string>>();
   const index = flags.get('--people-index');

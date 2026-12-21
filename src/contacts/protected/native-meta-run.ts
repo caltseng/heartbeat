@@ -201,7 +201,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
     normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
-  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos, avatars: null, avatarUrls: null };
+  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos, avatars: null, avatarUrls: new Map<string, string[]>() };
 }
 
 // GroupMe metadata saved by `contacts:retrieve-save --groupme`: each selected file is projected as it is read, owner-muted
@@ -418,7 +418,7 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
       const { records, limitations, selfUnidentified } = project(input, result);
       const participants = new Set<string>();
       if (avatars) for (const chat of records) for (const { id } of chat.participants) if (id !== null) participants.add(id);
-      const avatarUrls = [...references ?? []].filter(([id]) => participants.has(id));
+      const avatarUrls = [...references].filter(([id]) => participants.has(id));
       const groups = records.filter(row => row.chatType === 'group');
       const avatarsResult = cache && avatars ? await saveGroupMeAvatars(
         participants,

@@ -90,9 +90,9 @@ external-output approval and doesn't enable 012.
 Run `npm run contacts:portrait-fill --` with the same saved dashboard inputs
 (`--sheet`, saved chats and existing photo inputs), but an empty local
 `--output` directory outside Git. The GroupMe `--native-meta` input supplies
-account avatar references without a separate roster download. Optionally add
-`--groupme-list` with a locally saved GroupMe group response (`response.members`
-with `user_id` and `image_url`), or `--people-index` with a saved
+account avatar references without a separate roster download. As an alternative,
+use `--groupme-list` with a locally saved GroupMe group response (`response.members`
+with `user_id` and `image_url`). Either can be used with `--people-index`, a saved
 `google-people-connections` metadata snapshot. Blank, default, unsupported,
 group and shared references are not person portrait candidates. Only a unique
 native GroupMe ID with one eligible URL or an exact Sheet email/phone
