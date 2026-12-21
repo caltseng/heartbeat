@@ -376,8 +376,18 @@ basis:link?.member.filters.find(filter=>filter.tag===tag)?.business});};
 function closePersonMenu(event){
 const open=document.querySelector('.app-person-menu[open]');
 if(open&&!open.contains(event.target))open.open=false;}
-document.addEventListener('click',closePersonMenu);
-document.addEventListener('focusin',closePersonMenu);
+let pointerDown=false,pointerReset;
+document.addEventListener('pointerdown',()=>{
+clearTimeout(pointerReset);pointerDown=true;
+},true);
+document.addEventListener('pointerup',()=>{
+pointerReset=setTimeout(()=>{pointerDown=false;},0);
+},true);
+document.addEventListener('pointercancel',()=>{pointerDown=false;},true);
+document.addEventListener('keydown',()=>{pointerDown=false;},true);
+document.addEventListener('click',event=>{pointerDown=false;closePersonMenu(event);});
+// Collapsing the in-flow menu on pointer focus can move the target before click.
+document.addEventListener('focusin',event=>{if(!pointerDown)closePersonMenu(event);});
 function detailsFor(row){
 const details=text('details','','reach-out-details'),summary=text('summary','Details');
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);

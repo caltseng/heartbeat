@@ -2372,7 +2372,32 @@ export async function main() {
                 expression: `document.querySelector('#app-saves [aria-label="Undo: Amara Okafor marked as business"]').click()`
               }, sessionId);
               if (result.exceptionDetails) throw new Error('Could not reset the fictional business choice after capture');
-            } } : {}) });
+            } } : { afterCapture: async (browser, sessionId) => {
+              const point = await browser.send('Runtime.evaluate', {
+                returnByValue: true, expression: `(() => {
+                  const done=document.querySelector('[aria-label="Mark reached out to Amara Okafor"]');
+                  done.addEventListener('click',event=>{
+                    event.stopImmediatePropagation();done.dataset.pointerClick=String(event.isTrusted);
+                  },{capture:true,once:true});
+                  done.scrollIntoView({block:'nearest'});
+                  const rect=done.getBoundingClientRect();
+                  return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+                })()`
+              }, sessionId);
+              const coords = point.result?.value;
+              if (point.exceptionDetails || !coords || typeof coords !== 'object' ||
+                  !('x' in coords) || typeof coords.x !== 'number' ||
+                  !('y' in coords) || typeof coords.y !== 'number')
+                throw new Error('Could not locate Mark reached out for the pointer check');
+              const { x, y } = coords;
+              for (const type of ['mousePressed', 'mouseReleased'])
+                await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+              const click = await browser.send('Runtime.evaluate', {
+                returnByValue: true,
+                expression: `document.querySelector('[aria-label="Mark reached out to Amara Okafor"]').dataset.pointerClick`
+              }, sessionId);
+              if (click.result?.value !== 'true') throw new Error('The open business menu swallowed the Mark reached out click');
+            } }) });
         }
       }
       await capture(shots, output);
