@@ -838,6 +838,59 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
   assert.deepEqual(placements, new Set(['ring', 'key']), 'labels use the ring when possible and the key when crowded');
 });
 
+test('Connections packs uneven recency bands into compact lanes on desktop and mobile', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found');
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const counts = [14, 97, 80, 110, 470, 41];
+  const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
+  const records: MuseRecency['records'] = counts.flatMap((count, band) =>
+    Array.from({ length: count }, (_, index): MuseRecency['records'][number] => {
+      const id = `${band}${String(index).padStart(3, '0')}`;
+      return { chatType: 'one_to_one', reportedChatId: `direct-${id}`, nativeEvidenceVerified: false,
+        reportedLatestSentAt: dates[band], participants: [owner, { name: `Peer${id} Fixture`, id: `20${id}` }] };
+    }));
+  const file = path.join(tempFolder(t, 'connections-packed-synthetic-'), 'connections.html');
+  fs.writeFileSync(file, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+    muse: [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: ['Synthetic fixture'], records }],
+    timeZone: 'UTC', photos: null
+  }));
+  await withBrowser(async browser => {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const { sessionId, targetId } = await openPage(browser, pathToFileURL(file).href, width, height, { offline: true });
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, awaitPromise: true, expression: `(async () => {
+const host=document.getElementById('connections-map'),older=document.getElementById('older-filter');
+if(!older.checked)older.click();
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const {nodes}=JSON.parse(document.getElementById('connections-data').textContent);
+const marks=new Map([...host.querySelectorAll('[data-network-node]')].map(mark=>[mark.dataset.networkNode,mark]));
+const center=marks.get('you').getCTM(),scale=Math.hypot(center.a,center.b);
+const bands=${JSON.stringify(RINGS.map(({ id }) => id))};
+const radii=bands.map(()=>[]);
+for(const {id,ring,label} of nodes){
+  if(!/^Peer\\d+ Fixture$/.test(label))continue;
+  const mark=marks.get(id);
+  if(!mark)continue;
+  const point=mark.getCTM();
+  radii[bands.indexOf(ring)].push(Math.round(Math.hypot(point.e-center.e,point.f-center.f)/scale));
+}
+return {counts:radii.map(r=>r.length),lanes:new Set(radii[4]).size,
+  guides:host.querySelectorAll('.gn-packed-lane[aria-hidden="true"]').length,
+  ordered:radii.slice(1).every((r,i)=>Math.min(...r)>Math.max(...radii[i])),
+  outerRadius:Math.max(...radii.flat())};
+})()`
+      }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      const actual = result.value as { counts: number[]; lanes: number; guides: number; ordered: boolean; outerRadius: number };
+      const context = `${width}x${height}: ${JSON.stringify(actual)}`;
+      assert.deepEqual(actual.counts, counts, context);
+      assert.ok(actual.lanes > 1 && actual.guides > 0 && actual.ordered && actual.outerRadius < 2000, context);
+      await browser.send('Target.closeTarget', { targetId });
+    }
+  });
+});
+
 test('generated Connections pairs group labels and fits a twelve-member focus ring', async t => {
   if (!findBrowser()) return t.skip('No Chromium browser found');
   const graph = connectionModel({ observations: null, muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });
