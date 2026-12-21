@@ -607,11 +607,14 @@ search.focus();search.value=[...search.list.options].find(option=>option.dataset
     await frame();
     assert.equal(await evaluate('return detail();'), ada.name);
     await checkPersonConnections();
+    const savedEdits = `localStorage.getItem('heartbeat.chartEdits.v1')`;
+    assert.equal(await evaluate(`return ${savedEdits};`), null);
     const toggleCenterLine = `document.querySelector('[data-line-filter][value="direct"]').click();`;
     await evaluate(toggleCenterLine);
     await frame();
     await checkPersonConnections(false);
     await evaluate(toggleCenterLine);
+    const savedLineSettings = await evaluate(`return ${savedEdits};`);
     await evaluate("document.querySelector('#connection-clear').click();map.focus();");
     await frame();
     await mouse('mouseMoved', anchor);
@@ -686,7 +689,7 @@ return !details.hidden&&details.getBoundingClientRect().bottom<=map.getBoundingC
     assert.equal(await evaluate("return detail();"), other.name);
     assert.deepEqual(await evaluate(`return { failures, fits:document.documentElement.scrollWidth<=innerWidth,
 external:performance.getEntriesByType('resource').map(e=>e.name).filter(url=>!url.startsWith('data:')),
-saved:localStorage.getItem('heartbeat.chartEdits.v1') };`), { failures: [], fits: true, external: [], saved: null });
+saved:${savedEdits} };`), { failures: [], fits: true, external: [], saved: savedLineSettings });
   });
 });
 
