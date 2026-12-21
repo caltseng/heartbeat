@@ -54,8 +54,9 @@ export function trackingUpgrades(graph: Pick<ConnectionModel, 'linkEvidence' | '
 }
 
 export function readTrackingChoices(scope?: string, upgrades: Readonly<Record<string, string>> = {},
-  storage: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'> = localStorage): { key: string; label: string; members: string[] }[] {
+  store?: Pick<Storage, 'length' | 'key' | 'getItem' | 'setItem'>): { key: string; label: string; members: string[] }[] {
   if (!scope) return [];
+  const storage = store ?? localStorage;
   return Array.from({ length: storage.length }, (_, i) => storage.key(i)).flatMap(key => {
     if (!key?.startsWith(scope)) return [];
     const raw = storage.getItem(key);
