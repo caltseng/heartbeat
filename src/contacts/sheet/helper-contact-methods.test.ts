@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
 import { contactMethodAdd, planContactMethodAdd, readMethods, type ContactMethods } from './helper-contact-methods.ts';
-import { MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
+import { planCreateContact } from './helper-create-contact.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -42,6 +43,27 @@ test('planning appends to the Sheet lists, skips values already saved and refuse
   assert.equal(planContactMethodAdd(add({ contactId: 'contact-z', email: 'z@example.invalid' }), contacts(), 20).kind, 'conflict');
   assert.equal(readMethods('{"label":"","value":"x"}'), null);
   assert.deepEqual(readMethods(''), []);
+});
+
+test('a new contact gets the Christian choice only when the Sheet already has that column', () => {
+  const body = { kind: 'contact-create', spreadsheetId: ID, selectedTab: TAB, name: 'Dee Fixture', email: 'dee@example.invalid',
+    tag: 'Friends', requestId: '00000000-0000-4000-8000-000000000123', christianStatus: true };
+  assert.throws(() => planCreateContact(body, contacts(), contacts() as never, 20),
+    (error: Error) => errorCode(error) === 'invalid_contact' && /Christian column/.test(error.message),
+    'adding the private column needs its own approval in Tag');
+  assert.throws(() => planCreateContact({ ...body, christianStatus: 'yes' }, contacts(), contacts() as never, 20),
+    (error: Error) => errorCode(error) === 'invalid_contact');
+  const withColumn = contacts().map((row, i) => [...row, i === 0 ? CHRISTIAN_STATUS_COLUMN : '']);
+  const plan = planCreateContact(body, withColumn, withColumn as never, 20);
+  assert.equal(plan.kind, 'write');
+  if (plan.kind !== 'write') return;
+  assert.deepEqual(plan.contact, { id: 'heartbeat-00000000-0000-4000-8000-000000000123', name: 'Dee Fixture', tags: ['Friends'],
+    christianStatus: true });
+  assert.deepEqual(plan.cells.filter(cell => cell.header === CHRISTIAN_STATUS_COLUMN).map(cell => [cell.row, cell.written]),
+    [[4, true]]);
+  const without = planCreateContact({ ...body, christianStatus: undefined }, withColumn, withColumn as never, 20);
+  assert.ok(without.kind === 'write' && !without.cells.some(cell => cell.header === CHRISTIAN_STATUS_COLUMN) &&
+    !('christianStatus' in without.contact), 'no choice leaves Christian status blank, never inferred');
 });
 
 function fakeSheet(afterWrite?: (values: unknown[][]) => void, beforeRead?: () => void) {

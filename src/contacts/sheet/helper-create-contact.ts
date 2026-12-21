@@ -1,7 +1,7 @@
 import { requireValue } from '../core/lib.ts';
 import { capturedPhoneKey, mailboxKey } from '../core/identity.ts';
 import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
-import { FRIENDSHIP_TAGS_COLUMN, isFriendshipTag } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isFriendshipTag } from '../model/sheet-tables.ts';
 import { CONTACT_METHOD_COLUMNS, contactMethodAdd, readMethods } from './helper-contact-methods.ts';
 import type { SaveEntry, SavedCell } from './helper-saves.ts';
 import type { EnteredCell } from './helper-merges.ts';
@@ -15,7 +15,8 @@ export function planCreateContact(body: unknown, values: unknown[][], entered: E
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v.requestId) &&
     typeof v.name === 'string' && v.name.length > 0 && v.name.length <= 200 &&
     v.name === v.name.trim() && !/[\u0000-\u001f\u007f]/.test(v.name) &&
-    isFriendshipTag(v.tag), 'Choose a tag and a valid contact name.', 'invalid_contact');
+    isFriendshipTag(v.tag) && (v.christianStatus === undefined || typeof v.christianStatus === 'boolean'),
+    'Choose a tag and a valid contact name.', 'invalid_contact');
   const contactId = `heartbeat-${v.requestId}`;
   const { email, phone } = contactMethodAdd({ kind: 'contact-method-add', contactId, email: v.email,
     phone: v.phone, before: { emails: [], phones: [] } });
@@ -24,17 +25,21 @@ export function planCreateContact(body: unknown, values: unknown[][], entered: E
   const headers = values[0];
   const idColumn = headers.indexOf(ID), emailColumn = headers.indexOf(CONTACT_METHOD_COLUMNS.email);
   const phoneColumn = headers.indexOf(CONTACT_METHOD_COLUMNS.phone);
+  // Adding the private status column needs its own approval in Tag, so a new contact never creates it.
+  requireValue(v.christianStatus === undefined || headers.includes(CHRISTIAN_STATUS_COLUMN),
+    'Add the Christian column in Tag before choosing Christian here.', 'invalid_contact');
   if (values.slice(1).filter(row => row[idColumn] === contactId).length > 1)
     return { kind: 'conflict' as const, message: 'More than one row has this Contact ID. Check the Sheet before trying again.' };
   const priorRow = values.findIndex((row, i) => i > 0 && row[idColumn] === contactId);
   const row = priorRow > 0 ? priorRow : entered.length;
   const key = { column: idColumn, header: ID, value: contactId };
-  const fields = new Map<string, string>(DETAIL_ARRAY_FIELDS.map(header => [header, '[]']));
+  const fields = new Map<string, string | boolean>(DETAIL_ARRAY_FIELDS.map(header => [header, '[]']));
   fields.set(ID, contactId);
   fields.set('Name', v.name);
   if (email) fields.set(CONTACT_METHOD_COLUMNS.email, JSON.stringify([{ label: '', value: email }]));
   if (phone) fields.set(CONTACT_METHOD_COLUMNS.phone, JSON.stringify([{ label: '', value: phone }]));
   fields.set(FRIENDSHIP_TAGS_COLUMN, JSON.stringify([v.tag]));
+  if (typeof v.christianStatus === 'boolean') fields.set(CHRISTIAN_STATUS_COLUMN, v.christianStatus);
   fields.set(SOURCE, 'Added from a Heartbeat person panel');
   const cells: SavedCell[] = [];
   let nextColumn = headers.length;
@@ -48,7 +53,8 @@ export function planCreateContact(body: unknown, values: unknown[][], entered: E
     }
     cells.push({ tab: 'selected', row, column, header, prior: null, written, key });
   }
-  const contact = { id: contactId, name: v.name, tags: [v.tag] };
+  const contact = { id: contactId, name: v.name, tags: [v.tag],
+    ...(typeof v.christianStatus === 'boolean' ? { christianStatus: v.christianStatus } : {}) };
   if (priorRow > 0) {
     if (cells.every(cell => entered[cell.row]?.[cell.column] === cell.written) &&
       !values[row][headers.indexOf('merged_into')])

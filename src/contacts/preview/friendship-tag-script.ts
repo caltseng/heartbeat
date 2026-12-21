@@ -23,6 +23,13 @@ const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPrefer
 const ownerStore=window.heartbeatEditStore;
 const $=id=>document.getElementById(id);
 const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
+// Only the paired Sheet helper adds private status to these pages; built files never carry it.
+const faithData=inline&&!data.storeBacked&&!data.faithReview?(()=>{try{return JSON.parse($('friendship-tag-faith')?.textContent??'null');}catch{return null;}})():null;
+if(faithData&&faithData.spreadsheetId===data.spreadsheetId&&faithData.selectedTab===data.selectedTab&&
+faithData.contacts&&typeof faithData.contacts==='object'){
+data.faithReview=true;data.faithColumn=faithData.column===true;
+for(const p of data.contacts){const f=Array.isArray(faithData.contacts[p.id])?faithData.contacts[p.id]:[false,false,data.faithColumn];
+p.christianStatus=f[0]===true;p.christianStatusNative=f[1]===true;p.christianStatusBlank=f[2]===true;}}
 const avatarTone=${avatarTone.toString()};
 const tagInitials=p=>p.named?p.name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?';
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Tag changes are unavailable.';return;}
@@ -54,7 +61,9 @@ byId.delete(id);initialTags?.delete(id);createdHere.delete(id);tagRevision++;
 if(!inline&&current===id)current=null;}
 for(const row of rows)if(!byId.has(row.id)){
 const person={id:row.id,name:row.name,tags:row.tags,named:true,hasIdentity:true,detail:'',search:'',saved:[],
- activity:null,businessTag:createdContactBusinessTag('',row.key),businessBasis:null};
+ activity:null,businessTag:createdContactBusinessTag('',row.key),businessBasis:null,
+ ...(data.faithReview?{christianStatus:row.christianStatus===true,christianStatusNative:typeof row.christianStatus==='boolean',
+ christianStatusBlank:typeof row.christianStatus!=='boolean'}:{})};
 people.push(person);byId.set(row.id,person);initialTags?.set(row.id,row.tags);createdHere.add(row.id);tagRevision++;}
 refreshInlineDrafts(null);
 render();
@@ -247,7 +256,7 @@ if(value==='done'&&previousDone)previousDone.revision=reviewRevision(id);
 return true;}
 // Connections cannot finalize a private status draft it does not display.
 const hasOtherDraft=id=>{
-if(!inline||data.storeBacked)return false;
+if(!inline||data.storeBacked||data.faithReview)return false;
 const record=JSON.parse(localStorage.getItem(keyOf(FAITH,id)));
 return record!==null&&(record.declined!==true||Object.hasOwn(record,'faith'));};
 const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!needsDone(id)&&!hasOtherDraft(id);

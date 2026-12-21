@@ -1,4 +1,4 @@
-import { scriptHash } from '../core/lib.ts';
+import { jsonForHtml, scriptHash } from '../core/lib.ts';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import { icon } from './workspace-ui.ts';
 import { SHEET_MERGE_SCRIPT, SHEET_MERGE_STYLE } from './sheet-merge-ui.ts';
@@ -88,11 +88,11 @@ if(onHelper){
   document.dispatchEvent(new Event('heartbeat-created-contacts'));
  };
  window.heartbeatCreatedContacts=()=>created;
- window.heartbeatCreateContact=async(candidate,tag,requestId)=>{
+ window.heartbeatCreateContact=async(candidate,tag,requestId,christianStatus)=>{
   const {name,email,phone}=candidate;
   let result;
   try{result=await helperCall('/v1/contacts/create',{kind:'contact-create',spreadsheetId:data.sheet.id,
-   selectedTab:data.sheet.tab,name,email,phone,tag,requestId});}
+   selectedTab:data.sheet.tab,name,email,phone,tag,requestId,...(typeof christianStatus==='boolean'?{christianStatus}:{})});}
   catch(error){if(error.code==='invalid_contact')return {state:'conflict',message:error.message};throw error;}
   if(result.state==='saved'&&result.contact){
    created=[...created.filter(row=>row.id!==result.contact.id),{...result.contact,
@@ -347,6 +347,21 @@ void sheetStatus();window.addEventListener('focus',()=>void sheetStatus());
 })();`;
 
 // Adds the helper-only controls to a workspace page, allowing exactly their script and style in its own policy.
+export interface FaithData {
+  spreadsheetId: string; selectedTab: string; column: boolean;
+  // Contact ID → [Christian, a native checkbox value, blank].
+  contacts: Record<string, [boolean, boolean, boolean]>;
+}
+
+// Christian status is private triage data. Built Connections and People pages never carry it; only the paired helper adds it
+// to the inline tag editor it serves, so those panels can show the same toggle as Tag.
+export function withFaithData(html: string, faith: FaithData | null): string {
+  const marker = '<script id="friendship-tag-data"';
+  const at = html.indexOf(marker);
+  if (!faith || at < 0 || !html.includes('id="connection-tag-editor"') || html.includes('id="friendship-tag-faith"')) return html;
+  return `${html.slice(0, at)}<script id="friendship-tag-faith" type="application/json">${jsonForHtml(faith)}</script>${html.slice(at)}`;
+}
+
 export function withHelperUI(html: string): string {
   const policy = /<meta http-equiv="Content-Security-Policy" content="[^"]*; script-src [^"]*; style-src [^"]*">/.exec(html)?.[0];
   const end = html.lastIndexOf('</body>');

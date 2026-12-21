@@ -38,6 +38,8 @@ It restarts on failure. Find `sheet-helper.log` in
   Sheet, choosing their first tag adds the contact and the tag together. Use
   **Link to a saved contact** instead if they already have a row under another
   name.
+- When the helper serves the page, the panel also shows **Christian**, as in
+  Quick tag. It needs the `christian_status` column; add it in Tag first.
 - To undo a new contact, use **Recent saves**. Heartbeat clears the new row
   only if it still matches what was saved.
 - **Done** queues tags and Christian status. If `christian_status` is missing,

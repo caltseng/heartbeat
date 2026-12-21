@@ -7,7 +7,7 @@ import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, 
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
-import { withHelperUI } from '../preview/helper-ui.ts';
+import { withFaithData, withHelperUI, type FaithData } from '../preview/helper-ui.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN, isFormattedChristianStatus,
   isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
@@ -692,6 +692,20 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return finish();
   }
 
+  let faith: FaithData | null | undefined;
+  // Paired pages only; built from the private Sheet snapshot this helper already holds.
+  function faithData() {
+    if (faith !== undefined) return faith;
+    try {
+      const { sheet, contacts } = projectPreviewSheet(config.sheetBytes, 'private');
+      faith = { spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab, column: sheet.christianStatusColumn === true,
+        contacts: sheet.christianStatusColumn ? Object.fromEntries(contacts.map(contact => [contact.id, [
+          contact.sheet.christianStatus === true, contact.sheet.christianStatusNative === true,
+          contact.sheet.christianStatusBlank === true] as [boolean, boolean, boolean]])) : {} };
+    } catch { faith = null; }
+    return faith;
+  }
+
   const saves = createSaveLog();
   const pendingCreates = new Map<string, Omit<SaveEntry, 'id' | 'state'>>();
   const range = (tab: SavedTab) => tab === 'selected' ? { rows: config.range.rows, columns: config.range.columns } :
@@ -1018,7 +1032,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
         'Published page unavailable.');
     } catch { plain(404); return; }
-    if (!photo) bytes = Buffer.from(withHelperUI(bytes.toString('utf8')));
+    if (!photo) bytes = Buffer.from(withHelperUI(name === 'triage.html' ? bytes.toString('utf8') :
+      withFaithData(bytes.toString('utf8'), faithData())));
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
     res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, ...headers,

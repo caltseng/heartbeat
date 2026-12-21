@@ -180,7 +180,10 @@ Christian status is special-category data; never infer it. Only owner choices,
 including configured tag defaults for blank status, can draft it in private
 Sheet triage. Review defaults and backfill before approving sync; preserve explicit choices.
 Keep it only in the private Sheet, local snapshot, triage drafts and explicit
-private Sheet handoff; exclude it from other views, decision transfers, ordinary
+private Sheet handoff. The paired `contacts:triage-sync` helper may also add it,
+at serve time, to the Connections and People tag panels it serves, so the owner
+can set the same Christian choice there; built and shared pages never carry it.
+Exclude it from other views, decision transfers, ordinary
 exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify
 the `false` checkbox value, then remove older local copies or drafts no longer needed.
 
