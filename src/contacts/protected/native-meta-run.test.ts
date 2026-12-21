@@ -465,7 +465,8 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(ranked.graph[1].records[0].reportedChatId, group.reportedChatId);
   const extra: SavedContact = { displayName: 'Only In Muse', sourceKey: 'sheet-extra', addresses: [], sheet: { householdId: null } };
   const rankedModel = connectionModel({ observations: null, muse: ranked.graph, contacts: [...contacts, extra], timeZone: 'UTC' });
-  assert.equal(savedGroupDates(rankedModel, NOW.toISOString()).has(extra.sourceKey), false);
+  assert.equal(savedGroupDates(rankedModel, NOW.toISOString()).get(extra.sourceKey)?.[0]?.day, at(17).slice(0, 10),
+    'a Muse-only member keeps the Muse group date');
   assert.equal(rankedModel.nodes.find(node => node.sheetContactKey === extra.sourceKey)?.lastActivity, at(17).slice(0, 10));
   const rankedCoverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
     graphMuse: ranked.graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, rankedModel);

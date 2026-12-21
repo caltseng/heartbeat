@@ -172,14 +172,13 @@ disable optional telemetry and don't call search unions complete.
 
 Even without media, these exports contain content. Under the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval),
 obtain bounded owner approval for profile, route, raw acquisition, settings and private
-local handling. No remote processing; private import requires a separately approved
+local handling. No remote processing; import only via a
 [protected run](contacts-sources.md#protected-native-meta-run). Reuse the approved signed-in
 tab; a new canvas may be signed out. No iMazing, extension, pairing or bridge.
 
 #### Accounts Center: Facebook or Instagram
 
-Facebook Accounts Center is the main Messenger source; encrypted storage is supplemental.
-Follow the [import guide](../import-data.md) for both profiles. Keep all ZIP parts unchanged. Select
+Follow the [import guide](../import-data.md) for both profiles. Select
 categories sequentially and verify settings after restarting the form. Reconcile
 uncertain requests in **Current activity** before retrying; ready archives expire
 after four days. Approval must cover any included attachments; don't open them.

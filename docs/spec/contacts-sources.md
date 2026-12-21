@@ -346,9 +346,7 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 
 Use distinct profiles. GroupMe needs the [`--groupme`](contacts-manual-retrieval.md#groupme-export)
 ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
-For Facebook Accounts Center, pin the first ZIP in `archive` and `archiveSha256`;
-if split, supply the remaining parts in `additionalArchives`, an array of objects
-with those same two keys (up to 64 parts total). Use the same request for all parts.
+Facebook Accounts Center: extra ZIP parts go in `additionalArchives` (same keys, ≤64).
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
 Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first:
@@ -357,8 +355,7 @@ source/field/rule counts. Exit 0 permits repair, 2 blocks, 1 is a request/access
 omit `--check` to import. Noncanonical, network and Git paths fail; sync/access/encryption
 notes are informational. Failed canaries write `run-failure.json`; purge recorded `.staging-*` residue.
 
-`<outputRoot>\run`: `native-meta-<platform>.json` (Facebook Accounts Center:
-`native-meta-facebook-accounts-center.json`), `run-receipt.json`.
+`<outputRoot>\run`: `native-meta-<platform>.json`, `run-receipt.json`.
 Instagram/Messenger DMs need two distinct participants including the owner (ID or
 exact name) and no group signal; Instagram checks titles, Messenger compares approved
 names after NFC/trim. Three participants or a group marker means shared-only, else
@@ -366,25 +363,16 @@ unknown. GroupMe DMs need owner/peer IDs. Direct evidence keeps only verified
 times/direction. IDs are native or hashed; coverage is partial. Group projections add
 optional dates per authored roster slot, never sender logs; display
 only [mutual participation](contacts-preview.md#connections-presentation-parity).
-Facebook Accounts Center instead keeps repaired thread titles, type, participants,
-and the first and last message timestamps on each UTC day so dashboard-local
-dates can be counted across midnight. Group dates represent shared
-chat activity for linked members, not who posted or one-to-one contact.
-One-to-one dates count only messages attributable to the owner or the other
-participant; other timestamps stay in the thread projection. This profile never
-imports photos, bodies, or media.
+Facebook Accounts Center keeps titles, type, participants and daily timestamps;
+no photos, bodies or media.
 Display repair collapses whitespace, strips C0/DEL controls, caps names at 256 (ellipsis)
 and nulls unusable names; attribution is unchanged; receipts count changed fields
 once. Saved Meta/Muse inputs re-decode Latin-1-escaped UTF-8 names offline;
 coverage counts leftover garble anonymously.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
-Muse merges require compatible chat/participant IDs. Facebook Accounts Center can
-also merge a uniquely matching roster when identifiers and known group titles
-don't conflict; ambiguous threads remain separate. Existing review slots and
-group evidence stay intact. When distinct titles share an exact chat ID, the
-existing chart title stays and coverage distinguishes it from the projection
-title. Group photos require an exact chat ID.
+Muse merges require compatible chat/participant IDs; Facebook Accounts Center also
+merges unique non-conflicting rosters. Group photos require an exact chat ID.
 `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
 Owner-approved `allowedFields: profile_photos` caches same-thread images and bounded
