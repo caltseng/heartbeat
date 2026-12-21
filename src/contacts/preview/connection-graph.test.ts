@@ -2100,7 +2100,7 @@ test('Connections hides older bands until toggled, searched or selected, without
     timeZone: 'America/Los_Angeles', muse: [{ source: 'messenger', retrievedAt, selfIds: [owner.id],
       records: [
         record('one_to_one', 0, '2026-11-25T15:00:00-08:00', [owner, today]),
-        record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today, undated], 'Today Circle'),
+        record('group', 1, '2026-11-25T16:00:00-08:00', [owner, today], 'Today Circle'),
         record('group', 2, '2026-10-01T12:00:00-07:00', [owner, { name: 'Older Member', id: '200003' }], 'Older Circle'),
         record('group', 3, '2026-11-14T12:00:00-08:00', [owner, { name: 'Fortnight Member', id: '200004' }], 'Fortnight Circle'),
         record('group', 4, null, [owner, { name: 'Undated Member', id: '200005' }], 'Undated Circle'),
@@ -2200,7 +2200,8 @@ return {placed,camera:(${readCamera})(),focus:doc.activeElement.id,
       assert.equal(initial.checked || initial.centerLine, false);
       assert.ok(!initial.labels.includes('30+ days') && !initial.labels.includes('No date'), `painted bands at ${width}px`);
       const focused = await measure(`click(${JSON.stringify(graph.groups.find(n => n.label === 'Today Circle').id)});`);
-      assert.ok(focused.memberNames.some(name => name.startsWith('Undated Person,')));
+      // Group chat contact counts as contact, so Undated Person stays out of recent groups and keeps a Reach out card.
+      assert.ok(focused.memberNames.some(name => name.startsWith('Today Person,')));
       const picked = await measure(`search.value=[...search.list.options].find(o=>o.dataset.nodeId===id).value;
 search.dispatchEvent(new Event('change'));`);
       assert.equal(picked.selected, 'Undated Person');
@@ -3398,7 +3399,7 @@ longest:Math.max(0,...tasks.filter(task=>task.startTime>=started-2).map(task=>ta
 });
 
 test('a latest-only Messenger group dates its members and rings count back from the build day', () => {
-  const slot = (name: string) => ({ id: null, name });
+  const slot = (name: string) => ({ id: null as string | null, name });
   const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: '2026-11-26T12:00:00.000Z', gaps: ['Synthetic gap'], records: [
     { chatType: 'group', reportedChatId: 'fixture-investing', groupName: 'Fixture Investing',
       reportedLatestSentAt: '2026-11-13T12:00:00.000Z', nativeEvidenceVerified: false,
