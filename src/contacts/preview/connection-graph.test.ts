@@ -867,7 +867,7 @@ test('generated Connections pairs group labels and fits a twelve-member focus ri
   });
   chat.members = graph.nodes.map(n => n.id);
   direct.members = [graph.nodes[0].id];
-  const otherChat = { ...direct, id: 'other-direct-chat', latest: null, members: ['unrelated'] };
+  const otherChat: GraphChat = { ...direct, id: 'other-direct-chat', latest: null, members: ['unrelated'] };
   graph.chats.push(otherChat);
   graph.nodes.push({ ...graph.nodes[0], id: 'unrelated', label: 'Unrelated Person', chats: [otherChat.id],
     ring: 'unknown', lastActivity: null, photo: undefined });
