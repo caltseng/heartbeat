@@ -1812,7 +1812,8 @@ function syntheticGroupConnections(dense = true, named = true) {
       nativeEvidenceVerified: false, participants: [owner, person]
     }));
     for (let i = 0; i < (dense ? 4 : 1); i++) records.push({
-      chatType: 'group', reportedChatId: `group-${ring}-${i}`, reportedLatestSentAt, nativeEvidenceVerified: false,
+      chatType: 'group', reportedChatId: `group-${ring}-${i}`,
+      reportedLatestSentAt: !dense && named ? '2026-11-22T12:00:00Z' : reportedLatestSentAt, nativeEvidenceVerified: false,
       groupName: !named ? undefined : ring === 0 && i === 0 ? DENSE_GROUP_NAME : i % 2 ? undefined
         : ['Cedar Circle', 'Orchard Neighbors', 'Riverside Book Club', 'Saturday Makers'][ring],
       participants: [owner, ...people.slice(i, 12 - i)]
@@ -2104,18 +2105,22 @@ export async function main() {
       `);
       const focusedPerson = interact(`
         const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
-        const person = data.nodes.find(node => node.kind === 'direct');
         const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
+        const members = data.chats.find(chat => chat.id === group?.groupChat)?.members;
+        const person = data.nodes.find(node => node.kind === 'direct' && members?.includes(node.id));
         const mark = map.querySelector('[data-network-node="' + person?.id + '"]');
         if (!mark || !group) throw new Error('Expected a fictional person and their named group');
+        click($('.gn-controls button[aria-label="Fit map"]'));
         map.scrollIntoView({ block: 'end' });
         mark.focus({ preventScroll: true });
         await nextFrame();
         const links = [...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
-          .filter(line => line.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+          .filter(line => getComputedStyle(line).visibility === 'visible' && line.getTotalLength() > 0);
+        const targets = links.map(line => line.dataset.networkFocusTarget).sort();
         if (document.activeElement !== mark || links.some(line => line.dataset.networkFocusSource !== person.id) ||
-          links.map(line => line.dataset.networkFocusTarget).sort().join('|') !== [group.id, 'you'].sort().join('|')) {
-          throw new Error('Expected straight focus links to You and the named group');
+          targets.join('|') !== [group.id, 'you'].sort().join('|')) {
+          throw new Error('Expected straight focus links to You and ' + group.id +
+            '; found ' + targets.join(', ') + '; node focused: ' + (document.activeElement === mark));
         }
       `);
       const countPill = interact(`

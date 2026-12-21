@@ -544,9 +544,12 @@ groupInPicker:[...document.querySelectorAll('#connection-options option')].some(
     }
     for (const name of [title, secondTitle]) {
       assert.equal(await evaluate(`const record=model.groups.find(n=>n.label===${JSON.stringify(name)});
-const label=[...map.querySelectorAll('.gn-caption[data-network-label-node]')].find(el=>el.dataset.networkLabelNode===record.id);
+const label=map.parentElement.querySelector(
+  ':is(.gn-caption,.gn-priority-group-rail [data-network-label-node])[data-network-label-node="'+record.id+'"]');
 const text=label?.firstElementChild.textContent.replace(/(?:\\u2026|\\.{3})$/, '').trimEnd();
-return !!text&&painted(label)&&record.label.startsWith(text)&&node(record.id).querySelector('title').textContent.includes(record.label);`), true,
+const rail=label?.closest('.gn-priority-group-rail');
+const shown=rail?label.checkVisibility()&&label.getBoundingClientRect().width<=rail.clientWidth:label&&painted(label);
+return !!text&&shown&&record.label.startsWith(text)&&node(record.id).querySelector('title').textContent.includes(record.label);`), true,
       `named group remains labeled on the crowded map: ${name}`);
     }
     assert.equal(await evaluate(`const peer=node(person('Fixture, Peer1')),label=peer.querySelector('title').textContent;
@@ -575,8 +578,9 @@ map.querySelectorAll('line[data-network-focus-target]').length===0;`), true, 'no
 const expected=[group,model.groups.find(n=>n.label===${JSON.stringify(secondTitle)}).id];
 if(${center})expected.push('you');
 expected.sort();
-const visible=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
-const lines=[...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')].filter(visible);
+const visible=el=>getComputedStyle(el).visibility==='visible';
+const lines=[...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
+  .filter(line=>visible(line)&&line.getTotalLength()>0);
 const near=(p,mark)=>{
   const r=node(mark).querySelector('.gn-node-shape').getBoundingClientRect();
   return Math.hypot(p.x-r.left-r.width/2,p.y-r.top-r.height/2)<=Math.max(r.width,r.height)/2+6;
