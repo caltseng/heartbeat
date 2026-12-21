@@ -321,7 +321,8 @@ test('Messages keeps a non-owner Details namesake without claiming either ambigu
       const activity = workspaceActivity({ snapshot, observations, graph, timeZone: 'UTC', suggestions: [] });
       const candidate = activity.reachOut.candidates.flatMap(row => row.members).find(person => person.id === contact.sourceKey);
       assert.deepEqual(reachOutActivity(candidate, activity.reachOutDisplay, '2026-12-02', undefined, Date.parse(now)),
-        { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' } });
+        { latest: undefined, shared: { day: '2026-12-02', source: 'Google Messages' }, group: { day: '2026-12-02', at: null as string | null,
+          snapshot: '2026-12-02', size: 1, source: 'Google Messages', groupName: 'Owner namesake roster' } });
       assert.deepEqual(candidate.direct, []);
     }
   }
