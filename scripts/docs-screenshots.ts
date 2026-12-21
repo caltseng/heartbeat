@@ -1151,6 +1151,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
   const show = (selector: string) => `${select(selector)}.scrollIntoView({block:'start'});`;
+  // Follow the fragment on a page tall enough to scroll, then prove the heading lands below the sticky header.
+  const clearsHeader = (selector: string) => `const target=${select(selector)},spacer=document.createElement('div');
+    spacer.style.height='200vh';document.querySelector('main').append(spacer);location.hash='';location.hash=target.id;
+    const gap=target.getBoundingClientRect().top-document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
+    spacer.remove();if(innerWidth<900&&gap<0)throw Error('Sticky header covers '+target.id);${show(selector)}`;
   const group = (id: string) => `location.hash='member='+encodeURIComponent(${id});
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
@@ -1293,12 +1298,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sourcesAutoJoin, name: 'sources-auto-join', script: `const section=document.getElementById('joined-automatically');
       if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.querySelector('a[href="link-people.html#merge-rows"]'))
         throw Error("Missing Joined automatically section");
-      ${show('#joined-automatically')}
-      if(innerWidth===390)window.scrollBy(0,-100);` },
+      ${clearsHeader('#joined-automatically')}` },
     { page: reviewMergeRows, name: 'review-merge-rows', script: `const rows=document.getElementById('merge-rows');
       if(!rows||!rows.textContent.includes('Likely duplicate:')||!rows.textContent.includes('Needs review:'))
         throw Error("Missing duplicate review states");
-      ${show('#merge-rows')}` },
+      ${clearsHeader('#merge-rows')}` },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
     { page: review, name: 'review-read-error', init: `const get=Storage.prototype.getItem;
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,

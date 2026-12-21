@@ -271,6 +271,18 @@ const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
+// Fragment links and sticky headings clear the whole mobile header, including a wrapped save-status row.
+function syncWorkspaceTop(){
+ if(!sidebar||sidebar.classList.contains('app-nav-open'))return;
+ if(narrow.matches)document.documentElement.style.setProperty('--workspace-top',sidebar.offsetHeight+'px');
+ else document.documentElement.style.removeProperty('--workspace-top');
+}
+syncWorkspaceTop();
+if(sidebar&&window.ResizeObserver)new ResizeObserver(syncWorkspaceTop).observe(sidebar);
+narrow.addEventListener('change',syncWorkspaceTop);
+if(narrow.matches&&location.hash)addEventListener('load',()=>{
+ let target=null;try{target=document.getElementById(decodeURIComponent(location.hash.slice(1)));}catch{}
+ target?.scrollIntoView();},{once:true});
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const contactDateLines=${contactDateLines.toString()};
 const today=new Intl.DateTimeFormat('en-US',{year:'numeric',timeZone:data.timeZone||'UTC'}).format(new Date());

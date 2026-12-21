@@ -255,9 +255,10 @@ graph: ConnectionModel, localPhotos = false) {
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const addressMatch = exact.some(owners => owners.has(contact.sourceKey));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
+      const primaryKey = fullNameKey(contact.displayName);
       if (autoJoin && index === inferredTarget) evidence.push(autoJoin.text);
-      else if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
-      else if ([...sheetIdentityNames[index]].some(key => key !== fullNameKey(contact.displayName) && normalizedLabels.has(key)))
+      else if (nameParts(name) && labels.has(name) || primaryKey && normalizedLabels.has(primaryKey)) evidence.push('Same normalized name');
+      else if ([...sheetIdentityNames[index]].some(key => key !== primaryKey && normalizedLabels.has(key)))
         evidence.push('Saved Sheet alias matches');
       const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
       const given = shortEligible && name === nickname && contact.sheet ?
@@ -362,8 +363,18 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel,
       rowIds: [byKey.get(a)?.id ?? '', byKey.get(b)?.id ?? ''] as [string, string], reason, obvious, text };
   });
   const byReason = { ...graph.nameMatches?.byReason };
-  for (const row of data?.rows ?? []) if (row.rejectionOnly && row.autoJoin?.chat)
-    byReason[row.autoJoin.reason] = (byReason[row.autoJoin.reason] ?? 0) + 1;
+  // The graph counts one reason per joined person; each separately reversible alias row adds its own.
+  const nodeReasons = new Map(graph.nodes.map(node => [node.id, node.autoJoinReason]));
+  const count = (reason: NameMatchReason, delta: number) => { byReason[reason] = (byReason[reason] ?? 0) + delta; };
+  for (const row of data?.rows ?? []) {
+    if (!row.autoJoin) continue;
+    const counted = nodeReasons.get(row.id);
+    if (row.rejectionOnly) count(row.autoJoin.reason, 1);
+    else if (counted && counted !== row.autoJoin.reason && byReason[counted]) {
+      count(counted, -1);
+      count(row.autoJoin.reason, 1);
+    }
+  }
   return { draftScope: data?.draftScope ?? null, byReason, items, duplicates };
 }
 type AutoJoinSummary = ReturnType<typeof autoJoinSummary>;

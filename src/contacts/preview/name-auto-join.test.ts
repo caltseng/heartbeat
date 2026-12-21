@@ -29,7 +29,9 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
     ['b', 'Avery Page (North)', [{ Name: 'Avery Reed' }], [], [], [], [], ''],
     ['c', 'Avery Page (South)', [{ Name: 'Avery Reed' }], [], [], [], [], ''],
     ['d', 'Ellis Clay', [], [{ label: 'Home', value: 'e.llis+old@gmail.com' }], [{ label: 'Home', value: '(202) 555-0101' }], [], [], ''],
-    ['e', 'Ellis North', [], [{ label: 'Home', value: 'ellis@googlemail.com' }], [{ label: 'Home', value: '+1 202 555 0101' }], [], [], '']
+    ['e', 'Ellis North', [], [{ label: 'Home', value: 'ellis@googlemail.com' }], [{ label: 'Home', value: '+1 202 555 0101' }], [], [], ''],
+    ['f', 'Quinn Ash (Work)', [{ Name: 'Quinn Moss' }], [], [], [], [], ''],
+    ['g', 'Quinn Ash (Home)', [], [], [], [], [], '']
   ];
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
@@ -39,7 +41,9 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
     ...['Riley Holt', 'Riley Frost', 'Avery Page', 'Avery Reed'].map((name, index): MuseSource['records'][number] => ({ chatType: 'one_to_one',
       reportedChatId: `fixture-direct-${index}`, participants: [{ name, id: null }], reportedLatestSentAt: now })),
     { chatType: 'group', reportedChatId: 'fixture-group', participants: [{ name: 'Sky Frost', id: null },
-      { name: 'Morgan Lane', id: null }], reportedLatestSentAt: now }
+      { name: 'Morgan Lane', id: null }], reportedLatestSentAt: now },
+    { chatType: 'one_to_one', reportedChatId: 'fixture-alias-only', participants: [{ name: 'Quinn Moss', id: null }],
+      reportedLatestSentAt: now }
   ] }];
   const build = (peopleLinks?: PeopleLinks) => connectionModel({ observations: null, contacts: snapshot.contacts, muse: inputs,
     buildAt: now, timeZone: 'UTC', peopleLinks, collectLinkEvidence: true });
@@ -51,7 +55,11 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
   assert.deepEqual(graph.chats.slice(0, 2).map(chat => chat.label), [joined.label, joined.label]);
   assert.equal(graph.chats[4].label, 'Riley Holt (Garden club), Morgan Lane');
   assert.equal(graph.nodes.find(node => node.label === 'Avery Page')?.sheetContactKey, undefined);
-  const duplicates = autoJoinSummary(null, graph, snapshot.contacts).duplicates;
+  assert.equal(graph.nodes.find(node => node.sheetContactKey === snapshot.contacts.find(contact => contact.id === 'f')?.sourceKey)?.label,
+    'Quinn Ash (Work)',
+    'a saved alias unique to one row joins it even though another row shares its primary name');
+  const duplicates = autoJoinSummary(null, graph, snapshot.contacts).duplicates
+    .filter(({ rowIds }) => !rowIds.some(id => id === 'f' || id === 'g'));
   assert.deepEqual(duplicates.map(({ reason, obvious }) => [reason, obvious]).sort(), [['same-name', false], ['same-email', true]].sort());
   assert.match(mergeRowsSection(duplicates), /Merge rows[^]*Ellis North \(e\) and Ellis Clay \(d\)[^]*Likely duplicate: Same email address/);
   const reviewOf = (model: ConnectionModel) => prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
@@ -62,11 +70,23 @@ test('Sheet primary names, saved aliases and previous surnames resolve together 
   const ambiguous = review.rows.find(row => row.label === 'Avery Reed');
   assert.deepEqual(ambiguous?.choices.filter(choice => !choice.blocked).map(choice => review.contacts[choice.contact].id).sort(), ['b', 'c']);
   assert.equal(ambiguous?.bulkTarget, null);
+  const namesake = review.rows.find(row => row.label === 'Avery Page');
+  assert.deepEqual(namesake?.choices.filter(choice => !choice.blocked).map(choice => review.contacts[choice.contact].id).sort(), ['b', 'c'],
+    'label-free namesakes keep both Sheet rows as manual choices');
+  assert.ok(namesake?.choices.every(choice => choice.warnings.includes('Multiple Sheet contacts have this name.')));
+  assert.equal(namesake?.bulkTarget, null);
   const alias = review.rows.find(row => row.autoJoin?.name === 'Riley Frost');
   assert.ok(alias && review.rows.some(row => row.autoJoin?.name === 'Sky Frost'));
+  const summary = autoJoinSummary(review, graph, snapshot.contacts);
+  const shown = new Map<(typeof summary.items)[number]['reason'], number>();
+  for (const item of summary.items) shown.set(item.reason, (shown.get(item.reason) ?? 0) + 1);
+  for (const [reason, count] of shown) assert.ok((summary.byReason[reason] ?? 0) >= count,
+    `Sources counts every separately reversible ${reason} join`);
   const withUnreviewableAlias = { ...graph, nodes: graph.nodes.map(node => node === joined ?
     { ...node, autoJoinVariants: [{ label: 'River Frost', reason: 'sheet-alias' as const, refs: [] }, ...(node.autoJoinVariants ?? [])] } : node) };
-  const aliasActions = reviewOf(withUnreviewableAlias).rows.flatMap(row => row.autoJoin ? [row.autoJoin.name] : []).sort();
+  const riley = review.contacts.findIndex(contact => contact.id === 'a');
+  const aliasActions = reviewOf(withUnreviewableAlias).rows.flatMap(row =>
+    row.autoJoin && row.inferredTarget === riley ? [row.autoJoin.name] : []).sort();
   assert.deepEqual(aliasActions, ['Riley Frost', 'Sky Frost'], 'a variant without a stable ref never borrows another alias action');
   const links = path.join(tempFolder(t, 'sheet-alias-separation-'), 'links.json');
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review,

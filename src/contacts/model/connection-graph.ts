@@ -1989,8 +1989,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
       });
       // Only a unique Sheet candidate is obvious; several plausible contacts stay suggestions.
       if (new Set(matches.map(match => match.contact)).size !== 1) continue;
-      const match = matches.find(({ contact, sheetName }) => eligible(contact, sheetName) &&
-        eligible(contact) &&
+      // A saved alias is unique on its own; a shared primary name leaves only primary-name observations unresolved.
+      const match = matches.find(({ contact, sheetName, reason }) => eligible(contact, sheetName) &&
+        (reason === 'sheet-alias' ? !blockedName(fullNameKey(contact.displayName)) : eligible(contact)) &&
         ![contact.displayName, ...context.sheetAliasNames.get(contact) ?? []]
           .some(label => fullNameKey(label) === sheetName && heldApart.has(comparableName(label))));
       if (!match) continue;
