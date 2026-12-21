@@ -28,7 +28,7 @@ function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, owner = fa
     body: `<div class="link-people">
 ${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-link-attention">
 <h2 id="saved-link-attention">Saved links to check</h2>
-<p>These choices are still saved, but Heartbeat did not apply them to this build.</p>
+<p>These choices are still saved. Heartbeat did not use them this time.</p>
 <ul>${data.reviewAttention.map(item =>
     `<li>${item.kind} for <strong>${escape(item.label)}</strong>: ${reasons[item.reason]}</li>`).join('')}</ul></section>` : ''}
 <section class="panel link-tools" aria-labelledby="link-tools-title">
@@ -207,7 +207,7 @@ function load(edits){
     if(!valid(current))throw new Error('Invalid review drafts.');
     saved=value;stored=next;decisions=current;canSave=true;loadedChoices=choices;
     const count=stored.reduce((total,d)=>total+(dismissal(d)?1-d.count:1),0);
-    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No saved decisions yet.';
+    status.textContent=count ? count+' saved '+(count===1?'decision.':'decisions.') : 'No review drafts yet.';
   }catch(error){canSave=false;status.textContent='This browser could not read your drafts. No decisions were changed.';}
 }
 function save(next,persisted,message,focus){

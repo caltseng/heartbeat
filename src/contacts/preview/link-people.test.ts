@@ -9,7 +9,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople,
   type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
-import type { GraphNode } from '../model/connection-types.ts';
+import type { ConfirmedPerson, GraphNode, SavedLinkRejection } from '../model/connection-types.ts';
 import type { FieldCoverageReport } from '../model/field-coverage.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
@@ -169,7 +169,8 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
 
 function v3Review(data: LinkPeopleData) {
   const { dataClass, kind, confirmedAt } = linkPeopleFile(data, [], now);
-  return { schemaVersion: 3, dataClass, kind, confirmedAt, inputs: data.inputs, people: [], rejections: [] };
+  const people: ConfirmedPerson[] = [], rejections: SavedLinkRejection[] = [];
+  return { schemaVersion: 3, dataClass, kind, confirmedAt, inputs: data.inputs, people, rejections };
 }
 
 test('Sheet review drops an approval when its target acquires the owner address', t => {
@@ -1100,7 +1101,7 @@ frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 
-test('v3 review migration requires the original evidence and preserves both decisions', t => {
+test('v3 review migration requires the original evidence and preserves both decisions', (t: TestContext) => {
   const f = fixture(t), review = f.review();
   const byLabel = (label: string): LinkRow => review.rows.find(row => row.label === label);
   const group = byLabel('Group Fixture'), direct = byLabel('GroupMe Direct');
@@ -1133,7 +1134,7 @@ test('v3 review migration requires the original evidence and preserves both deci
   assert.ok(f.graph(reopened.output).nodes.some(node => node.sheetContactKey === directTarget && node.confirmed));
 });
 
-test('saved review pairs survive more Gmail activity and updated name rules and hold only a vanished identity', t => {
+test('saved review pairs survive more Gmail activity and updated name rules and hold only a vanished identity', (t: TestContext) => {
   const f = fixture(t), review = f.review();
   const confirmed = review.rows.find(row => row.label === 'Group Fixture');
   const rejected = review.rows.find(row => row.label === 'GroupMe Shared');
@@ -1171,7 +1172,7 @@ test('saved review pairs survive more Gmail activity and updated name rules and 
   assert.match(f.page(removed, 'link-people.html'), /Saved links to check/);
 });
 
-test('a split person holds only its saved choice even though both source accounts still exist', t => {
+test('a split person holds only its saved choice even though both source accounts still exist', (t: TestContext) => {
   const f = fixture(t), label = 'Split Fixture';
   const direct = (reportedChatId: string): MuseRecency['records'][number] => ({ chatType: 'one_to_one',
     reportedChatId, reportedLatestSentAt: instant(24), nativeEvidenceVerified: false, participants: [{ id: null, name: label }] });
