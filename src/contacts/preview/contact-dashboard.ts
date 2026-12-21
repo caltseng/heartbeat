@@ -183,7 +183,7 @@ function previewDecisionData(snapshot: ContactSnapshot) {
 function workspaceActivity(options: DashboardOptions) {
   const { snapshot, observations, timeZone, selfLinks, gmail = null } = options;
   const buildAt = options.buildAt ?? snapshot.importedAt;
-  const graph = options.graph ?? contactSnapshotGraph({ ...options, buildAt, collectCreationMethods: !!options.snapshot.sheet });
+  const graph = options.graph ?? contactSnapshotGraph({ ...options, buildAt });
   const activityGraph = options.activityGraph ?? (!snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
     contactSnapshotGraph({ ...options, buildAt, exactIdentitiesOnly: true }) : graph);
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;

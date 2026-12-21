@@ -2,17 +2,16 @@ import { isLegacyChristianStatus } from '../model/sheet-tables.ts';
 import { parentMap, createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { QUICK_TAG_SCRIPT } from './quick-tag.ts';
 import { QUICK_TAG_HASH } from '../model/triage-sync-protocol.ts';
-import { chartTag } from '../model/decision-keys.ts';
 import { GROUP_TAG_SCRIPT } from './group-tag-script.ts';
 import { TAG_SUGGESTIONS_SCRIPT } from './tag-suggestion-script.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
-import { connectionTagEditorScript } from './connection-tag-editor.ts';
+import { CONNECTION_TAG_EDITOR } from './connection-tag-editor.ts';
 import { avatarTone } from './workspace-ui.ts';
 
 // Drafts live in browser storage keyed by spreadsheet and tab, never by snapshot, so a rebuilt dashboard can recognize drafts
 // that now match the Sheet (applied) or whose Sheet value moved underneath them (conflict). Storage is never the Sheet.
 // Quick tag only runs on the Tag page (`inline` is false), so pages with an inline editor omit its code.
-const friendshipTagsScript = (quickTag: string, helper = true) => `
+const friendshipTagsScript = (quickTag: string) => `
 (()=>{
 const DRAFT='heartbeat.friendshipTagDraft.v1:',FAITH='heartbeat.friendshipStatusDraft.v1:',SKIP='heartbeat.friendshipTagSkip.v1:';
 const REVIEW='heartbeat.friendshipTagReview.v1:',reviewValues=['pending','business','done','reopened'];
@@ -23,13 +22,6 @@ const transfer=window.heartbeatDecisions,preferences=window.heartbeatChartPrefer
 const ownerStore=window.heartbeatEditStore;
 const $=id=>document.getElementById(id);
 const editorAvailable=$('connection-tag-editor')!==null,inline=document.body.dataset.workspacePage!=='triage'&&editorAvailable;
-${helper ? `// Only the paired Sheet helper adds private status to these pages; built files never carry it.
-const faithData=inline&&!data.storeBacked&&!data.faithReview?(()=>{try{return JSON.parse($('friendship-tag-faith')?.textContent??'null');}catch{return null;}})():null;
-if(faithData&&faithData.spreadsheetId===data.spreadsheetId&&faithData.selectedTab===data.selectedTab&&
-faithData.contacts&&typeof faithData.contacts==='object'){
-data.faithReview=true;data.faithColumn=faithData.column===true;
-for(const p of data.contacts){const f=Array.isArray(faithData.contacts[p.id])?faithData.contacts[p.id]:[false,false,data.faithColumn];
-p.christianStatus=f[0]===true;p.christianStatusNative=f[1]===true;p.christianStatusBlank=f[2]===true;}}` : ''}
 const avatarTone=${avatarTone.toString()};
 const tagInitials=p=>p.named?p.name.trim().split(/\\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase():'?';
 if(data.storeBacked&&!transfer){$('tag-status').textContent='Tag changes are unavailable.';return;}
@@ -49,25 +41,6 @@ return {before:marked(f.before),after:marked(f.after),...(f.onlyIfBlank?{onlyIfB
 f.restoreBlank?{restoreBlank:true,expectedTags:f.expectedTags}:{})};}
 const faithLabel=v=>v?'Christian':'Not marked Christian';
 const people=data.contacts,byId=new Map(people.map(p=>[p.id,p]));
-${helper ? `const createdHere=new Set();
-const createdContactBusinessTag=${chartTag.toString()};
-function refreshCreatedContacts(){
-const rows=window.heartbeatCreatedContacts?.()??[],active=new Set(rows.map(row=>row.id));
-if(rows.length)data.column=true;
-for(const id of createdHere)if(!active.has(id)){
-const at=people.findIndex(person=>person.id===id);
-if(at>=0)people.splice(at,1);
-byId.delete(id);initialTags?.delete(id);createdHere.delete(id);tagRevision++;
-if(!inline&&current===id)current=null;}
-for(const row of rows)if(!byId.has(row.id)){
-const person={id:row.id,name:row.name,tags:row.tags,named:true,hasIdentity:true,detail:'',search:'',saved:[],
- activity:null,businessTag:createdContactBusinessTag('',row.key),businessBasis:null,
- ...(data.faithReview?{christianStatus:row.christianStatus===true,christianStatusNative:typeof row.christianStatus==='boolean',
- christianStatusBlank:typeof row.christianStatus!=='boolean'}:{})};
-people.push(person);byId.set(row.id,person);initialTags?.set(row.id,row.tags);createdHere.add(row.id);tagRevision++;}
-try{refreshInlineDrafts(null);render();}
-finally{window.heartbeatRefreshConnectionTags?.();}
-}` : ''}
 const initialTags=inline&&!data.storeBacked?new Map(people.map(p=>[p.id,p.tags])):null;
 // Catalogue relationships make a child tag imply its parents, transitively. Sheet tags and drafts hold explicit selections
 // only; inherited tags are derived again on every load and never stored or written, so the two stay distinguishable.
@@ -256,7 +229,7 @@ if(value==='done'&&previousDone)previousDone.revision=reviewRevision(id);
 return true;}
 // Connections cannot finalize a private status draft it does not display.
 const hasOtherDraft=id=>{
-if(!inline||data.storeBacked||data.faithReview)return false;
+if(!inline||data.storeBacked)return false;
 const record=JSON.parse(localStorage.getItem(keyOf(FAITH,id)));
 return record!==null&&(record.declined!==true||Object.hasOwn(record,'faith'));};
 const syncEligible=id=>localStorage.getItem(keyOf(REVIEW,id))===reviewRevision(id)&&!needsDone(id)&&!hasOtherDraft(id);
@@ -1542,7 +1515,7 @@ if(!inline&&proposals.size){$('tag-queue-proposals').hidden=false;const business
 if(people.some(p=>inQueue(p,'proposals',businesses)))queue='proposals';}
 if(data.staleProposals)status(data.staleProposals+' proposal(s) were not offered because those contacts'+String.fromCharCode(39)+' Sheet tags changed since they were prepared.');
 ${TAG_SUGGESTIONS_SCRIPT}
-if(editorAvailable){${connectionTagEditorScript(helper)}}
+if(editorAvailable){${CONNECTION_TAG_EDITOR}}
 if(!inline){advance(1);render();${quickTag}
 if(groupTags){groupTags.route();window.addEventListener('hashchange',groupTags.route);}}
 function refreshInlineDrafts(key){
@@ -1594,14 +1567,10 @@ if(ownerStore&&syncing&&!inline&&requests.size===0&&!e.key?.startsWith('heartbea
   (e.key===null||[DRAFT,FAITH,REVIEW,SAVED].some(prefix=>idOf(e.key,prefix)!==null))){refreshSheetDrafts();render();}
 refreshBusinesses();const id=idOf(e.key,VERIFY);if(id!==null&&storedConflict(id))render();});
 document.addEventListener('heartbeat-chart-identities',refreshBusinesses);
-${helper ? `document.addEventListener('heartbeat-created-contacts',refreshCreatedContacts);
-if(window.heartbeatCreatedContacts?.().length)refreshCreatedContacts();` : ''}
 document.addEventListener('heartbeat-sheet-merged',()=>{render();for(const listener of listeners)listener();});
 })();
 `;
 const FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript(QUICK_TAG_SCRIPT);
 const INLINE_FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript('');
-// Store pages never talk to the Sheet helper, so they omit its new-contact and private status code.
-const STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT = friendshipTagsScript('', false);
 
-export { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT };
+export { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT };
