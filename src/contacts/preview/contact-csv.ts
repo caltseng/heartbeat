@@ -15,7 +15,7 @@ import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { messagesMemberCandidates } from '../links/messages-members.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { hash, requireValue, publish, publishText, readPrivateJSON, runCLI, errorCode } from '../core/lib.ts';
-import { TRANSFER_BYTES } from '../model/decision-keys.ts';
+import { LEGACY_CHART, TRANSFER_BYTES } from '../model/decision-keys.ts';
 import { sourceFamily } from './preview-helpers.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { fieldCoverage, requireFieldCoverage } from '../model/field-coverage.ts';
@@ -289,7 +289,8 @@ function publishContactPreview(preview: ContactPreview) {
     if (preview.reviewEdits?.merged) fs.writeFileSync(path.join(staging, REVIEWED_PEOPLE_LINKS_FILE),
       preview.reviewEdits.merged.originalBytes, { flag: 'wx', mode: 0o600 });
     if (preview.reviewEdits) publish(path.join(staging, REVIEW_EDITS_FILE),
-      { kind: 'heartbeat-edits', entries: Object.fromEntries(preview.reviewEdits.entries) });
+      { kind: 'heartbeat-edits', entries: Object.fromEntries([...preview.reviewEdits.entries,
+        ...(preview.reviewEdits.chart === undefined ? [] : [[LEGACY_CHART, preview.reviewEdits.chart]])]) });
     if (sheetAliases) fs.writeFileSync(path.join(staging, 'sheet-aliases.original.json'), sheetAliases.originalBytes, { flag: 'wx', mode: 0o600 });
     if (preview.originalMemberLinks) fs.writeFileSync(path.join(staging, 'messages-member-links.original.json'),
       preview.originalMemberLinks.originalBytes, { flag: 'wx', mode: 0o600 });

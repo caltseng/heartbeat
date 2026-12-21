@@ -4,7 +4,9 @@ import { validatePeopleLinks } from '../links/link-files.ts';
 import { memberGroupKey, memberRef } from '../model/connection-identity.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { loadContactImport, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
-import type { PeopleLinks } from '../model/connection-types.ts';
+import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts';
+import { LEGACY_CHART } from '../model/decision-keys.ts';
+import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import type { ReviewAttention } from '../model/people-review.ts';
 import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, type LinkPeopleData } from './link-people-data.ts';
 
@@ -22,7 +24,7 @@ type StaleReason = ReviewAttention['reason'];
 interface ReportedChoice { kind: Kind; person: string; contact: string; label: string; reason?: StaleReason }
 interface ReviewEditsReport {
   file: string; inputDigest: string; scopes: number; choices: number; applied: number; alreadyApplied: number;
-  unreadable: number; stale: ReportedChoice[]; ambiguous: ReportedChoice[];
+  unreadable: number; businessSetAside: number; stale: ReportedChoice[]; ambiguous: ReportedChoice[];
   rule: string;
 }
 
@@ -39,7 +41,37 @@ function readReviewEdits(file: string) {
   } else entries = [...replayEditJournal(text).entries];
   // Oldest write first, as the store keeps them.
   const scopes = entries.filter(([key]) => key.startsWith(LINK_DRAFT_PREFIX));
-  return { entries: scopes, inputDigest: hash(bytes), digest: scopes.length ? hashJSON(scopes) : undefined };
+  // The page leaves choices for people or contacts marked as a business out of its download; builds do the same.
+  const chart = entries.find(([key]) => key === LEGACY_CHART)?.[1];
+  return { entries: scopes, chart, inputDigest: hash(bytes),
+    digest: scopes.length ? hashJSON(chart === undefined ? scopes : [scopes, chart]) : undefined };
+}
+
+interface BusinessRow { tag: string; aliases: string[]; basis: string | null }
+
+// Mirrors the pages' businessState: the same directory, the owner's marks and the saved business basis.
+function businessCheck(imported: Pick<LoadedContactImport, 'snapshot' | 'selfLinks'>, graph: ConnectionModel, chart: string | undefined): (tag: string) => boolean {
+  const html = sheetBusinessData(sheetBusinessChoices(imported.snapshot, graph, imported.selfLinks), graph);
+  const rows = JSON.parse(html.slice(html.indexOf('>') + 1, html.lastIndexOf('</script>'))) as BusinessRow[];
+  const directory = new Map<string, BusinessRow>(), counts = new Map<string, number>();
+  for (const row of rows) if (!directory.has(row.tag)) directory.set(row.tag, row);
+  for (const row of rows) for (const alias of row.aliases) counts.set(alias, (counts.get(alias) ?? 0) + 1);
+  for (const row of rows) for (const alias of row.aliases) if (counts.get(alias) === 1 && !directory.has(alias)) directory.set(alias, row);
+  let saved: { hide?: unknown; show?: unknown; combine?: unknown; business?: unknown; person?: unknown } | null;
+  try { saved = chart === undefined ? null : JSON.parse(chart); } catch { return () => true; }
+  // Unreadable business choices hide every choice on the page, so none is applied.
+  if (saved !== null && (typeof saved !== 'object' || ![saved.hide, saved.show, saved.combine].every(Array.isArray))) return () => true;
+  const list = (value: unknown) => new Set(Array.isArray(value) ? value as string[] : []);
+  const business = list(saved?.business), person = list(saved?.person);
+  const tagsFor = (tag: string) => {
+    const row = directory.get(tag);
+    return row ? [row.tag, ...row.aliases.filter(alias => directory.get(alias) === row)] : [tag];
+  };
+  return tag => {
+    const states = tagsFor(tag).map(t => [business.has(t), person.has(t)]);
+    const marked = states.some(state => state[0]), dismissed = states[0][1] || !states[0][0] && states.some(state => state[1]);
+    return !dismissed && (marked || ['contacts', 'rule', 'automated'].includes(directory.get(tag)?.basis ?? ''));
+  };
 }
 
 // Newest choice wins for each person and contact, and a newer link replaces an older link for the same person. Older
@@ -89,7 +121,8 @@ function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoi
   if (!row || !row.identity?.accounts.length) return 'missing-person';
   if (index < 0) return 'missing-contact';
   if (choice.kind === 'rejected') {
-    if (row.inferredTarget === index && row.confirmedMatch) return row.confirmedMatch === 'review' ? 'apply' : 'conflict';
+    // Separating an automatic or name-inferred join applies like the page's own Not the same.
+    if (row.inferredTarget === index) return !row.confirmedMatch || row.confirmedMatch === 'review' ? 'apply' : 'conflict';
     if (data.activeRejections.some(r => rejectionMatches(r, row) && r.contact === choice.contact)) return 'applied';
     return row.inferredTarget === undefined ? 'apply' : 'conflict';
   }
@@ -116,7 +149,7 @@ function labelFor(data: LinkPeopleData | null, choice: SavedChoice) {
 }
 
 interface ReviewEditsLoad {
-  report: ReviewEditsReport; entries: [string, string][]; merged: PeopleLinks | undefined;
+  report: ReviewEditsReport; entries: [string, string][]; chart: string | undefined; merged: PeopleLinks | undefined;
   inputPeopleLinks: LoadedContactImport['originalPeopleLinks'];
 }
 
@@ -129,11 +162,22 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const original: ContactImportOptions = { ...options, reviewEditsFile: undefined };
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
-  let remaining = resolved.choices, applied = 0, alreadyApplied = 0;
+  let remaining = resolved.choices, applied = 0, alreadyApplied = 0, setAside = 0;
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
   for (let round = 0; remaining.length; round++) {
-    data = imported.linkReviewEvidence ? prepareLinkPeople(imported, graphFor(imported, buildAt)) : null;
+    const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
+    data = graph ? prepareLinkPeople(imported, graph) : null;
     if (!data) { stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const })); break; }
+    if (round === 0) {
+      const isBusiness = businessCheck(imported, graph, read.chart), current = data;
+      const eligible = remaining.filter(choice => {
+        const row = current.rows.find(r => r.key === choice.person), contact = current.contacts.find(c => c.key === choice.contact);
+        return !(row && isBusiness(row.businessTag)) && !(contact && isBusiness(contact.businessTag));
+      });
+      setAside = remaining.length - eligible.length;
+      remaining = eligible;
+      if (!remaining.length) break;
+    }
     let apply: SavedChoice[] = [];
     stale = [];
     for (const choice of remaining) {
@@ -172,13 +216,13 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   imported.reviewAttention.push(...staleReports.map((item): ReviewAttention => ({
     kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason })));
   const reviewEdits: ReviewEditsReport = { file: REVIEW_EDITS_FILE, inputDigest: read.inputDigest, scopes: resolved.scopes,
-    choices: resolved.choices.length, applied, alreadyApplied, unreadable: resolved.unreadable, stale: staleReports,
+    choices: resolved.choices.length, applied, alreadyApplied, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
     ambiguous: resolved.ambiguous.map(choice => report(choice)),
     rule: 'every saved Review links choice in the helper edit store, from every draft scope, joins the provided people links; ' +
       'the newest choice wins for each person and contact; older conflicting choices are listed as ambiguous and choices that no longer apply as stale' };
   return { imported: { ...imported, reviewEditsDigest: read.digest },
-    reviewEdits: { report: reviewEdits, entries: read.entries, merged, inputPeopleLinks } };
+    reviewEdits: { report: reviewEdits, entries: read.entries, chart: read.chart, merged, inputPeopleLinks } };
 }
 
-export { loadWithReviewEdits, readReviewEdits, resolveChoices };
+export { businessCheck, classify, loadWithReviewEdits, readReviewEdits, resolveChoices };
 export type { ReviewEditsReport };
