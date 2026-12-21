@@ -23,7 +23,8 @@ import { projectFriendshipTagCatalogue, validateFriendshipTagProposals } from '.
 import type { FriendshipTagRelationship, FriendshipTagRules } from '../model/friendship-tag-data.ts';
 import { ACTIVITY_SCRIPT, dashboardBrand } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
-import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, displayZone, formatDay, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
+import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, coverageLedgerSection, displayZone, formatDay, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
+import type { CoverageLedger } from './coverage-ledger.ts';
 import { dashboardSources, museTextCoverage, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
@@ -72,6 +73,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   // Protected native export inputs; their chats reach pages through `graph`, these only label provenance.
   nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'records' | 'gaps' | 'retrievedAt' | 'builtAt'>[];
   sources?: FreshnessSource[];
+  coverageLedger?: CoverageLedger;
   coverage?: ReturnType<typeof namingCoverage>;
   graph?: ConnectionModel;
   activityGraph?: ConnectionModel;
@@ -183,7 +185,7 @@ function previewDecisionData(snapshot: ContactSnapshot) {
 function workspaceActivity(options: DashboardOptions) {
   const { snapshot, observations, timeZone, selfLinks, gmail = null } = options;
   const buildAt = options.buildAt ?? snapshot.importedAt;
-  const graph = options.graph ?? contactSnapshotGraph({ ...options, buildAt });
+  const graph = options.graph ?? contactSnapshotGraph({ ...options, buildAt, collectCreationMethods: !!options.snapshot.sheet });
   const activityGraph = options.activityGraph ?? (!snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ?
     contactSnapshotGraph({ ...options, buildAt, exactIdentitiesOnly: true }) : graph);
   const ownerZone = timeZone ?? observations?.period.timeZone ?? graph.timeZone;
@@ -206,7 +208,7 @@ function workspaceActivity(options: DashboardOptions) {
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business, groupDates, buildAt });
-  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail);
+  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, buildAt);
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);
@@ -219,6 +221,7 @@ function workspaceActivity(options: DashboardOptions) {
     if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
     directActivity[row.contactKey] = { day: row.day, at: row.at, platform: PLATFORMS[row.platform],
       ...(row.nameMatched && { nameMatched: true as const }),
+      ...(row.sourceLocalDay && { sourceLocalDay: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
   return { graph, buildAt, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
@@ -382,7 +385,8 @@ ${museActivity(true, 'Google Messages activity reported by Muse')}` });
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...autoJoins.scripts],
     data: businessData + autoJoins.data + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
     about: `${captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : ''}${textCoverageNotes}`,
-    body: `${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
+    body: `${options.coverageLedger ? coverageLedgerSection(options.coverageLedger) : ''}
+${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${autoJoins.body}
 ${reachOut.recordScope ? reachOutBackup() : ''}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}
 ${sheetReviewReceipt ? `<section class="panel" id="sheet-changes"><h2>What changed in the Sheet</h2>

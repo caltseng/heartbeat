@@ -312,7 +312,7 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     const thread = threads.get(key), captured = thread.participants ?? [];
     const exact = new Map<string, PreviewContact>(), exactUses = new Map<PreviewContact, number>();
     for (const slot of captured) {
-      if (slot.isSelf === null || owner.slot(slot)) continue;
+      if ((!thread.incremental && slot.isSelf === null) || owner.slot(slot)) continue;
       const contact = phone(slot.phones);
       if (!contact) continue;
       exact.set(slot.key, contact);
@@ -362,7 +362,7 @@ export function sheetMemberBindings(snapshot: Pick<ContactSnapshot, 'contacts' |
     }
     if (separate.size) separateRosterSlots.set(thread.threadUiId, separate);
     const { roster } = reconcileMessagesRoster(rosters.get(thread.threadUiId) ?? [], captured, linkedSlots, displayedReviews,
-      { owner, separate });
+      { owner, separate, incremental: thread.incremental });
     // A phone-only slot may be absent from the roster; `separate` still records its original ownership.
     const collisions = new Set(roster.filter(({ slots }) => slots.every(slot => slot.startsWith('member-name:')) &&
       slots.some(slot => separate.has(slot))).map(row => row.contact));

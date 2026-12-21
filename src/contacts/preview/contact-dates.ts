@@ -2,7 +2,7 @@ import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 
-export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true }
+export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; sourceLocalDay?: true }
 export interface GroupContactDate extends ContactDate { groupName?: string | null; email?: true }
 
 // One line naming the newest contact in any chat, group or email. Serialized into page scripts, so it stays self-contained.
@@ -64,13 +64,15 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string) {
     if (at === null || !Number.isFinite(Date.parse(at))) continue;
     const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
     const day = dayOnly ? at : localDate(at, zone);
-    if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
+    const museAt = chat.latestMuseAt;
+    if (museAt ? Date.parse(museAt) > asOfInstant : day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
     const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
     for (const identity of new Set(chat.members)) {
       const { node, key } = contactKey(identity);
       if (!key || dated.has(key)) continue;
       dated.add(key);
-      add(key, { day, at: dayOnly ? null : at, snapshot: chat.asOf, size, ...where,
+      add(key, { day, at: museAt ?? (dayOnly ? null : at), snapshot: chat.asOf, size, ...where,
+        ...(museAt && { sourceLocalDay: true as const }),
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
     }
   }

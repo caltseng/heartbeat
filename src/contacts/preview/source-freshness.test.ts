@@ -177,8 +177,12 @@ test('saved cards and available imports have actionable steps and honest counts 
   assert.doesNotMatch(visible, /Saved batch|end exclusive|Never imported/);
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
-    const saved = id === 'email' || id === 'text-messages';
-    assert.match(html, saved ? /<summary>How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    if (id === 'text-messages') {
+      assert.match(html, /<summary>Use the browser<\/summary>[^]*?<code>--observations<\/code>/);
+      assert.match(html, /<summary>Use Muse on your device<\/summary>[^]*?<code>--muse [^<]+<\/code>/);
+    } else {
+      assert.match(html, id === 'email' ? /<summary>How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    }
   }
   assert.match(visible, /17 email records/);
   assert.match(visible, /2 usable saves/);
@@ -611,6 +615,47 @@ const close=panel.querySelector('[data-close]');close.focus();
 put([]);win.dispatchEvent(new win.StorageEvent('storage',{key}));
 checks.removal=tags.textContent==='No tags yet'&&doc.activeElement===close;
 finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+`);
+});
+
+test('Connections offers a first tag for an observed-only person and refreshes the open panel after save and Undo', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-create-tag-'), page = path.join(folder, 'connections.html');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['new@example.invalid'], cc: [] }] };
+  fs.writeFileSync(page, renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' }).connections);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+ const $=id=>doc.getElementById(id),refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-created-contacts'));
+ let rows=[],confirm;
+ win.heartbeatCreatedContacts=()=>rows;
+ win.heartbeatCreateContact=(candidate,tag)=>new Promise(resolve=>{
+  checks.observed=candidate.email==='new@example.invalid'&&tag==='Choir';
+  confirm=()=>{
+   const contact={id:'new-fixture',key:'sheet-fixture-key',name:'New Fixture',tags:[tag]};
+   rows=[{...contact,candidateKey:candidate.key,connection:candidate.connection}];
+   refresh();resolve({state:'saved',contact});
+  };
+ });
+ const peer=JSON.parse($('connections-data').textContent).nodes.find(node=>node.label==='new@example.invalid');
+ const find=$('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
+ doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+ const edit=$('connection-edit-tags');
+ checks.entry=!edit.hidden&&edit.getAttribute('aria-label')==='Add tags';
+ if(!checks.entry){finishBrowserCheck(checks);return;}
+ edit.click();$('connection-tag-choices').querySelector('[aria-label="Choir"]').click();
+ checks.optimistic=$('connection-tags').textContent==='Choir'&&!!confirm;
+ confirm();await new Promise(resolve=>setTimeout(resolve));
+ checks.saved=$('connection-tags').textContent==='Choir'&&edit.getAttribute('aria-label')==='Edit tags';
+ rows=[];refresh();
+ checks.undone=$('connection-tags').textContent==='No tags yet'&&edit.getAttribute('aria-label')==='Add tags';
+ finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);

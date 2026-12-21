@@ -49,12 +49,13 @@ interface ConfirmedPerson { displayName: string; members: PersonMember[]; carrie
 interface PeopleLinks { people: ConfirmedPerson[]; originalBytes?: Buffer; inputDigest?: string;
   confirmedAt?: string; contactsInputDigest?: string; gmailInputDigest?: string | null; sheetIdentityFingerprint?: string;
   stableReview?: true; reviewEvidenceDigest?: string; rejections?: SavedLinkRejection[]; mailboxReviewRefs?: string[] }
-interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[] }
+interface GroupThreadMetadata { threadUiId: string; groupName?: string | null; memberNames?: string[]; titleInferenceBlocked?: true }
 interface TextObservations { period?: { end: string; timeZone: string }; messages: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
   groupThreads?: GroupThreadMetadata[];
   threads?: { threadUiId: string; kind: string; incremental?: true; conversationName?: string | null; participants: { key?: string; phones: string[]; displayName?: string | null; isSelf?: boolean | null;
     selfRoleEvidence?: string | null }[] | null; observedThrough?: string;
-    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true; displayedActivityDay?: string }[] }
+    scope?: string; sourceThreadUiId?: string; participantsConflicted?: true; displayedActivityDay?: string;
+    detailsParticipantCount?: number | null }[] }
 interface GraphNode {
   id: string; label: string; initials: string; ring: Ring; ringLabel: string; kind: Kind; lastActivity: string | null;
   lastNote: string; platforms: Platform[]; platformLabels: string[]; chats: string[]; photo: string | null; identityNote: string;
@@ -92,6 +93,9 @@ interface GraphNode {
   isOwner?: true;
   ownerHousehold?: true;
 }
+interface MessagesTitleNameJoin {
+  account: string; chatId: string; contactKey: string; label: string; reason: NameMatchReason;
+}
 interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`); their latest date still counts as contact
@@ -102,11 +106,15 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
   latestFromMuse?: true;
+  // The original instant validates the source-local day in latest against a build cutoff.
+  latestMuseAt?: string;
   includesMuseTexts?: true;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
+type MessagesGroupLinkGap = 'phone-not-in-directory' | 'ambiguous-phone' | 'namesake' | 'name-kept-separate' | 'duplicate-participant';
 interface MessagesGroupMembers { groups: number; linkedByPhone: number; linkedByReview: number; unlinked: number; uncounted: number;
-  ambiguous: number; reviewedBindings: number }
+  ambiguous: number; reviewedBindings: number; linkedByTitleName?: number;
+  unlinkedReasons?: { chatId: string; slot: string; reason: MessagesGroupLinkGap }[] }
 // Direct Messages conversations whose one participant had no exact saved number but a correlated Details name the owner bound.
 interface MessagesDirectIdentities { identities: number; linkedByReview: number }
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
@@ -119,6 +127,7 @@ interface NameGuard {
   evidence: { nodeIds: string[]; contactKeys: string[] };
 }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
+  creationMethods?: ReadonlyMap<string, { email?: string; phone?: string }>;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
   // The build day rings count back from; absent, each chat ages against its own source snapshot day.
   ringDay?: string;
@@ -158,11 +167,13 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
     savedNamed: ReadonlySet<string> };
   messagesGroupMembers?: MessagesGroupMembers; messagesDirectIdentities?: MessagesDirectIdentities; messagesProjection?: MessagesProjection;
   // Private model evidence used to build the separate link review, never embedded in the chart.
+  messagesTitleNameJoins?: MessagesTitleNameJoin[];
   linkEvidence?: Map<string, { members: ChartMember[]; accounts: Map<ChartMember, string>; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
   linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {
+  collectCreationMethods?: boolean;
   observations: TextObservations | null;
   buildAt?: string;
   muse?: MuseSource[];
@@ -185,5 +196,5 @@ interface ConnectionOptions {
 
 export type { Platform, Ring, Kind, Photo, PhotoSet, MuseSource, PhotoLinks, SelfLinks, ChartMember, PersonMember, PeopleLinks, LinkRejection,
   ConfirmedPerson, ReviewPersonKey, SavedLinkRejection,
-  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesDirectIdentities, MessagesProjection,
-  NameSeparation, NameGuard, SheetNameDuplicate, ConnectionModel, ConnectionOptions };
+  GroupThreadMetadata, TextObservations, GraphNode, GraphChat, GroupReviewMember, MessagesGroupMembers, MessagesGroupLinkGap, MessagesDirectIdentities, MessagesProjection,
+  NameSeparation, NameGuard, SheetNameDuplicate, MessagesTitleNameJoin, ConnectionModel, ConnectionOptions };

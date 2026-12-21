@@ -182,10 +182,10 @@ reports and [owner edits](spec/contacts-identity-review.md#owner-edits) are priv
 Christian status is special-category data; never infer it. Only owner choices,
 including configured tag defaults for blank status, can draft it in private
 Sheet triage. Review defaults and backfill before approving sync; preserve explicit choices.
-Keep it only in the private Sheet, local snapshot, triage drafts and explicit
-private Sheet handoff; exclude it from other views, decision transfers, ordinary
-exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify
-the `false` checkbox value, then remove older local copies or drafts no longer needed.
+Keep it only in the private Sheet, local snapshot, triage drafts, helper-served
+tag panels and explicit private Sheet handoff; exclude it from built pages, other views,
+decision transfers, ordinary exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify
+the `false` checkbox value, then remove unneeded older local copies or drafts.
 
 The [SQLite readiness matrix](spec/contacts-source-operations.md#sqlite-store-maintenance)
 is read-only and never enables a private importer; its access and backup/sync

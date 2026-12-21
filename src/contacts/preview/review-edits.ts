@@ -118,8 +118,12 @@ function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoi
       (data.contactAliases[member.sourceKey] ?? member.sourceKey) === choice.contact) &&
     memberGroupKey(person.members.filter(member => member.source !== 'google-contacts').map(memberRef)) === choice.person))
     return 'applied';
+  // A separated title slot no longer has a row, but its validated rejection is still in effect.
+  if (!row && choice.kind === 'rejected' && data.activeRejections.some(rejection =>
+    rejection.person === choice.person && rejection.contact === choice.contact)) return 'applied';
   if (!row || !row.identity?.accounts.length) return 'missing-person';
   if (index < 0) return 'missing-contact';
+  if (row.rejectionOnly && choice.kind === 'confirmed') return 'conflict';
   if (choice.kind === 'rejected') {
     // Separating an automatic or name-inferred join applies like the page's own Not the same.
     if (row.inferredTarget === index) return !row.confirmedMatch || row.confirmedMatch === 'review' ? 'apply' : 'conflict';

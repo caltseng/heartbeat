@@ -811,7 +811,7 @@ test('an unexplained name collision writes only local diagnostics and publishes 
     separateNames: original.separateNames.filter(name => name !== 'Group Fixture'), hiddenNames: ['Group Fixture'] });
   assert.throws(() => importContactCSV({ ...f.options, selfLinksFile, output }),
     (error: Error & { code?: string }) => error.code === 'unexplained_duplicate_people' && !error.message.includes('Group Fixture'));
-  assert.deepEqual(fs.readdirSync(output), ['duplicate-coverage.failed.json']);
+  assert.deepEqual(fs.readdirSync(output).sort(), ['coverage-ledger.json', 'duplicate-coverage.failed.json']);
   const report: FieldCoverageReport['duplicates'] = JSON.parse(fs.readFileSync(path.join(output, 'duplicate-coverage.failed.json'), 'utf8'));
   assert.ok(report.pairs.some(pair => pair.name === 'group fixture' && pair.reason === null));
 });

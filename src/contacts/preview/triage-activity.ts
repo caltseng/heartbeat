@@ -11,7 +11,7 @@ interface ActivityBasis { day: string; asOf: string; source: string; group: bool
 interface TriageActivity extends ActivityBasis { days: number }
 const SHARED_ACTIVITY_LABEL = 'Contacted in a group chat';
 
-type ActivityEvidence = ActivityBasis & { recencyOnly?: true; museGroup?: true };
+type ActivityEvidence = ActivityBasis & { recencyOnly?: true; museContact?: true };
 
 function rankActivity(evidence: ReadonlyMap<string, ActivityEvidence[]>, asOf = ''): Map<string, TriageActivity> {
   for (const rows of evidence.values()) for (const row of rows) if (row.asOf > asOf) asOf = row.asOf;
@@ -21,12 +21,14 @@ function rankActivity(evidence: ReadonlyMap<string, ActivityEvidence[]>, asOf = 
   const since = `${year}${suffix === '-02-29' ? '-02-28' : suffix}`;
   const ranked = new Map<string, TriageActivity>();
   for (const [id, rows] of evidence) {
-    const ordered = rows.filter(row => row.day <= row.asOf).sort((a, b) =>
-      Number(a.group) - Number(b.group) || b.day.localeCompare(a.day) || Number(!!a.nameMatched) - Number(!!b.nameMatched) ||
+    const eligible = rows.filter(row => row.day <= row.asOf);
+    const preferDirect = !eligible.some(row => row.museContact);
+    const ordered = eligible.sort((a, b) =>
+      (preferDirect ? Number(a.group) - Number(b.group) : 0) || b.day.localeCompare(a.day) ||
+      Number(a.group) - Number(b.group) || Number(!!a.nameMatched) - Number(!!b.nameMatched) ||
       b.asOf.localeCompare(a.asOf) || a.source.localeCompare(b.source));
     if (ordered.length) {
-      const latestMuseGroup = ordered.find(row => row.museGroup);
-      const { recencyOnly, museGroup, ...latest } = latestMuseGroup?.day > ordered[0].day ? latestMuseGroup : ordered[0];
+      const { recencyOnly, museContact, ...latest } = ordered[0];
       ranked.set(id, { ...latest,
         days: new Set(ordered.filter(row => !row.group && !row.recencyOnly && row.day > since).map(row => row.day)).size });
     }
@@ -109,16 +111,20 @@ function nameMatchedChats(graph: ConnectionModel) {
 }
 
 function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
-  observations: Observations | null, gmail: GmailSource | null): Map<string, TriageActivity> {
+  observations: Observations | null, gmail: GmailSource | null, buildAt = graph.buildAt): Map<string, TriageActivity> {
   const people = linkedContactIds(snapshot, graph);
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const nameMatches = nameMatchedChats(graph);
   const evidence = new Map<string, ActivityEvidence[]>();
+  const buildDay = buildAt ? localDate(buildAt, graph.timeZone ?? 'UTC') : null;
+  const buildInstant = buildAt ? Date.parse(buildAt) : Infinity;
   const dayOf = (value: string | null) => value !== null && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value :
     value !== null && graph.timeZone && Number.isFinite(Date.parse(value)) ? localDate(value, graph.timeZone) : null;
-  function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true) {
+  function record(chat: GraphChat | undefined, day: string | null, group: boolean, recencyOnly?: true, latest = false) {
     if (!chat || chat.unresolved || chat.memberDatesUnknown && !(group && chat.includesMuseTexts) || chat.membersKnown === false ||
       !group && (chat.kind !== 'one-to-one' || chat.members.length !== 1)) return;
+    if (latest && chat.latestFromMuse && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > buildInstant :
+      buildDay && day > buildDay)) return;
     const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
     if (!asOf || !day || day > asOf) return;
     for (const member of chat.members) {
@@ -126,7 +132,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
       rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
-          ...(group && chat.latestFromMuse && { museGroup: true as const }),
+        ...(latest && chat.latestFromMuse && { museContact: true as const }),
         ...(nameMatches.get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
     }
@@ -144,7 +150,7 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
   const ownerSentMail = new Set([...evidence].filter(([, rows]) =>
     rows.some(row => row.source === PLATFORMS.gmail)).map(([id]) => id));
   for (const chat of graph.chats) {
-    if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true);
+    if (chat.kind === 'group' || chat.kind === 'shared-email') record(chat, dayOf(chat.latest), true, undefined, true);
     else if (chat.kind === 'one-to-one') {
       const member = chat.members[0];
       if (chat.platform === 'gmail') {
@@ -154,7 +160,8 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
         continue;
       }
       if (chat.platform === 'messages') {
-        record(chat, dayOf(chat.latest), false, (chat.latestFromList || chat.latestFromMuse || nameMatches.get(member)?.has(chat.id)) ? true : undefined);
+        record(chat, dayOf(chat.latest), false,
+          (chat.latestFromList || chat.latestFromMuse || nameMatches.get(member)?.has(chat.id)) ? true : undefined, true);
         continue;
       }
       record(chat, dayOf(chat.latest), false);
@@ -182,7 +189,8 @@ function messagesRosterActivity(graph: ConnectionModel): Map<string, SharedActiv
   for (const { nodeId, chatId } of graph.messagesRoster.values()) {
     const node = people.get(nodeId), chat = chats.get(chatId), key = node?.sheetContactKey;
     if (!key || node.hidden || node.business || node.isOwner ||
-        !chat || chat.unresolved || !chat.latest || !chat.asOf || chat.latest > chat.asOf) continue;
+        !chat || chat.unresolved || !chat.latest || !chat.asOf || chat.latest > chat.asOf ||
+        chat.latestMuseAt && graph.buildAt && Date.parse(chat.latestMuseAt) > Date.parse(graph.buildAt)) continue;
     const row: SharedActivity = { day: chat.latest, source: PLATFORMS.messages,
       ...(nameMatches.get(nodeId)?.has(chatId) && { nameMatched: true as const }) };
     if (prefersSharedActivity(row, activity.get(key))) activity.set(key, row);

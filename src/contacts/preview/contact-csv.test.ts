@@ -25,8 +25,8 @@ import type { Observation, ObservationBatch } from '../links/messages-observatio
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { wrappedReport } from '../reports/wrapped.ts';
-import { prepareReachOut } from './reach-out.ts';
-import { triageActivity } from './triage-activity.ts';
+import { prepareReachOut, reachOutRecency } from './reach-out.ts';
+import { rankActivity, triageActivity } from './triage-activity.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
 
@@ -1068,6 +1068,68 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
     ['2026-12-08', 1], 'a newer Muse group day changes last contact but does not erase or add direct cadence');
   const reversed = connectionModel({ ...options, muse: [...muse].reverse() });
   assert.deepEqual(reversed.chats.map(chat => [chat.id, chat.latest, chat.label]), graph.chats.map(chat => [chat.id, chat.latest, chat.label]));
+});
+
+test('Muse text groups with different known rosters do not merge by title', t => {
+  const asOf = '2026-12-07T18:00:00Z', title = 'Fixture Circle';
+  const phones = ['+12025550100', '+12025550101', '+12025550102'];
+  const input = incrementalBatch('fixture-rosters', asOf, 1, [{ id: 'group', kind: 'group', messages: ['m1'], extra: {
+    groupName: title,
+    participantMetadata: phones.slice(0, 2).map((phone, participantIndex) => ({ participantIndex, phone,
+      evidence: 'Fixture details row', isSelf: false, selfRoleEvidence: 'Fixture non-owner' }))
+  } }]);
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
+  const contacts = projectGoogleCSV(bytes(`Name,Phone 1 - Value\nAda Fixture,${phones[0]}\nBea Fixture,${phones[1]}\nCy Fixture,${phones[2]}\n`),
+    'synthetic', asOf).contacts;
+  const file = path.join(tempFolder(t, 'muse-rosters-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'group', '2026-12-08', [{ id: phones[0] }, { id: phones[2] }], title),
+    museTextRecord(null, 'group', '2026-12-07', [{ id: phones[0] }, { id: phones[1] }])
+  ])));
+  const graph = connectionModel({ observations, contacts, muse: [readMuseRecency(file, 'synthetic')], timeZone: 'UTC',
+    buildAt: '2026-12-09T00:00:00Z' });
+  const browserId = graph.textThreadChats.get(observations.threads[0].threadUiId);
+  const group = (id: string) => graph.chats.find(chat => chat.id === id);
+  const person = (name: string) => graph.nodes.find(node => node.label === name);
+  assert.equal(graph.chats.length, 2, 'the unnamed exact roster merges; the conflicting titled roster stays separate');
+  assert.equal(group(browserId)?.latest, '2026-12-07');
+  assert.equal(person('Bea Fixture')?.lastActivity, '2026-12-07');
+  assert.deepEqual(person('Cy Fixture')?.chats, [graph.chats.find(chat => chat.id !== browserId)?.id]);
+});
+
+test('Muse text instants keep the source day across build zones and link phone-only CSV contacts', t => {
+  const buildAt = '2026-12-07T22:40:00Z', at = '2026-12-08T00:15:00+02:00', day = '2026-12-08';
+  const snapshot = projectGoogleCSV(bytes('Name,Phone 1 - Value\nAda Fixture,+12025550100\nBea Fixture,+12025550101\nCy Fixture,+12025550102\n'),
+    'synthetic', buildAt);
+  const file = path.join(tempFolder(t, 'muse-offset-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'direct', at, [{ id: '+12025550100' }]),
+    museTextRecord(null, 'group', at, [{ id: '+12025550101' }]),
+    museTextRecord(null, 'direct', '2026-12-07T22:45:00Z', [{ id: '+12025550102' }])
+  ])));
+  const activity = workspaceActivity({ snapshot, observations: null, muse: [readMuseRecency(file, 'synthetic')],
+    timeZone: 'UTC', buildAt, suggestions: [] });
+  const [ada, bea, cy] = snapshot.contacts;
+  assert.deepEqual([ada, bea, cy].map(contact =>
+    activity.graph.nodes.find(node => node.label === contact.displayName)?.lastActivity), [day, day, null]);
+  assert.deepEqual(activity.chrome.people.find(person => person.key === ada.sourceKey)?.chats.map(row => row.day), [day]);
+  assert.equal(activity.groupDates.get(bea.sourceKey)?.[0].day, day);
+  const members = activity.reachOut.candidates.flatMap(candidate => candidate.members);
+  const member = (key: string) => members.find(person => person.id === key);
+  assert.equal(reachOutRecency(member(ada.sourceKey), '2026-12-07', Date.parse(buildAt))?.latest.day, day);
+  assert.equal(reachOutRecency(member(bea.sourceKey), '2026-12-07', Date.parse(buildAt))?.latest.day, day);
+  assert.deepEqual(member(ada.sourceKey)?.samples, [], 'report recency does not assert direct cadence');
+  assert.deepEqual(member(cy.sourceKey)?.direct, [], 'an instant after the cutoff is excluded even on the build day');
+});
+
+test('Tag recency considers newer non-Muse groups without counting them as direct cadence', () => {
+  const asOf = '2026-12-09';
+  const activity = rankActivity(new Map([['person', [
+    { asOf, day: '2026-12-01', source: 'Google Messages', group: false },
+    { asOf, day: '2026-12-05', source: 'Google Messages', group: true, museContact: true as const },
+    { asOf, day: '2026-12-08', source: 'Messenger', group: true }
+  ]]]));
+  assert.deepEqual(activity.get('person'), { asOf, day: '2026-12-08', source: 'Messenger', group: true, days: 1 });
 });
 
 test('Repeatable Muse text imports keep distinct originals, project the newest days and intersect phone read gaps', async t => {

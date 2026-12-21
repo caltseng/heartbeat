@@ -194,7 +194,7 @@ test('an unexplained duplicate stops private refresh and retains local diagnosti
   assert.equal(receipt.steps.build, undefined);
   const stage = fs.readdirSync(f.run).find(name => name.startsWith('.refresh-stage-build-'));
   assert.ok(stage);
-  assert.deepEqual(fs.readdirSync(path.join(f.run, stage)), ['duplicate-coverage.failed.json']);
+  assert.deepEqual(fs.readdirSync(path.join(f.run, stage)).sort(), ['coverage-ledger.json', 'duplicate-coverage.failed.json']);
   for (const target of f.targets) {
     assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
     assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');

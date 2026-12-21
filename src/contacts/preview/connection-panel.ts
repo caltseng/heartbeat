@@ -26,6 +26,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
 const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
+const creationMethods=new Map(model.creationMethods??[]);
 if(model.storeBacked)for(const node of model.nodes)if(node.sheetContactKey===null)node.sheetContactKey=node.editKey;
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
 const portraitURLs=new Map(photos);
@@ -284,7 +285,7 @@ if(verified.has(chat.id)){
 const own=verified.get(chat.id);
 if(own)dates.push(own);
 verified.delete(chat.id);continue;}
-if(withinBuild(day,dayOnly,instant)){
+if(chat.latestMuseAt?day&&Date.parse(chat.latestMuseAt)<=buildInstant:withinBuild(day,dayOnly,instant)){
 dates.push({day,dayOnly,chat,instant});
 }else{
 const fallback=contactFallbackDays.get(chat.id);
@@ -380,8 +381,11 @@ tags.lastElementChild.title='Inherited from '+via.join(', ');}}
 catch{personStatus.textContent='Saved chart tags could not be read.';}}
 document.getElementById('connection-tag-row').hidden=!!threadOnly(n);
 if(!tags.childElementCount&&!threadOnly(n))tags.textContent='No tags yet';
+const observed=creationMethods.get(n.id);
+const candidate=taggable&&!n.isOwner&&!n.sheetContactKey&&!n.combined&&!n.keepSeparate&&observed?
+ {key:n.id,name:n.label,...observed,connection:n.id}:null;
 window.heartbeatShowConnectionTags?.(n.id,verifiedSheetKey(n),taggable,
-link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'},memberSheetKey);
+link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'},memberSheetKey,candidate);
 }
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
@@ -528,7 +532,7 @@ const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligibl
 function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
 function paintChartTags(){
 if(!window.heartbeatConnectionHasTags)return;
-const isTagged=node=>node&&!node.groupChat&&!bizNow(node)&&window.heartbeatConnectionHasTags(node.sheetContactKey);
+const isTagged=node=>node&&!node.groupChat&&!bizNow(node)&&window.heartbeatConnectionHasTags(node.sheetContactKey,node.combined?null:node.id);
 for(const mark of host.querySelectorAll('[data-network-node]')){
 const node=byId.get(mark.dataset.networkNode),prior=mark.querySelector('.connection-tag-mark');
 if(!isTagged(node)){prior?.remove();continue;}
