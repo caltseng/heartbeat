@@ -371,7 +371,10 @@ test('approved protected photos save only thread images and eligible GroupMe pho
     ['Group with Photo', [...groupme.photos.values()].find(photo => photo.digest === hash(groupImage))?.file],
     ['Group without Photo', null], ['Pal', null]
   ]);
-  assert.ok(!fixture.everything().includes('i.groupme.com') && !fixture.everything().includes(imagePath));
+  const expectedAvatars = [['12', [other]], ['13', [missing]]] as const;
+  assert.deepEqual(groupme.avatarUrls, new Map<string, readonly string[]>(expectedAvatars));
+  const outputs = fixture.everything().replace(`"avatarUrls":${JSON.stringify(expectedAvatars)}`, '');
+  assert.ok(!outputs.includes('i.groupme.com') && !outputs.includes(imagePath));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 5 });
 });
 
