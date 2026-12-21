@@ -450,7 +450,7 @@ test('a tag shared by three distinct peers reaches the accept threshold, but rep
   assert.equal(combined?.relatedCount, 2, 'chip order includes saved tags, but counts neither the contact nor a housemate twice');
 });
 
-test('Quick tag separates suggestions from chosen chips and accepts strong suggestions as one undoable draft', t => {
+test('Quick tag separates suggestions from chosen chips and accepts all suggestions as one undoable completion', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'tag-suggestions-synthetic-');
@@ -467,7 +467,7 @@ test('Quick tag separates suggestions from chosen chips and accepts strong sugge
   value.tabs[0].values.push(row('peer-a', 'Peer A', ['Peer Tag']), row('peer-b', 'Peer B', ['Peer Tag']),
     row('peer-c', 'Peer C', ['Peer Tag']), row('housemate', 'Fixture Housemate', ['Household Tag'], 'household-fixture'),
     row('business', 'Fixture Business'), row('no-identity', ''), row('recent', 'Fixture Recent'));
-  const snapshot = project(value);
+  const snapshot = project(withStatus(value, []));
   snapshot.contacts.find(p => p.id === 'business').business = 'label';
   const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
   for (const contact of snapshot.contacts) graph.nodes.push({
@@ -491,9 +491,11 @@ test('Quick tag separates suggestions from chosen chips and accepts strong sugge
   ].map(([id, day]) => [id, { source: 'Messages', group: false, days: 1, day, asOf: '2026-12-01' }]));
   fs.writeFileSync(path.join(folder, 'triage.html'), renderTriagePage({ snapshot, observations: null, graph,
     triageActivityByContact: activity, friendshipTagCatalogue: tags,
+    friendshipTagRules: { christianDefaultTags: ['Workshop'], retiredTags: [] },
     friendshipTagRelationships: [{ child: 'Fixture Club', parent: 'Fixture Parent' }] }));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};
+frame.style.width='390px';
 let phase=0;
 frame.onload=async()=>{
  const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id);
@@ -501,24 +503,132 @@ frame.onload=async()=>{
  const go=action=>new Promise(resolve=>{win.addEventListener('hashchange',resolve,{once:true});action();});
  const card=id=>$('tag-page').querySelector('[data-contact-id="'+id+'"]');
  const done=id=>win.heartbeatFriendshipTagChanges().completedContactIds?.includes(id);
- const exported=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id)?.after;
- const draft=id=>JSON.parse(win.localStorage.getItem('heartbeat.friendshipTagDraft.v1:'+
-   JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id])))?.tags;
+ const change=id=>win.heartbeatFriendshipTagChanges().changes.find(change=>change.contactId===id);
+ const sheetChange=id=>win.heartbeatTriageSyncBridge.pending(10)?.body.changes.find(change=>change.contactId===id);
+ const exported=id=>change(id)?.after;
+ const storageKey=(kind,id)=>'heartbeat.friendship'+(kind==='Faith'?'StatusDraft':'Tag'+kind)+'.v1:'+
+   JSON.stringify(['synthetic-tag-sheet',"Friends' tab",id]);
+ const draft=id=>JSON.parse(win.localStorage.getItem(storageKey('Draft',id)))?.tags;
  const exact=(tags,expected)=>tags?.slice().sort().join()===expected.slice().sort().join();
  const strong=['Fixture Club','Workshop','Campus','Household Tag'];
+ const all=[...strong,'Region','Peer Tag'];
  const name=()=>$('quick-name').textContent,quick=(k)=>key($('quick-name'),k),a='contact-a';
  const chip=tag=>$('quick-chips').querySelector('[data-quick-tag="'+tag+'"]');
  const suggestions=()=>$('quick-chips').querySelectorAll('.suggested');
  const suggested=()=>[...suggestions()].map(chip=>chip.title).join(' ');
  const summary=()=>$('quick-tag-line').textContent;
+ const skipped=id=>win.localStorage.getItem(storageKey('Skip',id))==='1';
+ const skipIn=other=>{
+   const od=other.contentDocument,ow=other.contentWindow;
+   od.getElementById('tag-queue-all').click();
+   od.querySelector('[data-contact-id="contact-a"] .tag-pick')
+     .dispatchEvent(new ow.KeyboardEvent('keydown',{key:'s',bubbles:true,cancelable:true}));
+ };
+ if(phase===2){
+   const store=win.Storage.prototype.setItem,remove=win.Storage.prototype.removeItem;
+   win.Storage.prototype.setItem=function(key,value){
+     if(key===storageKey('Faith',a))throw new win.DOMException('Fixture quota','QuotaExceededError');
+     return store.call(this,key,value);
+   };
+   win.Storage.prototype.removeItem=function(key){
+     if(key===storageKey('Draft',a))throw new win.DOMException('Fixture rollback failed','QuotaExceededError');
+     return remove.call(this,key);
+   };
+   try{
+     $('quick-accept').click();
+     checks.partialDraftStaysOnCard=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),all)&&
+       !$('quick-retry').hidden&&$('quick-message').textContent.includes('Could not restore all draft values.');
+     $('quick-retry').click();
+     await Promise.resolve();
+     checks.partialRetryStillStaysOnCard=name()==='Ada Fixture'&&!done(a)&&!$('quick-retry').hidden&&
+       win.localStorage.getItem(storageKey('Faith',a))===null;
+   }finally{
+     win.Storage.prototype.setItem=store;win.Storage.prototype.removeItem=remove;
+   }
+   const other=document.createElement('iframe');
+   await new Promise(resolve=>{other.onload=resolve;other.src='triage.html';document.body.append(other);});
+   skipIn(other);
+   $('quick-retry').click();
+   await Promise.resolve();
+   let opened;
+   win.heartbeatOpenWorkspacePerson=id=>{opened=id;return true;};
+   $('quick-open').click();
+   checks.partialRetryRespectsExternalSkip=skipped(a)&&!done(a)&&exact(draft(a),all)&&
+     win.localStorage.getItem(storageKey('Faith',a))===null&&$('quick-retry').hidden&&
+     !$('quick-open').hidden&&opened===a&&$('quick-message').textContent.includes('Skipped on another page.');
+   other.remove();
+   await go(()=>$('tag-all-tab').click());
+   $('tag-queue-skipped').click();
+   card(a).querySelector('[data-role="retry"]').click();
+   checks.allTagsRecoversDraft=skipped(a)&&!done(a)&&exact(draft(a),all)&&
+     JSON.parse(win.localStorage.getItem(storageKey('Faith',a)))?.faith?.onlyIfBlank===true&&
+     !$('workspace-save-label').textContent.includes('not saved');
+   await go(()=>$('tag-quick-link').click());
+   checks.recoveredDraftClearsNotice=$('quick-notice').hidden;
+   finishBrowserCheck(checks);return;
+ }
  if(phase===1){
    checks.suggestionsPersist=name()==='Ada Fixture'&&chip('workshop').classList.contains('suggested')&&
      suggested().includes('Email domain fixture.invalid');
    await go(()=>$('tag-all-tab').click());
    const pick=card(a).querySelector('.tag-pick');
-   key(pick,'a');checks.triageAccept=done(a)&&exact(exported(a),[...strong,'Peer Tag']);
+   key(pick,'a');checks.triageStillReviewsDefault=!done(a)&&!exported(a)&&exact(draft(a),[...strong,'Peer Tag']);
    $('tag-undo').click();checks.triageUndo=!done(a)&&!draft(a);
-   finishBrowserCheck(checks);return;
+   await go(()=>$('tag-quick-link').click());
+   chip('manual').click();
+   const store=win.Storage.prototype.setItem,chosen=['Manual'],combined=[...all,...chosen];
+   let interruptRollback=false;
+   win.Storage.prototype.setItem=function(key,value){
+     if(key===storageKey('Review',a)&&value.startsWith('done:'))
+       throw new win.DOMException('Fixture Done failed','QuotaExceededError');
+     if(interruptRollback&&key===storageKey('Draft',a)&&exact(JSON.parse(value).tags,chosen))
+       throw new win.DOMException('Fixture rollback failed','QuotaExceededError');
+     return store.call(this,key,value);
+   };
+   try{
+     $('quick-accept').click();
+     checks.firstDoneFailureRestoresPriorChoice=!done(a)&&exact(draft(a),chosen)&&!$('quick-retry').hidden;
+     interruptRollback=true;
+     $('quick-retry').click();
+     await Promise.resolve();
+     checks.doneFailureKeepsRollbackPending=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),combined)&&
+       !$('quick-retry').hidden&&$('quick-message').textContent.includes('could not be undone');
+     $('quick-retry').click();
+     await Promise.resolve();
+     checks.failedRollbackRemainsRetryable=!$('quick-retry').hidden&&exact(draft(a),combined);
+   }finally{
+     win.Storage.prototype.setItem=store;
+   }
+   $('quick-retry').click();
+   await Promise.resolve();
+   checks.retryRestoresDraftAndReview=name()==='Ada Fixture'&&!done(a)&&exact(draft(a),chosen)&&$('quick-notice').hidden&&
+     win.localStorage.getItem(storageKey('Review',a))==='pending'&&win.localStorage.getItem(storageKey('Faith',a))===null;
+   $('quick-accept').click();
+   checks.acceptWorksAfterRollback=name()==='Ben Fixture'&&done(a)&&exact(exported(a),combined);
+   quick('z');quick('z');
+   const failAccept=()=>{
+     win.Storage.prototype.setItem=function(key,value){
+       if(key.startsWith('heartbeat.friendshipTagDraft.v1:'))throw new win.DOMException('Fixture quota','QuotaExceededError');
+       return store.call(this,key,value);
+     };
+     try{$('quick-accept').click();}finally{win.Storage.prototype.setItem=store;}
+   };
+   failAccept();
+   checks.acceptDraftFailureCanRetry=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&
+     !$('quick-retry').hidden&&!$('quick-open').hidden&&$('workspace-save-label').textContent==='1 change not saved';
+   $('quick-retry').click();
+   checks.retryAcceptCompletes=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all)&&$('quick-notice').hidden;
+   quick('z');
+   const other=document.createElement('iframe');
+   await new Promise(resolve=>{other.onload=resolve;other.src='triage.html';document.body.append(other);});
+   failAccept();
+   skipIn(other);
+   $('quick-retry').click();
+   checks.retryRespectsExternalSkip=!done(a)&&!draft(a)&&name()!=='Ada Fixture'&&
+     $('quick-message').textContent.includes('Skipped on another page.');
+   other.contentDocument.getElementById('tag-undo').click();
+   other.remove();
+   phase=2;win.location.reload();return;
  }
  const input=$('tag-keywords-input'),settings=JSON.parse(input.value);
  checks.catalogueSeed=settings.tags['Fixture Club'].groupKeywords[0]==='Fixture Club'&&!settings.tags.Region.areaCodes.length;
@@ -556,40 +666,73 @@ frame.onload=async()=>{
  const staging=document.createElement('iframe');
  await new Promise(resolve=>{staging.onload=resolve;staging.src='triage.html';document.body.append(staging);});
  const sd=staging.contentDocument,sw=staging.contentWindow;
- const businessKey='heartbeat.friendshipTagReview.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'peer-c']);
+ const businessKey='heartbeat.friendshipTagReview.v1:'+JSON.stringify(['synthetic-tag-sheet',"Friends' tab",'housemate']);
  const changed=()=>new Promise(resolve=>win.addEventListener('storage',function onChange(e){
    if(e.key===businessKey){win.removeEventListener('storage',onChange);resolve();}
  }));
  sd.getElementById('tag-queue-all').click();
  const staged=changed();
- sd.querySelector('[data-contact-id="peer-c"] .tag-pick')
+ sd.querySelector('[data-contact-id="housemate"] .tag-pick')
    .dispatchEvent(new sw.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
  quick('a');
- checks.acceptReadsBusinessBeforeEvent=name()==='Ada Fixture'&&!done(a)&&!exported(a)&&exact(draft(a),strong);
+ checks.acceptReadsBusinessBeforeEvent=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all.filter(tag=>tag!=='Household Tag'));
+ const faith=sheetChange(a)?.christianStatus;
+ checks.defaultCommitted=faith?.after===true&&faith.onlyIfBlank===true&&exact(faith.expectedTags,[]);
  quick('z');
+ checks.defaultUndone=!sheetChange(a);
  await staged;
- checks.otherTabUpdatesEvidence=peer().title.includes('2 people tagged');
+ checks.otherTabUpdatesEvidence=!chip('household tag').classList.contains('suggested');
  const restored=changed();
  sd.getElementById('tag-undo').click();
+ quick('a');
+ checks.unseenSuggestionNeedsConfirmation=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&
+   $('quick-message').textContent.includes('Suggestions changed.');
  await restored;
- checks.otherTabRestoresEvidence=suggested().includes('3 people tagged');
+ checks.otherTabRestoresEvidence=chip('household tag').classList.contains('suggested');
  staging.remove();
- quick(peerKey);checks.oneKeyChoosesRelated=peer().getAttribute('aria-keyshortcuts')===peerKey&&
-   peer().getAttribute('aria-pressed')==='true'&&!done(a)&&!peer().classList.contains('suggested');
+ peer().click();checks.suggestedChipStaysOnCard=name()==='Ada Fixture'&&peer().getAttribute('aria-keyshortcuts')===peerKey&&
+   peer().getAttribute('aria-pressed')==='true'&&!done(a)&&!exported(a)&&!peer().classList.contains('suggested');
  checks.chosenAndSuggested=summary()==='Tags: Peer Tag · '+suggestions().length+' suggested'&&
    !!peer().querySelector('svg')&&peer().querySelector('svg path').getAttribute('d')!==sparkle&&
    win.getComputedStyle(peer()).backgroundColor!==win.getComputedStyle(chip('workshop')).backgroundColor;
- quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));quick('a');
- checks.acceptHighOnly=!done(a)&&!exported(a)&&exact(draft(a),[...strong,'Manual','Peer Tag'])&&name()==='Ada Fixture';
+ quick('z');quick(chip('manual').getAttribute('aria-keyshortcuts'));$('quick-done').click();
+ checks.doneUsesOnlyChosenTags=done(a)&&exact(exported(a),['Manual'])&&!sheetChange(a)?.christianStatus&&name()==='Ben Fixture';
+ quick('z');quick('a');
+ checks.keyboardAcceptsEverything=done(a)&&exact(exported(a),[...all,'Manual'])&&name()==='Ben Fixture';
  quick('z');
  const manual=chip('manual');
  checks.singleUndo=name()==='Ada Fixture'&&!done(a)&&draft(a)?.join()==='Manual'&&manual.getAttribute('aria-pressed')==='true';
  quick('z');quick('s');checks.tieUsesRecency=name()==='Ben Fixture'&&suggested().includes('2 people tagged');
- const accept=$('quick-accept');accept.focus();accept.click();
- checks.weakPeerNotAccepted=draft('contact-b')?.join()==='Fixture Club'&&name()==='Ben Fixture'&&!done('contact-b');
- checks.acceptFocusStaysByTags=accept.hidden&&doc.activeElement===$('quick-tag-line')&&summary().startsWith('Tags: Fixture Club');
- quick('Enter');checks.doneFinishesAcceptedTags=done('contact-b')&&exported('contact-b')?.join()==='Fixture Club'&&name()==='Cy <b>Fixture</b>';
+ const accept=$('quick-accept'),doneButton=$('quick-done');
+ $('quick-previous').click();
+ const remove=win.Storage.prototype.removeItem;
+ win.Storage.prototype.removeItem=function(key){
+   if(key===storageKey('Skip',a))throw new win.DOMException('Fixture quota','QuotaExceededError');
+   return remove.call(this,key);
+ };
+ try{accept.click();}finally{win.Storage.prototype.removeItem=remove;}
+ checks.blockedUnskipRollsBackSuggestions=name()==='Ada Fixture'&&skipped(a)&&!draft(a)&&!done(a)&&!$('quick-retry').hidden;
+ $('quick-retry').click();
+ await Promise.resolve();
+ checks.acceptOnRevisitCompletes=name()==='Ben Fixture'&&!skipped(a)&&done(a)&&exact(exported(a),all);
+ quick('z');
+ checks.undoRevisitedAcceptRestoresSkip=name()==='Ada Fixture'&&skipped(a)&&!done(a)&&!draft(a)&&
+   doneButton.textContent==='Next';
+ doneButton.click();
+ accept.focus();accept.click();
+ checks.buttonAcceptsWeakSuggestions=done('contact-b')&&exact(exported('contact-b'),['Fixture Club','Peer Tag'])&&
+   name()==='Cy <b>Fixture</b>'&&doc.activeElement===$('quick-name');
  checks.internationalCodeAndSubstringIgnored=!suggested().includes('Area code')&&!suggested().includes('Campus');
+ const positions=()=>['quick-previous','quick-repeat','quick-undo','quick-skip','quick-done'].map(id=>{
+   const {x,y}=$(id).getBoundingClientRect();
+   return [x,y-$('quick-card-actions').parentElement.getBoundingClientRect().top];
+ }).join();
+ const before=positions();
+ chip('fixture club').click();quick('a');
+ checks.noSuggestionsNoAdvance=accept.hidden&&win.getComputedStyle(accept).visibility==='hidden'&&
+   name()==='Cy <b>Fixture</b>'&&!done('contact-c')&&positions()===before&&
+   doneButton.getBoundingClientRect().width>0;
+ quick('z');
  quick('z');quick('z');quick('z');phase=1;win.location.reload();
 };
 frame.src='triage.html';document.body.append(frame);`);

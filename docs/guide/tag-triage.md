@@ -1,54 +1,53 @@
 # Tag: Quick tag and All tags
 
-Tag where you know someone from, then [save to the Sheet](save-to-sheet.md).
-Sidebar **Tag** opens **Quick tag** (`triage.html#quick-tag`); `triage.html` opens **All tags**.
+Tag how you know someone, then [save to the Sheet](save-to-sheet.md).
+Sidebar **Tag** opens **Quick tag**; `triage.html` opens **All tags**.
 
 ## All tags
 
-- **Find a contact** searches names, emails, phones and tags.
-- Toggle tags or select a name to edit. The details icon opens contact info and **Edit tags**.
-- Reopen people in **Done**, use **Show skipped contacts again**, or **Undo** a change.
-- **Tag several at once** supports Shift-click. Checkmarks show additions; **Apply to N** saves drafts.
+- **Find a contact** searches names, emails, phones and tags. Select a name to edit; the details icon has **Edit tags**.
+- Reopen people in **Done**, **Show skipped contacts again**, or **Undo**.
+- **Tag several at once** supports Shift-click; **Apply to N** saves checked additions.
 - **Christian** and **Business** are private markers. [Businesses](businesses-and-hiding.md) are excluded.
 - **Accept proposed tags** copies suggestions into the draft.
 
 Order: recent direct contacts, shared chats, then no known activity.
 
-**Keyboard shortcuts**: **1**–**9** toggle tags, **A** accepts strong suggestions and finishes (one Undo),
-**C** Christian, **B** Business, **J**/**K** next and previous, **S** skip,
-**D** Done, **H** tag household too.
+**Shortcuts**: **1**–**9** toggle tags; **A** accepts strong suggestions;
+**C** Christian, **B** Business, **J**/**K** next/previous, **S** Skip, **D** Done, **H** household.
 
 ## Quick tag
 
 ![Quick tag with fictional tag choices](../assets/screenshots/quick-tag.png)
 
-Pick a **Round**. Toggle tags without advancing. **Find a tag** searches all tags.
-Checkmarks show choices; hover over sparkles for suggestion reasons.
-**Accept suggestions (A)** adds strong suggestions; **Repeat last (R)** copies the last completed person's tags.
-**Contact** lists saved emails and phones to email, text, call or copy; postal is under **Address**.
+Pick a **Round**. Search with **Find a tag**. Checkmarks show choices; sparkles explain suggestions.
+Choose chips or copy your last tags with **Repeat last (R)** without advancing.
+**Contact**: saved emails and phones to email, text, call or copy; postal under **Address**.
+**Accept suggestions and Done (A)** saves shown suggestions and any implied Christian default, then advances. **Undo** reverses both. Review new suggestions before accepting again.
 
-Select a chat count for names; **?** shows shortcuts. Review household offers and Christian defaults first.
+Chat count opens names; **?** opens shortcuts. Review household offers and Christian defaults before saving.
 **Previous** (Left arrow or swipe right) revisits finished or skipped people.
-**Next** advances unchanged; **Done** finalizes edits. Use Space or Enter from the heading.
-**Skip (S)** defers; **Undo (Z)** works on cards and recap. **Keep going** starts another round.
+**Next** advances unchanged; **Done** (Space or Enter from the heading) saves only your choices.
+**Skip (S)** defers; **Undo (Z)** works on cards and recap; **Keep going** starts another round.
 
 ![Choosing a tag in Quick tag](../assets/gifs/quick-tag.gif)
 
-Tabs share drafts and Undo. Sheet status handles setup, approval or retry.
-Tag rechecks the helper on return. **Use a different helper key** switches keys between batches.
-With Sheet saving on, finishing queues terminal approval. **Prepare Sheet changes** downloads a private review file.
+Tabs share drafts and Undo. Sheet status handles setup, approval and retry. Tag rechecks the helper on return.
+**Use a different helper key** switches keys between batches. Finishing queues terminal approval when Sheet saving is on.
+**Prepare Sheet changes** only downloads a private review file.
 
 ## Suggestions
 
-Suggestions use shared chats, contacts' tags, households, email domains and area codes (not area codes alone).
+Suggestions use shared chats, contacts' tags, households, email domains and area codes (never area codes alone).
+In **All tags**, **A** accepts strong suggestions and finishes unless a Christian default needs review.
 **Suggestion keywords** adds chat names, domains and area codes.
 
 ## Group and household tagging
 
-- **Groups** > **Tag members** marks additions, skipping you, businesses, unidentified and tagged members.
-  In [Connections](connections.md), use **Tag group** or **Review member tags** for full review.
-- **Tag household too (H)** offers the tag to the household. Undo reverses the batch.
+- **Groups** > **Tag members** skips you, businesses, unidentified and already tagged members.
+  In [Connections](connections.md): **Tag group** or **Review member tags**.
+- **Tag household too (H)** offers one undoable household batch.
 
 ## Parent tags
 
-Click a child's dashed parent tag to keep it after removing the child.
+Child tags show dashed parents. Click a parent to keep it independently.

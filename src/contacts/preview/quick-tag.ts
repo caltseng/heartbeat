@@ -65,9 +65,12 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-tag .tag-choice[aria-pressed="true"]:is(:hover,:active){background:var(--accent-hover)}
 #quick-tag #quick-household-offer .primary{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
 #quick-tag #quick-household-offer .primary:hover{border-color:var(--accent)}
-.quick-footer .quick-tools{margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
-#quick-accept,#quick-stop{white-space:nowrap}
-#quick-done{min-height:var(--control)}
+.quick-decisions{margin-inline-start:auto;flex-wrap:wrap;justify-content:flex-end}
+#quick-accept{white-space:nowrap}
+/* Keep the action row in place without exposing the unavailable button. */
+.quick-accept[hidden]{display:inline-flex!important;visibility:hidden}
+#quick-stop{white-space:nowrap}
+#quick-done{min-height:var(--control);min-inline-size:84px}
 .quick-links{display:inline-flex;align-items:center;min-height:var(--control);padding:var(--space-1) var(--space-2)}
 .quick-notice{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2);
 max-inline-size:min(28rem,calc(100% - 24px));box-shadow:var(--shadow-card)}
@@ -83,11 +86,24 @@ body:has(#quick-tag:not([hidden])) .app-sidebar:not(.app-nav-open)
  .app-sheet-status[data-save-status] > :is(button,p){display:none}
 #quick-tag{--quick-banner-space:0px}
 main:has(.review-links-action) #quick-tag{--quick-banner-space:60px}
-.quick-card-body{block-size:clamp(160px,calc(40dvh - 84px - var(--quick-banner-space)),378px)}
+.quick-card-body{block-size:calc(clamp(160px,40dvh - 84px - var(--quick-banner-space),378px) - var(--quick-action-row,0px))}
 #quick-contact{margin:var(--space-2) 0 0}
 .quick-notice #quick-message{flex-basis:100%;max-block-size:3lh;overflow:auto;overflow-wrap:anywhere}
 #quick-tag .tag-choice{min-height:44px;min-width:44px}
 #quick-tag #quick-contact .ui-icon-button{width:44px;min-height:44px}
+}
+@media(max-width:575px){
+/* Reserve space when decision buttons wrap below the icon controls. */
+#quick-tag{--quick-action-row:calc(var(--control) + var(--space-2))}
+.quick-tag-picker{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:0 var(--space-2);
+margin-top:var(--space-2);padding-top:var(--space-2)}
+.quick-tag-picker .quick-tag-line{margin:0}
+.quick-tags,#quick-suggestion-status{grid-column:1/-1}
+.quick-tags{margin-top:var(--space-2)}
+}
+@media(max-width:479px){
+body:has(#quick-tag:not([hidden])) main .notice:has(.review-links-action){margin-block:0 var(--space-1)}
+main:has(.review-links-action) #quick-tag{--quick-banner-space:42px}
 }
 @media(min-width:360px) and (max-width:899px){
 .quick-notice #quick-message{flex:1 1 0;min-inline-size:0}
@@ -103,8 +119,8 @@ ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="
 <div class="quick-tools"><button class="tag-button" type="button" id="quick-stop">Finish round</button>
 <details id="quick-help" class="quick-disclosure"><summary class="ui-icon-button" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</summary>
 <div class="quick-help-panel"><strong>Keyboard shortcuts</strong>
-<p>Choose Done, Next or Skip to move forward. Use Previous to revisit a person.</p><ul>
-<li>1–9 and Shift+1–9: choose tags</li><li>R: repeat last tags</li><li>A: accept strong suggestions</li>
+<p>Choosing tags keeps you on this card.</p><ul>
+<li>1–9 and Shift+1–9: choose tags</li><li>R: repeat last tags</li><li>A: accept suggestions and move to the next person</li>
 ${faith ? '<li>C: toggle Christian</li>' : ''}<li>B: toggle Business</li><li>Space or Enter: Done or Next</li>
 <li>Left arrow: previous</li>
 <li>S: skip</li><li>Z: undo</li><li>H: tag household too</li></ul></div></details></div></div>
@@ -122,7 +138,6 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <div class="quick-tag-picker"><p id="quick-tag-line" class="quick-tag-line" tabindex="-1"></p>
 <div class="quick-tag-tools">
 <input id="quick-filter" type="search" autocomplete="off" aria-label="Find a tag" placeholder="Find a tag" aria-controls="quick-chips">
-<button class="tag-button" type="button" id="quick-accept" aria-keyshortcuts="A" title="Add strong suggestions to your chosen tags" hidden>Accept suggestions (A)</button>
 </div>
 <p id="quick-suggestion-status" class="muted" role="status" hidden></p>
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
@@ -134,7 +149,9 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <button class="ui-icon-button" type="button" id="quick-previous" title="Previous" aria-label="Previous" aria-keyshortcuts="ArrowLeft" disabled>${icon('previous')}</button>
 <button class="ui-icon-button" type="button" id="quick-repeat" aria-label="Repeat last" aria-keyshortcuts="R">${icon('repeat')}</button>
 <button class="ui-icon-button" type="button" id="quick-undo" title="Undo (Z)" aria-label="Undo" aria-keyshortcuts="Z" disabled>${icon('undo')}</button>
-<button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button>
+<button class="ui-icon-button" type="button" id="quick-skip" title="Skip (S)" aria-label="Skip" aria-keyshortcuts="S">${icon('skip')}</button></div>
+<div class="quick-tools quick-decisions">
+<button class="ui-button ui-primary quick-accept" type="button" id="quick-accept" aria-keyshortcuts="A" title="Accept suggestions and Done (A)" hidden>Accept suggestions and Done</button>
 <button class="ui-button ui-primary" type="button" id="quick-done" aria-keyshortcuts="Space Enter">${icon('check')}Done</button></div></div>
 </article></div>
 <div id="quick-recap" class="card" hidden><h2 id="quick-finish" tabindex="-1">Round recap</h2><p id="quick-summary"></p>
@@ -174,15 +191,20 @@ let quickMessage='',retrying=false;
 const quickFailures=new Map(),draftFailures=new Map(),quickEdited=new Set(),dismissedFailures=new Map();
 const quickName=id=>byId.get(id)?.name||'Unnamed contact';
 let staticSaveLabel;
-function quickFailure(id,retry,text=statusMessage,failedDraft=false){
-(failedDraft?draftFailures:quickFailures).set(id,{text,retry});
+function quickFailure(id,retry,text=statusMessage,failedDraft=false,rollback){
+(failedDraft?draftFailures:quickFailures).set(id,{text,retry,rollback});
 window.heartbeatSaving?.changed();drawQuickNotice();
+}
+function pruneDraftFailures(){
+for(const [id,{rollback}] of draftFailures)
+if(rollback?!undo.includes(rollback):!unsaved.has(id))draftFailures.delete(id);
 }
 function sheetFailure(id){
 const state=syncState(id);
 return ['retry','not-sent','conflict','unverified'].includes(state?.state)?state:null;
 }
 function drawQuickNotice(){
+pruneDraftFailures();
 const label=$('workspace-save-label');
 if(label&&!label.closest('[data-save-status]')){
 const count=new Set([...quickFailures.keys(),...draftFailures.keys(),...[...quickEdited].filter(sheetFailure)]).size;
@@ -191,7 +213,7 @@ staticSaveLabel??=label.textContent;
 label.textContent=count+(count===1?' change':' changes')+' not saved';
 }else if(staticSaveLabel!==undefined){label.textContent=staticSaveLabel;staticSaveLabel=undefined;}
 }
-const failureKey=failure=>failure.retry?failure:JSON.stringify([failure.state,failure.marker,failure.key,failure.message]);
+const failureKey=failure=>Object.hasOwn(failure,'retry')?failure:JSON.stringify([failure.state,failure.marker,failure.key,failure.message]);
 let id,failure;
 for(const contact of new Set([...quickFailures.keys(),...draftFailures.keys(),...quickEdited])){
 const failures=[quickFailures.get(contact),draftFailures.get(contact),sheetFailure(contact)].filter(Boolean);
@@ -209,11 +231,11 @@ const text=failure?quickName(id)+': '+(failure.text||failure.message||'Could not
 const line=$('quick-message'),toast=$('quick-notice'),retry=$('quick-retry'),open=$('quick-open');
 if(line.textContent!==text)line.textContent=text;
 toast.hidden=!text;
-retry.hidden=!failure||conflict;
+retry.hidden=!failure||conflict||failure.retry===null;
 open.hidden=!failure;
 retry.disabled=retrying;
 retry.onclick=async()=>{
-if(retrying)return;
+if(retrying||retry.hidden)return;
 const hadFocus=toast.contains(document.activeElement);
 quickMessage='';
 retrying=true;drawQuickNotice();
@@ -243,6 +265,7 @@ let round=[],at=0,finished=false,started=false,ghost=null;
 // The round advances at the frontier; back inspects an earlier card without moving it.
 let back=null,seen=new Set(),results=new Map();
 let historyQuick=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=null;
+let shownSuggestions=new Set();
 const quickFilter=$('quick-filter'),quickCard=$('quick-card');
 const quickHelp=$('quick-help'),undoButton=$('quick-undo'),acceptButton=$('quick-accept');
 const previousButton=$('quick-previous'),doneButton=$('quick-done'),quickRecap=$('quick-recap');
@@ -358,7 +381,8 @@ if(previous===key)b.focus({preventScroll:true});}
 if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'Add tags in All tags.'));
 }
 function drawQuick(focus=false){
-if(quick.hidden||!started)return;
+if(!started)return;
+if(quick.hidden){drawQuickNotice();return;}
 const businesses=businessIds(true);
 if(!businesses)message(statusMessage);
 while(businesses&&!finished&&at<round.length&&!canShow(round[at],businesses))at++;
@@ -400,12 +424,14 @@ if(next!==undefined)prepareQuickPerson(next);
 for(const key of preparedPeople.keys())if(key!==id&&key!==next)preparedPeople.delete(key);
 $('quick-activity').textContent=$('quick-activity').title=activity;
 const suggestions=suggestionsFor(id);
+shownSuggestions=new Set((suggestions??[]).map(row=>tagKey(row.tag)));
 const acceptFocused=document.activeElement===acceptButton;
-acceptButton.hidden=!suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE);
+acceptButton.hidden=!suggestions?.length;
+doneButton.classList.toggle('ui-primary',acceptButton.hidden);
 const summary=mine.length?'Tags: '+mine.join(', '):'No tags chosen';
 const summaryLine=$('quick-tag-line');
 summaryLine.textContent=summary+(suggestions?.length?' · '+suggestions.length+' suggested':'');
-if(acceptFocused&&acceptButton.hidden&&!focus)summaryLine.focus({preventScroll:true});
+if(acceptFocused&&acceptButton.hidden&&!focus)doneButton.focus({preventScroll:true});
 const notice=$('quick-suggestion-status');
 notice.textContent=keywordError||evidenceError||(suggestions===null?'Suggestions could not be read. Reload to try again.':'');
 notice.hidden=!notice.textContent;
@@ -513,11 +539,11 @@ else if(revisiting)forwardQuick(businesses);else drawQuick(true);}
 function readQuickSkip(id){
 try{return storedSkip(id);}
 catch{message('Could not check whether this contact was skipped. No changes were made.');return null;}}
-function skipOnAnotherPage(id,businesses,visible){
+function skipOnAnotherPage(id,businesses,visible,text='Skipped on another page.'){
 rememberSkipped(id,true);
 if(visible&&back!==null)forwardQuick(businesses);else drawQuick(visible);
-message('Skipped on another page.');}
-function finishQuickContact(id,kind,original){
+message(text);}
+function finishQuickContact(id,kind,{confirmedTags,original}={}){
 const contactRound=original?.round??round,inRound=contactRound===round,step=round.indexOf(id);
 const visible=inRound&&shown===id&&!quick.hidden&&!quickCard.hidden,businesses=businessIds(true);
 if(!businesses){message(statusMessage);return;}
@@ -526,22 +552,49 @@ if(skipped===null)return;
 const skippedHere=inRound?results.get(step)?.kind==='skip':original.skippedHere;
 const revision=reviewRevision(id),choices=skipChoices(id);
 const changed=original&&(original.revision!==revision||original.choices!==choices);
-if(changed||businesses.has(id)||done(id)||skipped&&(kind==='skip'||!skippedHere)){
+const skippedElsewhere=skipped&&!skippedHere;
+if(changed||businesses.has(id)||done(id)||skipped&&(kind==='skip'||skippedElsewhere)){
 quickFailures.delete(id);window.heartbeatSaving?.changed();
-if(!changed&&skipped&&!skippedHere)skipOnAnotherPage(id,businesses,visible);
-else{drawQuick(visible);message('This contact can no longer be changed here.');}
+if(original?.draftOnly)quickFailure(id,null,skippedElsewhere?
+'Skipped on another page. Open this contact to review the unsaved draft.':
+'This contact changed. Open it to review the unsaved draft.',true,original.rollback);
+if(skippedElsewhere)skipOnAnotherPage(id,businesses,visible,original?.draftOnly?'':undefined);
+else{drawQuick(visible);message(original?.draftOnly?'':'This contact can no longer be changed here.');}
 return;}
-const retry=()=>finishQuickContact(id,kind,{round:contactRound,skippedHere,revision,choices});
+const retry=(confirmed=confirmedTags,draftOnly=false,rollback)=>{
+const checkpoint={round:contactRound,skippedHere,revision:reviewRevision(id),choices:skipChoices(id),draftOnly,rollback};
+return ()=>finishQuickContact(id,kind,{confirmedTags:confirmed,original:checkpoint});};
+if(original?.draftOnly){
+const {rollback}=original;
+if(rollback){
+if(undoEdit(rollback)){draftFailures.delete(id);message('');render();}
+else{quickMessage='';quickFailure(id,retry(confirmedTags,true,rollback),statusMessage,true,rollback);}
+return;}
+const retryDraft=retry(confirmedTags,true);
+if(!persistReview(id,reviewOf(id))){quickFailure(id,retryDraft,statusMessage,true);return;}
+applyQuickChange(id,{},true,false,undefined,{retryDraft:true,onFailure:retryDraft});return;}
 let action;
 if(kind==='skip'){
-if(!persistReview(id,reviewOf(id))||!saveSkip(id)){quickFailure(id,retry);return;}
+if(!persistReview(id,reviewOf(id))||!saveSkip(id)){quickFailure(id,retry());return;}
 action=undo.at(-1);
 }else{
 if(waitForReadback(id)||waitForUndo(id)){message(statusMessage);return;}
 const failedDraft=draftFailures.get(id);
-if(failedDraft){failedDraft.retry();if(draftFailures.has(id))return;}
-action=saveDone(id,[],{unskip:skipped&&skippedHere,onWriteFailure:()=>quickFailure(id,retry)});
-if(!action){if(!quickFailures.has(id))message(statusMessage);return;}
+if(failedDraft){failedDraft.retry?.();if(draftFailures.has(id))return;}
+const accepting=kind==='accept',add=accepting?suggestionChoices(id,businesses,0):[];
+if(accepting&&(!add.length||add.some(tag=>!confirmedTags.has(tagKey(tag))))){
+if(quickFailures.delete(id))window.heartbeatSaving?.changed();
+drawQuick();message(keywordError||evidenceError||(add.length?
+'Suggestions changed. Review them before accepting.':'No suggestions to accept.'));return;}
+const onWriteFailure=rollback=>{
+const draftOnly=accepting&&(!!rollback||unsaved.has(id));
+if(draftOnly)quickFailures.delete(id);
+quickFailure(id,retry(accepting?new Set(add.map(tagKey)):undefined,draftOnly,rollback),statusMessage,draftOnly,rollback);
+};
+action=saveDone(id,add,{confirmDefault:accepting,unskip:skipped&&skippedHere,onWriteFailure});
+if(!action){
+if(accepting)drawQuick();
+if(!quickFailures.has(id)&&!draftFailures.has(id))message(statusMessage);return;}
 if(inRound&&initialTags.has(id))edited.add(id);
 quickEdited.add(id);
 kind=action.restoreBusiness?'business':'next';
@@ -556,6 +609,7 @@ if(!businesses||businesses.has(id)||back===null&&!canShow(id,businesses)){drawQu
 if(kind==='done'&&!needsQuickDone(id)){message('');forwardQuick(businesses);return;}
 hideUndo();
 message('');
+if(kind==='accept'){finishQuickContact(id,kind,{confirmedTags:shownSuggestions});return;}
 if(kind==='skip'||kind==='done'){
 if(kind==='done'||back===null)finishQuickContact(id,kind);
 return;}
@@ -563,7 +617,7 @@ const skipped=readQuickSkip(id);
 if(skipped===null)return;
 if(skipped&&results.get(back)?.kind!=='skip'){skipOnAnotherPage(id,businesses,true);return;}
 if(waitForReadback(id)){message(statusMessage);return;}
-const bundle=kind==='repeat'||kind==='accept',mine=explicit(id);
+const bundle=kind==='repeat',mine=explicit(id);
 if(bundle&&reviewOf(id)==='business'){message('Clear the Business choice before adding tags.');return;}
 const adding=kind==='tag'&&!mine.some(t=>tagKey(t)===tagKey(tag));
 let change;
@@ -575,21 +629,17 @@ const tags=repeatTags();
 if(!tags.length){drawQuick();message('There are no recent tags to repeat.');return;}
 if(!persistReview(lastCompletion.id,'done')||!currentDraft(lastCompletion.id)){message(statusMessage);return;}
 change={add:tags};
-}else if(kind==='accept'){
-const add=suggestionChoices(id,businesses);
-if(!add.length){drawQuick();message(keywordError||evidenceError||'No strong suggestions to accept.');return;}
-change={add};
 }else return;
 applyQuickChange(id,change,bundle,adding,tag);
 }
-function applyQuickChange(id,change,bundle,adding,tag,retryDraft=false){
+function applyQuickChange(id,change,bundle,adding,tag,{retryDraft=false,onFailure}={}){
 if(retryDraft&&waitForReadback(id))return;
 const previous=undo.length,result=retryDraft?(saveCard(id)?'saved':'failed'):editCard(id,change,bundle);
 if(result==='blocked'){message('Resolve the draft in triage or check the tag limit.');return;}
 if(result==='failed'){
 quickEdited.add(id);
 const draftFailed=unsaved.has(id);
-quickFailure(id,()=>applyQuickChange(id,change,bundle,adding,tag,draftFailed),statusMessage,draftFailed);
+quickFailure(id,onFailure??(()=>applyQuickChange(id,change,bundle,adding,tag,{retryDraft:draftFailed})),statusMessage,draftFailed);
 drawQuick();
 return;}
 if(result==='waiting'){message(statusMessage);drawQuick();return;}
@@ -616,7 +666,7 @@ if(!result){drawQuick();return;}
 for(const id of result.ids)edited.add(id);
 for(const {id,text} of result.failures){
 const draftFailed=unsaved.has(id);
-quickFailure(id,()=>applyQuickChange(id,{add:[result.tag]},true,false,result.tag,draftFailed),text,draftFailed);
+quickFailure(id,()=>applyQuickChange(id,{add:[result.tag]},true,false,result.tag,{retryDraft:draftFailed}),text,draftFailed);
 }
 if(result.action)historyQuick.push({u:result.action,restore:()=>undoEdit(result.action)});
 drawQuick(true);}
@@ -729,12 +779,12 @@ else if(key==='h'&&householdOffer?.where==='quick'&&householdPlan()?.todo.length
 else if(key==='b')choose('business');
 else if(key==='s'&&back===null)choose('skip');
 else if(key==='r'&&!$('quick-repeat').disabled)choose('repeat');
-else if(key==='a'&&!$('quick-accept').hidden)choose('accept');
+else if(key==='a'&&!acceptButton.hidden)choose('accept');
 else if((key===' '||key==='enter')&&!e.target.closest('a,button,summary'))choose('done');
 else return;e.preventDefault();});
 renderQuick=drawQuick;
-quickUnsaved=()=>[...new Set([...draftFailures.keys(),...quickFailures.keys()])];
-retryQuickUnsaved=()=>{for(const failure of [...draftFailures.values(),...quickFailures.values()])failure.retry();};
+quickUnsaved=()=>{pruneDraftFailures();return [...new Set([...draftFailures.keys(),...quickFailures.keys()])];};
+retryQuickUnsaved=()=>{for(const failure of [...draftFailures.values(),...quickFailures.values()])failure.retry?.();};
 routeQuick();
 `;
 
