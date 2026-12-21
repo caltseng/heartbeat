@@ -431,6 +431,7 @@ return {x:Math.round((r.left+r.right)/2),y:Math.round((r.top+r.bottom)/2)};
     await evaluate("document.getElementById('connection-clear').click()");
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 320, height: 700, deviceScaleFactor: 1, mobile: false }, sessionId);
     await browser.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 }, sessionId);
+    await evaluate("[...document.querySelectorAll('.gn-controls button')].find(b=>b.textContent==='Fit map').click()");
     await scrollMap(); await frame();
     const finger = await point();
     const touchTarget = await evaluate(`(() => {
@@ -836,6 +837,59 @@ return { checked:older.checked, peers:marks.filter(el=>el.classList.contains('gn
   });
   assert.equal(failures.join('\n'), '');
   assert.deepEqual(placements, new Set(['ring', 'key']), 'labels use the ring when possible and the key when crowded');
+});
+
+test('Connections packs uneven recency bands into compact lanes on desktop and mobile', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found');
+  const owner = { name: 'Owner Fixture', id: '100001' };
+  const counts = [14, 97, 80, 110, 470, 41];
+  const dates = [now, '2026-11-23T12:00:00Z', '2026-11-16T12:00:00Z', '2026-11-05T12:00:00Z', '2026-10-25T12:00:00Z', null];
+  const records: MuseRecency['records'] = counts.flatMap((count, band) =>
+    Array.from({ length: count }, (_, index): MuseRecency['records'][number] => {
+      const id = `${band}${String(index).padStart(3, '0')}`;
+      return { chatType: 'one_to_one', reportedChatId: `direct-${id}`, nativeEvidenceVerified: false,
+        reportedLatestSentAt: dates[band], participants: [owner, { name: `Peer${id} Fixture`, id: `20${id}` }] };
+    }));
+  const file = path.join(tempFolder(t, 'connections-packed-synthetic-'), 'connections.html');
+  fs.writeFileSync(file, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), observations: null, suggestions: [],
+    muse: [{ source: 'messenger', retrievedAt: now, selfIds: [owner.id], gaps: ['Synthetic fixture'], records }],
+    timeZone: 'UTC', photos: null
+  }));
+  await withBrowser(async browser => {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const { sessionId, targetId } = await openPage(browser, pathToFileURL(file).href, width, height, { offline: true });
+      const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+        returnByValue: true, awaitPromise: true, expression: `(async () => {
+const host=document.getElementById('connections-map'),older=document.getElementById('older-filter');
+if(!older.checked)older.click();
+await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+const {nodes}=JSON.parse(document.getElementById('connections-data').textContent);
+const marks=new Map([...host.querySelectorAll('[data-network-node]')].map(mark=>[mark.dataset.networkNode,mark]));
+const center=marks.get('you').getCTM(),scale=Math.hypot(center.a,center.b);
+const bands=${JSON.stringify(RINGS.map(({ id }) => id))};
+const radii=bands.map(()=>[]);
+for(const {id,ring,label} of nodes){
+  if(!/^Peer\\d+ Fixture$/.test(label))continue;
+  const mark=marks.get(id);
+  if(!mark)continue;
+  const point=mark.getCTM();
+  radii[bands.indexOf(ring)].push(Math.round(Math.hypot(point.e-center.e,point.f-center.f)/scale));
+}
+return {counts:radii.map(r=>r.length),lanes:new Set(radii[4]).size,
+  guides:host.querySelectorAll('.gn-packed-lane[aria-hidden="true"]').length,
+  ordered:radii.slice(1).every((r,i)=>Math.min(...r)>Math.max(...radii[i])),
+  outerRadius:Math.max(...radii.flat())};
+})()`
+      }, sessionId);
+      assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+      const actual = result.value as { counts: number[]; lanes: number; guides: number; ordered: boolean; outerRadius: number };
+      const context = `${width}x${height}: ${JSON.stringify(actual)}`;
+      assert.deepEqual(actual.counts, counts, context);
+      assert.ok(actual.lanes > 1 && actual.guides > 0 && actual.ordered && actual.outerRadius < 2000, context);
+      await browser.send('Target.closeTarget', { targetId });
+    }
+  });
 });
 
 test('generated Connections pairs group labels and fits a twelve-member focus ring', async t => {
@@ -1635,6 +1689,11 @@ checks.followLink=search.value===''&&!!node(person.id)&&text('connection-name')=
 enter(search,casey.label);pick(casey.id);await fill();
 checks.pickRestoresMap=search.value===''&&!!node(person.id)&&text('connection-name')===casey.label;
 const map=doc.querySelector('#connections-map .gn-map');
+const hasFocusedLine=()=>map.querySelectorAll('line[data-network-focus-target="you"]').length===1&&
+  !doc.querySelector('[data-network-edge]')&&text('connection-name')===casey.label;
+[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Fit map').click();
+await fill();
+checks.focusedLine=hasFocusedLine();
 const markInView=()=>{
 const box=map.getBoundingClientRect(),mark=node(casey.id).querySelector('.gn-node-shape').getBoundingClientRect();
 return mark.left>=box.left&&mark.right<=box.right&&mark.top>=box.top&&mark.bottom<=box.bottom;};
@@ -1643,8 +1702,6 @@ const pannedAway=!markInView();
 const viewLink=doc.createElement('a');viewLink.href=win.location.hash;viewLink.dataset.reachOutConnection='';
 doc.body.append(viewLink);viewLink.click();viewLink.remove();await fill();
 checks.explicitReveal=pannedAway&&markInView()&&text('connection-name')===casey.label;
-checks.focusedLine=map.querySelectorAll('line[data-network-focus-target="you"]').length===1&&!doc.querySelector('[data-network-edge]')&&
-text('connection-name')===casey.label;
 doc.getElementById('connection-clear').click();
 checks.clear=doc.getElementById('connection-detail').hidden&&doc.activeElement===finder;
 pick(casey.id);await fill();
@@ -2485,6 +2542,7 @@ search.dispatchEvent(new Event('change'));`);
     const panned = await measure("map.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));");
     assert.ok(zoomed.camera[0] > fitted.camera[0], 'the browser zoomed in');
     assert.notEqual(panned.camera[4], zoomed.camera[4], 'the browser panned');
+    const hoverCamera = await measure("[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent==='Zoom out').click();");
     const drawnPoints = await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
       return [...document.querySelectorAll('#connections-map .gn-node-shape')].flatMap(mark=>{
         const r=mark.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
@@ -2493,18 +2551,18 @@ search.dispatchEvent(new Event('change'));`);
       });
     })()` }, sessionId);
     const points = drawnPoints.result.value as { x: number; y: number; group: boolean }[];
-    assert.ok(points.filter(point => point.group).length >= 2 && points.some(point => !point.group));
+    assert.ok(points.filter(point => point.group).length >= 2 && points.some(point => !point.group), JSON.stringify(points));
     for (const { x, y } of points) {
       await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
-      assertCamera((await measure('')).camera, panned.camera, 'moving across groups and people');
+      assertCamera((await measure('')).camera, hoverCamera.camera, 'moving across groups and people');
     }
     await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, sessionId);
     const olderOn = await measure('older.click();');
     assert.ok(olderOn.placed['Undated Person']);
-    assertCamera(olderOn.camera, panned.camera, 'showing older contacts');
+    assertCamera(olderOn.camera, hoverCamera.camera, 'showing older contacts');
     const olderOff = await measure('older.click();');
     assert.equal(olderOff.placed['Undated Person'], undefined);
-    assertCamera(olderOff.camera, panned.camera, 'hiding older contacts');
+    assertCamera(olderOff.camera, hoverCamera.camera, 'hiding older contacts');
     assertCamera((await measure(fit)).camera, fitted.camera, 'fitting on request');
     const reveal = `
 const details=label=>doc.querySelector('summary[aria-label="Details for '+label+'"]')?.parentElement;

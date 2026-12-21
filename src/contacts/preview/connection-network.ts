@@ -113,7 +113,7 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
   }) {
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
-    layout: { nodeRadius: 28, gap: 40 },
+    layout: { mode: 'packed-rings', nodeRadius: 28, gap: 40 },
     describeObservation() {
       return 'People and chats with the most recent contact dates are closest to the center.';
     },
