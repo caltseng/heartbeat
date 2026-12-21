@@ -558,15 +558,18 @@ else empty.push({slot,group});
 }
 // Give a changed household and then the newly vacated slots first pick of eligible rows.
 for(const entry of empty)if(entry.slot.row){
-const match=queue.find(row=>!used.has(row.id)&&candidateRoot(row.id)===candidateRoot(entry.slot.row.id));
+const matches=queue.filter(row=>!used.has(row.id)&&candidateRoot(row.id)===candidateRoot(entry.slot.row.id));
+const pictured=entry.slot.row.members.slice(0,2).map(member=>member.id);
+const match=matches.find(row=>row.members.some(member=>pictured.includes(member.id)))??matches[0];
 if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 }
 for(const {slot,group,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
 if(!filled)place(slot,queue.find(row=>!used.has(row.id)&&(!group.category||row.category===group.category)),group);
 }
-// A split household can refill its slot, but only Show more appends to a populated tab.
-const more=!expanded||reveal||!slots.length
-  ?queue.filter(row=>!used.has(row.id)).slice(0,Math.max(0,limit-slots.length)):[];
+// Restore newly eligible contacts, but reveal surplus members of an existing household only on request.
+const existingRoots=new Set(slots.flatMap(slot=>slot.row?[candidateRoot(slot.row.id)]:[]));
+const more=queue.filter(row=>!used.has(row.id)&&(!expanded||reveal||!existingRoots.has(candidateRoot(row.id))))
+  .slice(0,Math.max(0,limit-slots.length));
 let firstAdded;
 for(const [category,label] of sections){
 const rows=category?more.filter(row=>row.category===category):more;
