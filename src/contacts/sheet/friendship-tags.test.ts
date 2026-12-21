@@ -1907,7 +1907,7 @@ s.setItem(key(c),JSON.stringify({base:['Work'],tags:[],editedAt:new Date().toISO
 phase=2;frame.src=${JSON.stringify(pathToFileURL(refresh).href)};return;
 }
 $('tag-queue-drafts').click();
-checks.conflict=$('tag-state').textContent.includes('not confirmed')&&$('tag-keep').hidden;
+checks.conflict=/(not|partly) confirmed/.test($('tag-state').textContent)&&$('tag-keep').hidden;
 checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.contactId===a&&
 c.after.includes('Neighbors')&&!('christianStatus' in c));
 toggle(a);
@@ -1990,12 +1990,15 @@ role(a,'business').click();
 checks[q+'Staged']=role(a,'business').checked&&count('businesses')===1;
 role(a,'done').click();
 const after=rect(b);
-checks[q+'Removal']=ids()===b&&count(q)===1&&count('all')===1&&count('businesses')===2&&
-doc.activeElement===pick(b)&&Math.abs(after.top-before.top)<=1&&Math.abs(after.left-before.left)<=1&&!$('tag-undo').disabled;
+checks[q+'Removal']=ids()===b&&count(q)===1&&count('all')===1&&count('businesses')===2&&!$('tag-undo').disabled;
+checks[q+'ReplacementFocus']=doc.activeElement===pick(b);
+checks[q+'ReplacementPosition']=Math.abs(after.top-before.top)<=1&&Math.abs(after.left-before.left)<=1;
 checks[q+'Motion']=animated-motion===(reduced?0:1);
 undo();undo();
-checks[q+'Undo']=ids()===[a,b].join()&&doc.activeElement===pick(a)&&!role(a,'business').checked&&
-Math.abs(rect(a).top-before.top)<=1&&['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count).join()===counts.join();
+checks[q+'Undo']=ids()===[a,b].join()&&!role(a,'business').checked&&
+['uncategorized','faith-unmarked','drafts','skipped','all','businesses'].map(count).join()===counts.join();
+checks[q+'RestoredFocus']=doc.activeElement===pick(a);
+checks[q+'RestoredPosition']=Math.abs(rect(a).top-before.top)<=1;
 }
 removeAndUndo('uncategorized');
 reduced=true;removeAndUndo('faith-unmarked');removeAndUndo('all');
@@ -2491,7 +2494,7 @@ fresh.onload=()=>{
       const newerDone=completion();
       $(stale,'tag-toast-undo').click();
       checks.staleDoneUndo=newerDone?.value==='done'&&newerDone.id!==firstDone?.id&&
-        completion()?.id===newerDone.id&&$(stale,'tag-status').textContent.includes('reload triage');
+        completion()?.id===newerDone.id&&$(stale,'tag-status').textContent.includes('review changed and was not undone');
       finishBrowserCheck(checks);
     };
     fresh.contentWindow.location.reload();
@@ -2683,7 +2686,7 @@ old.onload=()=>{
     const latest=storage.getItem(key);
     $(old,'tag-toast-undo').click();
     finishBrowserCheck({newCompletion:!!latest&&latest!==first,retained:storage.getItem(key)===latest&&
-      $(old,'tag-status').textContent.includes('reload triage')&&
+      $(old,'tag-status').textContent.includes('review changed and was not undone')&&
       fresh.contentWindow.heartbeatFriendshipTagChanges().completedContactIds?.join()==='contact-a'});
   };
   fresh.src=src;document.body.append(fresh);

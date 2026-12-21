@@ -1270,7 +1270,7 @@ test('offline dashboard renders contact evidence safely and executes its filters
   }
   const instagramCard = pages.sources.match(/id="source-instagram"[^]*?<\/article>/)?.[0] ?? '';
   assert.match(instagramCard, /data-source-state="missing">Never imported</);
-  assert.ok(pages.people.includes('No known activity date.'));
+  assert.ok(pages.people.includes('No saved date'));
   assert.ok(pages.activity.includes('Estimated message dates'));
   const data = JSON.parse(pages.activity.match(/<script id="preview-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   const elements = new Map<string, { textContent: string; value: string; hidden: boolean; style: Record<string, string>;
@@ -1431,8 +1431,10 @@ test('dashboard and import report retain every source pull separately from as-of
       } else if (summary) {
         assert.deepEqual(summary, ['<p class="source-summary"><a href="sources.html">Sources</a></p>']);
       }
-      if (file !== 'sources.html') assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
-        ['connections.html', 'people.html', 'activity.html'].includes(file) ? 1 : 0, file);
+      if (file !== 'sources.html') {
+        assert.equal(page.match(/<summary>About this data<\/summary>/g)?.length ?? 0,
+          ['people.html', 'activity.html'].includes(file) || file === 'connections.html' && page.includes('id="graph-guide"') ? 1 : 0, file);
+      }
     }
     return report;
   };

@@ -1010,7 +1010,7 @@ return true;
 })()`), true);
     const last = fixture([contact('last')]);
     last.addChat(last.saved.contacts[0], 'one-to-one', null);
-    for (const [target, count] of [[url, 5], [page('business-last.html', undefined, last), 0]] as const) {
+    for (const [target, count] of [[url, 3], [page('business-last.html', undefined, last), 0]] as const) {
       await browser.navigate(target, sessionId);
       assert.equal(await evaluate(`(()=>{${setup}
 const before=new Set(rows().map(el=>el.dataset.reachOutId)),old=rows()[0].dataset.reachOutId;
@@ -1021,7 +1021,7 @@ const replaced=rows().length===${count}&&!rows().some(el=>el.dataset.reachOutId=
 document.activeElement===first&&status.textContent.includes(${JSON.stringify(count ? 'Next suggestion' : 'No eligible suggestions')});
 undo.click();
 return replaced&&document.activeElement.dataset.reachOutId===old&&status.textContent.startsWith('Undone');
-})()`), true);
+})()`), true, count ? 'Home fills the vacated card' : 'Home can undo the last card');
     }
   });
 });

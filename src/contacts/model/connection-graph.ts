@@ -41,14 +41,14 @@ function correspondenceHistory(chats: GraphChat[], timeZone: string | null = nul
       new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', dateStyle: 'medium' }).format(new Date(chat.latest)) + ' (inferred day only)' :
       new Intl.DateTimeFormat('en-US', { timeZone: timeZone ?? 'UTC', year: 'numeric', month: 'short', day: 'numeric',
         hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short' }).format(new Date(chat.latest));
-    const relative = age === null ? 'Age unknown' : age === 0 ? 'Same day' :
-      `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'}`;
+    const relative = age === null ? 'Age unknown' : age === 0 ? `Same day as ${chat.asOf}` :
+      `${Math.abs(age)} ${Math.abs(age) === 1 ? 'day' : 'days'} ${age > 0 ? 'before' : 'after'} ${chat.asOf}`;
     const note = chat.kind === 'group' ? 'Group activity, not necessarily correspondence with this person.' +
       (chat.memberDatesUnknown ? ' Past membership unknown.' : '') :
       chat.kind === 'shared-email' ? 'Email with several recipients, not one-to-one correspondence with this person.' :
       chat.kind === 'unknown' ? 'Chat type unknown; not necessarily correspondence with this person.' :
         chat.kind === 'text' ? 'Observed conversation; participants unlinked, not attributed to a person.' : 'One-to-one correspondence.';
-    return { chat, day, dayOnly, date, relative: relative + (chat.asOf ? ` ${chat.asOf}` : ''),
+    return { chat, day, dayOnly, date, relative,
       note: note + (dayOnly ? ' Within-day ordering unknown.' : '') };
   });
 }

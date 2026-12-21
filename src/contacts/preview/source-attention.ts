@@ -15,7 +15,7 @@ export function sourceCardState(source: SourceAttention, now: number) {
   const age = source.oldest === null ? NaN : Math.floor((now - Date.parse(source.oldest)) / 86400000);
   if (age >= 14) return { kind: 'stale', label: 'Needs refresh',
     title: `${source.label}${source.saves > 1 ? ' has a save ' : ' is '}${age} days old`,
-    next: 'Refresh this source to bring its dates and names up to date.' } as const;
+    next: 'Refresh source' } as const;
   if (source.undated || !Number.isFinite(age)) return { kind: 'unknown', label: 'Save date unknown' } as const;
   if (age < 0) return { kind: 'unknown', label: 'Check save date' } as const;
   return { kind: 'recent', label: 'Recently saved' } as const;

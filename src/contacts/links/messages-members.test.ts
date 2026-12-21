@@ -301,7 +301,7 @@ checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.te
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
 checks.member=text('connection-summary')==='No dated messages'&&!doc.getElementById('connection-group-back').hidden&&
-text('connection-data-note').includes('does not tell us who was there on earlier dates');
+text('connection-data-note').includes('Past group membership unknown.');
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};
 frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(frame);

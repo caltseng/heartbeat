@@ -1228,7 +1228,7 @@ test('correspondence history orders exact instants, preserves inferred days and 
   assert.deepEqual(rows.map(row => row.chat.id), ['c2', 'c1', 'c4', 'c3']);
   assert.match(rows[0].date, /Nov 26, 2026.*12:00:00.*UTC/);
   assert.match(rows[0].note, /Group activity, not necessarily correspondence/);
-  assert.equal(rows[0].relative, 'Same day 2026-11-26');
+  assert.equal(rows[0].relative, 'Same day as 2026-11-26');
   assert.match(rows[1].note, /One-to-one correspondence/);
   assert.equal(rows[2].date, 'Nov 25, 2026 (inferred day only)');
   assert.equal(rows[2].relative, '1 day before 2026-11-26');

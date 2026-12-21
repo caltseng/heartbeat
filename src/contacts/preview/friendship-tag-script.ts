@@ -961,7 +961,7 @@ queue==='proposals'?'No proposals left to review.':queue==='faith-unmarked'?'No 
 $('tag-position').textContent=at<0?'No longer in this view; choose Next or Submit & next to continue':'Contact '+(at+1)+' of '+order.length+' in this view';
 $('tag-contact').textContent=(p.name||'Unnamed contact')+(p.nameMissing?' (No name yet)':'');
 $('tag-contact-detail').textContent=(p.detail?p.detail+' · ':'')+'Sheet contact ID: '+p.id;
-fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'No tags in the Sheet yet (the Sheet has no friendship_tags column; the plan adds it)');
+fill($('tag-applied'),p.tags,data.column?'No tags in the Sheet yet':'The tag column is missing from the Sheet');
 if(data.faithReview)$('tag-faith-sheet').textContent='Christian status in the Sheet: '+faithLabel(p.christianStatus);
 const mine=explicit(p.id),inherited=inheritedByKey(mine);
 const completed=done(p.id);

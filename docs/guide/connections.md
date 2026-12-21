@@ -1,7 +1,6 @@
 # Connections
 
-**Connections** (`connections.html`) has the chart and **Reach out** queue.
-`dashboard.html` opens **Home**. Connection bookmarks still work.
+**Connections** has the chart and full **Reach out** queue.
 
 ![Connections with a fictional person selected](../assets/screenshots/connections.png)
 
@@ -43,8 +42,7 @@ Home shows up to three suggestions. **See all** opens the queue.
 - Restore people under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Private choices survive [refreshes](refresh.md). Check the shared save status.
-Standalone synthetic previews have **Download backup** under **Sources**, not in Reach out.
-These choices don't send messages or change history.
+Choices survive [refreshes](refresh.md) and don't send messages or change history.
+Synthetic previews: **Sources → Reach-out backup → Download backup**.
 
 [Mark a business](businesses-and-hiding.md).

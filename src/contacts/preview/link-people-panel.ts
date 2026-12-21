@@ -231,15 +231,15 @@ function load(edits){
   }catch(error){canSave=false;status.textContent='Could not read link choices.';}
 }
 function save(next,persisted,message,focus){
-  if(!canSave||!valid(next)){status.textContent='That decision conflicts with this review. No draft changed.';return;}
-  if(persisted.length>10500){status.textContent='Too many saved decisions. No draft changed.';return;}
+  if(!canSave||!valid(next)){status.textContent='This link conflicts with your choices. Nothing changed.';return;}
+  if(persisted.length>10500){status.textContent='Too many link choices. Nothing changed.';return;}
   const edits=readChoices();
   if(next.some(d=>!decisions.includes(d)&&!eligible(edits,d))){
-    render();status.textContent='That person or contact is excluded from this review. No draft changed.';return;}
+    render();status.textContent='This person or contact is excluded. Nothing changed.';return;}
   try{
     if(localStorage.getItem(storage)!==saved){
       load(edits);render(edits);
-      if(canSave)status.textContent='Drafts changed in another tab. Review the refreshed choices.';
+      if(canSave)status.textContent='Your choices changed. Review them before continuing.';
       return;
     }
     const value=JSON.stringify(persisted);localStorage.setItem(storage,value);
@@ -252,7 +252,7 @@ function append(added,message,focus){
   const active=new Set(decisions),filtered=stored.filter(d=>!active.has(d)&&rowByKey.has(d?.person));
   if(added.some(d=>filtered.some(prior=>prior.person===d.person)||
     d.kind==='confirmed'&&detailsFor(rowByKey.get(d.person),contactByKey.get(d.contact),filtered).blocked)){
-    status.textContent='This choice conflicts with a saved draft. Show all people to review it.';return;
+    status.textContent='Conflicting choice. Show all people to review it.';return;
   }
   save([...decisions,...added],[...stored,...added],message,focus);
 }
