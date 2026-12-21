@@ -589,7 +589,11 @@ message.textContent='The connections chart could not update. Change a filter to 
 message.hidden=false;host.hidden=true;detail.hidden=true;empty.hidden=true;
 window.heartbeatHideWorkspaceInspector?.(detail);
 if(wasInDetail)search.focus();
-throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}}
+throw new Error('Connections graph could not update: '+JSON.stringify(update.diagnostics));}
+const status=host.querySelector('.gn-status');
+if(status?.textContent==='Observation updated.')status.textContent='';
+else if(status?.textContent==='Selection cleared: record is not in the new observation.')
+status.textContent='Selected entry is no longer shown.';}
 else {graph=mount(GraphitiNetwork,host,next,(id,updated)=>{
 if(!updated&&focusId&&id!==focusId){focusId=null;queueMicrotask(filter);}
 const group=byId.get(id)?.groupChat;

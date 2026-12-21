@@ -8,7 +8,7 @@ import { fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, wo
 import { findBrowser } from './fixtures.ts';
 
 const checkCopy = String.raw`(() => {
-  const banned = /\b(?:(?:in|from) this browser|browser storage|rebuild(?:s|ing)?|import(?:s|ed|ing)?|export(?:s|ed|ing)?|decision files?|snapshots?|draft scope|local copy|saved locally|read-back|helper key|choose Done to finalize|marking a reach-out updates)\b/i;
+  const banned = /\b(?:(?:in|from) this browser|browser storage|rebuild(?:s|ing)?|import(?:s|ed|ing)?|export(?:s|ed|ing)?|decision files?|snapshots?|draft scope|local copy|saved locally|read-back|helper key|choose Done to finalize|marking a reach-out updates|observation updated|not in the new observation)\b/i;
   const problems = new Set();
   if (document.body.dataset.workspacePage === 'sources') return [];
   function check(value) {
@@ -76,7 +76,18 @@ test('workspace copy stays plain across pages and after editing actions', async 
         await check('reached out');
         await evaluate(`document.getElementById('reach-out-undo').click()`);
         await check('undone');
-        if (name === 'home') {
+        if (name === 'connections') {
+          assert.equal(await evaluate(`(() => {
+            const count = document.getElementById('connection-count');
+            const before = count.textContent;
+            const filter = document.querySelector('[data-platform-filter]:checked');
+            filter?.click();
+            return !!filter && !filter.checked && count.textContent !== before;
+          })()`), true, 'Changing the source filter should redraw the chart');
+          await check('source filter changed');
+          assert.equal(await evaluate(`document.querySelector('#connections-map .gn-status').textContent`), '',
+            'An ordinary chart redraw should not announce a data update');
+        } else {
           const results = await evaluate(`(() => {
             const data = JSON.parse(document.getElementById('reach-out-data').textContent);
             const person = data.candidates.flatMap(({ members }) => members).find(member =>
