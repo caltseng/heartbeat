@@ -102,6 +102,7 @@ interface PageShell {
   snapshot: ContactSnapshot;
   sources: FreshnessSource[];
   style: string;
+  stylePins?: readonly string[];
   body: string;
   about: string;
   timeZone?: string | null;
@@ -121,7 +122,7 @@ interface PageShell {
   connect?: string;
 }
 
-function pageShell({ page, title, snapshot, sources, style, body, about, timeZone, scripts, rendererScript, pins = [], data = '',
+function pageShell({ page, title, snapshot, sources, style, stylePins = [], body, about, timeZone, scripts, rendererScript, pins = [], data = '',
   chrome = workspaceChrome(snapshot, [], { reviewCount: 0 }), connect, reachActions, legacyConnectionAnchors, heading: customHeading, selectionEditor }: PageShell): string {
   const zone = displayZone(timeZone), home = page === 'home';
   const connections = page === 'connections', tagging = page === 'triage';
@@ -145,8 +146,9 @@ ${PROFILE_BADGE_STYLE}
 ${page === 'sources' ? FRESHNESS_STYLE : ''}
 ${style}
 ${WORKSPACE_STYLE}${owner ? `\n${EDIT_STORE_STYLE}` : ''}`;
+  const pinnedStyles = [css, ...stylePins].map(scriptHash).join(' ');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${scriptHash(css)}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${pinned.join(' ')}; style-src ${pinnedStyles}; img-src 'self' data:; connect-src ${connect ?? (snapshot.sheet || owner ? "'self'" : "'none'")};${saveStatus && snapshot.sheet && !chrome.storeBacked && !tagging ? " frame-src 'self';" : ''} base-uri 'none'; form-action 'none'">
 <link rel="icon" type="image/webp" href="${dashboardBrand().icon}">
 <title>Heartbeat — ${escape(title)}</title><style>${css}</style></head><body data-workspace-page="${page}">
 ${workspaceHeader(page, !!snapshot.sheet, chrome.reviewCount, saveStatus)}

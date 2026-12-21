@@ -38,8 +38,8 @@ const STYLE = `.directory-grid{display:grid;grid-template-columns:repeat(auto-fi
 .directory-grid .panel{margin:0;padding:14px;overflow-wrap:anywhere}.directory-grid ul{padding-left:20px}
 .activity-scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px;vertical-align:top;border-bottom:1px solid var(--line-soft)}`;
 
-// Keep the store chart in one offline file. Decoding does not grant script permission:
-// the browser still checks each script against its existing CSP hash.
+// Keep the store chart in one offline file. Decoding does not grant execution
+// or styling permission: the browser still checks every asset's CSP hash.
 const LOAD_CONNECTIONS_SCRIPTS = `
 window.heartbeatConnectionsReady=(async()=>{
 const message=document.getElementById('connections-error');
@@ -48,7 +48,11 @@ try{
 const packed=document.getElementById('connections-bundle');
 const bytes=Uint8Array.from(atob(packed.textContent),ch=>ch.charCodeAt(0));
 const stream=new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
-const {tags,scripts}=JSON.parse(await new Response(stream).text());
+const {tags,css,scripts}=JSON.parse(await new Response(stream).text());
+const style=document.createElement('style');
+style.textContent=css;
+document.head.insertBefore(style,document.head.querySelector('style'));
+if(!style.sheet)throw new Error('Connections styles could not load');
 const data=document.createElement('script');
 data.id='friendship-tag-data';data.type='application/json';data.textContent=tags;packed.before(data);
 for(const [id,text] of scripts){
@@ -335,10 +339,12 @@ Use the decision export CLI to inspect exact values. Reviewed graph choices affe
   const chartScripts = assets ? [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
   const bundle = assets ? gzipSync(JSON.stringify({
     tags: tagData,
+    css: assets.style,
     scripts: chartScripts.map(script => [script === assets.script ? GRAPHITI_SCRIPT_ID : null, script])
   }), { level: 9 }).toString('base64') : '';
   const connections = shell({ page: 'connections', title: 'Connections', selectionEditor: assets ? undefined : selectionEditor,
-    style: `${assets?.style ?? ''}\n${CONNECTIONS_STYLE}${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${FRIENDSHIP_TAGS_STYLE}`,
+    style: CONNECTIONS_STYLE + REACH_OUT_STYLE + DECISION_TRANSFER_STYLE + FRIENDSHIP_TAGS_STYLE,
+    stylePins: assets ? [assets.style] : undefined,
     scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, FRIENDSHIP_TAGS_SCRIPT],
     pins: chartScripts, body: connectionBody, about: connectionAbout,
     data: businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(connectionData(graph, true))}</script>` +
