@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { runBrowserChecks, cli, tempFolder } from '../dev/fixtures.ts';
+import { findBrowser } from '../../../scripts/fixtures.ts';
+import { openPage, withBrowser } from '../../../scripts/docs-screenshots.ts';
 import { hash } from '../core/lib.ts';
 import { resolvePeriod } from '../core/period.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -686,6 +688,106 @@ test('confirming a Gmail name match preserves Triage dates and interaction count
   }
 });
 
+test('Quick tag holds the Done target across ten pointer clicks and a failed save', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = tempFolder(t, 'quick-tag-layout-'), triage = path.join(folder, 'triage.html');
+  const value = withStatus(sheet(['', '', '', '']), []);
+  const tags = Array.from({ length: 16 }, (_, i) => `Test group ${i + 1}`);
+  for (let i = 0; i < 13; i++) {
+    const emails = Array.from({ length: i % 8 }, (_, j) => ({ label: `Fixture ${j}`, value: `p${i}-${j}@example.invalid` }));
+    value.tabs[0].values.push([`person-${i}`, i % 2 ? `Fixture ${i} With A Long Fictional Family Name` : `Fixture ${i}`,
+      '[]', JSON.stringify(emails), '[]', '[]', JSON.stringify([i + 6]), '', '', JSON.stringify(tags.slice(0, i % tags.length)), '']);
+  }
+  fs.writeFileSync(triage, renderTriagePage({ snapshot: project(value), observations: null, friendshipTagCatalogue: tags }));
+  await withBrowser(async browser => {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      const { sessionId, targetId } = await openPage(browser, pathToFileURL(triage).href + '#quick-tag', width, height,
+        { offline: true, init: 'localStorage.clear()' });
+      await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, sessionId);
+      const evaluate = async <T>(expression: string): Promise<T> => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result?.value as T;
+      };
+      const before = await evaluate<{ point: { x: number; y: number }; boxes: number[]; scroll: number }>(`(async()=>{
+        const $=id=>document.getElementById(id);
+        $('quick-round').value='faith';
+        $('quick-round').dispatchEvent(new Event('change'));
+        const button=$('quick-done');
+        button.scrollIntoView({block:'center'});
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        window.shifts=[];
+        window.measureShifts=new PerformanceObserver(list=>shifts.push(...list.getEntries()));
+        measureShifts.observe({type:'layout-shift'});
+        window.quickGeometry=()=>['quick-progress','quick-card','quick-done'].flatMap(id=>{
+          const {x,y,width,height}=$(id).getBoundingClientRect();
+          return id==='quick-progress'?[x,y]:[x,y,width,height];
+        });
+        const {x,y,width,height}=button.getBoundingClientRect();
+        return {point:{x:x+width/2,y:y+height/2},boxes:quickGeometry(),scroll:scrollY};
+      })()`);
+      const clickDone = async () => {
+        assert.equal(await evaluate(`document.elementFromPoint(${before.point.x},${before.point.y})?.closest('button')?.id`), 'quick-done');
+        for (const type of ['mousePressed', 'mouseReleased']) {
+          await browser.send('Input.dispatchMouseEvent', { type, ...before.point, button: 'left', clickCount: 1 }, sessionId);
+        }
+      };
+      const sample = () => evaluate<{ boxes: number[]; scroll: number; name: string; focus: string; notice: string; visible: boolean;
+        motion: boolean; cls: number }>(`(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const $=id=>document.getElementById(id);
+        return {boxes:quickGeometry(),scroll:scrollY,name:$('quick-name').textContent,focus:document.activeElement.id,
+          notice:$('quick-message').textContent,visible:!$('quick-notice').hidden,motion:!!document.querySelector('.quick-exit'),
+          cls:[...shifts,...measureShifts.takeRecords()].filter(entry=>!entry.hadRecentInput).reduce((sum,entry)=>sum+entry.value,0)};
+      })()`);
+      const stable = (after: Awaited<ReturnType<typeof sample>>) => {
+        assert.ok(after.boxes.every((edge, i) => Math.abs(edge - before.boxes[i]) <= 1),
+          `${width}px geometry: ${before.boxes} -> ${after.boxes}`);
+        assert.equal(after.scroll, before.scroll);
+        assert.equal(after.cls, 0);
+      };
+      let previous = await sample();
+      for (let i = 0; i < 10; i++) {
+        await clickDone();
+        const after = await sample();
+        stable(after);
+        assert.notEqual(after.name, previous.name);
+        assert.equal(after.focus, 'quick-name');
+        assert.equal(after.notice, '');
+        assert.equal(after.visible, false);
+        assert.equal(after.motion, false);
+        previous = after;
+      }
+      await evaluate(`window.writeStorage=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(key,value){
+          if(key.startsWith('heartbeat.friendshipTagReview.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
+          return writeStorage.call(this,key,value);
+        };void 0;`);
+      await clickDone();
+      const failed = await sample();
+      stable(failed);
+      assert.equal(failed.name, previous.name);
+      assert.ok(failed.visible && failed.notice.includes(failed.name));
+      assert.equal(await evaluate(`['quick-retry','quick-open'].every(id=>!document.getElementById(id).hidden) &&
+        getComputedStyle(document.getElementById('quick-notice')).position==='fixed'`), true);
+      await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
+      const retried = await sample();
+      stable(retried);
+      assert.notEqual(retried.name, failed.name);
+      assert.equal(retried.visible, false);
+      for (const key of ['s', 'z', 'Enter']) {
+        await evaluate(`document.getElementById('quick-name').dispatchEvent(new KeyboardEvent('keydown',
+          {key:${JSON.stringify(key)},bubbles:true,cancelable:true}));`);
+        const after = await sample();
+        stable(after);
+        assert.equal(after.focus, 'quick-name');
+        assert.equal(after.visible, false);
+      }
+      await browser.send('Target.closeTarget', { targetId });
+    }
+  });
+});
+
 test('Quick tag picks, repeats and finalizes tags with stable keys and shared drafts', t => {
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -795,7 +897,7 @@ frame.onload=async()=>{
    checks.roundSaveUsesSharedStore=$('quick-save').textContent==='Queue Sheet changes'&&changes.some(row=>row.contactId===id&&row.christianStatus.after===true);
    click('quick-save');checks.saveNotifiesSameBridge=notified===beforeSave+1;
    bridge.begin({[id]:eligible.keys[id]});bridge.status([id],'saving','Saving');
-   checks.recapSaving=$('quick-save').disabled&&$('quick-sync-cards').textContent.includes('Extra 08: Saving');
+   checks.recapSaving=$('quick-save').disabled&&$('quick-notice').hidden;
    click('quick-undo');
    checks.undoWaitsForReadback=$('quick-message').textContent.includes('Wait for Sheet read-back');
    bridge.settle([{contactId:id,state:'retry',message:'Could not read back.'}],eligible.keys);
@@ -803,7 +905,7 @@ frame.onload=async()=>{
    checks.retryPreservesDraft=retry.keys[id]===eligible.keys[id]&&retry.body.changes.some(row=>row.contactId===id&&row.verifyOnly);
    bridge.begin({[id]:retry.keys[id]},[id]);
    bridge.settle([{contactId:id,state:'saved'}],eligible.keys);
-   checks.recapReadback=$('quick-sync-cards').textContent.includes('Extra 08: Saved to Sheet and read back')&&draft(id)===undefined;
+   checks.recapReadback=draft(id)===undefined&&!$('quick-message').textContent.includes('Saved to Sheet');
    click('quick-undo');click('quick-undo');
    checks.undoChristianAfterReadback=$('quick-faith').getAttribute('aria-pressed')==='false'&&!bridge.pending(200)?.keys[id];
    click('quick-undo');
@@ -813,7 +915,7 @@ frame.onload=async()=>{
    click('quick-stop');
    bridge.begin({[id]:inverse.keys[id]});
    bridge.settle([{contactId:id,state:'conflict',message:'The Sheet changed.',current:{tags:[],christianStatus:false}}],inverse.keys);
-   checks.recapConflict=!$('quick-conflicts').hidden&&$('quick-save').disabled&&$('quick-sync-cards').textContent.includes('Conflict: The Sheet changed.')&&
+   checks.recapConflict=!$('quick-conflicts').hidden&&$('quick-save').disabled&&$('quick-message').textContent.includes('The Sheet changed.')&&
      !bridge.pending(200)?.body.changes.some(row=>row.contactId===id);
    await go(()=>click('quick-conflicts'));
    checks.conflictLink=$('quick-tag').hidden&&$('tag-queue-drafts').getAttribute('aria-pressed')==='true'&&
@@ -978,7 +1080,7 @@ frame.onload=async()=>{
  win.URL.createObjectURL=originalURL;
  const prepared=blob&&JSON.parse(await blob.text());
  checks.offlineSave=downloaded&&prepared?.changes.length===10&&!prepared.changes.some(row=>row.contactId==='fixture-11')&&
-   $('quick-save').textContent==='Prepare Sheet changes'&&$('quick-sync-cards').textContent.includes('pending in the Sheet');
+   $('quick-save').textContent==='Prepare Sheet changes'&&$('quick-notice').hidden;
  phase=1;win.location.reload();
 };
 frame.src=${JSON.stringify(pathToFileURL(triage).href)};document.body.append(frame);`);
@@ -1139,9 +1241,9 @@ frame.onload=async()=>{
  key('Enter');
  const bridge=win.heartbeatTriageSyncBridge,pending=bridge.pending(10),keys={'contact-a':pending.keys['contact-a']};
  bridge.begin(keys);bridge.status(['contact-a'],'waiting-for-approval','Saving');
- checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-sync-last').textContent==='Ada Fixture: Saving';
+ checks.doneWaiting=name()==='Cy <b>Fixture</b>'&&$('quick-notice').hidden;
  bridge.settle([{contactId:'contact-a',state:'saved'}],keys);
- checks.doneSaved=$('quick-sync-last').textContent==='Ada Fixture: Saved to Sheet'&&!$('quick-sync-last').hidden;
+ checks.doneSaved=$('quick-notice').hidden&&$('quick-message').textContent==='';
  key('s');checks.skipShortcut=$('quick-card').hidden&&skip('contact-c')==='1';
  await go(()=>$('tag-all-tab').click());
  click('tag-queue-skipped');
@@ -1205,7 +1307,7 @@ frame.onload=async()=>{
  choir().click();choir().click();
  $('quick-household-offer').querySelector('[data-role="household-tag"]').click();
  checks.quickTagged=name()==='Ada Fixture'&&draft('contact-c')?.join()==='Choir'&&$('quick-household-offer').hidden&&
-   $('quick-message').textContent.startsWith('Tagged Cy <b>Fixture</b> with Choir.');
+   $('quick-notice').hidden;
  key('z');checks.quickUndo=name()==='Ada Fixture'&&draft('contact-c')===null&&draft('contact-a')?.join()==='Choir';
  key('h');checks.offerEndsAfterUndo=draft('contact-c')===null;
  key('2');key('s');

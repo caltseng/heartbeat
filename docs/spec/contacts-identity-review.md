@@ -228,6 +228,10 @@ Schemas: [`friendship-tags.ts`](../../src/contacts/sheet/friendship-tags.ts),
   **Tag group** in Connections applies to Sheet-linked members with one Undo; review missing links in **Link people**.
   **Tag members in Triage** also handles chart-only tags, Christian defaults and explicit newcomer reviews.
 - **Done** (D in All tags, Enter or Space in Quick tag) finalizes until reopened. **Skip** defers.
+- Quick tag keeps the action row in place as contacts change; longer choices scroll within the
+  card. Focus moves to the contact name without scrolling the page. Successful saves use the
+  sidebar save state, not per-contact confirmations. A failed save opens a non-modal notice
+  with Retry and Open without moving the card.
   Undo restores the card, not Sheet cells.
 - Quick tag advances only on **Done** or **Skip**. **Repeat last (R)** adds the previous
   completed person's tags without advancing. Christian defaults require review before Done.

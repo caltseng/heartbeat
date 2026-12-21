@@ -75,7 +75,7 @@ const proposals=new Map((Array.isArray(data.proposals)?data.proposals:[]).filter
 !p.proposedTags.some(tag=>retired.has(tagKey(tag)))&&typeof p.reason==='string').map(p=>[p.contactId,p]));
 const statusLine=$('tag-status');
 let statusMessage=statusLine.textContent;
-let renderQuick=()=>{};
+let renderQuick=()=>{},quickUnsaved=()=>[],retryQuickUnsaved=()=>{};
 function status(message){statusMessage=message;statusLine.textContent=message+(choiceOrderError?
 ' Tag order is kept on this page but could not be saved for reload.':'');
 const selectionStatus=$('selection-tag-status');if(selectionStatus&&!$('connection-tag-editor').hidden)
@@ -801,8 +801,8 @@ return {contactId:id,before:verify&&!tagged?[]:d.base,after:verify&&!tagged?[]:d
 ...(includeFaith&&d.faith?{christianStatus:d.faith}:{})};})};}
 window.heartbeatFriendshipTagChanges=()=>changes(false,null,groupTags?.exportGroupTagging(preferences.read()));
 if(ownerStore)window.heartbeatTagSaving={
-unsaved:()=>[...unsaved],
-retryUnsaved:()=>{for(const id of unsaved)saveCard(id);render();},
+unsaved:()=>[...new Set([...unsaved,...quickUnsaved()])],
+retryUnsaved:()=>{for(const id of unsaved)saveCard(id);retryQuickUnsaved();render();},
 draftWarning:ids=>{
 if(!ids)return null;
 if(unsaved.size)return 'Keep this page open';

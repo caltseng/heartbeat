@@ -388,7 +388,7 @@ export async function withBrowser(use: (browser: Browser) => Promise<void>, prof
 
 const CHECK_QUICK_UNDO = `(() => {
   const undo = $('quick-undo');
-  if ($('quick-card').hidden || undo.disabled || !$('quick-message').textContent.trim() || !$('tag-toast').hidden) {
+  if ($('quick-card').hidden || undo.disabled || !$('quick-notice').hidden || !$('tag-toast').hidden) {
     throw new Error('Quick tag did not advance with a single visible Undo action.');
   }
   const y = scrollY;
@@ -526,7 +526,8 @@ function tagPolishShots(page: string): Shot[] {
     if (!contactId || !bridge.begin(pending.keys)) throw new Error('Missing fictional Sheet draft.');
     bridge.settle([${kind === 'saved' ? '{contactId, state:"saved"}' :
       '{contactId, state:"conflict", message:"The Sheet changed.", current:{tags:[], christianStatus:false}}'}], pending.keys);
-    if (!$('quick-sync-cards').textContent.includes(${json(kind === 'saved' ? 'Saved to Sheet and read back' : 'Conflict: The Sheet changed.')})) {
+    if (${kind === 'saved'} ? !$('quick-notice').hidden : $('quick-notice').hidden ||
+        !$('quick-message').textContent.includes('The Sheet changed.')) {
       throw new Error('Missing fictional Sheet result.');
     }
   `;
@@ -545,6 +546,18 @@ function tagPolishShots(page: string): Shot[] {
     `],
     ['tag-quick-actions', quick, '#quick-done'],
     ['tag-quick-undo', complete, '#quick-undo'],
+    ['tag-quick-save-failure', `${quick}
+      const store = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith('heartbeat.friendshipTagReview.v1:')) throw new DOMException('Fictional quota', 'QuotaExceededError');
+        return store.call(this, key, value);
+      };
+      $('quick-done').click();
+      Storage.prototype.setItem = store;
+      if ($('quick-notice').hidden || $('quick-retry').hidden || $('quick-open').hidden) {
+        throw new Error('Missing fictional save failure actions.');
+      }
+    `],
     ['tag-tab-focus', `
       $('tag-all-tab').focus();
       $('tag-all-tab').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true, cancelable: true }));
