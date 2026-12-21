@@ -8,15 +8,18 @@ export function trackingScope(snapshot: ContactSnapshot): string {
     snapshot.sheet?.selectedTab ?? null]) + ':';
 }
 
-export function trackingMemberKeys(members: readonly ChartMember[], captures?: ReadonlyMap<'messenger' | 'instagram', string>): string[] {
+export function trackingMemberKeys(members: readonly ChartMember[], captures?: ReadonlyMap<'messenger' | 'instagram', string>,
+  accounts?: ReadonlyMap<string, string | null>): string[] {
   return [...new Set(members.flatMap(member => {
     if ('reportedChatId' in member) {
+      const ref = memberRef(member), account = accounts?.get(ref);
+      if (account) return [hashJSON(['account', account])];
       if (!member.reportedChatId) {
         // Snapshot positions are meaningful only within the exact source capture.
         const capture = captures?.get(member.source);
-        return capture ? [hashJSON([capture, memberRef(member)])] : [];
+        return capture ? [hashJSON([capture, ref])] : [];
       }
-      return [hashJSON([memberRef(member), member.participantName?.trim().toLowerCase() ?? null])];
+      return [hashJSON([ref, member.participantName?.trim().toLowerCase() ?? null])];
     }
     return [hashJSON(memberRef(member))];
   }))].sort();
@@ -28,9 +31,10 @@ export function readTrackingChoices(scope?: string): { key: string; label: strin
     if (!key?.startsWith(scope)) return [];
     const raw = localStorage.getItem(key);
     if (raw === null) return [];
-    const choice = JSON.parse(raw);
-    if (typeof choice?.label !== 'string' || !Array.isArray(choice.members) || !choice.members.length ||
-      !choice.members.every((member: unknown) => typeof member === 'string' && /^[a-f0-9]{64}$/.test(member)))
+    const choice: unknown = JSON.parse(raw);
+    if (!choice || typeof choice !== 'object' || !('label' in choice) || typeof choice.label !== 'string' ||
+      !('members' in choice) || !Array.isArray(choice.members) || !choice.members.length ||
+      !choice.members.every((member: unknown): member is string => typeof member === 'string' && /^[a-f0-9]{64}$/.test(member)))
       throw new Error('Invalid tracking choice.');
     return [{ key, label: choice.label, members: choice.members }];
   });

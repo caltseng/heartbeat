@@ -466,6 +466,10 @@ function render(edits=readChoices()){
       const actions=el('div');
       actions.className='link-actions link-unmatched-actions';
       card.classList.add('link-unmatched-card');
+      if(row.warnings.length||row.nameMissing){
+        const detail=el('p',[...row.sources,row.day,row.activity].join(' \u00b7 '));
+        detail.className='link-meta muted';card.append(detail);
+      }
       const find=button('Find in Sheet',()=>{
         more.hidden=!more.hidden;find.setAttribute('aria-expanded',String(!more.hidden));
         if(!more.hidden){activeSearch={id:row.id,input,more};input.focus();}
@@ -485,6 +489,9 @@ function render(edits=readChoices()){
         const warning=el('p',text);warning.className='link-warning';card.append(warning);
       }
       card.append(actions,more);
+      if(row.warnings.length||row.nameMissing){
+        footer.replaceChildren(connection);card.append(footer);
+      }
       unmatchedSection.append(card);
       if(previousSearch?.id===row.id&&(previousSearch.more.open??!previousSearch.more.hidden)||
         prefill&&row.id===activeId&&!previousSearch){

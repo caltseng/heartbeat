@@ -1309,10 +1309,17 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       context.groupReviewMembers.set(entry.chat.id, roster);
     }
     if (linkEvidence && entry.member) {
-      const facts = linkEvidence.get(node.id) ?? { members: [], profiles: [], legacyPhotoDigest: undefined };
+      let facts = linkEvidence.get(node.id);
+      if (!facts) facts = { members: [], profiles: [] };
       const seen = refs.get(node.id) ?? new Set<string>(), ref = memberRef(entry.member);
       if (!seen.has(ref)) { facts.members.push(entry.member); seen.add(ref); }
       if (entry.profile === 'reported' && !facts.profiles.includes(entry.key)) facts.profiles.push(entry.key);
+      if (entry.profile === 'reported' && 'reportedChatId' in entry.member) {
+        const accounts = facts.trackingAccounts ?? new Map<string, string | null>();
+        const previous = accounts.get(ref);
+        accounts.set(ref, previous === undefined || previous === entry.key ? entry.key : null);
+        facts.trackingAccounts = accounts;
+      }
       if (entry.photo) facts.legacyPhotoDigest = entry.photo.digest;
       refs.set(node.id, seen);
       linkEvidence.set(node.id, facts);

@@ -9,7 +9,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople,
   type LinkPeopleData, type LinkRow } from './link-people-data.ts';
 import { reachOutQueue, type ReachOutData } from './reach-out.ts';
-import type { GraphNode } from '../model/connection-types.ts';
+import type { ChartMember, GraphNode } from '../model/connection-types.ts';
 import type { FieldCoverageReport } from '../model/field-coverage.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
@@ -23,10 +23,13 @@ import { trackingMemberKeys } from './tracking-choice.ts';
 test('tracking carries durable evidence through added chats but not positions reused in new captures', () => {
   const gmail = { source: 'gmail', address: 'synthetic@example.invalid' } as const;
   const instagram = { source: 'instagram', reportedChatId: 'fixture-chat', participantIndex: 0, participantName: 'Fixture Person' } as const;
-  const positional = { ...instagram, reportedChatId: null, snapshotChatIndex: 0 };
+  const positional: ChartMember = { ...instagram, reportedChatId: null, snapshotChatIndex: 0 };
   const [saved] = trackingMemberKeys([gmail]);
   assert.ok(trackingMemberKeys([instagram, gmail]).includes(saved));
   assert.notDeepEqual(trackingMemberKeys([instagram]), trackingMemberKeys([{ ...instagram, participantName: 'Different Person' }]));
+  const moved = { ...instagram, participantIndex: 1, participantName: 'Renamed Fixture' };
+  assert.deepEqual(trackingMemberKeys([instagram], undefined, new Map([['instagram|fixture-chat|0', 'instagram|42']])),
+    trackingMemberKeys([moved], undefined, new Map([['instagram|fixture-chat|1', 'instagram|42']])));
   assert.notDeepEqual(trackingMemberKeys([positional], new Map([['instagram', 'capture-a']])),
     trackingMemberKeys([positional], new Map([['instagram', 'capture-b']])));
 });

@@ -196,8 +196,10 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
-    const trackingKeys = trackingMemberKeys([...nodes, ...activityNodes].flatMap(node =>
-      graph.linkEvidence?.get(node.id)?.members ?? []), graph.linkCaptureKeys);
+    const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
+      const facts = graph.linkEvidence?.get(node.id);
+      return facts ? trackingMemberKeys(facts.members, graph.linkCaptureKeys, facts.trackingAccounts) : [];
+    }))];
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       ...(trackingKeys.length && { trackingKeys }),
       exclusionId: contact.sheet ? contact.id : contact.personId,
