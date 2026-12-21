@@ -240,7 +240,8 @@ test('a Sheet rename retains a stable confirmation without relaxing address owne
   const row = review.rows.find(row => row.label === 'GroupMe Direct');
   const decision = linkPeopleFile(review, [{ person: row.key, contact, kind: 'confirmed' }], now);
   const peopleLinksFile = f.save('approved.json', decision);
-  const sheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  const sheet: { tabs: { values: [string, string, unknown, { label: string; value: string }[]][] }[] } =
+    JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
   const target = sheet.tabs[0].values.find(row => row[0] === 'groupme-direct');
   target[1] = 'Renamed Fixture';
   const rebuild = (name: string) => {
