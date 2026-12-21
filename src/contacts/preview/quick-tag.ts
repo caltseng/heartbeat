@@ -153,7 +153,7 @@ const helperWaiting=()=>syncBanner?.dataset.state==='waiting-for-approval';
 const helperPaused=()=>['not-sent','unverified'].includes(syncBanner?.dataset.state);
 const message=text=>{$('quick-message').textContent=text;};
 let round=[],at=0,finished=false,started=false,ghost=null;
-// The round advances at `at`; `back` inspects an earlier card without moving that position.
+// The round advances at the frontier; back inspects an earlier card without moving it.
 let back=null,seen=new Set(),results=new Map();
 let historyQuick=[],initialTags=new Map(),edited=new Set(),shown,lastCompletion=null;
 const quickFilter=$('quick-filter'),quickCard=$('quick-card');
