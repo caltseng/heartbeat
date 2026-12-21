@@ -168,6 +168,12 @@ function legacyChoices(data: LinkPeopleData, includeChatSlots: boolean) {
   return keys;
 }
 
+function verifiedLegacyChoices(data: LinkPeopleData, loaded: LoadedContactImport) {
+  const mailboxRefs = loaded.mailboxReviewRefs;
+  return { scope: hashJSON([data.inputs.reviewEvidenceDigest, loaded.peopleLinks?.inputDigest ?? null,
+    ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : [])]), keys: legacyChoices(data, true) };
+}
+
 function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: ReturnType<typeof reviewAccountResolver>,
   legacy: ReadonlyMap<string, string[] | null>) {
   const keys = encodedAccounts(choice.person) ?? legacy.get(choice.person);
@@ -206,13 +212,13 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const original: ContactImportOptions = { ...options, reviewEditsFile: undefined };
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
-  let historical: { scope: string; keys: ReturnType<typeof legacyChoices> } | undefined;
-  if (imported.linkReviewEvidence && imported.reviewedMuse.length && resolved.saved.some(choice => !encodedAccounts(choice.person))) {
+  const hasLegacy = resolved.saved.some(choice => !encodedAccounts(choice.person));
+  const verified = new Map<string, ReturnType<typeof legacyChoices>>();
+  if (imported.linkReviewEvidence && imported.reviewedMuse.length && hasLegacy) {
     const baseline = loadContactImport(reviewedMuseOptions(original, imported));
     const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
-    const mailboxRefs = baseline.mailboxReviewRefs;
-    historical = { scope: hashJSON([data.inputs.reviewEvidenceDigest, baseline.peopleLinks?.inputDigest ?? null,
-      ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : [])]), keys: legacyChoices(data, true) };
+    const { scope, keys } = verifiedLegacyChoices(data, baseline);
+    verified.set(scope, keys);
   }
   let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
   let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, setAside = 0;
@@ -222,10 +228,14 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
     data = graph ? prepareLinkPeople(imported, graph) : null;
     if (!data) { stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const })); break; }
+    if (round === 0 && hasLegacy) {
+      const { scope, keys } = verifiedLegacyChoices(data, imported);
+      verified.set(scope, keys);
+    }
     const legacy = legacyChoices(data, false);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
-      resolveChoice(data, choice, resolve, historical && choice.scope === historical.scope ? historical.keys : legacy)]));
+      resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
     if (round === 0) {
       ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
       choiceCount = remaining.length;
@@ -278,7 +288,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
     const legacy = legacyChoices(data, false);
     for (const choice of submitted) {
-      const current = resolveChoice(data, choice, resolve, historical && choice.scope === historical.scope ? historical.keys : legacy);
+      const current = resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy);
       if (choiceInEffect(data, current)) applied++;
       else stale.push({ choice, reason: current.unresolved ? 'missing-person' : 'conflict' });
     }

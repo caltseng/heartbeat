@@ -407,9 +407,13 @@ function packedPeopleReview(people: ReturnType<typeof migrateReviewLinks>) {
 }
 
 function loadContactImport(options: ContactImportOptions): ReturnType<typeof loadReviewedContactImport> {
-  if (!options.reviewedMuseFiles?.length || !options.sheetFile) return loadReviewedContactImport(options);
+  if (!options.sheetFile) return loadReviewedContactImport(options);
   const supplied = options.peopleLinksValue ?? (options.peopleLinksFile && readPeopleLinks(options.peopleLinksFile, 'private'));
-  if (!supplied || supplied.stableReview) return loadReviewedContactImport(options);
+  if (!supplied || supplied.stableReview ||
+    (supplied.reviewEvidenceDigest ? !options.reviewedMuseFiles?.length :
+      !supplied.people.some(person => person.members.some(member => 'reportedChatId' in member)))) {
+    return loadReviewedContactImport(options);
+  }
   if (!supplied.reviewEvidenceDigest) {
     const validated = readContactImport({ ...options, peopleLinksValue: supplied });
     const { packed, value } = packedPeopleReview({

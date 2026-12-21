@@ -43,9 +43,9 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 
 `--review-edits <heartbeat-edits.jsonl>` replays choices over `--people-links`.
 When replacing a Muse export, pass the old file as `--reviewed-muse` to recover
-older slot choices whose draft scope matches those inputs. Review uses reported
-accounts or unique exact names in the same chat, never the new slot.
-**Saved links to check** lists choices without verified evidence.
+older slot choices. Their draft scope must match the current or retained inputs.
+Review uses reported accounts or unique exact names in the same chat.
+**Saved links to check** lists unverifiable choices, including unpinned chat slots.
 
 ### Merging duplicate Sheet rows
 

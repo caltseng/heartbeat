@@ -1774,6 +1774,10 @@ test('replacing a Muse export preserves historical and stable choices, including
   const refresh = { ...beforeOptions, museFiles: [afterMuse, instagram] };
   const stableJournal = journal('stable-edits.json', decisions);
   const legacyJournal = journal('legacy-edits.json', legacyDecisions, legacyScope);
+  const unchanged = f.output('unchanged-legacy');
+  importContactCSV({ ...beforeOptions, reviewEditsFile: legacyJournal, output: unchanged });
+  const { reviewEdits: unchangedEdits } = importManifest(unchanged);
+  assert.deepEqual([unchangedEdits.applied, unchangedEdits.stale], [2, []]);
   for (const [name, options] of [
     ['legacy', { reviewEditsFile: legacyJournal, reviewedMuseFiles: [beforeMuse] }],
     ['stable', { reviewEditsFile: stableJournal }]
@@ -1825,6 +1829,16 @@ test('replacing a Muse export preserves historical and stable choices, including
       people: [{ displayName: pair.label, members: pair.members }] }) });
   assert.equal(unpinnedResult.unresolvedPeopleLinks, 1);
   assert.equal(f.review(held).people.length, 0);
+  const reusedSlotMuse = f.save('reused-slot.json', { ...f.muse, records: [
+    chat('paired-chat', [slot(paired.name, '41004'), other], 22)
+  ] });
+  const reusedSlot = f.output('unpinned-reused-slot');
+  const legacyLinks = f.save('unpinned-reused-slot-links.json', { ...unpinned, schemaVersion: 1,
+    people: [{ displayName: pair.label, members: pair.members }] });
+  const noHistory = importContactCSV({ ...refresh, output: reusedSlot, museFiles: [reusedSlotMuse, instagram],
+    peopleLinksFile: legacyLinks });
+  assert.equal(noHistory.unresolvedPeopleLinks, 1);
+  assert.equal(f.review(reusedSlot).people.length, 0);
   for (const [name, file] of [['stable-links', stableLinks], ['pinned-links', pinnedLinks]] as const) {
     const output = f.output(name), peopleLinksFile = f.save(`${name}.json`, file);
     const result = importContactCSV({ ...refresh, peopleLinksFile, reviewedMuseFiles: [beforeMuse], output });
