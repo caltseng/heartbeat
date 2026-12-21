@@ -2350,6 +2350,7 @@ export async function main() {
               const action=[...trigger.parentElement.querySelectorAll('button')].find(button=>button.textContent==='Mark as business');
               if (!action?.checkVisibility()) throw new Error('The business action is not visible');
               ${state === 'recent-saves' ? `action.click();
+              await Promise.resolve();
               const saves=document.querySelector('[data-business-saves]');
               const bounds=saves.getBoundingClientRect();
               if (!saves.contains(document.elementFromPoint(bounds.right-3,bounds.top+bounds.height/2)))

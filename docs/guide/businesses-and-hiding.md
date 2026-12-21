@@ -1,25 +1,19 @@
 # Businesses and hiding
 
-Heartbeat is for people, so businesses are left out of every page: the chart,
-Reach out, People, Activity and tagging rounds.
+Heartbeat hides businesses from regular views.
 
 ## Businesses
 
-- Heartbeat recognises businesses from the source's own labels, unnamed
-  automated email senders and your choices.
-- **Probably businesses** lists suggestions with the reason. Confirm them one
-  at a time or together; an unconfirmed suggestion never hides anyone.
-- In a person's details, open **More actions** and choose **Mark as business**.
-  The person is removed from the regular views immediately. Choose **Undo** in
-  **Recent saves** in the same tab to restore the previous choice.
-- To change an existing classification later, enable **Show businesses** on
-  [Connections](connections.md) and choose **Not a business** in the person's
-  **More actions** menu. Reach out cards and [Tag triage and Quick tag](tag-triage.md)
-  also have business controls.
-- **Show businesses** under **Filters** on Connections shows them temporarily.
+- Heartbeat uses source labels, automated senders and your choices.
+- **Probably businesses** lists suggestions and reasons. Confirm them individually
+  or together; suggestions don't hide anyone until confirmed.
+- Choose **More actions** → **Mark as business** in a person's details.
+  To reverse it, choose **Undo** in **Recent saves** in the same tab.
+- Use **Show businesses** under [Connections](connections.md) **Filters** to
+  find businesses and choose **More actions** → **Not a business**. Reach out
+  and [Tag triage](tag-triage.md) also have business controls.
 
-Business choices are saved by the helper and are never written to your
-Sheet.
+The helper saves business choices without writing to your Sheet.
 
 ## Hiding people from the chart
 

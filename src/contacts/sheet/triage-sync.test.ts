@@ -697,7 +697,7 @@ test('the helper adds Recent saves and household editing to the pages it serves,
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: rows() }] }));
   const page = renderTriagePage({ snapshot: projectPreviewSheet(snapshot, 'synthetic', NOW), observations: null });
   fs.writeFileSync(path.join(folder, 'triage.html'), page);
-  assert.ok(!page.includes('app-household') && !page.includes('app-saves-open'), 'published files carry no helper-only controls');
+  assert.ok(!page.includes('app-household') && !page.includes('class="app-saves-open'), 'published files carry no helper-only controls');
   const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html') });
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());

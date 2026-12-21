@@ -561,6 +561,7 @@ test('the person menu saves a business choice across pages and Recent saves can 
     return [name, pathToFileURL(file).href];
   }));
   runChecks(path.join(folder, 'reader.html'), `
+(async()=>{
 const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
 document.body.append(frame);
 const urls=${JSON.stringify(urls)},checks={};
@@ -603,6 +604,7 @@ preferences.directoryChoice(stale.tag,null).change(false);
 preferences.directoryChoice(stale.tag,null).change(true);
 checks.staleUndo=!preferences.undoBusinessSave(stale)&&preferences.directoryChoice(stale.tag,null).active;
 finishBrowserCheck(checks);
+})().catch(error=>finishBrowserCheck({error:String(error)}));
 `);
 });
 
