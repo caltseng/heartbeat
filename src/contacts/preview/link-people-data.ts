@@ -167,9 +167,9 @@ graph: ConnectionModel, localPhotos = false) {
     const inferredTarget = node.inferredSheetLink || node.reviewableSheetLink ? contactIndex.get(node.sheetContactKey) : undefined;
     let autoJoin: LinkRow['autoJoin'];
     if (node.inferredSheetLink && !node.reviewableSheetLink && node.autoJoinReason && inferredTarget !== undefined && members?.length) {
-      const saved = directory[inferredTarget].displayName ?? '', savedKey = fullNameKey(saved);
+      const saved = directory[inferredTarget].displayName ?? '';
       const observedName = node.autoJoinLabel ?? members.map(member => 'participantName' in member ? member.participantName : null)
-        .find(name => name && fullNameKey(name) && fullNameKey(name) !== savedKey) ?? node.label;
+        .find(name => name && fullNameKey(name) && name.trim() !== saved.trim()) ?? node.label;
       autoJoin = { reason: node.autoJoinReason, name: observedName, text: nameMatchReasonText(node.autoJoinReason, observedName, saved) };
     }
     if ((node.sheetContactKey && inferredTarget === undefined) || node.hidden || node.lastActivity === null || !members?.length ||
