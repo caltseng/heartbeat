@@ -301,18 +301,20 @@ async function checkReviewControls(browser: Browser, sessionId: string) {
     if (result.exceptionDetails) throw new Error(`Review controls: ${JSON.stringify(result.exceptionDetails)}`);
     return result.result.value;
   };
-  const confirm = `document.querySelector(${json(selector)})`;
+  // Tab from the row's last suggestion; earlier suggestions tab to the next one.
+  const confirm = `[...document.querySelector(${json(selector)}).closest('.link-row').querySelectorAll('[data-confirm]:not(:disabled)')].at(-1)`;
   await read(`${confirm}.focus()`);
   for (const type of ['rawKeyDown', 'keyUp'])
     await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
   if (!await read(`document.activeElement===${confirm}.closest('.link-row').querySelector('[data-none]')&&
     getComputedStyle(document.activeElement).outlineWidth==='2px'`))
-    throw new Error('Review keyboard tab did not reach None of these with a visible focus ring');
+    throw new Error(`Review keyboard tab did not reach None of these with a visible focus ring (reached ${
+      await read('document.activeElement.outerHTML.slice(0,160)')})`);
   await send('DOM.enable');
   await send('CSS.enable');
   const { root } = await send('DOM.getDocument');
   const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector });
-  const color = () => read(`getComputedStyle(${confirm}).backgroundColor`);
+  const color = () => read(`getComputedStyle(document.querySelector(${json(selector)})).backgroundColor`);
   const base = await color();
   for (const pseudo of ['hover', 'active']) {
     await send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [pseudo] });
