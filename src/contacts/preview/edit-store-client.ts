@@ -299,7 +299,7 @@ render,schedule:(task,ms)=>setTimeout(task,ms),poll:2000,importVersion:${EDIT_ST
 paths:{edits:${JSON.stringify(EDIT_STORE_PATH)},import:${JSON.stringify(EDIT_STORE_IMPORT_PATH)}}});
 store.start();
 const notify=()=>window.dispatchEvent(new Event('heartbeat-edit-store'));
-window.heartbeatEditStore={mode:()=>store.view.mode,token:currentToken,poll:store.poll};
+window.heartbeatEditStore={mode:()=>store.view.mode,problem:()=>store.view.problem,token:currentToken,poll:store.poll};
 proto.setItem=function(key,value){if(this!==localStorage||!shared(String(key)))return setItem.call(this,key,value);store.write(String(key),String(value));notify();};
 proto.removeItem=function(key){if(this!==localStorage||!shared(String(key)))return removeItem.call(this,key);store.write(String(key),null);notify();};
 window.addEventListener('storage',event=>{if(event.key===KEY||event.key===null)void store.poll();});

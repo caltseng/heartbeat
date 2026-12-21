@@ -275,44 +275,46 @@ See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
 
 ## Businesses
 
-Exclude businesses everywhere using source classifications, business rules and
-confirmed choices. Connections' **Show businesses** toggle is an implementation
-gap, not an exception. Drafts and skips stay local. **Not a business** in
-**Businesses** corrects classification and restores eligibility.
+Exclude businesses everywhere by source classification, rules and confirmed
+choices. Connections' **Show businesses** is an implementation gap, not an
+exception. Drafts and skips stay local. **Businesses** → **Not a business**
+corrects classification and restores eligibility.
 
-**Probably businesses** explains suggestions. Confirm individually or in bulk;
-unconfirmed suggestions never exclude anyone.
-Decisions transfer locally by exact identity. CSV choices without unique
-addresses are export-specific. Sync rechecks Sheet eligibility without writing
-business status. Restoration verifies outstanding writes before retrying.
+**Probably businesses** explains suggestions; only individual or bulk
+confirmations exclude. Choices transfer locally by exact identity; CSV choices
+without unique addresses are export-specific. Sync rechecks Sheet eligibility
+without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
 Up to five: cadence (four direct days over three weeks per snapshot, median
 ≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
 tags), directory (saved method, no direct date within 30 days; ID/week rotation).
-Skip self, hidden, business, excluded and paused people. Group activity changes
+Skip self, hidden, business, excluded and paused people. Group activity affects
 neither eligibility nor direct counts. Directory-only follows graph refreshes;
 decisions preserve position.
 
-Summarize latest direct contact, otherwise latest group activity. Missing history
-is unknown. One method row per member; shared methods require everyone.
-**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months.
-Both default to everyone shown. **More** holds member selection (refresh preserves
-scope), reversible exclusions, business marking, **Contact dates** (per-member
+Show latest direct contact, else latest group activity; missing history is
+unknown. One method row per member; shared methods require everyone.
+**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months. Both
+default to all shown members. **More** offers member selection (preserved on
+refresh), reversible exclusions, business marking, **Contact dates** (member
 dates, sources, missing imports) and **Details**. Announce and focus replacements;
 Undo restores focus. Respect reduced motion.
 
-Pending decisions reveal **Save reach-outs** in the header. Save outside the
-checkout; pass `--reach-out-decisions <file>` to `contacts:csv`. Resave after Undo/Return.
-SQLite requires synthetic transfer import and rebuild.
+The helper autosaves owner choices, including Undo and Return to queue.
+Home and Connections share save status; private copies outside the helper are read-only.
+
+Standalone synthetic previews show **Save reach-outs** for pending decisions.
+Export outside the checkout; pass `--reach-out-decisions <file>` to `contacts:csv`.
+Resave after Undo/Return. [SQLite](#sqlite-dashboard-and-decisions) needs import and rebuild.
 
 ### Reach-out Details and business triage
 
 **Details** lists members, labels, tags and methods with People icons.
-**Mark as business** uses [chart precedence](#businesses) and exact Sheet identity
-when available. Undo reverses only that choice. Failed saves leave cards intact.
-No Sheet writes.
+**Mark as business** follows [chart precedence](#businesses), using exact Sheet
+identity when available. Undo reverses only that choice. Save failures preserve
+cards. No Sheet writes.
 
 ## SQLite dashboard and decisions
 

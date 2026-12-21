@@ -36,7 +36,7 @@ Change saved contacts in [Review links](link-people.md).
 
 ## Reach out
 
-Home shows up to three suggestions. **See all** opens the queue when it's not empty.
+Home shows up to three suggestions. **See all** opens the queue.
 Cards show **Last in a group chat** and **Last one-to-one** separately when both are known.
 People, Recently in touch and the details panel use those same dates. A group counts only
 if saved messages show that you and the other person both took part. Being on the member list
@@ -46,12 +46,12 @@ Reach out uses the newer of those dates. A more recent group chat can delay a re
 especially in a small group, but it doesn't count as a one-to-one conversation or change
 an existing snooze.
 
-- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month. Choose which household members to mark or snooze.
-- **Snooze** for a week, month or quarter.
+- **Mark reached out** (Home) or **Reached out** (Connections) pauses suggestions for a month.
+- **Snooze** for a week, month or quarter. Both actions let you choose household members.
 - Restore people under **Excluded people**.
 - **Undo** reverses the last choice.
 
-Choices stay private; no messages are sent and history is unchanged.
-**Save reach-outs** keeps choices for the next [refresh](refresh.md).
+Private choices survive [refreshes](refresh.md). Check the shared save status.
+These choices don't send messages or change history.
 
-See [Businesses and hiding](businesses-and-hiding.md) to mark a business.
+[Mark a business](businesses-and-hiding.md).

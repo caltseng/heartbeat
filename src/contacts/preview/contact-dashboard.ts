@@ -268,7 +268,8 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
   const chartScript = connectionsScript(reviewIds.length > 0);
   const assets = connectionAssets();
   const businessData = sheetBusinessData(business, graph);
-  const reachOutHTML = reachOutPanel(reachOut, reachOutDisplay);
+  const helperManaged = snapshot.dataClass === 'private';
+  const reachOutHTML = reachOutPanel(reachOut, reachOutDisplay, { helperManaged });
   const transfer = decisionTransferPanel(snapshot.sheet?.spreadsheetId ?? snapshot.namespace, null,
     { dataClass: snapshot.dataClass, tab: snapshot.sheet?.selectedTab ?? null });
   const inspectorDecisions = previewDecisionData(snapshot);
@@ -283,7 +284,7 @@ function renderWorkspace(options: DashboardOptions, preparedActivity = workspace
 <a class="ui-button" href="sources.html">${icon('db')}See sources</a></div>${businessList()}</section>`}
 ${reachOutHTML}
 ${tagLink}${transfer}${businessTransfer(snapshot.source === 'google-contacts' ? `google-contacts:${snapshot.dataClass}` : snapshot.namespace)}`;
-  const connectionAbout = `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout()}`;
+  const connectionAbout = `${hasGraph ? connectionsAbout(graph) : ''}${reachOutAbout(helperManaged ? 'helper' : 'record')}`;
   const connections = shell({ page: 'connections', title: 'Connections',
     style: `${assets.style}
 ${CONNECTIONS_STYLE}
@@ -300,7 +301,8 @@ ${REACH_OUT_STYLE}${DECISION_TRANSFER_STYLE}${tagEditor ? FRIENDSHIP_TAGS_STYLE 
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + DECISION_TRANSFER_STYLE + (tagEditor ? FRIENDSHIP_TAGS_STYLE : ''),
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, true), { grouping: groupTagging ?? undefined }) + transfer,
+    body: homePage(snapshot, chrome, activityData, reachOutPanel(reachOut, reachOutDisplay, { compact: true, helperManaged }),
+      { grouping: groupTagging ?? undefined }) + transfer,
     about: '', scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, REACH_OUT_SCRIPT, ...inlineScripts],
     data: businessData + selectionTagData + (photoURLs.size ? `<script id="connections-data" type="application/json">${jsonForHtml({
       photos: [...photoURLs] })}</script>` : '') });

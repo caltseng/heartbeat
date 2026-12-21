@@ -755,6 +755,86 @@ frame.src='triage.html';document.body.append(frame);
 `, `http://127.0.0.1:${port}/sources.html`);
 });
 
+test('helper-managed Reach out uses the shared save status and restores choices from the helper', async t => {
+  if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
+  const folder = publishFolder(t), editsFile = path.join(folder, 'synthetic-edits.jsonl');
+  const edits = openEditStore(editsFile);
+  const { helper, values, writes } = fakeSheet({ triageFile: path.join(folder, 'triage.html'), edits,
+    session: createHelperSession(SECRETS, () => Date.parse(NOW)) });
+  values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
+  const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  fs.writeFileSync(path.join(folder, 'dashboard.html'), dashboard);
+  fs.writeFileSync(path.join(folder, 'connections.html'), connections);
+  const port = await helper.listen();
+  try {
+    const origin = `http://127.0.0.1:${port}`;
+    await withBrowser(async browser => {
+      const home = await openPage(browser, `${origin}/pair?code=${mintPairingCode(SECRETS, Date.parse(NOW))}`, 900, 800);
+      let sessionId = home.sessionId;
+      const run = async (expression: string) => {
+        const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true }, sessionId);
+        assert.equal(reply.exceptionDetails, undefined, JSON.stringify(reply.exceptionDetails));
+        return reply.result.value;
+      };
+      const readState = `(() => {
+        const panel = document.querySelector('.reach-out-panel');
+        return {
+          save: document.getElementById('workspace-save-label').textContent,
+          exportControl: !!panel.querySelector('#reach-out-save, #reach-out-save-status'),
+          browserSaveCopy: /Saved in this browser|Save reach-outs/.test(
+            panel.textContent + document.querySelector('.about-data')?.textContent),
+          adaSuggested: !!panel.querySelector('[data-reach-out-done][aria-label="Mark reached out to Ada Fixture"]')
+        };
+      })()`;
+      const saved = { save: 'All changes saved', exportControl: false, browserSaveCopy: false };
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
+      await run(`document.querySelector('[data-reach-out-done][aria-label="Mark reached out to Ada Fixture"]').click()`);
+      assert.match(String(await run("document.getElementById('reach-out-status').textContent")), /Marked reached out/);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
+      const reach = Object.entries(edits.snapshot().entries).find(([key]) => key.startsWith('heartbeat.reachOut.v1:'));
+      assert.ok(reach, 'the helper stored the choice without a download');
+      assert.equal(JSON.parse(reach[1]).kind, 'reached-out');
+      // Stop Home's poller, then clear the choice before the new page starts its edit client.
+      await browser.send('Target.closeTarget', { targetId: home.targetId });
+      const reachKey = JSON.stringify(reach[0]);
+      ({ sessionId } = await openPage(browser, `${origin}/connections.html`, 900, 800, { init: `
+        if (location.pathname === '/connections.html') {
+          const hadChoice = localStorage.getItem(${reachKey}) !== null;
+          localStorage.removeItem(${reachKey});
+          window.reachOutChoiceWasUncached = hadChoice && localStorage.getItem(${reachKey}) === null;
+        }
+      ` }));
+      assert.equal(await run('window.reachOutChoiceWasUncached'), true);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
+      assert.match(String(await run("document.getElementById('reach-out-decisions').textContent")), /Ada Fixture: You marked reached out/);
+      const undo = `document.querySelector('[aria-label="Undo decision for Ada Fixture"]').click()`;
+      const write = edits.write;
+      edits.write = (key, value, expected) => {
+        if (key === reach[0] && value === null) throw new CollectionError('edit_store_failed', 'Synthetic edit store write failure');
+        return write(key, value, expected);
+      };
+      try {
+        await run(undo);
+        assert.equal(await run('window.heartbeatEditStore.mode()'), 'connected');
+        assert.deepEqual(await run(readState), { ...saved, save: 'Saving needs attention', adaSuggested: false });
+        assert.equal(edits.snapshot().entries[reach[0]], reach[1], 'the refused Undo kept the saved decision');
+      } finally {
+        edits.write = write;
+      }
+      await run(undo);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: true });
+      assert.equal(edits.snapshot().entries[reach[0]], undefined);
+      await run(`document.querySelector('[aria-label="Exclude from reach-out: Ada Fixture"]').click()`);
+      assert.match(String(await run("document.getElementById('reach-out-status').textContent")), /^Excluded from reach-out suggestions\./);
+      assert.deepEqual(await run(readState), { ...saved, adaSuggested: false });
+      assert.ok(Object.keys(edits.snapshot().entries).some(key => key.startsWith('heartbeat.decisionOps.v2:')));
+      assert.deepEqual(writes, [], 'reach-out choices do not write to the Sheet');
+    });
+  } finally { await helper.close(); }
+});
+
 test('paired Sources shows pauses, resumes saving and offers to add a missing Christian column', async t => {
   if (!findBrowser()) { t.skip('Chromium browser unavailable'); return; }
   const folder = publishFolder(t), triageFile = path.join(folder, 'triage.html');
@@ -793,17 +873,18 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
           retry.click();
         }
         while(Date.now()<end){
-          if(localStorage.getItem(key)===null&&label.textContent==='Saved to Sheet')return pending;
+          if(localStorage.getItem(key)===null&&label.textContent==='All changes saved')
+            return {pending,savedOn:location.pathname};
           await new Promise(resolve=>setTimeout(resolve,25));
         }
         throw new Error('Sheet did not confirm the change: '+label.textContent);
       })()`);
-      assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'Saved to Sheet');
+      assert.equal(await run("document.getElementById('workspace-save-label').textContent"), 'All changes saved');
       await run(`localStorage.setItem(${pauseKey},'unverified')`);
-      assert.match(String(await save('contact-a', [], ['Work'], true)), /^1 change not saved/);
+      const confirmed = { pending: '1 change not saved', savedOn: '/sources.html' };
+      assert.deepEqual(await save('contact-a', [], ['Work'], true), confirmed);
       await run(`localStorage.setItem(${pauseKey},'reconnect')`);
-      assert.match(String(await save('contact-b', ['Choir'], ['Garden'])), /^1 change not saved/);
-      assert.equal(await run("location.pathname+' '+document.getElementById('workspace-save-label').textContent"), '/sources.html Saved to Sheet');
+      assert.deepEqual(await save('contact-b', ['Choir'], ['Garden']), confirmed);
       assert.deepEqual(writes.map(batch => batch.map(cell => cell.values[0][0])), [['["Work"]'], ['["Garden"]']]);
       const faithKey = JSON.stringify('heartbeat.friendshipStatusDraft.v1:' + JSON.stringify([ID, TAB, 'contact-a']));
       assert.equal(await run(`(async()=>{
@@ -819,7 +900,7 @@ test('paired Sources shows pauses, resumes saving and offers to add a missing Ch
         const end=Date.now()+9000;
         while(localStorage.getItem(${faithKey})!==null&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,25));
         return document.getElementById('workspace-save-label').textContent;
-      })()`), 'Saved to Sheet');
+      })()`), 'All changes saved');
       assert.deepEqual([values[0][STATUS], values[1][STATUS]], ['christian_status', true]);
     });
   } finally { await helper.close(); }
