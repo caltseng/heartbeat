@@ -54,7 +54,7 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 :is(.tag-choice,.tag-button,.tag-queue):not(:disabled):hover{border-color:var(--accent)}
 :is(.tag-choice,.tag-button,.tag-queue):not(:disabled):active{background:var(--accent-soft)}
 .tag-suggestions{margin:6px 0;padding-inline-start:1.5em}
-.tag-suggestions:empty,.tag-choices:empty,#tag-status:empty{display:none}
+.tag-suggestions:empty,.tag-choices:empty,#tag-progress-details:empty{display:none}
 .tag-suggestions button{margin-inline-start:6px}
 #tag-keywords-input{display:block;width:100%;min-height:12em;font-family:monospace}
 .tag-row{display:flex;flex-wrap:wrap;gap:8px}.tag-row input{flex:1;min-width:160px;width:auto}
@@ -71,8 +71,13 @@ padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--
 .tag-page{list-style:none;padding:0;margin:var(--space-grid) 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-grid);align-items:start}
 .tag-item{min-width:0}
 .tag-exit{position:absolute;z-index:1;pointer-events:none;list-style:none;overflow:hidden}
-.tag-sticky{position:sticky;top:var(--workspace-top);z-index:2}
-.tag-undo-bar:has(button:disabled){display:none}
+.tag-sticky{position:sticky;top:var(--workspace-top);z-index:2;pointer-events:none}
+.tag-sticky>*{pointer-events:auto}
+.tag-feedback{display:flex;align-items:center;gap:var(--space-2);min-height:var(--control);background:var(--surface)}
+.tag-feedback:has(#tag-undo:disabled):has(#tag-status:empty){visibility:hidden}
+.tag-feedback #tag-undo{flex:none}
+.tag-feedback #tag-undo:disabled{visibility:hidden}
+.tag-feedback #tag-status{margin:0;min-width:0;overflow-wrap:anywhere}
 .tag-batch{padding:var(--space-3);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-input);max-height:40vh;overflow:auto}
 .tag-batch .tag-choices{margin:4px 0}
 .tag-choice-check{display:inline-flex;align-items:center;gap:var(--space-1);text-align:left}
@@ -243,9 +248,9 @@ ${retiredTags ? '<button type="button" id="tag-draft-retirements" class="tag-but
 <label>Business <select id="tag-batch-business"><option value="">No change</option><option value="true">Mark</option><option value="false">Clear</option></select></label>
 <span class="tag-batch-actions"><button type="button" id="tag-batch-apply" class="tag-button primary" disabled>Apply to 0</button>
 <button type="button" id="tag-batch-clear" class="tag-button" disabled>Clear</button></span></div></div>
-<div class="tag-undo-bar"><button type="button" id="tag-undo" class="tag-button tag-icon-button" title="Undo" aria-label="Undo" disabled>${icon('undo')}</button></div>
+<div class="tag-feedback"><button type="button" id="tag-undo" class="tag-button tag-icon-button" title="Undo" aria-label="Undo" disabled>${icon('undo')}</button>
+<p id="tag-status" class="muted" role="status" aria-live="polite"></p></div>
 <div id="tag-household" class="tag-household" role="group" aria-label="Tag household too" hidden></div></div>
-<p id="tag-status" class="muted" role="status" aria-live="polite"></p>
 <ul id="tag-page" class="tag-page" aria-label="Contacts on this page"></ul>
 <div id="tag-empty" class="ui-empty" hidden>${icon('tag')}<p id="tag-empty-text" tabindex="-1"></p></div>
 <div class="tag-pager" id="tag-pager" hidden><button type="button" id="tag-page-prev" class="tag-button">Previous page</button>
@@ -273,6 +278,7 @@ ${storeBacked ? '' : '<p id="tag-faith-sheet" class="muted"></p>'}
 <button type="button" id="tag-revert" class="tag-button">Discard draft</button><button type="button" id="tag-save" class="tag-button primary">Submit &amp; next</button></div>
 <details><summary>Saved contact reference</summary><p id="tag-contact-detail" class="source-id"></p></details></div></details>
 <button type="button" id="tag-unskip" class="tag-button" hidden>Show skipped contacts again</button>
+<p id="tag-progress-details" class="muted"></p>
 <details id="tag-sync"><summary>${storeBacked ? 'Review unapplied tag drafts' : 'Review Sheet changes'} (<span id="tag-pending-count">0</span> ready)</summary>
 <ul id="tag-pending-list"></ul><p id="tag-orphans" class="notice" hidden></p>
 ${storeBacked ? '<a href="sources.html#decision-transfer-export">See backup options</a>' :

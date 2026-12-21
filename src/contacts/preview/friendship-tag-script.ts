@@ -407,9 +407,8 @@ const stateText=id=>{const s=draftState(id),synced=syncText(id);return unsaved.h
 s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may already be in the Sheet':'conflicts with the Sheet'):s!=='draft'?'':
 needsDone(id)?'Not finished':'Not yet in the Sheet';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
-const {day,asOf,source,group,nameMatched}=p.activity,age=(Date.parse(asOf)-Date.parse(day))/86400000;
-return (group?'Group activity (not direct)':'Last direct contact')+' on '+source+': '+
-(age?age+' day'+(age===1?'':'s')+' before':'the same day as')+' your latest saved data ('+day+')'+
+const {day,source,group,nameMatched}=p.activity;
+return (group?'Group activity (not one-to-one)':'Last known one-to-one contact')+' on '+source+': '+day+
 (nameMatched?' · matched by name':'');};
 // Named group chats newest first, then a count of the rest.
 const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');
@@ -455,7 +454,7 @@ const start=undo.length,ids=[];let failed=0;
 for(const id of plan.todo)if(editCard(id,{add:[plan.tag]},true)==='saved')ids.push(id);else failed++;
 const actions=undo.splice(start),action=actions.length?{kind:'batch',id:ids[0],actions}:null;
 if(action)undo.push(action);
-return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'. Choose Done on each to finalize.':'')+
+return {action,ids,text:(ids.length?'Tagged '+householdNames(ids)+' with '+plan.tag+'.':'')+
 (failed?' '+failed+' not tagged. '+statusMessage:'')+householdSkipped(plan)};}
 const pageFocus=()=>$('tag-pager').hidden?$('tag-search'):$('tag-page-label');
 function refocus(id,role,key){const li=[...$('tag-page').children].find(x=>x.dataset.contactId===id);
@@ -519,7 +518,7 @@ const result=editCard(id,role==='tag'?
 {[explicit(id).some(t=>tagKey(t)===tagKey(value))?'remove':'add']:[value]}:
 role==='proposal'?{add:value}:role==='faith'?{christian:value}:{business:value});
 if(result==='saved'){status('');if(adding)offerHousehold(id,value,'triage');}
-else if(result==='blocked')status('Could not edit this contact: resolve draft conflicts or check the tag limit.');
+else if(result==='blocked')status('Could not edit this contact. Check for conflicts or too many tags.');
 render();restoreAnchor();refocus(id,role,role==='tag'?tagKey(value):undefined);
 }
 function applyBatch(){
@@ -540,10 +539,10 @@ else if(result==='failed'||result==='waiting'){failed++;errors.add(statusMessage
 }
 const actions=undo.splice(start);
 if(actions.length){const action={kind:'batch',id,actions};undo.push(action);showUndo(saved+' contact(s) updated.',action);}
-if(failed||blocked||saved||excluded)status((saved?saved+' updated; choose Done on each card to finalize. ':'')+
+if(failed||blocked||saved||excluded)status((saved?saved+' updated. ':'')+
 (failed?failed+' not saved. '+[...errors].join(' ')+' ':'')+
 (excluded?excluded+' excluded businesses not changed. ':'')+
-(blocked?blocked+' not changed: resolve draft conflicts or check the tag limit.':''));
+(blocked?blocked+' not changed. Check for conflicts or too many tags.':''));
 clearBatch();render();restoreAnchor();$('tag-batch-toggle').focus({preventScroll:true});
 }
 function saveGroupMember(id,tags){
@@ -917,12 +916,12 @@ const counts=Object.fromEntries([...queues].map(b=>[b.dataset.queue,people.filte
 const conflicts=ids.filter(id=>draftState(id)==='conflict'&&!mayMatch(id));
 const missingTags=conflicts.filter(missingTagColumn).length,missingFaith=conflicts.filter(id=>!missingTagColumn(id)&&missingFaithColumn(id)).length;
 const summaryCount=(n,label,plural=label+'s')=>n?n+' '+(n===1?label:plural):'';
-$('tag-progress-text').textContent=[
-  categorized+' of '+working.length+' contacts with tags',inSheet+' tagged in the Sheet',
+$('tag-progress-text').textContent=categorized+' of '+working.length+' contacts with tags · '+inSheet+' tagged in the Sheet';
+$('tag-progress-details').textContent=[
   summaryCount(count('draft')-lost,'pending change'),lost&&lost+' not saved',
   sent&&sent+' downloaded and pending',summaryCount(conflicts.length-missingTags-missingFaith,'conflict'),
-  missingTags&&missingTags+' awaiting a read with the tag column',
-  missingFaith&&missingFaith+' awaiting a read with the Christian status column',
+  summaryCount(missingTags,'change needs the tag column','changes need the tag column'),
+  summaryCount(missingFaith,'change needs the Christian status column','changes need the Christian status column'),
   counts.skipped&&counts.skipped+' skipped',counts.done&&counts.done+' done',
   summaryCount(counts.proposals,'proposal to review','proposals to review')
 ].filter(Boolean).join(' · ');
@@ -1092,7 +1091,7 @@ return action;}
 function acceptContactSuggestions(id){
 const add=suggestionChoices(id);
 if(add.length)doneContact(id,add);
-else{status(evidenceError||'No suggestions meet the accept threshold.');render();refocus(id,'done');}
+else{status(evidenceError||'No suggestions to accept.');render();refocus(id,'done');}
 }
 function doneContact(id,add=[]){
 if(id===null)return;
@@ -1106,7 +1105,7 @@ const after=viewOrder(businessIds()),next=after[Math.min(Math.max(0,index),after
 current=next??null;
 action.replacedBy=next;
 if(next!==undefined&&held.tops.has(id)){held.tops.set(next,held.tops.get(id));held.id=next;}
-status(action.restoreBusiness?'Done; business excluded from Sheet changes.':'Done; review saved.');
+status(action.restoreBusiness?'Business excluded.':'Marked done.');
 focusContact();showUndo(add.length?'Accepted suggestions and marked done.':'Marked done.',action);}
 function reopenReview(id,next='reopened'){
 const skipped=state.skipped.includes(id);
@@ -1173,7 +1172,7 @@ if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 }
 if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;
 kept.add(u.id);
-status(u.draftEdit?'Tags undone; the contact is back in the queue.':'Done undone; the contact is back in the queue.');return true;}
+status(u.draftEdit?'Tags undone.':'Review reopened.');return true;}
 function draftRestorePath(u,entry){
 const rebased='rebased' in u,expected=undoKey(u),current=snapshot(u.id);
 const sameEdit=key=>key===expected||!!key&&!!expected&&
@@ -1208,7 +1207,7 @@ u.restoring=snapshot(u.id);
 if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
 if(u.reviewBefore!==review&&!persistReview(u.id,u.reviewBefore))return false;
 if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
-status('Undone; the previous value is restored.');return true;}
+status('Undone.');return true;}
 // Undo restores the previous choices unless changed in another page.
 // Returns the batch entries that could not be restored.
 function restoreBatch(u){const failed=[];

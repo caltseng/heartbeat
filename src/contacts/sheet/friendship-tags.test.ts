@@ -1314,7 +1314,7 @@ checks.focus=doc.activeElement===choice('Choir')&&choice('Choir').getAttribute('
 const setItem=win.Storage.prototype.setItem;win.Storage.prototype.setItem=function(){throw new Error('quota');};
 $('tag-new').value='Work';$('tag-add').click();
 checks.unsaved=$('tag-state').textContent.startsWith('Not saved')&&$('tag-status').textContent.includes('Could not save')&&
-  $('tag-progress-text').textContent.includes('1 not saved');
+  $('tag-progress-details').textContent.includes('1 not saved');
 $('tag-save').click();
 checks.noFalseSuccess=$('tag-state').textContent.startsWith('Not saved')&&$('tag-contact').textContent==='Ben Fixture';
 checks.exportable=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"constructor","before":[],"after":["Choir","Work"]}]';
@@ -1581,7 +1581,7 @@ const remove=$('tag-draft').querySelector('button');remove.click();
 checks.removalKept=JSON.parse(win.localStorage.getItem(key('contact-a'))).tags.length===0&&
   JSON.parse(win.localStorage.getItem(key('contact-a'))).base.join()==='Work';
 checks.unknown=$('tag-contact').textContent==='Ada Fixture'&&$('tag-state').textContent.includes('A Sheet column is missing.')&&$('tag-keep').hidden&&
-  $('tag-progress-text').textContent.includes('1 awaiting a read with the tag column');
+  $('tag-progress-details').textContent.includes('1 change needs the tag column');
 $('tag-keep').click();
 checks.exportOnlyKnown=JSON.stringify(win.heartbeatFriendshipTagChanges().changes)==='[{"contactId":"contact-b","before":[],"after":["Choir"]}]'&&
   JSON.parse(win.localStorage.getItem(key('contact-a'))).base.join()==='Work';
@@ -1912,7 +1912,7 @@ checks.tagsStillExport=win.heartbeatFriendshipTagChanges().changes.some(c=>c.con
 c.after.includes('Neighbors')&&!('christianStatus' in c));
 toggle(a);
 checks.conflictedClear=draft(a).faith.after===true&&faith(a).checked&&
-$('tag-status').textContent.includes('resolve draft conflicts');
+$('tag-status').textContent.includes('Check for conflicts');
 action(b,'pick');
 const pendingClear=s.getItem(faithKey(b));
 checks.staleSnapshotCannotRebase=$('tag-keep').hidden&&$('tag-state').textContent.includes('partly confirmed');
@@ -2494,7 +2494,7 @@ fresh.onload=()=>{
       const newerDone=completion();
       $(stale,'tag-toast-undo').click();
       checks.staleDoneUndo=newerDone?.value==='done'&&newerDone.id!==firstDone?.id&&
-        completion()?.id===newerDone.id&&$(stale,'tag-status').textContent.includes('review changed and was not undone');
+        completion()?.id===newerDone.id&&$(stale,'tag-status').textContent.includes('Could not save the review');
       finishBrowserCheck(checks);
     };
     fresh.contentWindow.location.reload();
@@ -2686,7 +2686,7 @@ old.onload=()=>{
     const latest=storage.getItem(key);
     $(old,'tag-toast-undo').click();
     finishBrowserCheck({newCompletion:!!latest&&latest!==first,retained:storage.getItem(key)===latest&&
-      $(old,'tag-status').textContent.includes('review changed and was not undone')&&
+      $(old,'tag-status').textContent.includes('Could not save the review')&&
       fresh.contentWindow.heartbeatFriendshipTagChanges().completedContactIds?.join()==='contact-a'});
   };
   fresh.src=src;document.body.append(fresh);
