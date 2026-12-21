@@ -988,7 +988,10 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const names = peers.map(peer => peer.contact?.displayName ?? peer.name);
       chat.label = groupChatLabel(title, names);
       chat.initials = groupInitials(title, names);
-      if (title) context.namedGroupChats.add(chat.id);
+      if (title) {
+        context.namedGroupChats.add(chat.id);
+        context.generatedGroupLabels.delete(chat.id);
+      } else context.generatedGroupLabels.set(chat.id, { names });
       if (title || peers.length) delete chat.unresolved;
     }
     const otherNames = titles.filter(name => name !== chat.label);

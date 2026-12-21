@@ -11,6 +11,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { museTextCoverage } from '../model/source-coverage.ts';
 import { initials } from '../model/connection-identity.ts';
@@ -1314,6 +1315,29 @@ test('an unnamed browser group becomes visible when an exact Muse roster supplie
   assert.equal(graph.chats[0].id, browserId);
   assert.equal(graph.chats[0].label, names.join(', '));
   assert.equal(graph.groups[0]?.lastActivity, '2026-12-08');
+});
+
+test('a Muse title on an untitled browser group survives Sheet name resolution of its members', t => {
+  const asOf = '2026-12-07T18:00:00Z', phones = ['+12025550100', '+12025550101'];
+  const observations = mergeObservationBatches([{ ...validateIncrementalBatch(incrementalBatch('fixture-untitled', asOf, 1, [
+    { id: 'group', kind: 'group', messages: ['m1'], extra: { participantMetadata: phones.map((phone, participantIndex) =>
+      ({ participantIndex, phone, displayName: ['Ada Fixture', 'Sky Frost'][participantIndex],
+        evidence: 'Fixture details row', isSelf: false, selfRoleEvidence: 'Fixture non-owner' })) } }
+  ]), 'private'), inputDigest: 'fixture' }]);
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: asOf, asOf,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ['a', 'Ada Fixture', [], [], [{ label: 'Mobile', value: phones[0] }], [], [], ''],
+    ['b', 'Riley Holt', [{ Name: 'Sky Frost' }], [], [], [], [], '']] }] })), 'synthetic', asOf);
+  const file = path.join(tempFolder(t, 'muse-untitled-browser-'), 'texts.json');
+  fs.writeFileSync(file, JSON.stringify(museTextFixture([
+    museTextRecord(null, 'group', '2026-12-08', phones.map((id, index) => ({ id, name: ['Ada Fixture', 'Sky Frost'][index] })), 'Phone Circle')])));
+  const graph = connectionModel({ contacts: snapshot.contacts, timeZone: 'UTC', buildAt: '2026-12-09T00:00:00Z',
+    observations, muse: [readMuseRecency(file, 'synthetic')] });
+  assert.equal(graph.chats.length, 1);
+  assert.equal(graph.chats[0].label, 'Phone Circle', 'resolving a member to its Sheet name keeps the reported title');
+  assert.ok(graph.nodes.some(node => node.label === 'Riley Holt'), 'the saved alias still resolves the member');
 });
 
 test('Muse text groups with unique phone rosters reconcile across renames without losing titles', t => {
