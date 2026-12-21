@@ -1386,6 +1386,50 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   // The last reason recorded for a root wins; counts are taken once all name joins are done.
   const recordReason = (root: string, reason: NameMatchReason) => context.nameJoinReasons.set(root, reason);
+  // An address conflict keeps only the conflicting observations apart: the rest of the name still joins, and every
+  // pair left apart cites the conflict that separated it.
+  const addressConflictGuard = (guard: RootNameGuard) => guard.scope !== 'bucket' && guard.evidenceRoots.length > 0 &&
+    (guard.reason === 'conflicting-email' || guard.reason === 'conflicting-phone');
+  const keepConflictsApart = (name: string, roots: Set<string>, directory: SavedContact[], contact: SavedContact | null,
+    guards: RootNameGuard[], label: string): { joined: boolean; guards: RootNameGuard[] } | null => {
+    if (!guards.length || !guards.every(addressConflictGuard)) return null;
+    const used = [...guards], added: RootNameGuard[] = [], excluded = new Set<string>();
+    let core = new Set<string>();
+    for (let pending = guards; ;) {
+      for (const guard of pending) for (const root of guard.evidenceRoots) if (roots.has(root)) excluded.add(root);
+      core = new Set([...roots].filter(root => !excluded.has(root)));
+      if (!core.size) return null;
+      const next = evaluate(name, core, directory, contact);
+      if (next.unsafe || !next.guards.every(addressConflictGuard)) return null;
+      if (!next.guards.length) break;
+      used.push(...next.guards);
+      added.push(...next.guards);
+      pending = next.guards;
+    }
+    const [anchor] = core;
+    let joined = core.size > 1 || !!contact?.sheet && !bound.get(anchor)?.has(contact);
+    if (joined) join(core, contact, label);
+    for (const guard of used) {
+      // A root guard already covers every pair, and a conflict with the joined Sheet contact covers its own pair.
+      if (guard.scope === 'root' || contact?.sheet && guard.evidenceRoots.length === 1 &&
+        guard.evidenceContacts.includes(contact.sourceKey)) continue;
+      added.push({ ...guard, roots, scope: 'pair', evidenceRoots: [...guard.evidenceRoots, anchor] });
+    }
+    const rest = new Set([...excluded].filter(root => find(root) === root));
+    if (rest.size > 1) {
+      const local = evaluate(name, rest, [], null);
+      if (!local.unsafe && !local.guards.length) {
+        join(rest, null, label);
+        joined = true;
+      } else if (!local.unsafe) {
+        added.push(...local.guards);
+        const inner = keepConflictsApart(name, rest, [], null, local.guards, label);
+        added.push(...inner?.guards ?? []);
+        joined ||= !!inner?.joined;
+      }
+    }
+    return { joined, guards: added };
+  };
   // Decide from pre-rule roots. Safe same-platform roots and the unique cross-source target can join atomically.
   for (const [name, group] of groups) {
     const namedContacts = contactsByName.get(name) ?? [];
@@ -1430,7 +1474,12 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     for (const fact of held) for (const label of fact.labels) nameMatches.keptApart.add(label);
     for (const row of affected) nameMatches.keptApart.add(comparableName(row.displayName));
-    if (guards.length) context.nameGuards.set(name, [...reviewGuards, ...guards]);
+    const settled = unsafe ? null : keepConflictsApart(name, roots, directory, contact, guards, group.values().next().value);
+    if (guards.length) context.nameGuards.set(name, [...reviewGuards, ...guards, ...settled?.guards ?? []]);
+    if (settled?.joined) {
+      nameMatches.autoJoined++;
+      continue;
+    }
     // A blocked cross-source join need not leave duplicate observations of another platform apart.
     // An existing cross-platform identity is not a candidate for this smaller join.
     let joined = false;
