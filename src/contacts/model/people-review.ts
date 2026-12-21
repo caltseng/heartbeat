@@ -1,5 +1,5 @@
 import { memberGroupKey, memberRef, reviewAccountKey } from './connection-identity.ts';
-import type { ChartMember, ConfirmedPerson, ConnectionModel, PeopleLinks, ReviewPersonKey, SavedLinkRejection } from './connection-types.ts';
+import type { ChartMember, ConfirmedPerson, ConnectionModel, PeopleLinks, ReviewPersonKey } from './connection-types.ts';
 import type { SavedContact } from '../core/identity.ts';
 
 interface ReviewAttention {
@@ -123,15 +123,9 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
   return { people, rejections, attention };
 }
 
-function rejectionMatches(rejection: SavedLinkRejection,
-  row: { key: string; identity?: ReviewPersonKey; rejectedContacts?: string[] }) {
-  return rejection.accounts ? row.rejectedContacts?.includes(rejection.contact) ||
-    rejection.accounts.every(account => row.identity?.accounts.includes(account)) : rejection.person === row.key;
-}
-
 function confirmationConflict(person: ConfirmedPerson): ReviewAttention {
   return { kind: 'Confirmation', label: person.displayName, reason: 'conflict' };
 }
 
-export { confirmationConflict, migrateReviewLinks, rejectionMatches, reviewPersonKey, reviewSourceGroups, stablePeopleReview };
+export { confirmationConflict, migrateReviewLinks, reviewPersonKey, reviewSourceGroups, stablePeopleReview };
 export type { ReviewAttention };

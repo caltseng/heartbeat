@@ -1,7 +1,6 @@
 import { escape, jsonForHtml } from '../core/lib.ts';
 import { memberRef } from '../model/connection-identity.ts';
-import { rejectionMatches } from '../model/people-review.ts';
-import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile } from './link-people-data.ts';
+import { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, rejectionMatches } from './link-people-data.ts';
 import type { LinkPeopleData } from './link-people-data.ts';
 import { profileBadge } from './profile-badge.ts';
 import { avatarTone, icon } from './workspace-ui.ts';

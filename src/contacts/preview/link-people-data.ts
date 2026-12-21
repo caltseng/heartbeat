@@ -1,9 +1,9 @@
 import { comparableName, displayNaming, emailKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
-import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey } from '../model/connection-types.ts';
+import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
-import { rejectionMatches, reviewPersonKey } from '../model/people-review.ts';
+import { reviewPersonKey } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { nodeBusinessTag } from './chart-preferences.ts';
@@ -26,12 +26,15 @@ interface LinkRow {
 
 const shortForms = new Map([
   ['bill', ['william']], ['bob', ['robert']], ['dick', ['richard']], ['jack', ['john']],
-  ['jim', ['james']], ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['jim', ['james']], ['johnny', ['john', 'jonathan']], ['jon', ['jonathan', 'john']], ['jonny', ['jonathan', 'john']],
+  ['liz', ['elizabeth']], ['maggie', ['margaret']], ['peggy', ['margaret']],
+  ['sam', ['samantha', 'samuel']], ['sammi', ['samantha', 'samuel']], ['sammy', ['samantha', 'samuel']],
   ['ted', ['theodore', 'edward']], ['tom', ['thomas']], ['will', ['william']]
 ]);
-const nicknameMatch = (a: string, b: string) => a !== b &&
-  (shortForms.get(a)?.includes(b) || shortForms.get(b)?.includes(a) ||
-    (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)));
+const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
+  (shortForms.get(chatGiven)?.includes(sheetGiven) ||
+    (sheetGiven.startsWith(chatGiven) && (chatGiven.match(/\p{L}/gu)?.length ?? 0) >= 3));
+const nicknameEvidencePrefix = 'Nickname of ';
 
 // Two slots in one social chat are distinct even when the source reports the same display name.
 function linkConflict(a: DistinctFacts, b?: DistinctFacts): string | null {
@@ -228,10 +231,13 @@ graph: ConnectionModel, localPhotos = false) {
         contacts[index].normalized.some(other => other.split(':')[0] === key.split(':')[0]));
       const addressMatch = exact.some(owners => owners.has(contact.sourceKey));
       const shared = exact.some(owners => owners.has(contact.sourceKey) && owners.size > 1);
-      if (photo && photosByContact[index].has(photo)) evidence.push('Same saved photo pairing');
+      const photoMatch = photo && photosByContact[index].has(photo);
+      if (photoMatch) evidence.push('Same saved photo pairing');
       if (nameParts(name) && labels.has(name)) evidence.push('Same normalized name');
       const shortEligible = !hard && !shared && !conflicting && !contact.business && !node.business;
-      if (shortEligible && name && name === nickname) evidence.push('Nickname match');
+      const given = shortEligible && name === nickname && contact.sheet ?
+        contact.displayName?.trim().split(/\s+/u, 1)[0] : undefined;
+      if (given) evidence.push(`${nicknameEvidencePrefix}${given}, same last name`);
       if (nameParts(name) && headerNames.has(name)) evidence.push('Saved email display name matches');
       if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
       else if (addressMatch) evidence.push(needsMailboxReview ? 'Same Gmail mailbox' : 'Same email or phone');
@@ -244,10 +250,11 @@ graph: ConnectionModel, localPhotos = false) {
       else if (conflicting) cautions.push('Observed and saved email or phone differ; verify before linking.');
       if (sheetNames.get(name) > 1) cautions.push('Multiple Sheet contacts have this name.');
       return [{ contact: index, evidence, warnings: cautions, blocked: Boolean(hard),
+        strength: addressMatch || photoMatch ? 2 : given ? 1 : 0,
         score: evidence.reduce((score, reason) => score + (reason === 'Same saved photo pairing' ? 8 :
           reason === 'Same normalized name' || reason === 'Saved email display name matches' ? 4 : 1), 0) }];
-    }).sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.score - a.score || a.contact - b.contact)
-      .map(({ score: _score, ...choice }) => choice);
+    }).sort((a, b) => Number(a.blocked) - Number(b.blocked) || b.strength - a.strength || b.score - a.score || a.contact - b.contact)
+      .map(({ strength: _strength, score: _score, ...choice }) => choice);
     const latest = dated[0];
     const directDay = dated.find(({ chat }) => chat.kind === 'one-to-one' && chat.members.length === 1)?.day ?? null;
     const displayName = named(node.label);
@@ -282,6 +289,11 @@ graph: ConnectionModel, localPhotos = false) {
 type LinkPeopleData = NonNullable<ReturnType<typeof prepareLinkPeople>>;
 type LinkDecision = LinkRejection & { kind: 'confirmed' | 'rejected'; batch?: number };
 
+function rejectionMatches(rejection: SavedLinkRejection, row: Pick<LinkRow, 'key' | 'identity' | 'rejectedContacts'>) {
+  return rejection.accounts ? row.rejectedContacts?.includes(rejection.contact) ||
+    rejection.accounts.every(account => row.identity?.accounts.includes(account)) : rejection.person === row.key;
+}
+
 function pendingLinkSuggestions(data: LinkPeopleData | null) {
   let suggested = 0, nicknameSuggestions = 0;
   if (!data) return { suggested, nicknameSuggestions };
@@ -291,7 +303,7 @@ function pendingLinkSuggestions(data: LinkPeopleData | null) {
     const eligible = viable.filter(choice => !data.activeRejections.some(rejected =>
       rejectionMatches(rejected, row) && rejected.contact === data.contacts[choice.contact].key));
     if (eligible.length || row.needsDecision && !viable.length) suggested++;
-    if (eligible.some(choice => choice.evidence.includes('Nickname match'))) nicknameSuggestions++;
+    if (eligible.some(choice => choice.evidence.some(reason => reason.startsWith(nicknameEvidencePrefix)))) nicknameSuggestions++;
   }
   return { suggested, nicknameSuggestions };
 }
@@ -304,8 +316,7 @@ function addressConflict(a: string[], b: string[]): boolean {
 }
 
 function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflict = linkConflict,
-  address = addressConflict, eligible: (row: LinkRow, target: number) => boolean = () => true,
-  matches = rejectionMatches): LinkDecision[] {
+  address = addressConflict, eligible: (row: LinkRow, target: number) => boolean = () => true): LinkDecision[] {
   const occupied = new Set(decisions.map(decision => decision.person));
   const rejected = data.activeRejections;
   const pending = new Map(data.rows.map(row => [row.key, row]));
@@ -313,8 +324,7 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
     .map(rejection => rejection.contact));
   const byContact = new Map<number, LinkRow[]>();
   for (const row of data.rows) {
-    if (row.bulkTarget === null || occupied.has(row.key) || rejected.some(rejection =>
-      rejection.contact === data.contacts[row.bulkTarget].key && matches(rejection, row)) ||
+    if (row.bulkTarget === null || occupied.has(row.key) || rejected.some(rejection => rejectionMatches(rejection, row)) ||
       regroupedRejections.has(data.contacts[row.bulkTarget].key) ||
       !eligible(row, row.bulkTarget)) continue;
     const rows = byContact.get(row.bulkTarget) ?? [];
@@ -336,17 +346,16 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
 // Same export path in the offline page and the round-trip tests; no implicit approvals.
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string, ref = memberRef) {
   const people = [...data.savedPeople];
+  const anchors = people.map(p => p.members.find(m => m.source === 'google-contacts')?.sourceKey);
   const rejections = [...data.rejections];
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
-  const anchoredAt = (p: typeof people[number], contact: string) =>
-    p.members.some(m => m.source === 'google-contacts' && m.sourceKey === contact);
   const reversed = new Set<number>();
   for (const decision of decisions) if (decision.kind === 'rejected') {
     const row = data.rows.find(r => r.key === decision.person && r.confirmedMatch === 'review');
     if (!row) continue;
     for (const index of row.previous) {
       const p = people[index];
-      if (anchoredAt(p, decision.contact) &&
+      if (anchors[index] === decision.contact &&
         (!p.identity || p.identity.accounts.every(account => row.identity.accounts.includes(account)))) reversed.add(index);
     }
   }
@@ -362,12 +371,14 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
       continue;
     }
     // An explicit new match for the same account set replaces an earlier held match, even to a different contact.
-    for (const [i, p] of people.entries()) if ((anchoredAt(p, contact) || !data.applied.includes(i)) && p.identity &&
-      p.identity.accounts.length === row.identity.accounts.length &&
-      p.identity.accounts.every(account => row.identity.accounts.includes(account))) absorbed.add(i);
+    for (const [i, anchor] of anchors.entries()) {
+      const accounts = people[i].identity?.accounts;
+      if ((anchor === contact || !data.applied.includes(i)) && accounts?.length === row.identity.accounts.length &&
+        accounts.every(account => row.identity.accounts.includes(account))) absorbed.add(i);
+    }
     for (const i of row.previous) {
       const p = people[i];
-      if (anchoredAt(p, contact) && p.identity?.accounts.every(account => row.identity.accounts.includes(account))) absorbed.add(i);
+      if (anchors[i] === contact && p.identity?.accounts.every(account => row.identity.accounts.includes(account))) absorbed.add(i);
     }
     for (let i = rejections.length - 1; i >= 0; i--) {
       const saved = rejections[i];
@@ -375,7 +386,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
         saved.accounts?.every(account => row.identity.accounts.includes(account)))) rejections.splice(i, 1);
     }
     const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
-      ...data.applied.filter(i => people[i].carriedLegacy && anchoredAt(people[i], contact))])]
+      ...data.applied.filter(i => people[i].carriedLegacy && anchors[i] === contact)])]
       .filter(i => !absorbed.has(i) && people[i].carriedLegacy);
     const groups = [...(row.identity.together ?? [row.identity.accounts])];
     const accounts = new Set(row.identity.accounts);
@@ -404,5 +415,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
   return result;
 }
 
-export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople };
+export { addressConflict, exactLinkBatch, linkConflict, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople, rejectionMatches };
 export type { LinkChoice, LinkDecision, LinkPeopleData, LinkRow };

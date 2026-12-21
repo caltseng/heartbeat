@@ -288,7 +288,7 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
   const group = review.rows.find(row => row.label === 'Group Fixture');
   assert.deepEqual(rows([{ person: group.key, contact: f.target('group'), kind: 'rejected' }]),
     ['GroupMe Direct', 'GroupMe Shared']);
-  review.rejections.push({ person: group.key, contact: f.target('older') });
+  review.activeRejections.push({ ...group.identity, contact: f.target('older') });
   assert.deepEqual(rows(), ['GroupMe Direct', 'GroupMe Shared']);
   assert.ok(review.rows.filter(row => row.label === 'Same Fixture' || row.label === phone)
     .every(row => row.bulkTarget === null));
@@ -299,7 +299,7 @@ test('bulk exact matches exclude namesakes, address conflicts, and previously re
     rows: [
       { ...group, observed: ['email:one@example.invalid'] },
       { ...native, label: group.label, bulkTarget: target, observed: ['email:two@example.invalid'] }
-    ], rejections: [] };
+    ], activeRejections: [] };
   assert.deepEqual(exactLinkBatch(conflicting, []), []);
   assert.deepEqual(exactLinkBatch(conflicting, [{ person: group.key, contact: f.target('group'), kind: 'confirmed' }]), []);
   const eligible = (row: LinkRow) => row.key !== group.key;
@@ -487,8 +487,8 @@ test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions i
   assert.equal(sharedMailbox.exactTargets[0].length, 2);
   assert.ok(choice(sharedMailbox.label, 'mailbox-b').evidence.includes('Exact email or phone is shared by multiple contacts'));
   assert.deepEqual(choice(sharedMailbox.label, 'mailbox-b').warnings, []);
-  for (const [label, id] of [['Sam Valley', 'nickname'], ['Bill Canyon', 'short-form']]) {
-    assert.deepEqual(choice(label, id)?.evidence, ['Nickname match']);
+  for (const [label, id, given] of [['Sam Valley', 'nickname', 'Samantha'], ['Bill Canyon', 'short-form', 'William']]) {
+    assert.deepEqual(choice(label, id)?.evidence, [`Nickname of ${given}, same last name`]);
     assert.equal(row(label).bulkTarget, null);
     assert.ok(!exactLinkBatch(review, []).some(decision => decision.person === row(label).key));
     assert.equal(graph.nodes.find(node => node.id === row(label).id).sheetContactKey, undefined);
@@ -497,6 +497,50 @@ test('Sheet review binds unique Gmail mailboxes and keeps nickname suggestions i
   assert.equal(namesakes.length, 2);
   assert.ok(namesakes.every(person => !person.choices.length));
   assert.deepEqual(row('Chris Orchard').choices, [], 'two plausible short forms stay in manual search');
+});
+
+test('curated Sheet nicknames appear in Review links and confirmation joins their chat sources', t => {
+  const f = fixture(t);
+  const pairs = [
+    ['Jonny Fixturepine', 'Jonathan Fixturepine'],
+    ['Sammi Fixturebrook', 'Samantha Fixturebrook'],
+    ['Gab Fixturehill', 'Gabrielle Fixturehill']
+  ];
+  const sheet: { tabs: { values: unknown[][] }[] } = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  for (const [i, [, full]] of pairs.entries()) sheet.tabs[0].values.push([`alias-${i}`, full, [], [], [], [], [], '']);
+  const names = [...pairs.map(([alias]) => alias), 'Sammi Fixturepark', 'Ga Fixturehill'];
+  const records = names.map((name, i): MuseRecency['records'][number] => ({
+    chatType: 'one_to_one', reportedChatId: `fictional-alias-${i}`, reportedLatestSentAt: instant(18),
+    nativeEvidenceVerified: false, participants: [{ id: null, name }]
+  }));
+  const museFile = f.save('nickname-muse.json', { ...f.muse, records });
+  const groupMeFile = f.save('nickname-groupme.json', { ...f.groupMe, records: pairs.slice(0, 2).map(([name], i) => ({
+    chatType: 'one_to_one', reportedChatId: `11_${14 + i}`, reportedLatestSentAt: instant(19),
+    participants: [{ id: `${14 + i}`, name }]
+  })) });
+  const options = { ...f.options, sheetFile: f.save('nickname-sheet.json', sheet), museFiles: [museFile],
+    nativeMetaFiles: [f.options.nativeMetaFiles[0], groupMeFile] };
+  const output = f.output('nickname-review');
+  importContactCSV({ ...options, output });
+  const review = f.review(output), graph = f.graph(output);
+  const rowFor = (label: string) => review.rows.find(row => row.label === label);
+  const decisions = pairs.map(([alias, full]) => {
+    const row = rowFor(alias);
+    assert.ok(row);
+    assert.deepEqual(row.choices.map(choice => [review.contacts[choice.contact].name, choice.evidence]),
+      [[full, [`Nickname of ${full.split(' ')[0]}, same last name`]]]);
+    assert.equal(row.bulkTarget, null);
+    assert.equal(graph.nodes.find(node => node.id === row.id).sheetContactKey, undefined);
+    return { person: row.key, contact: review.contacts[row.choices[0].contact].key, kind: 'confirmed' as const };
+  });
+  for (const label of names.slice(pairs.length)) assert.deepEqual(rowFor(label)?.choices, [], label);
+  const confirmed = f.output('nickname-confirmed');
+  importContactCSV({ ...options, output: confirmed,
+    peopleLinksFile: f.save('nickname-confirmed.json', linkPeopleFile(review, decisions.slice(0, 2), now)) });
+  for (const { contact } of decisions.slice(0, 2)) {
+    const nodes = f.graph(confirmed).nodes.filter(node => node.sheetContactKey === contact);
+    assert.deepEqual(nodes.map(node => [...node.platforms].sort()), [['groupme', 'messenger']]);
+  }
 });
 
 test('default full-name matching joins across saved sources without confusing namesakes or guesses', (t: TestContext) => {
@@ -552,7 +596,8 @@ test('default full-name matching joins across saved sources without confusing na
   const singleName = review.rows.find(row => row.label === 'Samantha');
   assert.deepEqual(singleName.choices, [], 'a first name alone stays in manual search');
   const nickname = review.rows.find(row => row.label === 'Sam Valley');
-  assert.deepEqual(nickname.choices.find(choice => review.contacts[choice.contact].id === 'nickname')?.evidence, ['Nickname match']);
+  assert.deepEqual(nickname.choices.find(choice => review.contacts[choice.contact].id === 'nickname')?.evidence,
+    ['Nickname of Samantha, same last name']);
   assert.equal(nickname.bulkTarget, null);
   for (const row of review.rows.filter(row => ['River Meadow', 'Jordan Prairie'].includes(row.label)))
     assert.equal(nodes.find(node => node.id === row.id).sheetContactKey, undefined);
@@ -890,7 +935,7 @@ frame.onload=()=>{
     check(input.closest('details').open,'chart deep link opens the selected person search');
     check(input.value==='Sam Valley','chart deep link prefills the selected person search');
     check(d.activeElement===input,'chart deep link focuses the selected person search, not '+d.activeElement?.tagName);
-    check(row.textContent.includes('Nickname match')&&!row.querySelector('[data-confirm="nickname"]').disabled,
+    check(row.textContent.includes('Nickname of Samantha, same last name')&&!row.querySelector('[data-confirm="nickname"]').disabled,
       'nickname is shown for individual review');
     check(fits(797),'797px layout fits');
     frame.src=${JSON.stringify(groupReviewURL)};
@@ -946,8 +991,10 @@ frame.onload=()=>{
     w.HTMLAnchorElement.prototype.click=function(){};
     d.getElementById('link-export').click();
     w.Blob=NativeBlob;w.HTMLAnchorElement.prototype.click=nativeClick;
-    check(noneExport?.rejections.length===2&&noneExport.rejections.every(r=>r.person===rejected[0].person),
-      'export contains both pair rejections but not the browser-only decision marker');
+    const stable=${JSON.stringify(direct.identity)};
+    check(noneExport?.schemaVersion===4&&noneExport.rejections.length===2&&
+      noneExport.rejections.every(r=>r.person===stable.person&&JSON.stringify(r.accounts)===JSON.stringify(stable.accounts)),
+      'export contains both stable pair rejections but not the browser-only decision marker');
     d.getElementById('link-undo').click();
     check(control(directId,'confirm','same-a')&&control(directId,'confirm','same-b'),'one undo restores both candidates');
     const noMatch=card(${JSON.stringify(native.id)});
@@ -1070,7 +1117,7 @@ test('v3 review migration requires the original evidence and preserves both deci
   const upgraded = rebuild('upgraded', peopleLinksFile); upgraded.run();
   assert.equal(f.page(upgraded.output, 'people-links.original.json'), fs.readFileSync(peopleLinksFile, 'utf8'));
   const migratedFile = path.join(upgraded.output, 'preview', 'people-links.json');
-  const upgradedFile = JSON.parse(fs.readFileSync(migratedFile, 'utf8'));
+  const upgradedFile: ReturnType<typeof linkPeopleFile> & { inputs?: unknown } = JSON.parse(fs.readFileSync(migratedFile, 'utf8'));
   assert.equal(upgradedFile.schemaVersion, 4);
   assert.equal(upgradedFile.inputs, undefined);
   assert.deepEqual(upgradedFile.people.map(person => person.identity.accounts), [direct.identity.accounts]);
@@ -1099,7 +1146,7 @@ test('saved review pairs survive more Gmail activity and updated name rules and 
   const gmail = JSON.parse(fs.readFileSync(f.options.gmailFile, 'utf8'));
   const addedGmail = f.save('gmail-added.json', { ...gmail, observations: [...gmail.observations,
     { timestamp: instant(25), direction: 'sent', from: owner, to: ['new@example.invalid'], cc: [] }] });
-  const self = JSON.parse(fs.readFileSync(f.options.selfLinksFile, 'utf8'));
+  const self: { ownerAddresses: string[]; separateNames: string[] } = JSON.parse(fs.readFileSync(f.options.selfLinksFile, 'utf8'));
   const selfLinksFile = f.save('self-updated.json', { ...self, confirmedAt: instant(27),
     ownerAddresses: [...self.ownerAddresses, 'also-owner@example.invalid'],
     sameAs: [{ name: 'other@example.invalid', as: 'Other Fixture' }],

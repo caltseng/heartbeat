@@ -4,7 +4,7 @@ import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import { threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
-  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, NameGuard, NameSeparation, SavedLinkRejection } from './connection-types.ts';
+  Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection } from './connection-types.ts';
 import { memberRef, memberGroupKey, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesPersonName, messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner } from './connection-identity.ts';
@@ -184,7 +184,8 @@ function collectMuseEntries(context: ConnectionContext) {
       if (latestSnapshotDay) context.latestSnapshotDays.set(chat.id, latestSnapshotDay);
       const memberNames: (string | null)[] = [];
       const anonymousChat = context.reviewAccounts && row.reportedChatId == null ?
-        hashJSON([row.chatType, row.groupName, row.participants.map(({ id, name }) => [id, name])]) : null;
+        hashJSON([row.chatType, row.groupName, row.participants.map(({ id, name }: MuseSource['records'][number]['participants'][number]) =>
+          [id, name])]) : null;
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         const slot = `muse|${sourceIndex}|${index}|${position}`;
