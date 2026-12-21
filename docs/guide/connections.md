@@ -4,7 +4,7 @@
 
 ## Reading the chart
 
-- Rings count back from the build day. Source freshness is on **Sources**.
+- Labeled rings count back from the build day. Darker shading marks more recent contact, and circle rims match their ring's hue. Source freshness is on **Sources**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
 - Last contact counts one-to-one chats, shared groups, and group emails. If two chats share a date, Connections names the later chat when it knows both times.
 
@@ -20,7 +20,7 @@
 
 **Edit tags** filters choices; **1–9** toggles tags. Dashed tags are inherited.
 **Tag household too** shares choices. After **Done**, use **Reopen for tagging**.
-**Link to a saved contact** confirms a match.
+**Add tags** also saves new people; **Link to a saved contact** confirms a match.
 
 **Tag group** shows member tags and counts. Eligible members start checked, excluding you and businesses.
 Separate combined people first. Apply, **Undo**, or **Prepare Sheet changes**. Keep prepared choices private.

@@ -149,14 +149,11 @@ named “Last, First”, use the given name on the map. Selection clearing is
 announced without a visible status. Focus names sit above the plot.
 Details name the chat or channel and match the map date. Unknown age doesn't hide dates.
 
-**Last contacted** is the latest saved correspondence with each person across
-one-to-one chats, every shared group chat on every platform, and group emails.
-Undated chats don't establish a contact date.
-
-Home, People, Connections and Reach out share this date. **Recently in touch**
-ranks up to five saved people. Prefer member dates, then the latest chat date.
-Rings count back from build day in the configured time zone. Snapshots show
-source freshness; contact dates stop at build time. **Activity** remains one-to-one history.
+**Last contacted** uses dated one-to-one chats, shared chats across platforms,
+and group email. Prefer member dates, then chat dates, through build time.
+Home, People, Connections and Reach out agree. **Recently in touch** ranks five
+saved people. Rings use the build day and configured zone. Snapshots show
+source freshness. **Activity** remains one-to-one.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
@@ -194,11 +191,18 @@ explains refusals. Reverse with **Undo** or **Separate again**.
 
 ### Reviewed Messages group members
 
-All numbers must resolve to one saved contact no other participant matches.
-Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
-Guarded full-name joins prefer observed matches over saved-name fallbacks.
-Hide owner roster aliases and numbers; retain verified non-owner Details namesakes.
-Coverage checks slots. Shared dates count toward last contacted, not as direct activity.
+All captured numbers per slot must match one unclaimed Sheet contact, even
+without directory verification or a known self-role. Exclude owner numbers
+and aliases. Name-only Details slots need a known non-owner role.
+Guarded joins prefer captured names. Unresolved slots have private reasons.
+Reviewed pins require matching slot evidence and Sheet IDs; conflicts fail.
+
+Use comma-separated titles only when all labels have phone, Sheet or owner
+evidence, no roster or conflicting capture, and any saved count agrees.
+Leave namesakes unlinked; partial counts show `N+`. Not the same rejects only
+the title name slot in the displayed chat.
+Title links prove neither captured-slot coverage nor past membership.
+The chat date counts as shared contact.
 
 [Binding shape](../../src/contacts/links/messages-member-links.ts).
 
@@ -213,12 +217,10 @@ npm run contacts:messages-members -- --candidates "<preview>\messages-member-can
 
 ### Reviewed Messages direct identities
 
-A private Details-name sidecar (`--messages-identities`) may name a direct
-participant shown without a number. It must match the supplied runs and captured
-slots. A Details name never titles, dates or links anything automatically; only a
-genuinely direct conversation yields a candidate, bound with
-`contacts:messages-members`. Owner slots, groups, changed evidence or a
-contradicting exact number fail; exact numbers still link first.
+A private Details-name sidecar (`--messages-identities`) must match the run and
+numberless direct slot. Details names never title, date or automatically link
+chats. Bind with `contacts:messages-members`. Reject owner slots, groups, changed
+evidence or conflicting exact phones; exact numbers take precedence.
 
 Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/messages-participant-identities.ts).
 
@@ -271,7 +273,7 @@ npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" 
 Name rules and exported confirmations link across sources unless email, phone
 or rejections conflict. Chats and dates follow; groups stay shared.
 Confirmed links leave the queue and counts. Under **Linked**, **Unlink** marks a
-link pending. Download reviewed links and rebuild to apply it; **Undo unlink** cancels.
+link pending. Rebuild to apply it; **Undo unlink** cancels.
 Remove rules with `--not-same`.
 Exact links survive. No chaining, owner names or separated names.
 See [`link-files.ts`](../../src/contacts/links/link-files.ts) and

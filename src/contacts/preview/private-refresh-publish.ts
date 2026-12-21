@@ -6,10 +6,11 @@ import { CollectionError, decodeJSON, errorCode, hash, isDigest, manualOutputLoc
 import { GRAPHITI_SCRIPT_ID, RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
+import { COVERAGE_LEDGER } from './coverage-ledger.ts';
 
 const OPTIONAL_PAGES = ['triage.html'];
 // Data published beside the pages; absent from a build, it is removed from the target.
-const OPTIONAL_DATA = [GMAIL_COVERAGE_FILE];
+const OPTIONAL_DATA = [GMAIL_COVERAGE_FILE, COVERAGE_LEDGER];
 const REQUIRED_PAGES = ['reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', LINK_PEOPLE_FILE, 'dashboard.html'];
 export const REFRESH_PAGES = [...REQUIRED_PAGES.slice(0, -1), ...OPTIONAL_PAGES, 'dashboard.html'];
 // Older recovery journals could record absent Reach out and Review links pages.

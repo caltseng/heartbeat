@@ -111,6 +111,15 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     onMember: (groupId: string, memberId: string) => void;
     onViewChange: () => void;
   }) {
+  // Keep the approved tints; darker tones of the same hues keep rims visible on every band.
+  const recencyPaint = new Map([
+    ['today', { tint: '#2f5b4c', rim: '#2f5b4c' }],
+    ['week', { tint: '#4f8a73', rim: '#35634f' }],
+    ['fortnight', { tint: '#86b39c', rim: '#48685a' }],
+    ['month', { tint: '#c9a66b', rim: '#765724' }],
+    ['older', { tint: '#cbbfb2', rim: '#6c5f51' }],
+    ['unknown', { tint: '#e3ddd4', rim: '#66625b' }]
+  ]);
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
     layout: { mode: 'packed-rings', nodeRadius: 28, gap: 40 },
@@ -133,11 +142,18 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     },
     nodeShape: 'circle',
     presentNode(node) {
+      const paint = node.bandId && recencyPaint.get(node.bandId);
       return { label: node.mapLabel, showLabel: node.group ? node.mapLabel !== undefined : undefined,
         initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges,
+        ...(paint && { stroke: paint.rim, strokeWidth: 2.5 }),
         group: node.group && { ...node.group, showCountCaption: false } };
     },
-    presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
+    presentRing(ring) {
+      const band = ring.kind === 'band' ? ring.band : undefined;
+      const paint = band && recencyPaint.get(band.id);
+      return { stroke: '#cbbfb2', strokeWidth: 1.5, label: band?.label,
+        ...(paint && { fill: { color: paint.tint, opacity: .35 } }) };
+    },
     onSelectionChange({ selection, reason }) {
       const id = selection?.kind === 'node' ? selection.record.id : undefined;
       handlers.onSelection(id && id !== 'you' ? id : null, reason === 'update');
@@ -163,7 +179,7 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
-function detachedGroupDates(model: ConnectionModel) {
+export function detachedGroupDates(model: ConnectionModel) {
   if (!model.exactGroupActivityByChat?.size) return [];
   const byContact = new Map<string, [chatId: string, at: string, snapshot: string | null][]>();
   for (const chat of model.chats) {
@@ -187,6 +203,7 @@ export function connectionData(model: ConnectionModel, storeBacked = false, loca
   const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(model.creationMethods?.size ? { creationMethods: [...model.creationMethods] } : {}),
     ...(model.ringDay && { ringDay: model.ringDay }),
     ...(buildAt && { buildAt }),
     ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),

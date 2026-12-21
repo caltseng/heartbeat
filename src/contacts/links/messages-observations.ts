@@ -38,6 +38,7 @@ interface ObservedThread {
   listActivityLabel?: string | null;
   // Calendar day of the conversation list's displayed activity label, resolved against the conversation's observation.
   displayedActivityDay?: string;
+  detailsParticipantCount?: number | null;
   incremental?: true;
   conversationName?: string | null;
   gaps?: string[];
@@ -480,7 +481,8 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     const memberNames = thread.memberNames === undefined ? undefined :
       array(thread.memberNames, 'member names').map(name => bounded(name, 'group member name', 200));
     requireValue(!memberNames || memberNames.length <= 100, 'Group member names exceed the bounded source budget.');
-    if (thread.detailsParticipantCount !== undefined) count(thread.detailsParticipantCount, 'detailsParticipantCount');
+    const detailsParticipantCount = thread.detailsParticipantCount === undefined ? undefined :
+      count(thread.detailsParticipantCount, 'detailsParticipantCount');
     for (const field of ['participantMetadataRetrievedAt', 'historyRetrievedAt']) {
       if (thread[field] !== undefined) utc(thread[field], field);
     }
@@ -514,7 +516,8 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       const displayName = participant.displayName === undefined ? null :
         bounded(participant.displayName, 'participant display name', 200, true);
       const previous = participants.get(index);
-      requireValue(!previous || previous.isSelf === isSelf && previous.selfRoleEvidence === selfRoleEvidence,
+      requireValue(!previous || (previous.isSelf === isSelf || kind === 'group' && previous.isSelf == null && isSelf == null) &&
+        previous.selfRoleEvidence === selfRoleEvidence,
         'Repeated participant rows have conflicting role or provenance evidence.');
       const row = previous ?? { phones: [], isSelf, selfRoleEvidence };
       requireValue(!row.displayName || !displayName || row.displayName === displayName, 'Repeated participant rows have conflicting names.');
@@ -571,6 +574,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     messages.push(...projected);
     const projectedThread: ObservedThread = { threadUiId, idKind: 'local', kind, incremental: true,
       ...(conversationName ? { conversationName } : {}),
+      ...(kind === 'group' && detailsParticipantCount !== undefined ? { detailsParticipantCount } : {}),
       participants: participants.size === 0 ? null : [...participants].map(([index, participant]) => ({
         key: `participant:${index}`, ...participant
       })),
@@ -780,7 +784,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       `${thread.threadUiId}@batch-${index + 1}`;
   };
   const threads = new Map<string, ObservedThread>(), messages = new Map<string, Observation>();
-  const groups = new Map<string, GroupThreadMetadata>();
+  const groups = new Map<string, GroupThreadMetadata>(), blockedTitles = new Set<string>();
   const conflicted = new Set<string>(), localIds = new Set<string>();
   const threadScope = (batch: SavedObservations, thread: ObservedThread) => JSON.stringify(
     thread.idKind === 'provider' ? ['provider', hash(batch.namespace ?? '')] :
@@ -799,9 +803,13 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       requireValue(existing.idKind === thread.idKind && existing.kind === thread.kind,
         'A conversation is declared inconsistently across saved batches.');
       if (batch.period.end > existing.observedThrough) existing.observedThrough = batch.period.end;
+      if (thread.detailsParticipantCount !== undefined) {
+        existing.detailsParticipantCount = existing.detailsParticipantCount === undefined ||
+          existing.detailsParticipantCount === thread.detailsParticipantCount ? thread.detailsParticipantCount : null;
+      }
       const signature = (p: NonNullable<ObservedThread['participants']>[number]) => JSON.stringify({
         phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
-        isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence
+        isSelf: thread.kind === 'group' ? p.isSelf ?? null : p.isSelf, selfRoleEvidence: p.selfRoleEvidence
       });
       const signatures = (rows: ObservedThread['participants']) => rows?.map(signature).sort();
       if (existing.participants === null && thread.participants !== null && !conflicted.has(id)) {
@@ -848,7 +856,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
     for (const group of batch.groupThreads ?? []) {
       const id = ids.get(group.threadUiId), existing = groups.get(id);
       if (!existing) groups.set(id, { ...group, threadUiId: id });
-      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) conflicts++;
+      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) {
+        conflicts++;
+        if (group.memberNames?.length || group.groupName !== existing.groupName) blockedTitles.add(id);
+      }
     }
     conflicting += conflicts;
     return { file: single ? 'messages.original.json' : `messages-${index + 1}.original.json`, inputDigest: batch.inputDigest,
@@ -858,6 +869,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         rawObservations: batch.sourceProvenance[0].rawObservations } : {}),
       ...(batch.originalBytes ? { originalBytes: batch.originalBytes } : {}) };
   });
+  for (const id of blockedTitles) groups.get(id).titleInferenceBlocked = true;
   const gaps = [...new Set(order.flatMap(batch => batch.gaps))];
   if (conflicting) gaps.push(`${conflicting} repeated observations differed between saved batches; the earliest saved copy was kept.`);
   if (localIds.size) gaps.push(`${localIds.size} conversations use snapshot-local IDs from separate captures and cannot be matched across them; overlap may be counted more than once.`);

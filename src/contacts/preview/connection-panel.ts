@@ -26,6 +26,7 @@ function groupOnly(node: GraphNode, chats: Map<string, GraphChat>): boolean {
 const connectionsScript = (review = false) => `(()=>{
 const host=document.getElementById('connections-map');if(!host)return;
 const model=JSON.parse(document.getElementById('connections-data').textContent);
+const creationMethods=new Map(model.creationMethods??[]);
 if(model.storeBacked)for(const node of model.nodes)if(node.sheetContactKey===null)node.sheetContactKey=node.editKey;
 const byId=new Map(),chats=new Map(),photos=new Map(model.photos),namedGroupChats=new Set(model.namedGroupChats);
 const portraitURLs=new Map(photos);
@@ -380,8 +381,11 @@ tags.lastElementChild.title='Inherited from '+via.join(', ');}}
 catch{personStatus.textContent='Saved chart tags could not be read.';}}
 document.getElementById('connection-tag-row').hidden=!!threadOnly(n);
 if(!tags.childElementCount&&!threadOnly(n))tags.textContent='No tags yet';
+const observed=creationMethods.get(n.id);
+const candidate=taggable&&!n.isOwner&&!n.sheetContactKey&&!n.combined&&!n.keepSeparate&&observed?
+ {key:n.id,name:n.label,...observed,connection:n.id}:null;
 window.heartbeatShowConnectionTags?.(n.id,verifiedSheetKey(n),taggable,
-link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'},memberSheetKey);
+link,localTags,!!n.combined,n.groupChat??null,${review ? 'linkablePeople' : 'null'},memberSheetKey,candidate);
 }
 function paint(){cancelAnimationFrame(paintFrame);
 const active=member||selection;
@@ -528,7 +532,7 @@ const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligibl
 function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
 function paintChartTags(){
 if(!window.heartbeatConnectionHasTags)return;
-const isTagged=node=>node&&!node.groupChat&&!bizNow(node)&&window.heartbeatConnectionHasTags(node.sheetContactKey);
+const isTagged=node=>node&&!node.groupChat&&!bizNow(node)&&window.heartbeatConnectionHasTags(node.sheetContactKey,node.combined?null:node.id);
 for(const mark of host.querySelectorAll('[data-network-node]')){
 const node=byId.get(mark.dataset.networkNode),prior=mark.querySelector('.connection-tag-mark');
 if(!isTagged(node)){prior?.remove();continue;}
@@ -890,10 +894,10 @@ const CONNECTIONS_STYLE = `${CONNECTION_PICKER_STYLE}
 #connection-count{margin-inline-start:auto;color:var(--muted);font-size:inherit;font-variant-numeric:tabular-nums}#older-note{display:block;margin:0 0 8px;font-size:var(--text-small)}
 .chip{display:inline-flex;align-items:center;gap:6px;border:1px solid #e3ddd4;border-radius:20px;padding:5px 10px;font-size:var(--text-small);line-height:var(--leading-small);background:#fffdf9}.chip input{width:auto;min-height:0}
 #connections-map{--map-accent:var(--accent)}
-#connections-map .gn{--page:var(--surface);--ink:var(--text);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
+#connections-map .gn{--page:var(--surface);--ink:var(--text);--muted:var(--text-2);--accent:var(--map-accent);--rule:var(--line);--wash:var(--sunken);padding:0;border:0;font:inherit}
 #connections-map :is(.gn-legend,.gn-observation,.gn-center-hint,.gn-overflow-leaders){display:none}
 #connections-map .gn-status{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:radial-gradient(circle,var(--accent-soft),var(--surface) 77%)}
+#connections-map .gn-map{height:max(375px,calc(100dvh - 260px));border-radius:var(--radius-input);background:var(--sunken)}
 #connections-map .gn-map:has(+ .gn-priority-group-rail:not([hidden])){border-end-start-radius:0;border-end-end-radius:0}
 #connections-map .gn-priority-group-rail{border-end-start-radius:var(--radius-input);border-end-end-radius:var(--radius-input)}
 #connections-map.compact-group-portraits [data-group-mosaic]{display:none}

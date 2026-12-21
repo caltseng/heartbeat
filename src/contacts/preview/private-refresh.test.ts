@@ -99,6 +99,14 @@ test('a Gmail folder in the recipe passes and pins every saved copy, earlier one
   assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
 });
 
+test('the recipe passes the helper edit store to each build without pinning it', t => {
+  const f = fixture(t);
+  f.config.recipe.args.push('--review-edits', 'helper/heartbeat-edits.jsonl');
+  const loaded = loadPrivateRefreshConfig(f.configFile()), store = path.join(f.root, 'helper', 'heartbeat-edits.jsonl');
+  assert.equal(loaded.recipe.reviewEditsFile, store);
+  assert.ok(!loaded.inputs.includes(store), 'the helper keeps saving choices, so a refresh must not reject its changes');
+});
+
 test('no approval or an edited approved config leaves everything untouched', async t => {
   const f = fixture(t), configFile = f.configFile();
   await assert.rejects(runPrivateRefresh(configFile, 'refresh', { approve: async () => false }),
@@ -186,7 +194,7 @@ test('an unexplained duplicate stops private refresh and retains local diagnosti
   assert.equal(receipt.steps.build, undefined);
   const stage = fs.readdirSync(f.run).find(name => name.startsWith('.refresh-stage-build-'));
   assert.ok(stage);
-  assert.deepEqual(fs.readdirSync(path.join(f.run, stage)), ['duplicate-coverage.failed.json']);
+  assert.deepEqual(fs.readdirSync(path.join(f.run, stage)).sort(), ['coverage-ledger.json', 'duplicate-coverage.failed.json']);
   for (const target of f.targets) {
     assert.deepEqual(fs.readdirSync(target), ['dashboard.html']);
     assert.equal(fs.readFileSync(path.join(target, 'dashboard.html'), 'utf8'), 'prior dashboard');

@@ -16,7 +16,7 @@ function autoJoinSection(summary: AutoJoinSummary | undefined) {
     .map(reason => `<li>${REASON_LABELS[reason]}: ${summary.byReason[reason]}</li>`).join('');
   const items = summary.items.map((item, index) => `<li><div><span>${escape(item.label)} → ${escape(item.contactName)}</span>
 <small class="muted">${escape(item.text)}</small></div>${summary.draftScope ? `<button class="ui-button" type="button" data-auto-reject="${index}"
-aria-label="Not the same: ${escape(item.label)} and ${escape(item.contactName)}">Not the same</button>` : ''}</li>`).join('');
+aria-label="Not the same: ${escape(item.label)} and ${escape(item.contactName)}${item.chat ? ` in ${escape(item.chat)}` : ''}">Not the same</button>` : ''}</li>`).join('');
   const duplicates = summary.duplicates.map(item => `<li><div><span>${escape(item.names[0])} and ${escape(item.names[1])}</span>
 <small class="muted">${escape(item.text)}</small></div></li>`).join('');
   const body = `<section class="panel auto-joins" id="joined-automatically"><h2>Joined automatically</h2>
@@ -28,7 +28,8 @@ ${items ? `<ul class="auto-join-list">${items}</ul>` : ''}
 ${duplicates ? `<h3>Possible duplicates in your Sheet</h3><p>These Sheet rows look like the same person. Merge them in the Sheet if they are.</p>
 <ul class="auto-join-list">${duplicates}</ul>` : ''}</section>`;
   const data = summary.draftScope && summary.items.length ? `<script id="auto-join-data" type="application/json">${jsonForHtml({
-    draftScope: summary.draftScope, items: summary.items.map(({ person, contact, label }) => ({ person, contact, label })) })}</script>` : '';
+    draftScope: summary.draftScope, items: summary.items.map(({ person, contact, label, chat }) =>
+      ({ person, contact, label: chat ? `${label} in ${chat}` : label })) })}</script>` : '';
   return { body, data, scripts: data ? [AUTO_JOIN_SCRIPT] : [] };
 }
 

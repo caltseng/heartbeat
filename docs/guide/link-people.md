@@ -12,7 +12,7 @@ Sheet suggestions lead, newest direct activity first.
 - **Preview exact matches**; restore exclusions before **Undo all exact matches**.
 
 Link choices don't edit the Sheet. In groups: **Show all people**, then **Undo**.
-**Download reviewed links** saves private `people-links.json` for `--people-links "<file>"`.
+**Download reviewed links** (`people-links.json`) is optional with `--review-edits`.
 See **Saved links to check** or [upgrade older choices](../spec/contacts-identity-review.md#saved-review-links-decisions).
 
 ## Duplicate rows in your Sheet
