@@ -36,7 +36,9 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
     badgesFor(record: GraphNode) { return icons.filter(({ platform }) => record.platforms.includes(platform)); },
     shortLabel(label: string, thread = false) {
       const [surname, given] = label.split(',', 2);
-      const short = Array.from(thread ? label : (given?.trim() || surname.trim()).split(/\s+/)[0]);
+      const afterComma = given?.trim();
+      const suffix = /^(?:jr\.?|sr\.?|i{2,3}|iv|v)(?:\s|$)/i;
+      const short = Array.from(thread ? label : (afterComma && !suffix.test(afterComma) ? afterComma : surname.trim()).split(/\s+/)[0]);
       const limit = thread ? 28 : 12;
       return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
     },
@@ -161,10 +163,31 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
+function detachedGroupDates(model: ConnectionModel) {
+  if (!model.exactGroupActivityByChat?.size) return [];
+  const byContact = new Map<string, [chatId: string, at: string, snapshot: string | null][]>();
+  for (const chat of model.chats) {
+    const evidence = model.exactGroupActivityByChat.get(chat.id);
+    if (chat.kind !== 'group' || chat.unresolved || !evidence) continue;
+    for (const [key, at] of evidence.members) {
+      const dates = byContact.get(key) ?? [];
+      dates.push([chat.id, at, evidence.snapshot]);
+      byContact.set(key, dates);
+    }
+  }
+  return model.nodes.flatMap(node => {
+    const key = node.sheetContactKey ?? model.groupContactKeys?.get(node.id);
+    const dates = key && !node.isOwner ? byContact.get(key) : undefined;
+    return dates ? [[node.id, dates] as const] : [];
+  });
+}
+
 export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
   const photos = connectionPhotoURLs(model, localPhotos);
+  const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
+    ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

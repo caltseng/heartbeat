@@ -990,6 +990,7 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.ok(ann && club);
   assert.deepEqual(savedGroupDates(withDirect, withAuthors.retrievedAt).get('ann'), [expected]);
   assert.equal(ann.lastActivity, '2026-09-30');
+  assert.deepEqual(new Map(chart.groupDates).get(ann.id), [[club.id, groupAt, expected.snapshot]]);
   assert.ok(!ann.chats.includes(club.id) && !club.members.includes(ann.id));
   assert.throws(() => mergeNativeMeta([], [native, native]), { code: 'native_meta_input_duplicate' });
 });
