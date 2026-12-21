@@ -34,11 +34,11 @@ const gmailOriginals = (preview: ContactPreview): [string, Buffer][] => {
   return gmailFiles(preview).map((file, index) => [file, sources[index].originalBytes]);
 };
 
-function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string) {
+function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile?: string, buildAt = new Date().toISOString()) {
   const { snapshot, observations, muse, graphMuse, photos, timeZone, selfLinks, gmail, peopleLinks,
     googlePhotos, sources, participantIdentities, tagCatalogue, tagProposals } = imported;
   // Muse snapshots plus the protected native exports that are not the same chat as a Muse-reported one.
-  const graph = contactSnapshotGraph({ ...imported, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
+  const graph = contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, collectLinkEvidence: !!snapshot.sheet });
   graph.photoThumbnails = photoThumbnails(graph.linkedPhotos);
   const memberCandidates = observations ? messagesMemberCandidates(snapshot, observations, participantIdentities) : null;
   const candidateLinks = identityCandidates(snapshot, gmail, peopleLinks, selfLinks?.ownerAddresses, graph);
@@ -47,10 +47,10 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
   const linkReview = prepareLinkPeople(imported, graph, true);
   const autoJoins = autoJoinSummary(linkReview, graph, snapshot.contacts);
   const { suggested, nicknameSuggestions } = pendingLinkSuggestions(linkReview);
-  const exactGraph = () => ({ ...contactSnapshotGraph({ ...imported, muse: graphMuse, exactIdentitiesOnly: true }),
+  const exactGraph = () => ({ ...contactSnapshotGraph({ ...imported, buildAt, muse: graphMuse, exactIdentitiesOnly: true }),
     photoThumbnails: graph.photoThumbnails });
   const activityGraph = !snapshot.sheet && (graph.nameMatches?.autoJoined || selfLinks?.sameAs?.length) ? exactGraph() : graph;
-  const workspace = { ...imported, graph, activityGraph, localPhotos: true, coverage,
+  const workspace = { ...imported, buildAt, graph, activityGraph, localPhotos: true, coverage,
     suggestions: contactSuggestions(snapshot), linkPeopleIds: linkReview ? linkPeopleQueueRows(linkReview.rows).map(row => row.id) : undefined,
     linkPeopleCount: suggested + imported.reviewAttention.length, autoJoins,
     linkPeopleItems: linkReviewItems(linkReview, trackingScope(snapshot), imported.reviewAttention.length),
@@ -62,11 +62,11 @@ function prepareContactPreview(imported: LoadedContactImport, reachOutRecordFile
       'Reach-out record', TRANSFER_BYTES, 'Choose a bounded local Heartbeat reach-out record.') : undefined };
   const activity = workspaceActivity(workspace);
   const zone = activity.reachOut.timeZone;
-  const today = localDate(snapshot.importedAt, zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
-  const utcToday = zone ? undefined : localDate(snapshot.importedAt, 'UTC');
+  const today = localDate(buildAt, zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const utcToday = zone ? undefined : localDate(buildAt, 'UTC');
   const activityFor = (projection: typeof activity) => projection.reachOut.candidates.flatMap(candidate =>
     visibleReachOutMembers(candidate, {}).map(member => {
-      const { latest, shared } = reachOutActivity(member, projection.reachOutDisplay, today, utcToday, Date.parse(snapshot.importedAt));
+      const { latest, shared } = reachOutActivity(member, projection.reachOutDisplay, today, utcToday, Date.parse(buildAt));
       return [member.id, latest || shared] as const;
     }));
   const contactActivity = snapshot.sheet ? activityFor(activity) : [];

@@ -125,16 +125,19 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex,
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex, buildAt,
   groupDates = savedGroupDates(graph, snapshot.importedAt),
   business = sheetBusinessChoices(snapshot, graph, selfLinks) }: {
   snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
   reachOutRecord?: { value: unknown }; directIndex?: ReturnType<typeof indexDirectContacts>;
   chartIndex?: ReturnType<typeof indexDirectContacts>;
+  buildAt?: string;
   groupDates?: ReturnType<typeof savedGroupDates>;
   business?: SheetBusinessChoices;
 }): ReachOutData {
   const activity = directIndex ?? indexDirectContacts(snapshot, graph, observations);
+  const buildInstant = buildAt ? Date.parse(buildAt) : Infinity;
+  const buildDay = buildAt ? localDate(buildAt, graph.timeZone ?? 'UTC') : null;
   const { chats, contactsByChat, phones } = activity;
   // Navigation and panel actions address rendered chart nodes, which may differ in a legacy directory.
   const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
@@ -185,7 +188,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     // Directory decisions need an exact identity even if a legacy chart name is missing or ambiguous.
     const businessTag = chartTag('', contact.sourceKey);
     if (!contact.sheet) filters.push({ tag: businessTag, hidden: false, business: choice?.basis ?? null });
-    const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap(([chatId]) => {
+    const direct = [...contactsByChat].filter(([, row]) => row === contact).flatMap<ReachOutObservation>(([chatId]) => {
       const chat = chats.get(chatId);
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
@@ -195,10 +198,13 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
       const platform = PLATFORMS[chat.platform];
       const attribution = nameMatchedContacts.get(chatId) === contact.sourceKey ? { nameMatched: true as const } : {};
-      const latest: ReachOutObservation[] = day !== null && (snapshot === null || day <= snapshot) ?
+      const latest: ReachOutObservation[] = day !== null && (!buildDay || day <= buildDay) &&
+        (dayOnly || Date.parse(chat.latest) <= buildInstant) ?
         [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform, ...attribution }] : [];
-      return [...latest, ...[...(nativeDays ?? [])].filter(date => date !== day && (snapshot === null || date <= snapshot))
+      const fallback = graph.contactFallbackDays?.get(chatId);
+      const historyDays = nativeDays ?? (fallback ? [fallback] : []);
+      return [...latest, ...[...historyDays].filter(date => !latest.length || date !== day)
         .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
@@ -218,7 +224,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
-      tags: contact.sheet?.friendshipTags ?? [], filters, businessTag, direct, group: groupDates.get(contact.sourceKey),
+      tags: contact.sheet?.friendshipTags ?? [], filters, businessTag,
+      direct: direct.filter(row => (!buildDay || row.day <= buildDay) && (!row.at || Date.parse(row.at) <= buildInstant)),
+      group: groupDates.get(contact.sourceKey),
       samples: [...(samples.get(contact.sourceKey)?.values() ?? [])].map(days => [...days].sort()) });
     groups.set(id, candidate);
   }
@@ -316,7 +324,7 @@ function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, toda
 
 function latestReachOutGroup(member: ReachOutMember, today: string, now = Infinity): ReachOutGroup | undefined {
   return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today &&
-    (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now) && (!row.snapshot || row.day <= row.snapshot))
+    (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now))
     .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size)[0];
 }
 
