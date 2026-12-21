@@ -455,7 +455,7 @@ s==='conflict'?(missingTagColumn(id)?'Sheet value unknown':mayMatch(id)?'may alr
 needsDone(id)?'Not finished':'Not yet in the Sheet';};
 const activityText=p=>{if(!p.activity)return 'Contact activity unknown';
 const {day,source,group,nameMatched}=p.activity;
-return (group?'Group activity (not one-to-one)':'Last known one-to-one contact')+' on '+source+': '+day+
+return (group?'Contacted in a group chat':'Last contacted')+' on '+source+': '+day+
 (nameMatched?' · matched by name':'');};
 // Named group chats newest first, then a count of the rest.
 const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' ('+data.sharedChats[i][1]+')');

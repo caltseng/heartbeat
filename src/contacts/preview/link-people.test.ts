@@ -199,7 +199,9 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
   const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
   const first = output('first');
-  importContactCSV({ ...options, output: first });
+  // Rings count from the build day, so build the fixture on its own snapshot day.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+  try { importContactCSV({ ...options, output: first }); } finally { t.mock.timers.reset(); }
   const page = (dir: string, name: string) => fs.readFileSync(path.join(dir, 'preview', name), 'utf8');
   const data = <T>(dir: string, file: string, id: string): T => {
     const match = page(dir, file).match(new RegExp(`<script id="${id}" type="application/json">([^]*?)</script>`));
@@ -735,12 +737,12 @@ test('default full-name matching joins across saved sources without confusing na
   assert.equal(groupReach.connectionId, named('Group Fixture')[0].id, 'a name match can still point to the chart');
   assert.equal(groupReach.connectionActions, undefined, 'a name-only chart match cannot expose saved methods or actions');
   assert.deepEqual(groupReach.direct, []);
-  assert.ok(f.reach(output).includes('group'), 'name-matched group activity stays in the reconnect queue');
+  assert.ok(!f.reach(output).includes('group'), 'recent name-matched group chat activity counts as contact');
   assert.ok(!f.reach(output).includes('mailbox'), 'recent direct name-matched activity counts in the reconnect queue');
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
   assert.match(person, /data-contact-day="2026-11-24"/);
-  assert.match(person, /Latest known one-to-one activity: Nov 24, 2026 · Messenger · matched by name/);
+  assert.match(person, /(?:Last contacted: Nov 24, 2026 · Messenger|Contacted Nov 24 on Messenger) · matched by name/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
   const contact = f.target('mailbox');
@@ -1208,9 +1210,9 @@ document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(f.triage(next).find(row => row.id === 'groupme-shared').activity,
     { day: '2026-11-22', asOf: '2026-11-26', source: 'GroupMe', group: true, days: 0 });
   assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
-  assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
+  assert.ok(!f.reach(next).includes('group'), 'recent group chat activity counts as contact');
   assert.ok(!f.reach(next).includes('groupme-direct'), 'confirmed GroupMe DM counts as recent contact');
-  assert.ok(f.reach(next).includes('groupme-shared'), 'confirmed GroupMe group activity does not count as direct contact');
+  assert.ok(!f.reach(next).includes('groupme-shared'), 'recent GroupMe group chat activity counts as contact');
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
@@ -1231,16 +1233,16 @@ frame.onload=()=>{
   const inspect=button=>{button.click();return d.getElementById('selected-activity').textContent;};
   const direct=person(${personIndex('same-b')}),shared=person(${personIndex('group')});
   finishBrowserCheck({day:direct.querySelector('time').dataset.contactDay,direct:inspect(direct),shared:inspect(shared),
-    sharedTooltip:shared.querySelector('[data-shared-day]').parentElement.title,
+    sharedTooltip:shared.querySelector('.contact-date-line')?.title,
     sharedHasContactDate:!!shared.querySelector('time'),unknown:inspect(person(${personIndex('same-a')}))});
 };
 frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
-  assert.deepEqual(selected, {
-    day: '2026-11-24', direct: 'Latest known one-to-one activity: Nov 24, 2026 · Gmail',
-    shared: 'Shared activity (not one-to-one): Nov 24, 2026 · Messenger',
-    sharedTooltip: 'Shared activity (not one-to-one): Nov 24, 2026 · Messenger', sharedHasContactDate: false,
-    unknown: 'No known activity date.'
-  });
+  const { direct: directText, shared: sharedText, sharedTooltip, ...rest } = selected as Record<string, unknown>;
+  assert.deepEqual(rest, { day: '2026-11-24', sharedHasContactDate: false, unknown: 'No known activity date.' });
+  assert.match(String(directText), /^(?:Last contacted: Nov 24, 2026 · Gmail|Contacted Nov 24 on Gmail)$/);
+  assert.match(String(sharedText), /^Contacted (?:Nov 24 in |in a group chat: Nov 24, 2026 · Messenger)/);
+  assert.doesNotMatch(String(sharedText), /not one-to-one/);
+  assert.match(String(sharedTooltip), /^Contacted Nov 24 in /, 'the People row shows the group chat date as contact');
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 

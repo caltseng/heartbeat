@@ -281,7 +281,8 @@ test('activity buckets use the saved time zone and the directory retains named, 
   assert.doesNotMatch(summary, /<strong[^>]*>Ada Fixture/);
   assert.match(summary, /data-activity-filter="gmail" aria-pressed="false">Gmail<\/button>[^]*data-activity-filter="messenger"/);
   assert.equal(pages.people.match(/<li data-contact /g)?.length, 603);
-  assert.match(pages.people, /<li data-contact data-business-tag="[^"]+" data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
+  // The Dec 1 group email with Ada is newer than Zed's last direct email, so it is Zed's last contact.
+  assert.match(pages.people, /<li data-contact data-business-tag="[^"]+" data-named="1" data-name="Zed Fixture"(?:(?!<\/li>)[^])*title="Contacted Dec 1 in [^"]+"/);
   assert.match(pages.people, /data-name="Cy Fixture">(?:(?!<\/li>)[^])*<\/time> · Messenger/);
   assert.match(pages.people, /<option value="Gmail">Gmail<\/option>[^]*<option value="Fixture friend">Fixture friend<\/option>/);
   assert.ok(pages.people.indexOf('data-name="Ada Fixture"') < pages.people.indexOf('data-name="+15550101001"'));

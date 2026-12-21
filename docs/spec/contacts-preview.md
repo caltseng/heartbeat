@@ -134,7 +134,7 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 
 | ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
 | --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Band people by last contact: 0, 1–6, 7–13, 14–29, 30+, unknown, using source-local days. No proxies. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
+| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Day bands count back from the build day: 0, 1–6, 7–13, 14–29, 30+, unknown. Source freshness stays on Sources. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Name/compact count at mark or key; `+` minimum, `?` unknown. Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Picker labels include names, chat type or source, and activity dates, not IDs. |
@@ -149,14 +149,14 @@ Names ellipsize; tooltips and picker retain full names and counts.
 **Last contacted** is the latest saved correspondence with each person across
 one-to-one chats, every shared group chat on every platform, and group emails.
 Group contact counts because for most people it's the only contact; the goal is
-to show whom the owner has lost touch with. Membership and third-party messages
-alone aren't correspondence. Missing history is unknown.
+to show whom the owner has lost touch with. A chat with no dated
+messages isn't correspondence. Missing history is unknown.
 
 Use the same definition for Home, People, Connections rings, Reach out and
 details. **Recently in touch** ranks up to five saved people by this date; details
-can distinguish direct and group dates and name saved groups. **Activity** stays
-a separate one-to-one history. This is the product goal; the current preview
-doesn't apply it on every page or source yet.
+state when and where, for example `Contacted Nov 13 in Investing`. Per-member
+dates are used when saved; otherwise a chat's latest date counts for every member.
+Rings count back from the build day. **Activity** stays a separate one-to-one history.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
@@ -299,7 +299,7 @@ counts toward contact recency without changing direct cadence counts. Household
 suggestions and actions include only eligible people. Directory-only follows
 graph refreshes; decisions preserve position.
 
-The current preview delays reminders for a newer group date by 14 days (up to
+A newer group date delays reminders by 14 days (up to
 six members), seven (7–12), or zero (13+); this doesn't change snoozes.
 
 Show [last contacted](#chat-recency-groups-and-the-connections-map), not a direct

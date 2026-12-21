@@ -319,7 +319,7 @@ if(!p.activity)return 'Last contact unknown';
 const {day,asOf,source,group,nameMatched}=p.activity;
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC',
 ...(day.slice(0,4)!==asOf.slice(0,4)&&{year:'numeric'})}).format(new Date(day));
-return (group?'Shared activity':nameMatched?'Possible contact':'Last talked')+' '+date+' on '+source;}
+return (group?'Contacted in a group':nameMatched?'Possible contact':'Contacted')+' '+date+' on '+source;}
 const repeatTags=()=>lastCompletion&&lastCompletion.id!==shown&&done(lastCompletion.id)&&reviewRevision(lastCompletion.id)===lastCompletion.revision?
 explicit(lastCompletion.id):[];
 const preparedPeople=new Map();

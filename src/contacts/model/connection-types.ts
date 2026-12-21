@@ -93,8 +93,8 @@ interface GraphNode {
 }
 interface GroupActivity { size: number; snapshot: string | null; members: [key: string, at: string][] }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
-// Messages groups record observed current membership only (`memberDatesUnknown`): group activity is never a member's activity
-// date. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
+// Messages groups record observed current membership only (`memberDatesUnknown`); their latest date still counts as contact
+// with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
   groupActivity?: GroupActivity;
@@ -117,6 +117,8 @@ interface NameGuard {
 }
 interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: GraphChat[]; linkedPhotos: Photo[]; selfIdentified: boolean; selfHidden: number;
   asOf: string | null; timeZone?: string | null; gmailHidden?: number | null; sameAsUnjoined?: number;
+  // The build day rings count back from; absent, each chat ages against its own source snapshot day.
+  ringDay?: string;
   nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]>;
     // Name joins to a Sheet contact by reason, and Sheet rows whose names obviously belong to one person.
     byReason?: Partial<Record<NameMatchReason, number>>; sheetDuplicates?: readonly SheetNameDuplicate[] };
