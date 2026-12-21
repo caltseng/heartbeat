@@ -1456,6 +1456,20 @@ function joinUniqueFullNames(context: ConnectionContext) {
     return { joined, guards: added };
   };
   // Decide from pre-rule roots. Safe same-platform roots and the unique cross-source target can join atomically.
+  const deferrals: { name: string; contact: SavedContact; deferred: string[]; others: string[]; label: string }[] = [];
+  let sheetTokens: Map<string, Set<string>> | null = null;
+  const variantContact = (name: string) => {
+    const tokens = sheetTokens ??= new Map();
+    if (!tokens.size) for (const sheetName of contactsByName.keys()) for (const token of sheetName.split(' ')) {
+      const names = tokens.get(token) ?? new Set<string>();
+      names.add(sheetName);
+      tokens.set(token, names);
+    }
+    const candidates = new Set(name.split(' ').flatMap(token => [...tokens.get(token) ?? []]));
+    const matches = new Set([...candidates].flatMap(sheetName => sheetName !== name && obviousNameMatch(name, sheetName) ?
+      contactsByName.get(sheetName).filter(row => row.sheet && !row.business) : []));
+    return matches.size === 1 ? [...matches][0] : null;
+  };
   for (const [name, group] of groups) {
     const namedContacts = contactsByName.get(name) ?? [];
     const rejected = namedContacts.length === 1 && rejectedContacts.has(namedContacts[0].sourceKey) ? namedContacts[0] : null;
@@ -1476,6 +1490,16 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const roots = new Set((context.sheetAliasNames.has(contact) ? [...group.keys()].filter(root => find(root) === root) :
       [...group.keys(), ...(rootsByContact.get(contact) ?? [])])
       .filter(root => !anchored.has(root) && !(refused.has(root) && !bound.get(root)?.has(contact))));
+    // A mailbox whose address conflicts with the one Sheet contact this name obviously varies waits for the variant join,
+    // so it cannot pull namesakes that join that contact away from it.
+    const variant = !namedContacts.length && roots.size > 1 ? variantContact(name) : null;
+    const variantAddresses = savedAddressKeys(variant);
+    const deferred = variantAddresses.size ? [...roots].filter(root => !bound.get(root)?.size &&
+      addressConflict(facts.get(root).addresses, variantAddresses)) : [];
+    if (deferred.length && deferred.length < roots.size) {
+      for (const root of deferred) roots.delete(root);
+      deferrals.push({ name, contact: variant, deferred, others: [...roots], label: group.values().next().value });
+    }
     if (refused.size) for (const root of group.keys()) if (refused.has(root)) nameMatches.keptApart.add(comparableName(group.get(root)));
     // The link to the Sheet was refused, not the attribution of safe source accounts to one another.
     if (contact) for (const rejection of context.peopleLinks?.rejections ?? []) {
@@ -1537,6 +1561,36 @@ function joinUniqueFullNames(context: ConnectionContext) {
     if (joined) nameMatches.autoJoined++;
   }
   joinObviousVariants();
+  settleDeferredMailboxes();
+
+  // A deferred mailbox stays apart, citing its conflict, from namesakes that joined the contact it conflicts with;
+  // otherwise it gets the same-name join it would have had.
+  function settleDeferredMailboxes() {
+    for (const { name, contact, deferred, others, label } of deferrals) {
+      const joinedContact = (root: string) => [...context.sheetAnchors].some(([key, value]) =>
+        value === contact.sourceKey && find(key) === find(root));
+      if (others.some(joinedContact)) {
+        const guards = context.nameGuards.get(name) ?? [];
+        for (const root of deferred) {
+          guards.push({ reason: addressConflict(facts.get(root).addresses, savedAddressKeys(contact)), scope: 'root',
+            roots: new Set([...others, ...deferred]), contactKeys: new Set([contact.sourceKey]),
+            evidenceRoots: [root], evidenceContacts: [contact.sourceKey] });
+          for (const value of facts.get(root).labels) nameMatches.keptApart.add(value);
+        }
+        context.nameGuards.set(name, guards);
+        continue;
+      }
+      const roots = new Set([...others, ...deferred]);
+      const { guards, unsafe, held } = evaluate(name, roots, [], null);
+      if (!guards.length && !unsafe) {
+        join(new Set([...roots].map(find)), null, label);
+        nameMatches.autoJoined++;
+        continue;
+      }
+      for (const fact of held) for (const value of fact.labels) nameMatches.keptApart.add(value);
+      if (guards.length) context.nameGuards.set(name, [...context.nameGuards.get(name) ?? [], ...guards]);
+    }
+  }
 
   // A chat person whose name differs from exactly one Sheet contact only by a curated nickname, a first-name prefix,
   // a middle name or initial, or a previous surname is the same person unless any evidence says otherwise.
@@ -1606,15 +1660,37 @@ function joinUniqueFullNames(context: ConnectionContext) {
       const existing = [...facts.keys()].filter(root => anchored.has(find(root)) &&
         (!context.sheetAliasNames.has(contact) || facts.get(root).names.has(contactName)));
       if (existing.some(root => context.linkedPeople.has(root) || context.linkedPeople.has(find(root)))) continue;
-      const added = new Set(list.flatMap(offer => [...offer.roots]));
-      const roots = new Set([...existing, ...added]);
-      const allowed = new Set([contactName, ...list.map(offer => offer.name)]);
-      const { guards, unsafe } = evaluate(contactName, roots, [contact], contact, allowed);
-      if (guards.length || unsafe) {
-        for (const offer of list) nameMatches.keptApart.add(offer.label);
+      const batch = (offered: Offer[]) => {
+        const added = new Set(offered.flatMap(offer => [...offer.roots]));
+        const roots = new Set([...existing, ...added]);
+        const allowed = new Set([contactName, ...offered.map(offer => offer.name)]);
+        return { added, roots, ...evaluate(contactName, roots, [contact], contact, allowed) };
+      };
+      let accepted = list, result = batch(list);
+      // An address conflict that cites an offered root keeps only that offer apart, never the offers or earlier joins
+      // the conflict says nothing about; the offer left apart records the conflict that separated it.
+      while (!result.unsafe && result.guards.length && accepted.length > 1) {
+        const offeredConflict = (guard: RootNameGuard) => guard.scope !== 'bucket' &&
+          (guard.reason === 'conflicting-email' || guard.reason === 'conflicting-phone') &&
+          guard.evidenceRoots.some(root => result.added.has(root));
+        if (!result.guards.every(offeredConflict)) break;
+        const cited = new Set(result.guards.flatMap(guard => guard.evidenceRoots));
+        const apart = accepted.filter(offer => [...offer.roots].some(root => cited.has(root)));
+        if (apart.length === accepted.length) break;
+        for (const offer of apart) {
+          const own = result.guards.filter(guard => guard.evidenceRoots.some(root => offer.roots.has(root)));
+          context.nameGuards.set(offer.name, [...context.nameGuards.get(offer.name) ?? [], ...own]);
+          nameMatches.keptApart.add(offer.label);
+        }
+        accepted = accepted.filter(offer => !apart.includes(offer));
+        result = batch(accepted);
+      }
+      if (result.guards.length || result.unsafe) {
+        for (const offer of accepted) nameMatches.keptApart.add(offer.label);
         continue;
       }
-      joinVariant(roots, added, contact, list.length === 1 ? list[0].reason : list.map(offer => offer.reason).sort()[0], list[0].label);
+      joinVariant(result.roots, result.added, contact,
+        accepted.length === 1 ? accepted[0].reason : accepted.map(offer => offer.reason).sort()[0], accepted[0].label);
       nameMatches.autoJoined++;
     }
     const activeNames = new Map([...sheetNames].flatMap(([name, rows]) => {
