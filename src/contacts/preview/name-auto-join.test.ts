@@ -1,0 +1,111 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { tempFolder } from '../dev/fixtures.ts';
+import { comparableName } from '../core/identity.ts';
+import { readPeopleLinks, readSelfLinks } from '../links/link-files.ts';
+import { saveOwnerNameRule } from '../links/self-links.ts';
+import { connectionModel } from '../model/connection-graph.ts';
+import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connection-types.ts';
+import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { renderWorkspace } from './contact-dashboard.ts';
+import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
+
+const now = '2026-11-26T12:00:00.000Z';
+const sheetRows: [string, string, string][] = [
+  ['s-michael', 'Michael Stone', ''], ['s-alexandra', 'Alexandra Lane', ''], ['s-jordan', 'Jordan Q. Field', ''],
+  ['s-dana', 'Dana Marsh Brook', ''], ['s-erin', 'Erin Vale', ''], ['s-christopher', 'Christopher Pine', ''],
+  ['s-christina', 'Christina Pine', ''], ['s-robert', 'Robert Hale', 'robert.hale@example.invalid'],
+  ['s-matthew', 'Matthew Grove', ''], ['s-samuel', 'Samuel Birch', ''], ['s-sam', 'Sam Birch', '']
+];
+const chatNames = ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh', 'Erin Vale 🌿', 'Chris Pine'];
+
+function fixture(t: Parameters<typeof tempFolder>[0]) {
+  const folder = tempFolder(t, 'auto-join-synthetic-'), owner = path.join(folder, 'owner.json');
+  saveOwnerNameRule('owner fixture', owner, { now, dataClass: 'synthetic' });
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ...sheetRows.map(([id, name, email]) => [id, name, [], email ? [{ label: 'Home', value: email }] : [], [], [], [], ''])] }] })),
+  'synthetic', now);
+  const records: MuseSource['records'] = chatNames.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `messenger-${index}`,
+    participants: [{ name, id: null }], reportedLatestSentAt: `2026-11-${String(10 + index).padStart(2, '0')}T12:00:00Z` }));
+  // Two same-name slots in one group are namesakes, so neither joins Matthew Grove.
+  records.push({ chatType: 'group', reportedChatId: 'messenger-group', participants: [{ name: 'Matt Grove', id: null },
+    { name: 'Matt Grove', id: null }], reportedLatestSentAt: '2026-11-20T12:00:00Z' });
+  const muse: MuseSource[] = [{ source: 'messenger', retrievedAt: now, records }];
+  // Rob Hale writes from an address that differs from Robert Hale's saved email.
+  const robAddress = 'rob@other.invalid';
+  const gmail = { account: 'owner@example.invalid', coverage: { start: '2026-11-01T00:00:00Z', end: now,
+    completeness: 'partial', basis: 'Synthetic fixture' }, observations: [{ timestamp: '2026-11-24T12:00:00Z', direction: 'sent' as const,
+    from: 'owner@example.invalid', to: [robAddress], cc: [] as string[] }] };
+  const gmailNames = { names: new Map([[robAddress, new Map([[comparableName('Rob Hale'), 'Rob Hale']])]]),
+    inputDigest: 'synthetic', originalBytes: Buffer.from('synthetic') };
+  const selfLinks = readSelfLinks(owner, 'synthetic');
+  const build = (peopleLinks?: PeopleLinks) => connectionModel({ observations: null, muse, contacts: snapshot.contacts, gmail, gmailNames,
+    timeZone: 'UTC', selfLinks, peopleLinks, collectLinkEvidence: true });
+  const review = (graph: ConnectionModel, peopleLinks?: PeopleLinks) => prepareLinkPeople({
+    snapshot, peopleLinks, selfLinks, observations: null, gmail, gmailNames, googlePhotos: null,
+    linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) },
+    mailboxReviewRefs: new Set()
+  }, graph);
+  const key = (name: string) => snapshot.contacts.find(contact => contact.displayName === name).sourceKey;
+  const linkFile = (name: string, value: ReturnType<typeof linkPeopleFile>) => {
+    const file = path.join(folder, `${name}.json`);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return readPeopleLinks(file, 'synthetic');
+  };
+  return { snapshot, build, review, key, linkFile };
+}
+
+test('obvious name variants join their unique Sheet contact and conflicts stay for review', t => {
+  const { snapshot, build, review, key } = fixture(t);
+  const graph = build();
+  const reasonFor = (name: string) => graph.nodes.find(node => node.sheetContactKey === key(name))?.autoJoinReason;
+  assert.deepEqual(['Michael Stone', 'Alexandra Lane', 'Jordan Q. Field', 'Dana Marsh Brook', 'Erin Vale'].map(reasonFor),
+    ['nickname', 'first-name-prefix', 'middle-name', 'other-surname', 'same-name']);
+  for (const label of ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh'])
+    assert.ok(!graph.nodes.some(node => node.label === label), `${label} is shown as its Sheet contact`);
+  for (const [label, contact] of [['Chris Pine', 'Christopher Pine'], ['Rob Hale', 'Robert Hale'], ['Matt Grove', 'Matthew Grove']]) {
+    assert.ok(graph.nodes.some(node => node.label === label && !node.sheetContactKey), `${label} stays apart`);
+    assert.ok(!graph.nodes.some(node => node.sheetContactKey === key(contact)), `${contact} is not joined by name`);
+  }
+  assert.deepEqual(graph.nameMatches.byReason,
+    { nickname: 1, 'first-name-prefix': 1, 'middle-name': 1, 'other-surname': 1, 'same-name': 1 });
+  assert.deepEqual(graph.nameMatches.sheetDuplicates.map(item => [[...item.contactKeys].sort(), item.reason]),
+    [[[key('Sam Birch'), key('Samuel Birch')].sort(), 'nickname']]);
+
+  const data = review(graph), mike = data.rows.find(row => row.autoJoin?.reason === 'nickname');
+  assert.equal(mike.autoJoin.text, 'Mike is a nickname for Michael, same last name');
+  assert.equal(mike.needsDecision, undefined);
+  assert.ok(!mike.warnings.length);
+  assert.equal(data.contacts[mike.inferredTarget].key, key('Michael Stone'));
+  assert.ok(!data.rows.some(row => row.autoJoin && pendingLinkSuggestions({ ...data, rows: [row] }).suggested),
+    'automatic joins are not pending suggestions');
+  const summary = autoJoinSummary(data, graph, snapshot.contacts);
+  assert.equal(summary.items.length, 5);
+  const sources = renderWorkspace({ snapshot, graph, observations: null, suggestions: [], autoJoins: summary }).sources;
+  assert.match(sources, /Joined automatically/);
+  assert.match(sources, /data-auto-reject="0"/);
+  assert.match(sources, /Possible duplicates in your Sheet/);
+  assert.match(sources, /Sam Birch and Samuel Birch|Samuel Birch and Sam Birch/);
+});
+
+test('Not the same reverses an automatic join and the separation persists across rebuilds', t => {
+  const { build, review, key, linkFile } = fixture(t);
+  const graph = build(), data = review(graph);
+  const mike = data.rows.find(row => row.autoJoin?.reason === 'nickname');
+  const links = linkFile('separated', linkPeopleFile(data, [{ person: mike.key, contact: key('Michael Stone'), kind: 'rejected' }], now));
+  const apart = build(links);
+  assert.ok(apart.nodes.some(node => node.label === 'Mike Stone' && !node.sheetContactKey));
+  assert.ok(!apart.nodes.some(node => node.sheetContactKey === key('Michael Stone')));
+  assert.equal(apart.nameMatches.byReason.nickname, undefined);
+  assert.equal(apart.nodes.find(node => node.sheetContactKey === key('Alexandra Lane'))?.autoJoinReason, 'first-name-prefix',
+    'other automatic joins are unaffected');
+  const again = review(apart, links);
+  assert.ok(!again.rows.some(row => row.autoJoin?.reason === 'nickname'));
+  assert.deepEqual(build(links).nodes, apart.nodes, 'the rebuild is stable');
+});
