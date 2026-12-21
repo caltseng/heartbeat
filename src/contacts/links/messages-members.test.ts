@@ -565,7 +565,7 @@ checks.count=text('connection-member-count')==='3 members · 2 members listed';
 checks.members=[...doc.querySelectorAll('#connection-members li')].map(li=>li.textContent).join('|')==='Ada Saved|Bo Saved|1 other member not named'&&
 !doc.getElementById('connection-about').open;
 doc.querySelector('#connection-members [data-member="'+model.nodes.find(n=>n.label==='Bo Saved').id+'"]').click();
-checks.member=text('connection-summary')==='No dated messages'&&!doc.getElementById('connection-group-back').hidden&&
+checks.member=text('connection-summary')==='Contact date unknown'&&!doc.getElementById('connection-group-back').hidden&&
 text('connection-data-note').includes('Past group membership unknown.');
 document.getElementById('result').textContent=JSON.stringify(checks);
 }catch(error){document.getElementById('result').textContent=JSON.stringify({error:String(error)});}};

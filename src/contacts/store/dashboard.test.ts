@@ -424,7 +424,7 @@ const checks={all:!!(node(mixed)&&node(other)&&node(wa)&&node(group))};
 toggle('messenger',false);toggle('whatsapp',false);
 node(mixed).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 checks.instagram=!!node(other)&&!node(wa)&&!node(group)&&doc.getElementById('connection-platforms').textContent==='Instagram'&&
-  doc.getElementById('connection-summary').textContent.includes(' on Instagram (');
+  /^Last contacted Mar 29(?:, 2026)? on Instagram$/.test(doc.getElementById('connection-summary').textContent);
 checks.plainDetails=doc.querySelector('#connection-about summary').textContent==='Contact details'&&
   doc.getElementById('connection-data-note').textContent==='Group activity is not one-to-one contact.'&&
   !/\\b(?:snapshot|export|import|rebuild)\\b/i.test(doc.getElementById('connection-summary').textContent);
@@ -526,7 +526,7 @@ await win.heartbeatConnectionsReady;
 const marks=()=>[...doc.querySelectorAll('[data-network-node].gn-peer')].map(e=>e.dataset.networkNode).sort();
 const chart=JSON.parse(doc.getElementById('connections-data').textContent).nodes;
 const expected=chart.map(n=>n.id).sort();
-const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('.gn-edge-line').length;
+const before=JSON.stringify(marks()),edges=()=>doc.querySelectorAll('line[data-network-focus-target="you"]').length;
 const initial=before===JSON.stringify(expected)&&edges()===0;
 const chartStyled=win.getComputedStyle(doc.querySelector('.gn-controls')).display==='flex';
 const peers=[...doc.querySelectorAll('[data-network-node].gn-peer')];
@@ -534,7 +534,7 @@ const icons=new Map([...doc.querySelectorAll('[data-network-badges]')].map(el=>[
 const badges=peers.length===120&&peers.every(peer=>{
 const images=icons.get(peer.dataset.networkNode)?.querySelectorAll('[data-network-badge] img');
 return images?.length===1&&images[0].src.startsWith('data:image/png;base64,')&&
-peer.querySelector('title').textContent.includes(' — Messenger, active ');});
+peer.querySelector('title').textContent.includes(' — Messenger, Contacted ');});
 let selectedSheetKey;
 const showTags=win.heartbeatShowConnectionTags;
 win.heartbeatShowConnectionTags=(...args)=>{selectedSheetKey=args[1];return showTags(...args);};

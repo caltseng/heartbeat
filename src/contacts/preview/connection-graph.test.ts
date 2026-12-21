@@ -574,13 +574,13 @@ map.querySelectorAll('line[data-network-focus-target]').length===0;`), true, 'no
     const anchor = await groupPoint();
     const camera = () => evaluate<number[]>(`return (${readCamera})();`);
     const beforePreview = await camera();
-    const personConnections = (center: boolean) => evaluate<{ expected: string[]; targets: string[]; straight: boolean; chipLeader: boolean }>(`const id=person(${adaName});
+    const personConnections = (center: boolean) => evaluate<{ expected: string[]; targets: string[]; straight: boolean; legacyLine: boolean }>(`const id=person(${adaName});
 const expected=[group,model.groups.find(n=>n.label===${JSON.stringify(secondTitle)}).id];
 if(${center})expected.push('you');
 expected.sort();
-const visible=el=>getComputedStyle(el).visibility==='visible';
-const lines=[...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
-  .filter(line=>visible(line)&&line.getTotalLength()>0);
+const visible=line=>getComputedStyle(line).visibility==='visible'&&getComputedStyle(line).display!=='none'&&
+  getComputedStyle(line.ownerSVGElement).display!=='none'&&line.getTotalLength()>0;
+const lines=[...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')].filter(visible);
 const near=(p,mark)=>{
   const r=node(mark).querySelector('.gn-node-shape').getBoundingClientRect();
   return Math.hypot(p.x-r.left-r.width/2,p.y-r.top-r.height/2)<=Math.max(r.width,r.height)/2+6;
@@ -591,26 +591,28 @@ return {expected,targets:lines.map(line=>line.dataset.networkFocusTarget).sort()
   const target=line.dataset.networkFocusTarget;
   return line.dataset.networkFocusSource===id&&!!node(target)&&
     ((near(start,id)&&near(end,target))||(near(end,id)&&near(start,target)));
-}),chipLeader:[...map.parentElement.querySelectorAll('[data-network-label-for]')].some(visible)};`);
+}),legacyLine:[...map.parentElement.querySelectorAll('.gn-center-hint,[data-network-label-for]')].some(visible)};`);
     const checkPersonConnections = async (center = true) => {
       const { expected, ...actual } = await personConnections(center);
-      assert.deepEqual(actual, { targets: expected, straight: true, chipLeader: false });
+      assert.deepEqual(actual, { targets: expected, straight: true, legacyLine: false });
       assertCamera(await camera(), beforePreview, 'highlighting a person');
     };
     await mouse('mouseMoved', await point(`node(person(${adaName})).querySelector('.gn-node-shape')`));
     await frame();
     await checkPersonConnections();
     await mouse('mouseMoved', { x: 0, y: 0 });
-    await evaluate(`node(person(${adaName})).focus();`);
+    await evaluate(`const search=document.querySelector('#connection-search');
+search.focus();search.value=[...search.list.options].find(option=>option.dataset.nodeId===person(${adaName})).value;`);
+    await key('Enter', 13);
     await frame();
+    assert.equal(await evaluate('return detail();'), ada.name);
     await checkPersonConnections();
-    const toggleCenterLine = `document.querySelector('[data-line-filter][value="direct"]').click();
-node(person(${adaName})).focus();`;
+    const toggleCenterLine = `document.querySelector('[data-line-filter][value="direct"]').click();`;
     await evaluate(toggleCenterLine);
     await frame();
     await checkPersonConnections(false);
     await evaluate(toggleCenterLine);
-    await evaluate('map.focus();');
+    await evaluate("document.querySelector('#connection-clear').click();map.focus();");
     await frame();
     await mouse('mouseMoved', anchor);
     await evaluate(waitForMemberPreview);
@@ -647,7 +649,7 @@ return { names:members().map(b=>b.getAttribute('aria-label').split(', ')[0]).sor
     await evaluate("document.querySelector('#connection-clear').click();");
     assert.equal(await evaluate(`const status=document.querySelector('#connections-map [role=status]');
 return status.textContent==='Selection cleared.'&&getComputedStyle(status).clipPath==='inset(50%)';`), true);
-    await evaluate('node(group).focus();');
+    await evaluate("map.querySelector('.gn-group-focus').focus();");
     assert.equal(await evaluate("return document.activeElement.getAttribute('aria-expanded')==='true'&&members().length;"), 6);
     assertCamera(await camera(), beforePreview, 'focusing a group with the keyboard');
     await key('Tab', 9);
@@ -1420,7 +1422,7 @@ test('browser shows compact person details across combine, hide and business cho
       ...['casey', 'left', 'right'].map<GmailRow>(label => ({ timestamp: label === 'casey' ? '2026-11-25T13:00:00Z' : now,
         direction: 'sent', from: 'owner@example.invalid', to: [label + '@example.invalid'], cc: [] })),
       { timestamp: now, direction: 'sent', from: 'owner@example.invalid',
-        to: ['casey@example.invalid', 'group-only@example.invalid'], cc: [] }
+        to: ['shared-a@example.invalid', 'shared-b@example.invalid'], cc: [] }
     ] } });
   assert.match(workspace.activity, /<select id="conversation-filter">[^]*Messages &lt;Fixture&gt; Circle/, 'the Activity page lists the observed group');
   fs.writeFileSync(dashboard, workspace.connections);
@@ -1466,8 +1468,9 @@ checks.undated=text('connection-summary')==='Contact date unknown'&&
 node(undated.id).querySelector('title').textContent.includes('Contact date unknown')&&
 visible('connection-unknown')&&!visible('connection-group-back');
 const casey=model.nodes.find(n=>n.label==='Casey Fixture'),finder=doc.getElementById('connection-search');
-click(casey.id);
-checks.groupEmail=casey.lastActivity==='2026-11-26'&&text('connection-summary').startsWith('Last contacted Nov 26')&&
+const emailed=model.nodes.find(n=>n.chats.some(id=>model.chats.some(chat=>chat.id===id&&chat.kind==='shared-email')));
+click(emailed.id);
+checks.groupEmail=emailed.lastActivity==='2026-11-26'&&text('connection-summary').startsWith('Last contacted Nov 26')&&
 text('connection-summary').endsWith(' · group email');
 const enter=(element,value)=>{element.value=value;element.dispatchEvent(new win.Event('input'));};
 const pick=id=>{
@@ -1529,7 +1532,7 @@ checks.newestContact=text('connection-summary').startsWith('Last contacted Nov 2
 text('connection-summary').endsWith(' in Messenger <Fixture> Circle')&&!visible('connection-group-back');
 await fill();
 checks.where=text('connection-chats').includes('Messenger <Fixture> Circle')&&!!doc.querySelector('#connection-chats use[href="#badge-messenger"]');
-checks.unknown=visible('connection-unknown')&&text('connection-unknown-heading')==='Date unknown'&&
+checks.unknown=visible('connection-unknown')&&text('connection-unknown-heading')==='Contact date unknown'&&
 doc.querySelector('#connection-undated li .connection-chat-title').textContent==='Direct';
 checks.order=[...doc.querySelectorAll('#connection-chats time')].map(n=>n.dateTime).join('|')==='2026-11-26|2026-11-25';
 checks.clean=!doc.getElementById('connection-about').open&&

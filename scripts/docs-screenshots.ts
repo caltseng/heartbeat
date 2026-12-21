@@ -258,6 +258,7 @@ export class Browser {
 type OpenPageOptions = { offline?: boolean; init?: string; deviceScale?: number };
 type Shot = OpenPageOptions & { page: string; width: number; height: number; script?: string;
   clips: { file: string; from?: string; to?: string }[]; checkControls?: boolean;
+  beforeCapture?: (browser: Browser, sessionId: string) => Promise<void>;
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 export const workspacePages = {
@@ -302,6 +303,7 @@ async function capture(shots: Shot[], output: string) {
         if (result.exceptionDetails) throw new Error(`${shot.clips[0]?.file ?? shot.page}: ${JSON.stringify(result.exceptionDetails)}`);
       }
       if (shot.checkControls) await checkReviewControls(browser, sessionId);
+      await shot.beforeCapture?.(browser, sessionId);
       await new Promise(resolve => setTimeout(resolve, 300));
       for (const region of shot.clips) {
         const clip = region.to ? await browser.send('Runtime.evaluate', { returnByValue: true, expression: `(() => {
@@ -2103,26 +2105,40 @@ export async function main() {
         ${checkCounts}
         block.scrollIntoView({ block: 'nearest' });
       `);
-      const focusedPerson = interact(`
-        const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
-        const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
-        const members = data.chats.find(chat => chat.id === group?.groupChat)?.members;
-        const person = data.nodes.find(node => node.kind === 'direct' && members?.includes(node.id));
-        const mark = map.querySelector('[data-network-node="' + person?.id + '"]');
-        if (!mark || !group) throw new Error('Expected a fictional person and their named group');
-        click($('.gn-controls button[aria-label="Fit map"]'));
-        map.scrollIntoView({ block: 'end' });
-        mark.focus({ preventScroll: true });
-        await nextFrame();
-        const links = [...map.querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
-          .filter(line => getComputedStyle(line).visibility === 'visible' && line.getTotalLength() > 0);
-        const targets = links.map(line => line.dataset.networkFocusTarget).sort();
-        if (document.activeElement !== mark || links.some(line => line.dataset.networkFocusSource !== person.id) ||
-          targets.join('|') !== [group.id, 'you'].sort().join('|')) {
-          throw new Error('Expected straight focus links to You and ' + group.id +
-            '; found ' + targets.join(', ') + '; node focused: ' + (document.activeElement === mark));
-        }
-      `);
+      const focusedPerson: NonNullable<Shot['beforeCapture']> = async (browser, sessionId) => {
+        const evaluate = async (expression: string) => {
+          const result = await browser.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }, sessionId);
+          if (result.exceptionDetails) throw new Error(`Connections person focus: ${JSON.stringify(result.exceptionDetails)}`);
+          return result.result.value;
+        };
+        const { x, y, source, group } = await evaluate(interact(`
+          const map = $('.gn-map'), data = JSON.parse($('#connections-data').textContent);
+          const group = data.groups.find(node => node.label === ${json(DENSE_GROUP_NAME)});
+          const members = data.chats.find(chat => chat.id === group?.groupChat)?.members;
+          const person = data.nodes.find(node => node.kind === 'direct' && members?.includes(node.id));
+          const mark = map.querySelector('[data-network-node="' + person?.id + '"] .gn-node-shape');
+          if (!mark || !group) throw new Error('Expected a fictional person and their named group');
+          click($('.gn-controls button[aria-label="Fit map"]'));
+          map.scrollIntoView({ block: 'end' });
+          await nextFrame();
+          const box = mark.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+          if (document.elementFromPoint(x, y)?.closest('[data-network-node]') !== mark.closest('[data-network-node]')) {
+            throw new Error('Fictional person mark is not reachable by pointer');
+          }
+          return { x, y, source: person.id, group: group.id };
+        `));
+        await browser.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sessionId);
+        await evaluate(interact(`
+          await nextFrame();
+          const links = [...$('.gn-map').querySelectorAll('line[data-network-focus-source][data-network-focus-target]')]
+            .filter(line => getComputedStyle(line).visibility === 'visible' && line.getTotalLength() > 0);
+          const targets = links.map(line => line.dataset.networkFocusTarget).sort();
+          if (links.some(line => line.dataset.networkFocusSource !== ${json(source)}) ||
+            targets.join('|') !== ${json([group, 'you'].sort().join('|'))}) {
+            throw new Error('Expected straight hover links to You and ' + ${json(group)} + '; found ' + targets.join(', '));
+          }
+        `));
+      };
       const countPill = interact(`
         const map = $('.gn-map'), shape = $('.gn-thread .gn-node-shape');
         map.scrollIntoView({ block: 'end' });
@@ -2153,7 +2169,7 @@ export async function main() {
           ...(['fit', 'out', 'in'] as const).map(zoom => shot('connections-dense',
             `connections-dense-${zoom === 'fit' ? 'fit' : `zoom-${zoom}`}`, `${checkConnections};${denseChart(zoom)}`)),
           shot('connections-long-name', 'connections-long-name', `${checkConnections};${longGroupName}`),
-          shot('connections-long-name', 'connections-person-focus', `${checkConnections};${focusedPerson}`),
+          { ...shot('connections-long-name', 'connections-person-focus', checkConnections), beforeCapture: focusedPerson },
           shot('connections-count-pill', 'connections-count-pill', `${checkConnections};${countPill}`),
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
