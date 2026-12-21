@@ -2367,11 +2367,18 @@ export async function main() {
         if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
         ${find('Chidi Okafor')}`),
       readme('sources.html', 'sources.png', find('Elena Petrova')),
+      ...(args.includes('--output') ? ([[1440, 900], [390, 844]] as const).map(size =>
+        readme('sources.html', `source-coverage-${size[0]}x${size[1]}.png`, `
+          const section = document.querySelector('#source-coverage');
+          if (!section || section.querySelectorAll('li').length !== 6 || document.documentElement.scrollWidth > innerWidth)
+            throw new Error('The source coverage ledger is missing rows or overflows.');
+          section.scrollIntoView();`, [...size])) : []),
       readme('dashboard.html', 'home-narrow.png', '', [390, 844]),
       ...copyReview
     ], output);
   }, !polish);
   if (includeReview) { await captureReview(); await captureContactInfo(); await captureHelper(output); }
 }
+
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

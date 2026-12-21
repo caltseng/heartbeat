@@ -40,6 +40,29 @@ strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`
 for batches, catalogue, reviewed people-links and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
 
+### Check reported gaps
+
+Keep an assertions file outside Git and add `--owner-misses <file>` to
+`recipe.args`. Use a name as shown on the chart, optionally a chat as shown there,
+and an approximate calendar day (within seven days of the saved activity):
+
+```json
+{"schemaVersion":1,"misses":[{"source":"messages","person":"Fictional Example","date":"2026-01-15"}]}
+```
+
+Source IDs are `messages`, `messenger`, `instagram`, `whatsapp`, `groupme`, and
+`gmail`. Add `--review-edits <heartbeat-edits.jsonl>` to check the saved Review
+links choices against the reviewed links actually used by the build. This reads
+the edit store without changing it or applying drafts.
+
+The Sources page and `coverage-ledger.json` show counts only. An unknown thread
+total is not zero. The private build directory retains the attempted ledger;
+only a passing build replaces the ledger beside the published pages. Refreshes
+reject an increase in any unused-evidence reason against any publish target's
+prior ledger. Standalone builds can bind the same check with
+`--previous-coverage <prior preview\coverage-ledger.json>`. Without a prior
+ledger, the first successful build establishes the baseline.
+
 For GroupMe, compute the [protected request](../spec/contacts-sources.md#protected-native-meta-run)
 archive digest once in a fresh private preflight folder:
 

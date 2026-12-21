@@ -4,7 +4,7 @@ import { contactImportArgs } from '../model/contact-import.ts';
 import { gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
-const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions'];
+const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses', '--review-edits'];
 const literalFlags = new Set(['--time-zone', '--contacts-exported-at', '--messages-batch-budget', '--messages-thread-budget',
   '--messages-observation-budget', '--exclude-critical-field', '--gmail-remove']);
 type Schema = { const?: string | number; type?: 'object' | 'array' | 'string'; required?: string[];
@@ -77,7 +77,9 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
     ...buildOptions,
     friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'),
     friendshipTagProposalsFile: flags.get('--friendship-tag-proposals'),
-    reachOutRecordFile: flags.get('--reach-out-decisions')
+    reachOutRecordFile: flags.get('--reach-out-decisions'),
+    ownerMissesFile: flags.get('--owner-misses'),
+    reviewEditsFile: flags.get('--review-edits')
   };
   const manualRuns = resolvePaths(value.sources.manualRuns ?? [], 'Manual retrieval handoffs');
   const targets = resolvePaths(value.publishTargets, 'Publish targets');

@@ -21,9 +21,8 @@ const bytes = (value: string) => Buffer.byteLength(value, 'utf8');
 const validValue = (value: unknown): value is string => typeof value === 'string' && bytes(value) <= EDIT_STORE_MAX_VALUE_BYTES;
 const validSource = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 512;
 
-export function openEditStore(file: string) {
-  requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'The edit store must not be a link.', 'unsafe_output');
-  const entries = new Map<string, string>(), changed = new Map<string, number>(), imported = new Set<string>();
+function replayEdits(contents: string) {
+  const entries = new Map<string, string>(), imported = new Set<string>();
   const partial = new Map<string, Set<string>>();
   function remember(source: string, handled: string[], complete: boolean) {
     if (complete) { imported.add(source); partial.delete(source); return; }
@@ -31,9 +30,9 @@ export function openEditStore(file: string) {
     for (const receipt of handled) known.add(receipt);
     partial.set(source, known);
   }
-  let revision = 0, size = 0;
-  if (fs.existsSync(file)) {
-    const lines = fs.readFileSync(file, 'utf8').split('\n');
+  let revision = 0;
+  {
+    const lines = contents.split('\n');
     lines.forEach((text, index) => {
       if (!text) return;
       let line: Line;
@@ -61,6 +60,20 @@ export function openEditStore(file: string) {
       if (line.value === null) entries.delete(line.key); else entries.set(line.key, line.value);
     });
   }
+  return { revision, entries, imported, partial, remember };
+}
+
+export function readSavedEditEntries(contents: string): Record<string, string> {
+  return Object.fromEntries(replayEdits(contents).entries);
+}
+
+export function openEditStore(file: string) {
+  requireValue(!fs.existsSync(file) || !fs.lstatSync(file).isSymbolicLink(), 'The edit store must not be a link.', 'unsafe_output');
+  const replay = replayEdits(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  let revision = replay.revision;
+  const { entries, imported, partial, remember } = replay;
+  const changed = new Map<string, number>();
+  let size = 0;
   for (const [key, value] of entries) size += bytes(key) + bytes(value);
   // Clients that knew an older revision get a full snapshot, since compaction drops the removals they missed. Compacted
   // lines keep strictly rising revisions ending at the current one (each kept line used its own revision before).

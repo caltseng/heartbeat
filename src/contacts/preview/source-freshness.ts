@@ -2,6 +2,7 @@ import { escape } from '../core/lib.ts';
 import { isTimeZone } from '../core/period.ts';
 import { fieldCoverageDetails } from '../model/field-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
+import type { CoverageLedger } from './coverage-ledger.ts';
 import { IMPORT_GUIDE, IMPORT_INTRO } from './import-guide.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
 import { icon } from './workspace-ui.ts';
@@ -48,6 +49,19 @@ const sortedTimes = (stamps: string[]) => stamps.filter(validTime).sort((a, b) =
 const saveTimes = (source: FreshnessSource) => (source.retrievals?.length ? source.retrievals : [source])
   .filter(row => row.usable !== false).map(row => row.retrievedAt);
 const countLabel = (count: number, unit: string) => `${count.toLocaleString('en-US')} ${unit}${count === 1 ? '' : 's'}`;
+
+export function coverageLedgerSection(ledger: CoverageLedger): string {
+  const details = ledger.sources.map(row => {
+    const counts = `Chats or threads saved: ${row.captured ?? 'unknown'}. Total known: ${row.known ?? 'unknown'}.`;
+    const freshness = row.asOf ? `Data as of ${escape(formatDay(row.asOf))} (${countLabel(row.daysStale!, 'day')} old).` :
+      'Data date unknown.';
+    const { resolved, unresolved } = row.ownerMisses;
+    return `<li><strong>${escape(row.label)}</strong>: ${escape(row.completeness)}. ${freshness} ${counts}
+${resolved || unresolved ? `Reported misses: ${resolved} found, ${unresolved} still missing. ` : ''}
+${row.nextAction ? `Next: ${escape(row.nextAction)}` : ''}</li>`;
+  }).join('');
+  return `<section id="source-coverage"><h2>Source coverage</h2><ul>${details}</ul></section>`;
+}
 
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
   const usable = sources.filter(source => source.usable !== false);
