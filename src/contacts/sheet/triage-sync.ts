@@ -19,6 +19,7 @@ import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type Helper
 import { createSaveLog, sameCell, undoPlan, type SavedCell, type SavedTab } from './helper-saves.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
+import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 
 // Whether the helper may write. `report-only` plans every change against a fresh read and reports it pending; `single-writer`
 // also writes the planned cells and reads them back. An edit between the fresh read and the approved write can be
@@ -707,6 +708,25 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
   }
 
+  // Adds an email or phone number to one person; returns the read-back lists and the save to undo.
+  async function addContactMethod(body: unknown) {
+    const add = contactMethodAdd(body);
+    const { values, sheetId } = await read(checkedGridId);
+    const plan = planContactMethodAdd(add, values, config.range.rows);
+    if (plan.kind === 'conflict') return { state: 'conflict', notWritten: true, message: plan.message, contact: plan.current };
+    if (plan.kind === 'unchanged') return { state: 'saved', message: 'Already saved in the Sheet.', contact: plan.current };
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
+    const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
+    const after = currentMethods(selected, add.contactId);
+    if (!applied || !after || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
+      after.phones.join('\n') !== plan.desired.phones.join('\n'))
+      return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
+        contact: after };
+    const save = saves.add({ at: now(), kind: 'contact', summary: `Contact info for ${plan.name}`, cells: plan.cells,
+      sheetIds: { selected: sheetId } });
+    return { state: 'saved', message: 'Saved to your Sheet and read back.', contact: after, saveId: save.id };
+  }
+
   async function undo(body: unknown) {
     const entry = saves.get((body as { id?: unknown } | null)?.id);
     if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
@@ -858,7 +878,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return;
     }
     if (req.method === 'GET' && req.url === '/v1/saves') { send(200, { saves: saves.list() }); return; }
-    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit') {
+    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit' || req.url === '/v1/contact-methods') {
       if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
     }
     if (req.method === 'GET' && req.url === '/v1/households/check') {
@@ -881,6 +901,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         return { results: await sync(body, approval) };
       },
       '/v1/households': editHousehold,
+      '/v1/contact-methods': addContactMethod,
       '/v1/households/check': async body => {
         const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
         requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
@@ -909,9 +930,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     readBody(TRIAGE_SYNC_MAX_BODY_BYTES, body => {
       serial(() => route(body)).then(value => send(200, value), error => {
         const code = errorCode(error);
-        const client = ['invalid_changes', 'wrong_target', 'invalid_input', 'invalid_household'].includes(code);
-        send(client ? 400 : 500, { error: client ? code : 'sync_failed', ...(code === 'invalid_household' && error instanceof Error ?
-          { message: error.message } : {}) });
+        const client = ['invalid_changes', 'wrong_target', 'invalid_input', 'invalid_household', 'invalid_contact'].includes(code);
+        send(client ? 400 : 500, { error: client ? code : 'sync_failed', ...((code === 'invalid_household' || code === 'invalid_contact') &&
+          error instanceof Error ? { message: error.message } : {}) });
       });
     });
 

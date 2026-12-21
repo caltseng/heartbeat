@@ -11,7 +11,6 @@ import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { contactName } from './contact-name.ts';
-import { contactMethodIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { avatarTone, icon } from './workspace-ui.ts';
 import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
 
@@ -112,7 +111,6 @@ const workspace=list.closest('.people-workspace'),parts=Object.fromEntries(new I
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
 const shortAge=${shortAge.toString()};
-const contactMethodIcon=${contactMethodIcon.toString()};
 const rows=[...list.children].map(el=>{
 for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(reachOutAge(date.dataset.contactDay,today));
 for(const date of el.querySelectorAll('[data-shared-day]'))if(isReachOutDay(date.dataset.sharedDay))date.textContent=shortAge(reachOutAge(date.dataset.sharedDay,today));
@@ -152,15 +150,11 @@ window.addEventListener('storage',()=>update());window.addEventListener('focus',
 document.addEventListener('heartbeat-chart-identities',()=>update());update();
 document.addEventListener('heartbeat-selection',event=>{selected=event.detail?.id??null;
 for(const row of rows)if(row.person===event.detail?.id||row.person===event.detail?.key)row.el.setAttribute('aria-current','true');else row.el.removeAttribute('aria-current');});
-// Saved contact methods, household and contact references join the shared person panel on this page.
+// Household and contact references join the shared person panel on this page; contact info comes from the shared panel.
 function details(row){
 const contact=data.contacts[Number(row.button.dataset.index)],household=row.el.querySelector('.contact-household');
-const addresses=[];
-for(const address of contact.addresses){
-if(addresses.length)addresses.push(' · ');
-addresses.push(contactMethodIcon(address.type==='email'?'Email':'Call'),' '+address.type+': '+address.value);}
 const reference=contact.sheet?.householdStatus==='unrecognized'?contact.sheet.householdReview:null;
-return {addresses:addresses.length?addresses:['No saved phone or email'],activity:row.button.dataset.activity,
+return {activity:row.button.dataset.activity,
 person:contact.personId+(contact.sheet?' · Sheet Contact ID: '+contact.id:''),
 household:household?.textContent||(reference?'Household link needs review: '+reference:'')};}
 for(const row of rows)row.button.addEventListener('click',()=>window.heartbeatOpenWorkspacePerson?.(row.person,row.button,details(row)));
@@ -199,7 +193,6 @@ color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;te
 .contact-sources [data-contact-source]:not([data-directory])~[data-contact-source]::before{content:" · "}
 .contact-last{text-align:right;color:var(--text-2);font-size:0}.contact-last>*{font-size:var(--text-small)}
 .people-filtered-empty .people-columns{display:none}.people-filtered-empty .contact-list{border-top:0;margin-top:0;padding:0}
-${CONTACT_METHOD_STYLE}
 .people-duplicates{margin-top:var(--space-section);overflow-wrap:anywhere}
 .people-duplicates h2{font-size:var(--text-heading)}.people-duplicates details{margin:var(--space-2) 0 0}
 @media(min-width:900px) and (max-width:1099px){.people-columns,.contact-select{grid-template-columns:36px minmax(0,1.4fr) minmax(0,1.4fr) var(--people-last-column,112px)}

@@ -351,7 +351,7 @@ selectedRow.click();
 const details=doc.querySelector('.app-side #contact-inspector:not([hidden])');
 const showsSavedTags=[...details.querySelectorAll('h3')].some(heading=>heading.textContent==='Tags');
 const hasNoChatHistory=!details.querySelector('.app-chats:not([hidden])');
-const opened=doc.getElementById('selected-contact').textContent==='Bo Fixture'&&!!doc.getElementById('selected-addresses').textContent&&
+const opened=doc.getElementById('selected-contact').textContent==='Bo Fixture'&&!!details.querySelector('.app-contact:not([hidden]) .ci-value')?.textContent&&
 doc.querySelector('[data-contact][aria-current="true"]')?.dataset.name==='Bo Fixture';
 details.querySelector('[data-close]').click();
 checks.inspect=opened&&showsSavedTags&&hasNoChatHistory&&details.hidden&&doc.activeElement===selectedRow&&
@@ -723,15 +723,19 @@ checks['search'+width]=rows.length===1&&doc.getElementById('contact-count').text
 rows[0].querySelector('.contact-select').click();
 doc.querySelectorAll('details').forEach(details=>{details.open=true;});
 checks['duplicates'+width]=[...doc.querySelectorAll('details')].some(details=>details.textContent.includes(methods[0]));
-const aside=doc.querySelector('.people-directory'),inspector=doc.querySelector('.app-selection'),addresses=doc.getElementById('selected-addresses');
+const aside=doc.querySelector('.people-directory'),inspector=doc.querySelector('.app-selection'),contact=inspector.querySelector('.app-contact');
 const view={left:0,right:width};
 checks['document'+width]=doc.documentElement.scrollWidth<=width;
 checks['panels'+width]=[...doc.querySelectorAll('.panel')].every(panel=>inside(panel.getBoundingClientRect(),view)&&panel.scrollWidth<=panel.clientWidth);
 checks['row'+width]=inside(rows[0].querySelector('.contact-select').getBoundingClientRect(),aside.getBoundingClientRect());
-checks['methods'+width]=methods.every(method=>addresses.textContent.includes(method))&&addresses.textContent.split(' · ').length===3&&addresses.scrollWidth<=addresses.clientWidth&&
-inside(addresses.getBoundingClientRect(),inspector.getBoundingClientRect());
-const icons=[...addresses.querySelectorAll('svg.contact-method-icon[aria-hidden="true"]')];
-checks['methodIcons'+width]=icons.length===3&&new Set(icons.map(svg=>svg.querySelector('path').getAttribute('d'))).size===2;
+const values=[...contact.querySelectorAll('.ci-value')],tags=[...inspector.querySelectorAll('h3')].find(h=>h.textContent==='Tags');
+checks['methods'+width]=values.map(value=>value.textContent).join('|')===methods.join('|')&&
+values.every(value=>value.title===value.textContent&&value.getClientRects().length===1&&inside(value.getBoundingClientRect(),inspector.getBoundingClientRect()))&&
+contact.scrollWidth<=contact.clientWidth&&inside(contact.getBoundingClientRect(),inspector.getBoundingClientRect())&&
+contact.querySelector('h3').textContent==='Contact info'&&(!tags||contact.compareDocumentPosition(tags)===doc.DOCUMENT_POSITION_FOLLOWING);
+const actions=[...contact.querySelectorAll('.ci-actions>*')];
+checks['methodActions'+width]=contact.querySelectorAll('[data-contact-copy]').length===3&&actions.length>=3&&
+actions.every(a=>a.getAttribute('aria-label')&&!a.textContent.trim()&&inside(a.getBoundingClientRect(),inspector.getBoundingClientRect()));
 const heading=inspector.querySelector('h2');
 checks['name'+width]=heading.textContent===${JSON.stringify(name)}&&heading.scrollWidth<=heading.clientWidth;
 const a=aside.getBoundingClientRect(),b=inspector.getBoundingClientRect(),sheet=doc.getElementById('app-mobile-details');

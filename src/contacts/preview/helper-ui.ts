@@ -43,6 +43,11 @@ border-radius:var(--radius-input);padding:var(--space-3);background:var(--surfac
 .app-household-results .ui-row{min-height:40px}
 .app-household-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
 .app-household-status{margin:var(--space-2) 0 0}.app-household-status:empty{display:none}
+.app-contact-add-wrap{display:grid;gap:var(--space-2);margin-top:var(--space-2)}.app-contact-add{justify-self:start}
+.app-contact-form{display:grid;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--line);border-radius:var(--radius-input)}
+.app-contact-form label{display:grid;gap:var(--space-1);font-weight:600}.app-contact-form input{width:100%;min-width:0}
+.app-contact-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
+.app-contact-status{margin:var(--space-2) 0 0}.app-contact-status:empty{display:none}
 @media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}`;
 
 export const HELPER_UI_SCRIPT = `(()=>{
@@ -58,6 +63,7 @@ detail.querySelector('.app-platforms').insertAdjacentHTML('beforebegin',${JSON.s
 // Pages opened from the helper's own address save through it. A paired browser sends its cookie; a saved key still works.
 const onHelper=!!data.sheet&&location.origin===${JSON.stringify(TRIAGE_SYNC_ORIGIN)};
 let helperReady=false;
+const contactAreas=new Map();
 async function helperCall(path,body){
  const key=localStorage.getItem(${JSON.stringify(TRIAGE_SYNC_KEY)}),headers={};
  if(key)headers[${JSON.stringify(TRIAGE_SYNC_TOKEN_HEADER)}]=key;
@@ -82,6 +88,7 @@ async function sheetStatus(refreshHousehold=true){
  try{state=await helperCall('/v1/status');}catch{}
  helperReady=state?.kind==='heartbeat-triage-sync'&&state.spreadsheetId===data.sheet.id&&state.selectedTab===data.sheet.tab;
  if(savesOpen)reveal(savesOpen,helperReady);
+ for(const [area,person] of contactAreas)if(area.isConnected&&!area.hidden)contactAdd(area,person);
  if(refreshHousehold){const shown=ws.selection();if(shown&&!shown.members)void drawHousehold(shown);}
  if(sync.hasAttribute('data-save-status')||$('[data-tag-sheet-mode]')||savingHousehold||householdFailed)return;
  syncLabel.textContent=!helperReady?savedSheetLabel:state.syncedAt?'Sheet synced · '+ago(state.syncedAt):'Sheet helper connected';
@@ -107,7 +114,7 @@ async function drawSaves(){
     undo.disabled=true;savesStatus.textContent='Undoing…';
     try{
      const result=await helperCall('/v1/saves/undo',{id:save.id});
-     savesStatus.textContent=result.state==='saved'?(save.kind==='tags'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
+     savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
      document.dispatchEvent(new Event('heartbeat-sheet-undo'));
     }catch(error){savesStatus.textContent=error.message;}
     await drawSaves();void sheetStatus();
@@ -229,6 +236,62 @@ householdForm.onsubmit=async event=>{
   if(confirmed)void sheetStatus(householdFor!==person);
  }
 };
+// People with no saved email or phone can add one here; it goes to the Sheet through the helper, is read back and can be undone.
+function contactAdd(area,person){
+ contactAreas.set(area,person);
+ const old=area.querySelector('.app-contact-add-wrap'),ok=onHelper&&helperReady&&person?.taggable&&area.querySelector('.ci-empty');
+ // Status refreshes (window focus, read-back) keep an open form or a running save for the same person.
+ if(ok&&old?.dataset.key===person.key)return;
+ old?.remove();
+ if(!ok)return;
+ const wrap=el('div','','app-contact-add-wrap'),add=el('button','Add','ui-button app-contact-add');wrap.dataset.key=person.key;add.type='button';
+ add.setAttribute('aria-label','Add contact info for '+person.name);
+ const form=el('form','','app-contact-form');form.hidden=true;form.noValidate=true;
+ const field=(label,name,type,auto)=>{const wrapper=el('label',label),input=el('input');input.name=name;input.type=type;
+  input.autocomplete=auto;input.maxLength=254;wrapper.append(input);return wrapper;};
+ const save=el('button','Save','ui-button ui-primary'),cancel=el('button','Cancel','ui-button'),buttons=el('div','','app-contact-actions');
+ save.type='submit';cancel.type='button';buttons.append(save,cancel);
+ form.append(field('Email','email','email','off'),field('Phone','phone','tel','off'),buttons);
+ const status=el('p','','app-contact-status muted');status.setAttribute('role','status');
+ add.onclick=()=>{form.hidden=false;add.hidden=true;status.textContent='';form.elements.email.focus();};
+ cancel.onclick=()=>{form.hidden=true;add.hidden=false;form.reset();status.textContent='';add.focus();};
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const email=form.elements.email.value.trim(),phone=form.elements.phone.value.trim();
+  if(!email&&!phone){status.textContent='Enter an email or a phone number.';form.elements.email.focus();return;}
+  const prior=person.contact,list=type=>(prior?.methods??[]).filter(method=>method.type===type).map(method=>method.value);
+  save.disabled=cancel.disabled=true;status.textContent='Saving to your Sheet…';
+  try{
+   const result=await helperCall('/v1/contact-methods',{kind:'contact-method-add',contactId:person.id,
+    ...(email?{email}:{}),...(phone?{phone}:{}),before:{emails:list('email'),phones:list('phone')}});
+   if(result.state!=='saved'||!result.contact){status.textContent=result.message;save.disabled=cancel.disabled=false;return;}
+   // Read-back lists from the Sheet; phone targets keep digits and a leading +.
+   const tel=v=>{const t=(v.trim()[0]==='+'?'+':'')+v.replace(/\\D/g,'');return t.length-(t[0]==='+')<3?null:t;};
+   person.contact=window.heartbeatContactInfo.unpack([[...result.contact.emails.map(v=>[0,v,v.trim()]),
+    ...result.contact.phones.map(v=>[1,v,tel(v)])],prior?.postal??[]]);
+   window.heartbeatDrawContactInfo?.(area,person.key);
+   if(result.saveId)contactSaved(area,person,prior,result.saveId,result.message);
+  }catch(error){status.textContent=error.message;save.disabled=cancel.disabled=false;}
+ };
+ wrap.append(add,form,status);area.append(wrap);
+}
+function contactSaved(area,person,prior,saveId,message){
+ const note=el('p','','app-contact-status muted'),undo=el('button','Undo','ui-button app-contact-undo');
+ note.setAttribute('role','status');note.append(el('span',message));undo.type='button';
+ undo.setAttribute('aria-label','Undo adding contact info for '+person.name);
+ undo.onclick=async()=>{
+  undo.disabled=true;
+  try{
+   const result=await helperCall('/v1/saves/undo',{id:saveId});
+   if(result.state!=='saved'){note.firstChild.textContent=result.message;undo.disabled=false;return;}
+   person.contact=prior;window.heartbeatDrawContactInfo?.(area,person.key);
+   area.querySelector('.app-contact-status')?.replaceChildren('Undone in your Sheet.');
+   document.dispatchEvent(new Event('heartbeat-sheet-undo'));
+  }catch(error){note.firstChild.textContent=error.message;undo.disabled=false;}
+ };
+ note.append(' ',undo);area.append(note);
+}
+document.addEventListener('heartbeat-contact-drawn',event=>contactAdd(event.detail.area,event.detail.person));
 document.addEventListener('heartbeat-selection',event=>void drawHousehold(event.detail));
 document.addEventListener('heartbeat-sheet-undo',()=>{householdFor=null;{const shown=ws.selection();if(shown&&!shown.members)void drawHousehold(shown);}});
 document.addEventListener('heartbeat-sheet-readback',()=>void sheetStatus());
