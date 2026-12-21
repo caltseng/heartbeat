@@ -172,6 +172,23 @@ test('declining a guarded tag addition leaves both drafts retryable', async () =
   deny = false;
   const [retried] = await sheet.helper.sync(body([draft]));
   assert.equal(retried.state, 'saved', retried.message);
+  assert.equal(retried.christianDefaultWritten, true);
+});
+
+test('a guarded save never claims an existing Sheet Christian mark as its own', async () => {
+  const sheet = fakeSheet();
+  sheet.values[1][STATUS] = true;
+  const draft = { ...ada, christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: ada.before } };
+  const [saved] = await sheet.helper.sync(body([draft]));
+  const [verified] = await sheet.helper.sync(body([{ ...draft, verifyOnly: true }]));
+  for (const result of [saved, verified])
+    assert.deepEqual([result.state, result.christianDefaultWritten], ['saved', undefined]);
+  assert.deepEqual(sheet.writes, [[{ range: "'Friends'' tab'!I2", values: [['["Work"]']] }]]);
+
+  const interrupted = fakeSheet({ afterWrite: () => { throw new CollectionError('gwscli_failed', 'synthetic lost response'); } });
+  const [unconfirmed] = await interrupted.helper.sync(body([draft]));
+  assert.deepEqual([unconfirmed.state, unconfirmed.christianDefaultWritten], ['saved', undefined]);
+  assert.equal(interrupted.values[1][STATUS], true, 'readback alone cannot establish who wrote the mark');
 });
 
 test('undo of a saved suggestion clears the native status and restores only that contact’s tags', async () => {

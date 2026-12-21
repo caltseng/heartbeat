@@ -920,7 +920,8 @@ value.christianStatusBlank=sent.faith.restoreBlank===true;}
 const at=r.observedAt,observed=Number.isFinite(at)&&at>=0&&at<=Date.now()?at:request.observedAfter;
 adopt(id,value,request.marker,observed);
 delete state.drafts[id];
-if(persistDraft(id))sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key});
+if(persistDraft(id))sync.set(id,{state:'saved',message:'Saved to Sheet',key:null,written:key,
+christianDefaultWritten:sent.faith?.onlyIfBlank===true&&r.christianDefaultWritten===true});
 reconcileWrite(id,key,r);}
 else {reconcileWrite(id,key,r);sync.set(id,r.requiresReview===true?{state:'unverified',message:'Conflict: '+String(r.message||''),key}:
 r.state==='conflict'?{...sheetConflict(r,request.observedAfter),key}:
@@ -1285,15 +1286,15 @@ if(u.draftEdit)u.restoredReviewRevision=reviewRevision(u.id);
 if(u.draftEdit&&!restoreDraft(u.draftEdit))return false;
 kept.add(u.id);
 status(u.draftEdit?'Tags undone.':'Review reopened.');return true;}
+const sameDraftEdit=(key,expected)=>key===expected||!!key&&!!expected&&
+JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
 function draftRestorePath(u,entry){
 const rebased='rebased' in u,expected=undoKey(u),current=snapshot(u.id);
-const sameEdit=key=>key===expected||!!key&&!!expected&&
-JSON.stringify({...JSON.parse(key),exportedAt:JSON.parse(expected).exportedAt})===expected;
 if('restoring' in u){
 if(current===u.restoring)return 'retry';
 status('This contact’s draft changed after Undo. Reload triage before retrying.');return null;}
-if(!rebased&&sameEdit(current))return 'local';
-if(rebased&&sameEdit(current)||entry?.written&&sameEdit(entry.written))return 'written';
+if(!rebased&&sameDraftEdit(current,expected))return 'local';
+if(rebased&&sameDraftEdit(current,expected)||entry?.written&&sameDraftEdit(entry.written,expected))return 'written';
 status('This contact’s draft changed after that action, so it was not undone.');return null;}
 function restoreDraft(u){
 if(unsaved.has(u.id)&&!('restoring' in u)){status('Retry the unsaved draft before undoing an earlier change.');return false;}
@@ -1311,8 +1312,11 @@ const p=byId.get(u.id),after=u.after?JSON.parse(u.after):null,prev=u.before;
 const beforeTags=prev?.tags??after?.base,afterTags=after?.tags??prev?.base;
 const tags=beforeTags&&afterTags&&!same(beforeTags,afterTags)?beforeTags:explicit(u.id);
 const beforeFaith=prev?.faith?.after??after?.faith?.before,afterFaith=after?.faith?.after??prev?.faith?.before;
-const faith=beforeFaith!==undefined&&beforeFaith!==afterFaith?beforeFaith:savedFaith(u.id);
 const restoreBlank=after?.faith?.onlyIfBlank&&prev?.faith===undefined;
+// A matching Sheet value alone does not prove that this action wrote the default.
+if(entry?.christianDefaultWritten&&sameDraftEdit(entry.written,undoKey(u)))u.christianDefaultWritten=true;
+const undoFaith=beforeFaith!==undefined&&beforeFaith!==afterFaith&&(!after?.faith?.onlyIfBlank||u.christianDefaultWritten===true);
+const faith=undoFaith?beforeFaith:savedFaith(u.id);
 if(same(p.tags,tags)&&faith===p.christianStatus)delete state.drafts[u.id];
 else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().toISOString(),
 ...(faith===p.christianStatus?{}:{faith:{before:p.christianStatus,after:faith,
@@ -1320,7 +1324,9 @@ else state.drafts[u.id]={base:p.tags,tags,exportedAt:null,editedAt:new Date().to
 u.restoring=snapshot(u.id);
 if(!persistDraft(u.id,{declined:!u.declining&&declinedDefault.has(u.id)}))return false;
 if(u.reviewBefore!==review&&!restoreDraftReview(u.id,u.reviewBefore,u.previousDone))return false;
-if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null))u.previous.rebased=snapshot(u.id);
+if(u.previous&&('rebased' in u||entry?.written||u.before===null&&undoKey(u.previous)!==null)){
+u.previous.rebased=snapshot(u.id);
+if(u.christianDefaultWritten&&u.before?.faith?.onlyIfBlank)u.previous.christianDefaultWritten=true;}
 status('Undone.');return true;}
 // Undo restores the previous choices unless changed in another page.
 // Returns the batch entries that could not be restored.

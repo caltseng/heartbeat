@@ -61,6 +61,7 @@ interface Dependencies {
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
   observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
+  christianDefaultWritten?: true;
   current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean; christianStatusBlank?: true } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
   christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; restoreBlank?: true; expectedTags?: string[] };
@@ -639,6 +640,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return finish();
     }
     const states = new Map<string, string[]>();
+    const writtenStatusIds = new Set(confirmed ? plan.christianStatus?.updates.map(update => update.contactId) : []);
     const requested = new Map(changes.map(c => [c.contactId, c]));
     for (const entry of [...report.updates, ...(report.christianStatus ?? [])])
       states.set(entry.contactId, [...states.get(entry.contactId) ?? [], entry.state]);
@@ -662,7 +664,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
         applied ?
-          { contactId: c.contactId, state: 'saved', observedAt: verifiedAt, message: 'Saved to Sheet and read back.' } :
+          { contactId: c.contactId, state: 'saved', observedAt: verifiedAt, message: 'Saved to Sheet and read back.',
+            ...(c.christianStatus?.onlyIfBlank && writtenStatusIds.has(c.contactId) ? { christianDefaultWritten: true as const } : {}) } :
           { contactId: c.contactId, state: 'not-sent', notWritten: true, message: confirmed ?
             'The Sheet does not show this change. Keep the draft and retry.' :
             declined });

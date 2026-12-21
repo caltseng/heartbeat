@@ -488,11 +488,12 @@ frame.onload=async()=>{
  const reopen=()=>{
    $('tag-queue-done').click();control('[data-role="reopen"]').click();$('tag-queue-all').click();
  };
- const settle=()=>{
+ const settle=(wroteDefault=true)=>{
    const batch=bridge.pending(10);
    if(!batch)return;
    bridge.begin(batch.keys);
-   bridge.settle(batch.body.changes.map(({contactId})=>({contactId,state:'saved'})),batch.keys);
+   bridge.settle(batch.body.changes.map(({contactId,christianStatus})=>({contactId,state:'saved',
+     ...(wroteDefault&&christianStatus?.onlyIfBlank?{christianDefaultWritten:true}:{})})),batch.keys);
  };
  const both=(id,tag)=>{
    const row=change(id),status=row?.christianStatus;
@@ -534,6 +535,11 @@ frame.onload=async()=>{
    checks.unconfirmedHouseholdStatusDoesNotSuggest=$('quick-name').textContent==='Ben Fixture'&&
      $('quick-chips').querySelector('[data-quick-tag="nj"]').classList.contains('suggested')&&
      !faith.classList.contains('suggested')&&summary()==='No tags chosen · 2 suggested';
+   $('quick-undo').click();
+   accept();settle(false);$('quick-undo').click();
+   const tagsOnly=change('contact-a');
+   checks.undoPreservesOwnerSheetTrue=tagsOnly?.before.join()==='MCCC'&&tagsOnly.after.length===0&&
+     !tagsOnly.christianStatus&&faith.getAttribute('aria-pressed')==='true';
    finishBrowserCheck(checks);return;
  }
  const mccc=$('quick-chips').querySelector('[data-quick-tag="mccc"]');
@@ -806,6 +812,10 @@ frame.onload=async()=>{
  const staged=changed();
  sd.querySelector('[data-contact-id="housemate"] .tag-pick')
    .dispatchEvent(new sw.KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}));
+ quick('a');
+ checks.removedSuggestionNeedsConfirmation=name()==='Ada Fixture'&&!done(a)&&!draft(a)&&
+   !$('quick-chips').querySelector('[data-quick-tag="household tag"]').classList.contains('suggested')&&
+   $('quick-message').textContent.includes('Suggestions changed.');
  quick('a');
  checks.acceptReadsBusinessBeforeEvent=name()==='Ben Fixture'&&done(a)&&exact(exported(a),all.filter(tag=>tag!=='Household Tag'));
  const faith=sheetChange(a)?.christianStatus;
