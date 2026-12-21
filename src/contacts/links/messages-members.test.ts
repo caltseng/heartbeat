@@ -317,8 +317,8 @@ test('Sheet merge does not conflate same-name roster slots backed by different o
   const phone = '+12025550102', name = 'Same Fixture', scopeKey = scope('run-a', runA);
   const capture = batch('run-a', runA, [{ id: 'g1', phones: [phone], names: [name] }]);
   const group = capture.conversations[0];
-  const observations = merge({ ...capture, conversations: [{ ...group,
-    participantMetadata: [{ ...group.participantMetadata[0], displayName: name }] }] });
+  const participantMetadata = [{ ...group.participantMetadata[0], displayName: name }];
+  const observations = merge({ ...capture, conversations: [{ ...group, participantMetadata }] });
   const before = sheet({ 'c-ada': name, 'c-bo': name }), after = structuredClone(before), rows = after.tabs[0].values;
   rows[0] = [...rows[0], MERGED_INTO_COLUMN];
   rows[1][4] = ['+12025550100', phone].map(value => ({ label: 'Mobile', value }));
