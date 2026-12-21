@@ -289,7 +289,7 @@ test('adding Gmail by name keeps only an unambiguous portrait from the existing 
   assert.equal(broaderJoin.nodes[0].photo, null, 'a join of additional sources is not just a Gmail addition');
 });
 
-test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t => {
+test('Gmail name joins preserve exact Messenger portraits without adding Google photo evidence', t => {
   const { read } = fixture(t), googlePhotos = read();
   const bytes = Buffer.concat([png, Buffer.from('synthetic Facebook portrait')]);
   const facebook = { key: 'id:123456', file: 'profile-photo-fixture.png', bytes, digest: hash(bytes) };
@@ -300,11 +300,14 @@ test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t =
       reportedLatestSentAt: now
     })) }]
   };
-  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
-    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
-    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
-      'Postal addresses', 'Source CSV rows', 'Household (review)'],
-    ['sheet-fixture', 'Ada Fixture', [], [], [{ label: 'Home', value: '+12025550100' }], [], [], '']] }] })), 'synthetic', now);
+  const snapshotFor = (emailAddresses: { label: string; value: string }[] = []) =>
+    projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+      kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+      tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)'],
+      ['sheet-fixture', 'Ada Fixture', [], emailAddresses, [{ label: 'Home', value: '+12025550100' }], [], [], '']] }] })),
+    'synthetic', now);
+  const snapshot = snapshotFor();
   for (const saved of [false, true]) {
     const build = (input: ConnectionOptions) =>
       saved ? contactSnapshotGraph({ ...input, snapshot }) : connectionModel(input);
@@ -321,6 +324,25 @@ test('a name-added Gmail mailbox still blocks an ambiguous Google portrait', t =
     const expectedContactPhotos = saved ? [[snapshot.contacts[0].sourceKey, facebook.file]] : [];
     assert.deepEqual([...separate.contactPhotos], expectedContactPhotos);
     assert.deepEqual([...joined.contactPhotos], expectedContactPhotos);
+  }
+
+  const alias = 'alias@example.invalid', aliasOnly = manifest();
+  aliasOnly.connections[0].emailAddresses = [profileAddress(alias)];
+  aliasOnly.connections[0].phoneNumbers = [];
+  const aliasPhotos = fixture(t, aliasOnly).read();
+  const selfLinks = Object.assign(new Map<string, string>(), {
+    sameAs: [{ name: 'ada@example.invalid', as: 'ada fixture', label: 'Ada Fixture' }]
+  });
+  for (const savedAlias of [false, true]) {
+    const ruledSnapshot = savedAlias ? snapshotFor([{ label: 'Other', value: alias }]) : snapshot;
+    const before = contactSnapshotGraph({ ...options, snapshot: ruledSnapshot, selfLinks, googlePhotos: aliasPhotos, gmail: undefined });
+    const joined = contactSnapshotGraph({ ...options, snapshot: ruledSnapshot, selfLinks, googlePhotos: aliasPhotos });
+    const contactKey = ruledSnapshot.contacts[0].sourceKey;
+    assert.equal(before.nodes[0].photo, facebook.file);
+    assert.deepEqual(joined.nodes.map(node => [node.platforms, node.photo, node.portraitKey]),
+      [[['messenger', 'gmail'], facebook.file, before.nodes[0].portraitKey]]);
+    assert.deepEqual([...joined.contactPhotos], [[contactKey, facebook.file]]);
+    assert.deepEqual(joined.linkedPhotos.map(photo => photo.file), [facebook.file], 'a name rule cannot authorize an unobserved email');
   }
 });
 

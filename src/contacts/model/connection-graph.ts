@@ -2013,12 +2013,12 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     const before = exactContacts.contactsByRoot.get(original), after = contactsByRoot.get(root);
     // An unchanged chart root can still own its own portrait when Sheet candidates aren't unique.
     if (exactContacts.ownerByRoot.get(original) !== contact || before?.size !== after?.size ||
-        before && [...before].some(candidate => !after?.has(candidate)) ||
-        contact && anchoredContacts.has(contact) && !exactContacts.anchoredContacts.has(contact)) continue;
+        before && [...before].some(candidate => !after?.has(candidate))) continue;
     (entry.platform === 'gmail' ? gmailAdditions : otherAdditions).add(root);
   }
   // A Gmail-only addition can keep a portrait on the surviving exact identity, but adds no photo evidence.
-  const blocksPortrait = (root: string) => inferredRoots.has(root) && (!gmailAdditions.has(root) || otherAdditions.has(root));
+  const preservesPortrait = (root: string) => gmailAdditions.has(root) && !otherAdditions.has(root);
+  const blocksPortrait = (root: string) => inferredRoots.has(root) && !preservesPortrait(root);
   const ownerMails = new Set([...(context.selfLinks?.ownerAddresses ?? []), ...context.gmailDirect.owner]
     .map(context.contactEmailKey).filter(Boolean));
   const owner = context.ownerContacts, ownerPhones = new Set<string>();
@@ -2036,10 +2036,11 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     }
   }
   const ownerRoots = new Set<string>();
-  const boundContacts = new Set<SavedContact>();
+  const boundWithoutAliasEvidence = new Set<SavedContact>();
   for (const [root, node] of nodes) {
     const person = personFor(root);
-    if ('addresses' in person) boundContacts.add(person);
+    const anchors = preservesPortrait(root) ? exactContacts?.anchoredContacts : anchoredContacts;
+    if ('addresses' in person && !anchors?.has(person)) boundWithoutAliasEvidence.add(person);
     if (inferredRoots.has(root)) continue;
     for (const value of node.mail)
       indexGooglePhotoAddress(owners, googlePhotoAddressKey({ type: 'email', value }), person);
@@ -2061,7 +2062,7 @@ function attachConnectionPhotos(context: ConnectionContext, exactRoots: Readonly
     // An unobserved email can block ambiguous matches, but cannot attach a photo to a chart identity.
     for (const address of contact.addresses) {
       const key = googlePhotoAddressKey(address);
-      if (address.type === 'email' && boundContacts.has(contact) && !anchoredContacts.has(contact) &&
+      if (address.type === 'email' && boundWithoutAliasEvidence.has(contact) &&
           !owners.get(key)?.has(contact)) indexGooglePhotoAddress(blockedAliases, key, contact);
       indexGooglePhotoAddress(owners, key, contact);
     }

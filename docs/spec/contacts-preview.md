@@ -224,7 +224,8 @@ or confirmed pairing. Names, households and group photos don't assign portraits.
 A Gmail name match can add mail to an existing person without replacing their
 source-backed portrait, including one tied to the same verified contact.
 The new mailbox cannot supply a portrait, but can still make a Google photo
-match ambiguous.
+match ambiguous. A name rule that adds Gmail does not make unobserved saved
+email aliases eligible for a portrait.
 The build counts shared files or bytes and uses initials unless one pairing is
 confirmed. **Wrong photo** follows the portrait account across rebuilds and
 contact links, including the **Linked** section in Review links. **Undo** restores
