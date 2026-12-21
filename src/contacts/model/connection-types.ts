@@ -109,6 +109,8 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   // The original instant validates the source-local day in latest against a build cutoff.
   latestMuseAt?: string;
   includesMuseTexts?: true;
+  // Muse evidence remains dated even when the browser supplies the thread's latest day.
+  museTextDate?: string;
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
 type MessagesGroupLinkGap = 'phone-not-in-directory' | 'ambiguous-phone' | 'namesake' | 'name-kept-separate' | 'duplicate-participant';

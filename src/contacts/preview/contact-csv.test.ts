@@ -1021,7 +1021,8 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
       extra: { groupName: 'Fixture Circle', memberNames: ['Reviewed Member'] } }
   ]);
   input.conversations.forEach(thread => {
-    thread.observations[0].dateLabel = 'Sunday, Dec 6, 2026 \u00b7 9:41\u202fAM';
+    thread.observations[0].dateLabel = thread.kind === 'group' ? 'Sunday, Dec 6, 2026 \u00b7 9:41\u202fAM' :
+      'Tuesday, Dec 1, 2026 \u00b7 9:41\u202fAM';
     thread.observations[0].clockLabel = null;
   });
   const observations = mergeObservationBatches([{ ...validateIncrementalBatch(input, 'private'), inputDigest: 'fixture' }]);
@@ -1071,6 +1072,17 @@ test('Two Muse text reports reconcile the same browser slots without overwriting
     ['2026-12-09', 1], 'a newer Muse group day changes last contact but does not erase or add direct cadence');
   const reversed = connectionModel({ ...options, muse: [...muse].reverse() });
   assert.deepEqual(reversed.chats.map(chat => [chat.id, chat.latest, chat.label]), graph.chats.map(chat => [chat.id, chat.latest, chat.label]));
+  const [report] = muse;
+  const sameDay = report.records.find(record => record.groupName === 'Fixture Circle');
+  assert.ok(sameDay);
+  for (const [reportedDay, expected] of [['2026-12-06', '2026-12-06'], [null, '2026-12-01']]) {
+    const dated = { ...report, records: [{ ...sameDay, reportedLatestSentAt: reportedDay }] };
+    const { activityByContact } = workspaceActivity({ snapshot, observations, memberLinks, muse: [dated],
+      buildAt: fixture.retrievedAt, suggestions: [] });
+    const contact = activityByContact.get(ada.id);
+    assert.deepEqual([contact?.day, contact?.days], [expected, 1],
+      'Tag honors corroborated group recency on a tie, but an undated Muse row adds no date evidence');
+  }
 });
 
 test('a name-only Muse direct report does not veto an exact phone match to a browser thread', t => {

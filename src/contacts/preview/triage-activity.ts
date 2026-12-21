@@ -127,12 +127,15 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel,
       buildDay && day > buildDay)) return;
     const asOf = graph.latestSnapshotDays?.get(chat.id) ?? chat.asOf;
     if (!asOf || !day || day > asOf) return;
+    const museDate = latest ? chat.museTextDate : undefined;
+    const datedMuseText = museDate && (museDate.length === 10 ? !buildDay || museDate <= buildDay :
+      Date.parse(museDate) <= buildInstant);
     for (const member of chat.members) {
       const id = people.get(member);
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
       rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
-        ...(latest && chat.latestFromMuse && { museContact: true as const }),
+        ...(datedMuseText && { museContact: true as const }),
         ...(nameMatches.get(member)?.has(chat.id) && { nameMatched: true as const }) });
       evidence.set(id, rows);
     }

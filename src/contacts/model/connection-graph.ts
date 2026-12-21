@@ -766,6 +766,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       kind: group ? 'group' : peers.length === 1 ? 'one-to-one' : 'text', label: '', members: [], latest: null, asOf: observedThrough,
       ...(group && { memberDatesUnknown: true }), ...(group && !peers.length && { membersKnown: false }) };
     chat.includesMuseTexts = true;
+    if (latest) chat.museTextDate = at ?? latest;
     if (latest && (!chat.latest || latest > chat.latest)) {
       chat.latest = latest;
       delete chat.latestFromList;
