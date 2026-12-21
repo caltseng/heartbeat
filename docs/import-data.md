@@ -68,8 +68,8 @@ Chat names, people, phone numbers and dates for direct and group chats. No messa
 
 1. Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.
 2. Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.
-3. If Web is unavailable, use Export Chat > Without Media on iPhone. Keep the TXT private: it still contains messages. Use `contacts:whatsapp-days` to save only people and dates.
-4. Refresh with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --whatsapp "<batch.json>" --output "<fresh-private-dir>"`; repeat `--whatsapp` for more batches.
+3. On iPhone, choose Export Chat, then Without Media. The TXT still contains messages; keep it private and follow the setup guide.
+4. Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.
 
 ## Muse
 
@@ -84,6 +84,12 @@ Saved Instagram and Messenger chat names, latest dates and direct or group label
 ## WhatsApp setup
 
 [Web helper and iPhone export steps](spec/contacts-sources.md#whatsapp-019020).
+
+```powershell
+npm run contacts:csv -- --sheet "<selected-sheet.json>" --whatsapp "<batch.json>" --output "<fresh-private-dir>"
+```
+
+Repeat `--whatsapp` for each batch.
 
 ## Google Takeout (no Gmail API calls)
 

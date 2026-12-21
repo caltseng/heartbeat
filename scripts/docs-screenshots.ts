@@ -1198,7 +1198,8 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sources, name: 'sources-unknown-date', script: show('#source-muse') +
       `if(document.querySelector('#source-muse [data-source-state]').dataset.sourceState!=='unknown')throw Error("Missing unknown date");` },
     { page: sources, name: 'sources-refresh-steps', script: click('#source-text-messages details:first-child summary') + show('#source-text-messages') },
-    { page: sourcesWhatsApp, name: 'sources-whatsapp', script: click('#source-whatsapp details:first-child summary') + show('#source-whatsapp') },
+    { page: sourcesWhatsApp, name: 'sources-whatsapp', script: click('#source-whatsapp details:first-child summary') +
+      `${select('#source-whatsapp')}.scrollIntoView({block:'center'});` },
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
       `if(document.querySelector('.app-sheet-status').textContent.includes('Using saved Sheet'))throw Error("Empty page has a saved Sheet");` },
     { page: sourcesStore, name: 'sources-mixed-imports', script: click('#source-messenger details:last-child summary') + show('#source-messenger') +

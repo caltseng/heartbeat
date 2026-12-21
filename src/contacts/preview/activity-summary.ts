@@ -29,8 +29,14 @@ export const latestActivityOrder = (a: ActivityRow, b: ActivityRow): number =>
   b.day.localeCompare(a.day) || Number(!!b.at) - Number(!!a.at) ||
   (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0) || Number(!!a.nameMatched) - Number(!!b.nameMatched);
 
-export function activityRows(graph: ConnectionModel, contacts: ReadonlyMap<string, PreviewContact>, zone: string,
-  observations: Observations | null, buildAt: string, whatsappGraph = graph): ActivityRow[] {
+export function activityRows({ graph, contacts, zone, observations, buildAt, whatsappGraph = graph }: {
+  graph: ConnectionModel;
+  contacts: ReadonlyMap<string, PreviewContact>;
+  zone: string;
+  observations: Observations | null;
+  buildAt: string;
+  whatsappGraph?: ConnectionModel;
+}): ActivityRow[] {
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
   const whatsappNodes = whatsappGraph === graph ? nodes : new Map(whatsappGraph.nodes.map(node => [node.id, node]));
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));

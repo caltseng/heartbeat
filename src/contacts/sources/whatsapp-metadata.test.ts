@@ -21,6 +21,7 @@ const buildAt = '2025-02-12T12:00:00.000Z';
 const adaPhone = '+12025550100', ownerPhone = '+12025550101', sharedPhone = '+12025550102';
 const ada = { name: 'Ada Alder', phone: adaPhone, self: false, days: [] };
 const will = { name: 'Will Alder', phone: null, self: false, days: [] };
+const lena = { name: 'Lena Fixture', phone: '+12025550103', self: false, days: [] };
 const self = { name: 'Owner Fixture', phone: ownerPhone, self: true, days: [] };
 const webBatch = (date: string, chats: WhatsAppBatch['chats']): WhatsAppBatch => ({
   schema: 'whatsapp-chat-days-v1', dataClass: 'private', method: 'web', account,
@@ -156,12 +157,13 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
         ['owner', self.name, [], [], [{ label: 'Mobile', value: ownerPhone }], [], [4]],
         ['wrong', 'Wrong Fixture', [], [], [], [], [5]],
         ['same-a', 'Same Fixture', [], [], [{ label: 'Home', value: sharedPhone }], [], [6]],
-        ['same-b', 'Same Fixture', [], [], [{ label: 'Home', value: sharedPhone }], [], [7]]
+        ['same-b', 'Same Fixture', [], [], [{ label: 'Home', value: sharedPhone }], [], [7]],
+        ['lena', lena.name, [], [], [{ label: 'Mobile', value: lena.phone }], [], [8]]
       ] },
       { title: HOUSEHOLDS_TAB, values: [['household_id', 'label'], ['couple', 'Fixture couple']] }
     ]
   });
-  const first = webBatch('2025-02-03', [chat(group, 'group', '2025-02-03', [ada, will, self])]);
+  const first = webBatch('2025-02-03', [chat(group, 'group', '2025-02-03', [ada, will, lena, self])]);
   const last = webBatch('2025-02-09', [
     chat(group, 'group', '2025-02-09', [will, self, { name: 'Same Fixture', phone: sharedPhone, self: false, days: [] }]),
     chat(direct, 'direct', '2025-02-06', [{ ...ada, name: 'Wrong Fixture' }])
@@ -185,7 +187,7 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
     ...imported, peopleLinks, buildAt, collectLinkEvidence: true
   });
   const graph = graphFor();
-  const { reachOut, groupDates, activityData, connectionsByContact } = workspaceActivity({
+  const { reachOut, reachOutDisplay, groupDates, activityData, connectionsByContact } = workspaceActivity({
     ...imported, graph, buildAt, suggestions: []
   });
   const directoryKey = (label: string) => imported.snapshot.contacts.find(row => row.displayName === label).sourceKey;
@@ -196,6 +198,7 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   assert.equal(groupDates.get(adaKey)?.[0].day, '2025-02-07');
   assert.equal(groupDates.get(willKey)?.[0].day, '2025-02-09');
   assert.equal(groupDates.get(willKey)?.[0].nameMatched, true);
+  assert.equal(reachOutDisplay.sharedActivity[directoryKey(lena.name)]?.day, '2025-02-03');
   assert.equal(activityData.find(row => row.direct && row.platform === 'whatsapp')?.contactKey, adaKey);
   assert.ok(!reachOut.candidates.flatMap(row => row.members).some(member => member.name === self.name));
   for (const [key, day] of [[adaKey, '2025-02-07'], [willKey, '2025-02-09']]) {
