@@ -46,6 +46,7 @@ background:var(--surface);border:1px solid var(--line);border-radius:var(--radiu
 display:inline-flex;align-items:center;gap:var(--space-2);min-height:var(--control);padding:0 var(--space-3);
 border:1px solid var(--accent-line);border-radius:var(--radius-button);background:var(--accent-soft);
 color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap;transition:background var(--motion) ease-out}
+:where(button.ui-button){justify-content:center}
 .ui-button:hover,.ui-icon-button:hover{background:var(--sunken)}
 .ui-button:active,.ui-icon-button:active,details[open]>summary.ui-icon-button{background:var(--accent-line)}
 .ui-primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}.ui-primary:hover,.ui-primary:active{background:var(--accent-hover)}
