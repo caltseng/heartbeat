@@ -341,6 +341,9 @@ renderPersonActions(byPerson.get(data.storeBacked?item.id:item.key),element,repo
 function detailsFor(row){
 const details=text('details','','reach-out-details'),summary=text('summary','Details');
 summary.setAttribute('aria-label','Details for '+row.label);details.append(summary);
+fillDetails(details,row);
+return details;}
+function fillDetails(details,row){
 for(const member of row.members){
 details.append(text('strong',member.name));savedMethods(details,member.methods);
 if(member.connectionId){const link=text('a','View in Connections');
@@ -348,8 +351,7 @@ link.href=(compact?'connections.html':'')+'#connection='+encodeURIComponent(memb
 if(member.tags.length)details.append(text('p','Saved tags: '+member.tags.join(', ')+'.'));
 }
 if(row.household?.methods.length){
-details.append(text('strong','Shared household methods'));savedMethods(details,row.household.methods);}
-return details;}
+details.append(text('strong','Shared household methods'));savedMethods(details,row.household.methods);}}
 function businessButton(row,member){
 const fallback=member.businessTag;
 const tags=[...new Set((fallback===member.filters[0]?.tag?member.filters:member.filters.slice(1)).map(f=>f.tag))].filter(tag=>tagCounts.get(tag)===1);
@@ -381,6 +383,17 @@ catch(e){decisionExclusionsReadable=false;status('Reach-out suggestions are unav
 excludedIds=new Set(heads.map(op=>op.target[1]));
 blockedMethods=reachOutBlockedMethods(data,excludedIds);
 return heads;}
+function fillMethods(methods,row){
+const household=row.members.length>1;
+const hasMethods=row.members.some(member=>member.methods.length)||row.household?.methods.length;
+if(household||hasMethods){
+const addMethods=(label,items,options)=>{
+const line=text('div','','reach-out-method-row');methods.append(line);
+methodGroup(line,label,items,options);};
+for(const member of row.members)addMethods(member.name,member.methods,{showLabel:household});
+if(row.household?.methods.length)addMethods('Shared household methods',row.household.methods,{shared:true});}
+if(!hasMethods){const link=text('a','Review in People','reach-out-people');link.href='people.html';
+methods.append(link);}}
 function makeCard(row,activity,today,expanded){
 const li=text('li','','reach-out-item');li.dataset.reachOutId=row.id;li.tabIndex=-1;
 const household=row.members.length>1;
@@ -414,15 +427,8 @@ const reason=row.category==='directory'?row.reason:[row.reason,
  row.evidence==='No saved contact date'&&utcOnly?'Local contact date unknown':row.evidence].filter(Boolean).join('; ');
 const age=text('span',reason,'reach-out-age reach-out-shared-date');age.title=reason;title.append(age);
 if(data.unavailableSources?.length)evidence.append(text('p','Not loaded: '+data.unavailableSources.join(', ')+'.'));
-const methods=text('div','','reach-out-methods'),hasMethods=row.members.some(member=>member.methods.length)||row.household?.methods.length;
-if(household||hasMethods){
-const addMethods=(label,items,options)=>{
-const line=text('div','','reach-out-method-row');methods.append(line);
-methodGroup(line,label,items,options);};
-for(const member of row.members)addMethods(member.name,member.methods,{showLabel:household});
-if(row.household?.methods.length)addMethods('Shared household methods',row.household.methods,{shared:true});}
-if(!hasMethods){const link=text('a','Review in People','reach-out-people');link.href='people.html';
-methods.append(link);}
+const methods=text('div','','reach-out-methods');
+fillMethods(methods,row);
 const previousScope=cardScopes.get(row.id);
 let selected=previousScope?row.members.filter(member=>previousScope.has(member.id)):row.members;
 const selectMembers=members=>{selected=members;cardScopes.set(row.id,new Set(members.map(member=>member.id)));updateScope();};
@@ -545,10 +551,9 @@ eligibleIds=new Set(all.keys());
 function place(slot,row,group){
 if(row)used.add(row.id);
 const activity=row?.members.map(member=>reachOutActivity(member,data,today,utcToday,now));
-// The page's saved person data is immutable. Eligibility can change membership and safe methods.
-const key=row&&JSON.stringify([row.id,row.label,row.reason,row.evidence,row.category,today,activity,
-row.members.map(member=>[member.id,member.methods]),row.household?.methods]);
-if(slot.key!==key||!slot.node)changes.push({slot,row,group,activity,key});
+const key=row&&JSON.stringify([row.id,row.label,row.reason,row.evidence,row.category,today,activity,row.members.map(member=>member.id)]);
+const methods=row&&JSON.stringify([row.members.map(member=>member.methods),row.household?.methods]);
+if(slot.key!==key||slot.methods!==methods||!slot.node)changes.push({slot,row,group,activity,key,methods});
 }
 for(const [i,group] of groups.entries())for(const slot of group.slots){
 if(reserved.has(slot))place(slot,reserved.get(slot),group);
@@ -563,11 +568,14 @@ if(match){entry.filled=true;place(entry.slot,match,entry.group);}
 for(const {slot,group,rows,filled} of empty.filter(entry=>entry.slot.row).concat(empty.filter(entry=>!entry.slot.row))){
 if(!filled)place(slot,rows.find(row=>!used.has(row.id)),group);
 }
-for(const [i,group] of groups.entries())for(const row of sections[i][1]){
+for(const [i,group] of groups.entries()){
+// A split can create surplus suggestions. Don't insert above another populated section.
+if(!initial&&groups.slice(i+1).some(other=>other.slots.some(slot=>slot.row)))continue;
+for(const row of sections[i][1]){
 if(used.size>=limit)break;
 if(used.has(row.id))continue;
 const slot={};group.slots.push(slot);place(slot,row,group);
-}
+}}
 if(!changes.length)return [];
 const canAnimate=!initial&&!motion.matches&&typeof list.animate==='function';
 const oldHeight=canAnimate?list.getBoundingClientRect().height:0;
@@ -575,8 +583,23 @@ listAnimation?.cancel();
 const bounds=changes.map(({slot})=>slot.row?slot.node.getBoundingClientRect():null);
 const focused=document.activeElement;
 let displaced;
-for(const [i,{slot,row,group,activity,key}] of changes.entries()){
+for(const [i,{slot,row,group,activity,key,methods}] of changes.entries()){
 const old=slot.node,oldRow=slot.row,prior=bounds[i];
+if(row&&oldRow&&slot.key===key){
+// Exclusion can hide a shared destination without changing the peer's eligibility.
+const links=old.querySelector('.reach-out-methods'),details=old.querySelector('.reach-out-details');
+const hadFocus=old.contains(focused);
+slot.height=prior.height;old.style.height=slot.height+'px';
+links.replaceChildren();fillMethods(links,row);
+while(details.lastElementChild!==details.firstElementChild)details.lastElementChild.remove();
+fillDetails(details,row);
+if(hadFocus&&!focused.isConnected){
+const link=focused.href&&[...old.querySelectorAll('a[href]')].find(el=>el.href===focused.href);
+if(link)link.focus({preventScroll:true});else displaced=slot;
+}
+Object.assign(slot,{row,methods});
+continue;
+}
 if(oldRow&&old.contains(focused))displaced=slot;
 if(!slot.trackingRow&&oldRow?.members.some(member=>untrackedPeople.has(member.id)))slot.trackingRow=oldRow;
 const node=row?makeCard(row,activity,today,expanded):text('li','','reach-out-vacancy');
@@ -588,7 +611,7 @@ else{
 const next=groups.slice(groups.indexOf(group)+1).find(other=>other.heading)?.heading;
 if(next)list.insertBefore(node,next);else list.append(node);
 }
-Object.assign(slot,{node,row,key});
+Object.assign(slot,{node,row,key,methods});
 if(!initial)fadeCard(slot,oldRow?old:null,prior,slot===celebrate);
 }
 if(!initial||expanded)trimGrid();

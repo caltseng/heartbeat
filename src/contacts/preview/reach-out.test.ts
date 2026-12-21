@@ -1114,9 +1114,10 @@ test('Reach out keeps its transitions and can recover from a Sources backup', as
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const page = (name: string, value?: unknown, input = f) => {
-    const pages = renderWorkspace({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [],
+    const pages = renderWorkspace({ snapshot: input.saved, observations: input.observations.messages.length ? input.observations : null,
+      graph: input.graph, suggestions: [],
       reachOutRecord: value === undefined ? undefined : { value } });
-    pagesByPath.set(`/${name}`, name === 'sources.html' ? pages.sources : name === 'connections.html' ? pages.connections : pages.dashboard);
+    pagesByPath.set(`/${name}`, name === 'sources.html' ? pages.sources : name.startsWith('connections') ? pages.connections : pages.dashboard);
     return `http://127.0.0.1:${address.port}/${name}`;
   };
   const url = page('first.html');
@@ -1263,6 +1264,50 @@ await settle();
 return {scrolled:innerWidth>=900||scroll>0||mainScroll>0,preserved,restored,collapsing,collapsed,allRestored:rows().length===peers.length+1};
 })()`), { scrolled: true, preserved: true, restored: true, collapsing: true, collapsed: true, allRestored: true }, `See all ${width}px`);
     }
+    const aliases = ['u', 'v', 'w', 'x'].map(id => contact(id));
+    for (const person of aliases.slice(0, 2)) person.addresses.push({ type: 'email', value: 'shared@example.invalid' });
+    const shared = fixture(aliases);
+    for (const person of aliases.slice(0, 3)) shared.addChat(person, 'one-to-one', '2024-10-01');
+    await browser.navigate(page('shared-methods.html', undefined, shared), sessionId);
+    assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows().find(el=>el.getAttribute('aria-label')==='u Fixture');
+const peer=rows().find(el=>el.getAttribute('aria-label')==='v Fixture');
+const peers=snapshot(card).filter(([el])=>el!==peer),box=rect(peer);
+const primary=peer.querySelector('[data-reach-out-done]'),details=peer.querySelector('.reach-out-details');
+const alias=()=>peer.querySelector('a[href="mailto:shared@example.invalid"]');
+const safe=()=>peer.querySelector('a[href="mailto:v@example.invalid"]');
+const before=!!alias()&&details.textContent.includes('shared@example.invalid');
+card.querySelector('.reach-out-more summary').click();
+card.querySelector('[data-reach-out-exclude]').click();
+await settle();
+const preserved=peer.isConnected&&rect(peer)===box&&peer.contains(primary)&&peer.contains(details)&&unchanged(peers);
+const filtered=!alias()&&!!safe()&&!details.textContent.includes('shared@example.invalid');
+undo.click();
+await settle();
+return {before,preserved,filtered,restored:!!alias()&&details.textContent.includes('shared@example.invalid')&&
+  rect(peer)===box&&peer.contains(primary)&&unchanged(peers)};
+})()`), { before: true, preserved: true, filtered: true, restored: true },
+    'a shared method is filtered without replacing or moving its eligible peer');
+
+    const split = fixture([...['p', 'q', 'r'].map(id => contact(id, [], 'home')), contact('s')]);
+    for (const person of split.saved.contacts.slice(0, 3)) split.addTexts(person, ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+    split.addChat(split.saved.contacts[3], 'one-to-one', '2024-10-01');
+    const splitAll = page('connections-household.html', undefined, split) + '#reach-out-heading';
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await browser.navigate(splitAll, sessionId);
+    assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows().find(el=>el.querySelector('select')),id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
+const scope=card.querySelector('select'),member=scope.options[1];
+scope.value=member.value;scope.dispatchEvent(new Event('change'));
+snooze(card);
+await settle();
+const replacement=rows()[0],preserved=rows().length===peers.length+1&&!card.isConnected&&
+  rect(replacement)===bounds&&replacement.dataset.reachOutId!==id&&unchanged(peers);
+undo.click();
+await settle();
+return {preserved,restored:rows().length===peers.length+1&&rows()[0].dataset.reachOutId===id&&
+  rect(rows()[0])===bounds&&unchanged(peers)&&!list.querySelector('.reach-out-vacancy:not([hidden])')};
+})()`), { preserved: true, restored: true }, 'a split household does not move later sections or leave a gap on Undo');
     await browser.navigate(url, sessionId);
     const first = await evaluate(`(async()=>{${setup}
 const id=rows()[0].dataset.reachOutId;

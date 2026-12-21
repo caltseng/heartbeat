@@ -309,6 +309,7 @@ delay suggestions 14 days (≤6 members), seven (7–12), zero (13+).
 **More** selects members, excludes, marks businesses, and shows dates and details.
 Cross-fade replacements in place and focus their first action without scrolling.
 Collapse only trailing empty slots. Undo restores the original slot and focus.
+Reopening See all shows any split household suggestions deferred to avoid moving cards.
 Announce changes and respect reduced motion.
 
 The helper autosaves choices with shared status; other private copies are read-only.
