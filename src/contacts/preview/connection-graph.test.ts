@@ -828,6 +828,7 @@ const pill=()=>map.querySelector('.gn-count-pill[data-network-count-pill="${grou
 const shape=()=>map.querySelector('[data-network-node="${group.id}"] .gn-node-shape').getBoundingClientRect();
 const sourceBadge=()=>map.querySelector('[data-network-badges="${group.id}"] [data-network-badge]');
 const intersectsBoxes=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+const visible=el=>el.checkVisibility({opacityProperty:true,visibilityProperty:true});
 const center=box=>(box.left+box.right)/2;
 const frame=()=>new Promise(r=>requestAnimationFrame(r));
 const fit=()=>all('.gn-controls button',document).find(b=>b.textContent==='Fit map').click();
@@ -871,13 +872,14 @@ if(!older.checked)older.click();
 fit();
 await frame();
 const blocks=paired().map(el=>{
-  const box=el.getBoundingClientRect(),range=document.createRange();
-  range.selectNodeContents(el);
+  const box=el.getBoundingClientRect();
   const connector=map.parentElement.querySelector('[data-network-label-for="${group.id}"]');
   return {name:el.firstElementChild.textContent,count:el.querySelector('.gn-record-secondary')?.textContent,
     anchored:el.matches('li')?!!connector&&connector.getAttribute('visibility')!=='hidden':painted(el),
-    clipped:[...range.getClientRects()].some(r=>r.width>0&&(r.left<box.left-1||r.right>box.right+1||
-      r.left<0||r.right>document.documentElement.clientWidth))};
+    outside:[...el.children].some(row=>{
+      const r=row.getBoundingClientRect();
+      return r.left<box.left-1||r.right>box.right+1||r.left<0||r.right>document.documentElement.clientWidth;
+    })};
 });
 await zoom(-240);await zoom(-120);
 const badge=pill();
@@ -886,7 +888,7 @@ const standalone=badge&&painted(badge)&&!intersectsBoxes(badge.getBoundingClient
 fit();
 await frame();
 return {blocks,standalone,separate:!!map.querySelector('.gn-caption-count'),pills:all('.gn-count-pill').length};`),
-        { blocks: url === unnamed ? [] : [{ name: group.label, count, anchored: true, clipped: false }],
+        { blocks: url === unnamed ? [] : [{ name: group.label, count, anchored: true, outside: false }],
           standalone: url === unnamed ? count : null, separate: false, pills: url === unnamed ? 1 : 0 },
         `group labels at ${width}px`);
         assert.equal(await evaluate(`return map.querySelector('[data-network-node="${group.id}"] title').textContent.includes(${JSON.stringify(accessible)});`), true);
@@ -965,6 +967,72 @@ colors:await Promise.all(members.slice(0,4).map(colors))};`;
       assert.deepEqual(await evaluate(`return colors(map.querySelector('[data-network-badges="m0"]'));`), multi);
       assert.deepEqual(await evaluate("await zoom(-240);await zoom(-120);return paired().map(el=>el.lastElementChild.textContent);"),
         ['12 members'], `restored pair at ${width}px`);
+    }
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await browser.navigate(listed, sessionId);
+      const scan = `
+const captionSelector='.gn-caption,.gn-record-overflow,.gn-band-overflow .gn-band-pill,.gn-member-name,.gn-fan-overflow,.gn-count-pill';
+const scanCaptions=()=>{
+  const captions=all(captionSelector,map.parentElement).filter(visible);
+  const splits=[], breakingStyles=[];
+  const range=document.createRange();
+  for(const caption of captions){
+    const walker=document.createTreeWalker(caption,NodeFilter.SHOW_TEXT);
+    for(let text=walker.nextNode();text;text=walker.nextNode()){
+      const style=getComputedStyle(text.parentElement);
+      if(style.overflowWrap!=='normal'||style.wordBreak!=='normal')breakingStyles.push(text.data);
+      for(const word of text.data.matchAll(/\\S+/gu)){
+        range.setStart(text,word.index);range.setEnd(text,word.index+word[0].length);
+        const rects=[...range.getClientRects()].filter(r=>r.width>0&&r.height>0);
+        if(rects.some(r=>Math.abs(r.top-rects[0].top)>.5))splits.push(word[0]);
+      }
+    }
+  }
+  return {captions:captions.length,splits,breakingStyles};
+};`;
+      const check = (state: string, result: { captions: number; splits: string[]; breakingStyles: string[] }) => {
+        assert.ok(result.captions > 0, `${width}x${height} ${state}: expected visible captions`);
+        assert.deepEqual(result.splits, [], `${width}x${height} ${state}: words split across lines`);
+        assert.deepEqual(result.breakingStyles, [], `${width}x${height} ${state}: caption allows arbitrary breaks`);
+      };
+      const { states, sizes, ellipsis, memberNames } = await evaluate<{
+        states: Parameters<typeof check>[1][];
+        sizes: number[];
+        ellipsis: boolean;
+        memberNames: number;
+      }>(`${scan}
+fit();await frame();
+const sizes=[shape().width],states=[scanCaptions()];
+const ellipsis=paired().some(el=>{
+  const name=el.firstElementChild,style=getComputedStyle(name);
+  return name.scrollWidth>name.clientWidth&&style.textOverflow==='ellipsis'&&style.overflowX==='hidden';
+});
+for(const delta of [-120,-240]){
+  await zoom(delta);
+  sizes.push(shape().width);states.push(scanCaptions());
+}
+fit();await frame();
+map.querySelector('[data-network-node="${group.id}"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+${waitForMemberPreview}
+return {states:[...states,scanCaptions()],sizes,ellipsis,
+  memberNames:all('.gn-caption-member,.gn-member-name').filter(visible).length};`);
+      states.forEach((result, i) => check(['fit', 'zoom 1', 'zoom 2', 'member fan'][i], result));
+      assert.ok(sizes[0] < sizes[1] && sizes[1] < sizes[2], `${width}px: expected three camera scales, got ${sizes}`);
+      assert.ok(ellipsis && memberNames > 0, `${width}px: expected a truncated group title and visible fan names`);
+      if (width === 390) {
+        await browser.navigate(unnamed, sessionId);
+        const mobile = await evaluate<{ diameter: number; count: string | null; overlaps: string[]; scan: Parameters<typeof check>[1] }>(`${scan}
+fit();await frame();await zoom(-240);await zoom(-120);
+const badge=pill(),box=badge.getBoundingClientRect();
+const overlaps=all(captionSelector+', [data-network-badge]',map.parentElement)
+  .filter(el=>el!==badge&&visible(el)&&intersectsBoxes(el.getBoundingClientRect(),box)).map(el=>el.className);
+return {diameter:shape().width,count:painted(badge)?badge.textContent:null,overlaps,scan:scanCaptions()};`);
+        assert.ok(mobile.diameter >= 24, `expected room for the pill at 390px, got ${mobile.diameter}px`);
+        assert.equal(mobile.count, '12', 'zooming around an unnamed group keeps its pill in view');
+        assert.deepEqual(mobile.overlaps, [], 'member pill must clear every visible caption and badge');
+        check('zoomed member pill', mobile.scan);
+      }
     }
   });
 });

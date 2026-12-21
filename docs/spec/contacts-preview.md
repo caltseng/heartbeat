@@ -153,7 +153,15 @@ contact** when available.
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
 | CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
 
-**Unspecified:** caption collision thresholds and fan page sizes.
+Chart captions use a single line per field with an ellipsis when needed. A named
+group can have a second line for its count, including in the map label key. Full
+names and counts remain in the chart tooltips and picker labels; activity band
+names are also in **People by last activity**.
+
+Unnamed groups use a member-count pill once the group circle reaches 24 CSS px
+in diameter and the pill fits without covering a label or badge. A group can
+leave the viewport when zooming around the center of the chart. Zoom around the
+group or pan it into view to see its pill; its member count is also in the details.
 
 Home's **Recently in touch** lists up to five saved people by latest one-to-one
 chat, with **Activity** and an optional “as of” date. Empty: “No one-to-one chats
