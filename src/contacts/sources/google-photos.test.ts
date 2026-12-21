@@ -62,7 +62,9 @@ test('only an unambiguous account PROFILE is eligible, not a local CONTACT photo
 
 test('a couple sharing one Google portrait file never shows the same face on both people', t => {
   const value = manifest();
-  const partner = { ...connection('partner'), emailAddresses: [{ value: 'pat@example.invalid' }], phoneNumbers: [] };
+  const partner: ReturnType<typeof connection> = {
+    ...connection('partner'), emailAddresses: [{ value: 'pat@example.invalid' }], phoneNumbers: []
+  };
   value.connections.push(partner);
   const { read, file } = fixture(t, value);
   const contacts = [
@@ -73,14 +75,14 @@ test('a couple sharing one Google portrait file never shows the same face on bot
   const ambiguous = build();
   assert.equal(ambiguous.photoCoverage.duplicatePortraitFiles, 1);
   assert.equal(ambiguous.contactPhotos.size, 0);
-  assert.equal(ambiguous.nodes.find(node => node.label === 'Ada Fixture').photo, null);
+  assert.equal(ambiguous.nodes.find(node => node.platforms.includes('gmail'))?.photo, null);
   assert.deepEqual(ambiguous.linkedPhotos, []);
 
   partner.photos = [{ ...asset(), sourceType: 'CONTACT' }];
   fs.writeFileSync(file, JSON.stringify(value));
   const unambiguous = build();
   assert.deepEqual([...unambiguous.contactPhotos], [['ada', filename]]);
-  assert.equal(unambiguous.nodes.find(node => node.label === 'Ada Fixture').photo, filename);
+  assert.equal(unambiguous.nodes.find(node => node.platforms.includes('gmail'))?.photo, filename);
 });
 
 test('Google bundle rejects remote/credential/redirect, path, digest, signature and bounded-size violations', t => {

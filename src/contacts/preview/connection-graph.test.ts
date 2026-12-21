@@ -3171,8 +3171,9 @@ test('a confirmed person never carries two different photos', () => {
   const chain = (rows: [string, string, string | null][]) => ({ source: 'messenger' as const, retrievedAt: now, gaps: ['Synthetic gap'],
     records: rows.map(([chat, name, id]) => ({ chatType: 'group' as const, reportedChatId: chat, reportedLatestSentAt: now,
       nativeEvidenceVerified: false as const, participants: [{ name, id }] })) });
+  const otherBytes = Buffer.concat([png, Buffer.from('second fictional photo')]);
   const two = { inputDigest: 'x', photos: [{ key: 'user:one.fixture', file: photoName, bytes: png, digest: hash(png) },
-    { key: 'user:two.fixture', file: other, bytes: png, digest: hash(png) }] };
+    { key: 'user:two.fixture', file: other, bytes: otherBytes, digest: hash(otherBytes) }] };
   const contacts = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,other@example.invalid\n'), 'synthetic', now).contacts;
   const reviewed: PeopleLinks['people'][number] = { displayName: 'Ada Fixture', members: [
     { source: 'google-contacts' as const, sourceKey: contacts[0].sourceKey },

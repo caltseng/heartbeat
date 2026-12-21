@@ -136,7 +136,8 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
 export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
 export const pageHeading = (title: string, subtitle: string) =>
   `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
-export const PORTRAIT_STYLE = '[data-portrait-hidden] > img{display:none!important}';
+export const PORTRAIT_STYLE = `[data-portrait-hidden] > img{display:none!important}
+.portrait-action:not([hidden]){display:flex;align-items:center;gap:var(--space-2)}`;
 export const PORTRAIT_SCRIPT = `(()=>{
 const prefix='heartbeat.wrongPhoto.v1:';
 const hidden=key=>!!key&&localStorage.getItem(prefix+key)==='1';
@@ -179,7 +180,7 @@ export function selectionPanel({ id, nameId, avatarId, summaryId, closeId = '', 
 ${before}<div class="app-dialog-heading"><span id="${avatarId}" class="app-selection-avatar" aria-hidden="true"></span>
 <div><h2 id="${nameId}" tabindex="-1"></h2><p id="${summaryId}" class="muted app-last-talk"></p></div>
 <button type="button"${closeId ? ` id="${closeId}"` : ''} class="ui-icon-button ui-ghost" data-close aria-label="${closeLabel}" title="${closeLabel}">${icon('x')}</button></div>
-<div hidden><button type="button" class="ui-button app-selection-link" data-wrong-photo>Wrong photo</button><span class="muted" role="status"></span></div>
+<div class="portrait-action" hidden><button type="button" class="ui-button app-selection-link" data-wrong-photo>Wrong photo</button><span class="muted" role="status"></span></div>
 ${body}</section>`;
 }
 
