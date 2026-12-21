@@ -16,6 +16,7 @@ import { CONNECTIONS_SCRIPT } from '../preview/connection-panel.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { HOUSEHOLDS_TAB } from './sheet-tables.ts';
 import type { MuseSource, PeopleLinks } from './connection-types.ts';
+import { emailKey, mailboxKey, normalized } from '../core/identity.ts';
 import { saveOwnerNameRule, updateNameRule } from '../links/self-links.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
 
@@ -221,6 +222,7 @@ test('an owner same-person rule joins a merged Sheet row with a saved unnamed so
 });
 
 test('identity keys and the connection pipeline tolerate unnamed entries from every source', t => {
+  assert.deepEqual([emailKey(null), mailboxKey(null), mailboxKey(undefined), normalized('phone', null)], [null, null, null, null]);
   const value = fixture();
   value.tabs[0].values[0].push('merged_into');
   value.tabs[0].values[1].push('');

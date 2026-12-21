@@ -2,7 +2,9 @@ interface SavedContact { displayName: string | null; addresses: { type: string; 
   sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null } }
 
 // Exact, conservative address and name keys shared by importers, review and the connection graph. Nothing here merges people.
-function normalized(type: string, value: string): string | null {
+// An unnamed source entry (null or missing name) has no address key; it is kept, just never joined by name.
+function normalized(type: string, value: string | null | undefined): string | null {
+  if (typeof value !== 'string') return null;
   if (type === 'email') {
     const email = value.trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return null;
@@ -12,9 +14,9 @@ function normalized(type: string, value: string): string | null {
   const phone = value.replace(/[\s().-]/g, '');
   return /^\+[1-9]\d{6,14}$/.test(phone) ? phone : null;
 }
-const emailKey = (value: string) => normalized('email', value)?.toLowerCase() ?? null;
+const emailKey = (value: string | null | undefined) => normalized('email', value)?.toLowerCase() ?? null;
 // Gmail itself ignores dots and +tags in gmail.com addresses, so those spellings are one mailbox; other domains match exactly.
-const mailboxKey = (value: string) => {
+const mailboxKey = (value: string | null | undefined) => {
   const key = emailKey(value);
   if (key === null) return null;
   const [local, domain] = key.split('@');
