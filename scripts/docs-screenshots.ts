@@ -2008,11 +2008,10 @@ export async function main() {
         await nextFrame();
         const data = JSON.parse($('#connections-data').textContent);
         const elena = data.nodes.find(node => node.label === 'Elena Petrova');
-        const day = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })
-          .format(new Date(elena.lastActivity));
+        const title = $('[data-network-node="' + elena.id + '"] title')?.textContent;
         const summary = $('#connection-summary').textContent;
-        if (!summary.startsWith('Last contacted ' + day) || !/(?:on Instagram|in Riverside Book Club)$/.test(summary)) {
-          throw new Error('Connections detail does not match the ring date and chat: ' + summary);
+        if (summary !== 'Last contacted Nov 13 in Riverside Book Club' || !title?.includes('Contacted Nov 13')) {
+          throw new Error('Connections detail does not match the map date and chat: ' + summary + ' / ' + title);
         }
       `);
       const homeGroup = inspect(`click($('#home-tag-group button'));`, true);

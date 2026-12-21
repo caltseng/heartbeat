@@ -23,6 +23,7 @@ import { importContactCSV } from './contact-csv.ts';
 import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
+import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, readGmailMetadata, readGmailNames } from '../sources/gmail-metadata.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import { peopleLinkCandidates, confirmPeopleLinks } from '../links/people-links.ts';
@@ -1417,10 +1418,13 @@ test('browser shows compact person details across combine, hide and business cho
   source.records[1].participants[1].name = 'Other Fixture';
   Object.assign(source.records[1], { groupName: 'Messenger <Fixture> Circle' });
   source.records.push({ ...source.records[0], reportedChatId: 'undated', reportedLatestSentAt: null });
-  source.records.push({ ...source.records[1], reportedChatId: 'detached-group', groupName: 'Fixture Reading Circle',
+  const detachedGroup: GraphRecency['records'][number] = {
+    ...source.records[1], reportedChatId: 'detached-group', groupName: 'Fixture Reading Circle',
     participants: [source.records[0].participants[0], { name: 'Reader Fixture', id: 'reading-peer' }],
     unmatchedGroupParticipation: { participants: [{ name: 'casey@example.invalid', id: null }], snapshot: now,
-      evidence: { size: 3, members: [[0, now]] } } });
+      evidence: { size: 3, members: [[0, now]] } }
+  };
+  source.records.push(detachedGroup);
   const instagram = { source: 'instagram' as const, retrievedAt: '2026-11-27T14:00:00Z', gaps: ['Synthetic gap'],
     records: [{ chatType: 'direct' as const, reportedChatId: 'ig', reportedLatestSentAt: '2026-11-27T13:00:00Z',
       nativeEvidenceVerified: false as const, participants: [{ name: 'Íris Fixture', id: 'ig-fixture' }] },
