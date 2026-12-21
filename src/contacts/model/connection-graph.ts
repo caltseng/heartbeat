@@ -127,7 +127,7 @@ function createConnectionContext(options: ConnectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, reviewAccounts, mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
+    linkEvidence, reviewAccounts, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>() },
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     nativePeerKeys: new Map<string, string>(),
@@ -1384,14 +1384,19 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
       context.groupReviewMembers.set(entry.chat.id, roster);
     }
     if (linkEvidence && entry.member) {
-      const facts = linkEvidence.get(node.id) ?? { members: [], accounts: new Map<ChartMember, string>(), profiles: [], legacyPhotoDigest: undefined };
+      let facts = linkEvidence.get(node.id);
+      if (!facts) facts = { members: [], accounts: new Map<ChartMember, string>(), profiles: [] };
       const seen = refs.get(node.id) ?? new Set<string>(), ref = memberRef(entry.member);
-      if (!seen.has(ref)) {
-        facts.members.push(entry.member);
-        seen.add(ref);
-      }
+      if ('reportedChatId' in entry.member && entry.chat.kind !== 'one-to-one') context.linkRosterRefs.add(ref);
+      if (!seen.has(ref)) { facts.members.push(entry.member); seen.add(ref); }
       facts.accounts.set(entry.member, context.reviewAccounts.get(entry.member));
       if (entry.profile === 'reported' && !facts.profiles.includes(entry.key)) facts.profiles.push(entry.key);
+      if (entry.profile === 'reported' && 'reportedChatId' in entry.member) {
+        const accounts = facts.trackingAccounts ?? new Map<string, string | null>();
+        const previous = accounts.get(ref);
+        accounts.set(ref, previous === undefined || previous === entry.key ? entry.key : null);
+        facts.trackingAccounts = accounts;
+      }
       if (entry.photo) facts.legacyPhotoDigest = entry.photo.digest;
       refs.set(node.id, seen);
       linkEvidence.set(node.id, facts);
@@ -1737,7 +1742,7 @@ function finishConnectionModel(context: ConnectionContext): ConnectionModel {
     rejectedSheetLinks: context.unplacedRejections,
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
-    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence } : {}),
+    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,
     fieldTrace: { nodes: context.fieldTrace.entries, self: context.fieldTrace.self, chats: context.fieldTrace.chats,
@@ -1774,7 +1779,12 @@ function connectionModel(options: ConnectionOptions, conflicts?: ReviewConflicts
   }
   buildConnectionNodes(context, groupEvidence);
   attachConnectionPhotos(context);
-  return finishConnectionModel(context);
+  const model = finishConnectionModel(context);
+  if (model.linkEvidence) {
+    model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
+      [source, hashJSON((options.muse ?? []).filter(capture => capture.source === source))]));
+  }
+  return model;
 }
 
 function contactSnapshotGraph({ snapshot, observations, muse, photos, timeZone, photoLinks, selfLinks, gmail, peopleLinks,
