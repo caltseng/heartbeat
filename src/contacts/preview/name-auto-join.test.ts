@@ -30,7 +30,7 @@ function fixture(t: Parameters<typeof tempFolder>[0]) {
       'Postal addresses', 'Source CSV rows', 'Household (review)'],
     ...sheetRows.map(([id, name, email]): unknown[] => [id, name, [], email ? [{ label: 'Home', value: email }] : [], [], [], [], ''])] }] })),
   'synthetic', now);
-  const records: MuseSource['records'] = chatNames.map((name, index) => ({ chatType: 'one_to_one', reportedChatId: `messenger-${index}`,
+  const records = chatNames.map((name, index): MuseSource['records'][number] => ({ chatType: 'one_to_one', reportedChatId: `messenger-${index}`,
     participants: [{ name, id: null }], reportedLatestSentAt: `2026-11-${String(10 + index).padStart(2, '0')}T12:00:00Z` }));
   // Two same-name slots in one group are namesakes, so neither joins Matthew Grove.
   records.push({ chatType: 'group', reportedChatId: 'messenger-group', participants: [{ name: 'Matt Grove', id: null },
