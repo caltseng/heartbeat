@@ -150,7 +150,7 @@ supersedes its storage/retention/Muse rows only for `contacts-retrieve`.
 
 | Boundary | Approved policy |
 | --- | --- |
-| Account/source scope | Permitted categories: the owner's Google contacts/email, texts, personal Messenger, WhatsApp and GroupMe. Select the exact account privately; each source needs first-collection approval. Categories don't prove route or authorize account/device/browser access. |
+| Account/source scope | Permitted categories: the owner's Google contacts/email, texts, personal Messenger, personal WhatsApp and personal GroupMe. Select the exact account privately; each source needs first-collection approval. Categories don't prove route or authorize account/device/browser access. |
 | Metadata permissions | Timestamps, sender/recipient identities, thread membership and counts only. IDs, roles and coverage/provenance may support metadata, not expand it to content. Use minimum read-only scopes; available scopes don't authorize extra fields. |
 | Excluded content | No bodies, snippets, subjects, attachments, thread titles, notes, prayer content or raw payloads. Contact identity doesn't authorize Google profile fields. Raw exports (including Without Media) and curated content need separate boundaries, even for transient processing. Local GroupMe export parsing was approved 2026-12-19. |
 | Processing/storage | Use local paths, not shares or Git. Never commit/upload private requests, config, exports, handoffs, stores, logs, manifests, checkpoints or reports/graphs. |
