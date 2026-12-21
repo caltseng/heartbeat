@@ -473,7 +473,7 @@ function member(id,key){
 if(!keysById.has(id))return;
 if(!groups.has(key))groups.set(key,new Set());
 groups.get(key).add(id);keysById.get(id).push(key);}
-for(const p of candidates)if(p.household)member(p.id,'h:'+p.household);
+for(const p of candidates)for(const id of householdIds(p))member(p.id,'h:'+id);
 for(const [i,group] of (data.suggestionGroups??[]).entries())if(group.members.length>1)
 for(const id of group.members)member(id,'g:'+i);
 for(const p of candidates){const tag=suggestionsFor(p.id)?.[0]?.tag;if(tag)member(p.id,'t:'+tagKey(tag));}

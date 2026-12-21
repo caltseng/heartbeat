@@ -5,10 +5,11 @@ import crypto from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
-import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
+import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { withHelperUI } from '../preview/helper-ui.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, isFormattedChristianStatus, isLegacyChristianStatus, parseChristianStatus,
-  parseFriendshipTags } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN, isFormattedChristianStatus,
+  isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_PORT, TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SYNC_FRAGMENT, TRIAGE_SYNC_MAX_CHANGES, TRIAGE_SYNC_MAX_BODY_BYTES,
   TRIAGE_SYNC_COMMAND, TRIAGE_SYNC_PAGES, EDIT_STORE_PATH, EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_IMPORT_BYTES,
   EDIT_STORE_MAX_VALUE_BYTES } from '../model/triage-sync-protocol.ts';
@@ -16,7 +17,8 @@ import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts'
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
-import { createSaveLog, sameCell, undoPlan, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { createSaveLog, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
 import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
@@ -37,6 +39,7 @@ const GRID_FIELDS = ['sheets.properties.sheetId', 'sheets.properties.title', 'sh
   'sheets.properties.gridProperties.rowCount'];
 export const READ_FIELDS = [...GRID_FIELDS, 'sheets.data.startRow',
   'sheets.data.startColumn', 'sheets.data.rowData.values.effectiveValue', 'sheets.data.rowData.values.formattedValue'];
+const ENTERED_FIELD = 'sheets.data.rowData.values.userEnteredValue';
 
 interface SyncConfig {
   sheetBytes: Buffer; spreadsheetId: string; selectedTab: string; triageFile: string; receiptFile: string | null;
@@ -186,9 +189,10 @@ const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every(
 function currentRows(values: unknown[][]) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
+  const marker = headers.indexOf(MERGED_INTO_COLUMN);
   const rows = new Map<string, { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean }>();
   for (const cells of values.slice(1)) {
-    if (typeof cells[id] !== 'string' || cells[id] === '') continue;
+    if (typeof cells[id] !== 'string' || cells[id] === '' || isMergedRow(cells, marker)) continue;
     rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags]),
       tagsNative: tags >= 0, status: status < 0 ? '' : cells[status] ?? '', statusColumn: status >= 0 });
   }
@@ -238,7 +242,21 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
   return args;
 }
 
-type GridRow = { values?: { effectiveValue?: unknown; formattedValue?: unknown }[] };
+type GridRow = { values?: { effectiveValue?: unknown; formattedValue?: unknown; userEnteredValue?: unknown }[] };
+
+function enteredCells(rows: GridRow[]): EnteredCell[][] {
+  return rows.map(row => (row.values ?? []).map(cell => {
+    const value = cell?.userEnteredValue;
+    if (value === undefined) return null;
+    requireValue(value !== null && typeof value === 'object' && Object.keys(value).length === 1,
+      'The Sheet returned an invalid entered value.', 'sheet_response_invalid');
+    if ('stringValue' in value && typeof value.stringValue === 'string') return value.stringValue;
+    if ('boolValue' in value && typeof value.boolValue === 'boolean') return value.boolValue;
+    if ('numberValue' in value && typeof value.numberValue === 'number') return value.numberValue;
+    if ('formulaValue' in value && typeof value.formulaValue === 'string') return { formulaValue: value.formulaValue };
+    throw new CollectionError('sheet_response_invalid', 'The Sheet returned an unsupported entered value.');
+  }));
+}
 function gridCells(rows: GridRow[], columns: number, guarded: Set<string>): unknown[][] {
   const header = rows[0]?.values;
   return rows.map((row, rowIndex) => {
@@ -262,15 +280,21 @@ function gridCells(rows: GridRow[], columns: number, guarded: Set<string>): unkn
 
 // One updateCells request per exact cell; each must sit inside its tab's checked range.
 function cellArgs(spreadsheetId: string, cells: { sheetId: number; row: number; column: number; value: unknown; rows: number;
-  columns: number }[], addSheet: { sheetId: number; title: string } | null): string[] {
+  columns: number }[], addSheet: { sheetId: number; title: string } | null,
+  exact?: { sheetId: number; width: number }): string[] {
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${spreadsheetId}`];
   if (addSheet) args.push(`--requests=${JSON.stringify({ addSheet: { properties: addSheet } })}`);
+  if (exact) {
+    const width = Math.max(exact.width, ...cells.map(cell => cell.column + 1));
+    if (width > exact.width) args.push(`--requests=${JSON.stringify({ appendDimension: {
+      sheetId: exact.sheetId, dimension: 'COLUMNS', length: width - exact.width } })}`);
+  }
   for (const cell of cells) {
-    const value = cell.value === null || cell.value === undefined ? '' : cell.value;
+    const value = cell.value ?? (exact ? null : '');
     requireValue(Number.isSafeInteger(cell.row) && cell.row >= 0 && cell.row < cell.rows && Number.isSafeInteger(cell.column) &&
-      cell.column >= 0 && cell.column < cell.columns && ['string', 'boolean', 'number'].includes(typeof value),
+      cell.column >= 0 && cell.column < cell.columns && (value === null || ['string', 'boolean', 'number'].includes(typeof value)),
     'A planned write left its checked range.', 'unsafe_write');
-    const userEnteredValue = typeof value === 'boolean' ? { boolValue: value } : typeof value === 'number' ?
+    const userEnteredValue = value === null ? undefined : typeof value === 'boolean' ? { boolValue: value } : typeof value === 'number' ?
       { numberValue: value } : { stringValue: value };
     args.push(`--requests=${JSON.stringify({ updateCells: { start: { sheetId: cell.sheetId, rowIndex: cell.row,
       columnIndex: cell.column }, fields: 'userEnteredValue', rows: [{ values: [{ userEnteredValue }] }] } })}`);
@@ -302,17 +326,24 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   const origins = new Set(['null', ...(config.allowedOrigins ?? [])]);
   const receipt = dependencies.receipt ?? (config.receiptFile ? appendReceipt(config.receiptFile) : null);
   const edits = dependencies.edits ?? (config.editStoreFile ? openEditStore(config.editStoreFile) : null);
+  const mergeLog = openMergeLog(config.receiptFile, config.spreadsheetId, config.selectedTab);
   const sleep = dependencies.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
   const clock = dependencies.now ?? (() => new Date().toISOString());
   const baseline = decodeJSON(config.sheetBytes, 'Sheet snapshot');
-  let last = 0, syncedAt: string | null = null;
+  let last = 0, syncedAt: string | null = null, aliasRevision: string | undefined, mergedIds: string[] = [];
+  const mergeReviewKey = crypto.randomBytes(32);
+  function rememberAliases(sheet: ReturnType<typeof projectPreviewSheet>['sheet']) {
+    aliasRevision = sheetAliasRevision(sheet);
+    mergedIds = sheet?.aliases?.map(alias => alias.id) ?? [];
+  }
   // Readback only confirms status cells from a strictly newer read, so read times never repeat.
   const now = () => { last = Math.max(Date.parse(clock()), last + 1); return new Date(last).toISOString(); };
 
-  function readOnce(expectedGridId?: number) {
+  function readOnce(expectedGridId?: number, exact = false) {
     function get(range: string, includeGrid: boolean) {
       const raw = execute(['sheets', 'get_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`, `--ranges=${range}`,
-        ...(includeGrid ? ['--includeGridData'] : []), ...(includeGrid ? READ_FIELDS : GRID_FIELDS).map(field => `--fields=${field}`)],
+        ...(includeGrid ? ['--includeGridData'] : []),
+        ...(includeGrid ? [...READ_FIELDS, ...(exact ? [ENTERED_FIELD] : [])] : GRID_FIELDS).map(field => `--fields=${field}`)],
       { timeoutMs: TIMEOUT_MS, maxBytes: MAX_SHEET_BYTES });
       const sheets = decodeJSON(raw, 'gwscli output')?.content?.sheets;
       requireValue(Array.isArray(sheets), 'gwscli did not return Sheet tab data.', 'sheet_response_invalid');
@@ -341,20 +372,25 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     requireValue(Array.isArray(grids) && grids.length === 1 && (grid.startRow ?? 0) === 0 && (grid.startColumn ?? 0) === 0 &&
       Array.isArray(rows) && rows.length > 0, 'The Sheet grid changed shape.', 'sheet_response_invalid');
     requireValue(rows.length < config.range.rows, 'The Sheet reached the configured row limit.', 'sheet_range_full');
-    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN]);
+    const guarded = new Set(['Contact ID', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN, MERGED_INTO_COLUMN,
+      MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN]);
     const values = gridCells(rows, config.range.columns, guarded);
+    for (const row of values) while (row.at(-1) === null) row.pop();
+    const retrievedAt = now();
+    return { bytes: workbookBytes(values, retrievedAt), sheetId, width, height, values, retrievedAt,
+      ...(exact ? { entered: enteredCells(rows) } : {}) };
+  }
+  function workbookBytes(values: unknown[][], retrievedAt: string) {
     const workbook = structuredClone(baseline);
     workbook.tabs.find((tab: { title: string }) => tab.title === config.selectedTab).values = values;
-    const retrievedAt = now();
     workbook.retrievedAt = retrievedAt;
     workbook.asOf = null;
-    const bytes = Buffer.from(JSON.stringify(workbook));
-    return { bytes, sheetId, width, height, values, retrievedAt };
+    return Buffer.from(JSON.stringify(workbook));
   }
   // Reads are safe to retry; transient Google errors back off before the change set is reported for a later retry.
-  async function read(expectedGridId?: number): Promise<ReturnType<typeof readOnce>> {
+  async function read(expectedGridId?: number, exact = false): Promise<ReturnType<typeof readOnce>> {
     for (let attempt = 1; ; attempt++) {
-      try { return readOnce(expectedGridId); }
+      try { return readOnce(expectedGridId, exact); }
       catch (error) {
         if (attempt >= READ_ATTEMPTS || errorCode(error) !== 'gwscli_failed') throw error;
         await sleep(500 * 2 ** attempt);
@@ -389,7 +425,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     try {
       const { bytes, sheetId, retrievedAt } = readOnce();
-      projectPreviewSheet(bytes, 'private', retrievedAt);
+      rememberAliases(projectPreviewSheet(bytes, 'private', retrievedAt).sheet);
       checkedGridId = sheetId;
     }
     catch (error) {
@@ -667,25 +703,114 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
-    addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown) {
-    const args = cellArgs(config.spreadsheetId, cells.map(cell => ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column,
-      value: values(cell), ...range(cell.tab) })), addSheet);
+    addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown,
+    exact?: { width: number; merge: NonNullable<SaveEntry['merge']>; state: 'before' | 'after'; beforeSend?: () => void }) {
+    const argumentsFor = (value: typeof values) => cellArgs(config.spreadsheetId, cells.map(cell =>
+      ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column, value: value(cell), ...range(cell.tab) })),
+    addSheet, exact && { width: exact.width, sheetId: sheetIds.selected });
+    const args = argumentsFor(values);
     requireValue(cells.every(cell => Number.isSafeInteger(sheetIds[cell.tab])), 'A planned write has no tab.', 'unsafe_write');
+    const commandFits = (args: string[]) => args.map(arg => arg.replace(/["\\]/g, '\\$&')).join(' ').length < COMMAND_LINE_LIMIT;
+    requireValue(!exact || commandFits(args) && (!exact.beforeSend ||
+      commandFits(argumentsFor(cell => cell.prior))),
+    'The combined rows are too large to safely save and undo.', 'invalid_merge');
     requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
     receipt({ kind: 'helper-cell-write', at: now(), spreadsheetId: config.spreadsheetId, sheetIds, addSheet,
       cells: cells.map(cell => ({ ...cell, value: values(cell) })) });
+    exact?.beforeSend?.();
     let declined: string | null = null;
     try { await write(args); }
     catch (error) {
       if (errorCode(error) === 'gwscli_not_launched') { canWrite = false; throw error; }
       declined = error instanceof Error ? error.message : 'gwscli did not confirm the write.';
     }
-    const selected = (await read(checkedGridId)).values;
+    const live = await read(sheetIds.selected ?? checkedGridId, exact !== undefined);
+    const selected = live.values;
     const table = addSheet || sheetIds.households !== undefined ? readHouseholdTable() : null;
     const tabValues = (tab: SavedTab) => tab === 'selected' ? selected : table?.values ?? [];
-    const applied = cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
+    const applied = exact ? matchesMerge(live, cells, exact.merge, exact.state, values) :
+      cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
+    if (exact) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
     try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
     return { applied, declined, selected, table };
+  }
+
+  function exactGrid({ sheetId, values, entered }: ReturnType<typeof readOnce>): MergeGrid {
+    requireValue(entered !== undefined, 'The Sheet read did not include entered cells.', 'sheet_response_invalid');
+    return { sheetId, values, entered };
+  }
+
+  function matchesMerge(live: ReturnType<typeof readOnce>, cells: SavedCell[], merge: NonNullable<SaveEntry['merge']>,
+    state: 'before' | 'after', values: (cell: SavedCell) => unknown) {
+    const grid = exactGrid(live);
+    return merge.guard === 'written-cells'
+      ? mergeAliasState(grid, merge.ids) === merge[state] && mergeCellsMatch(grid, cells, values)
+      : mergeState(grid, merge.ids) === merge[state];
+  }
+
+  async function merge(body: unknown, commit: boolean) {
+    const request = body as { spreadsheetId?: unknown; selectedTab?: unknown; ids?: unknown; reviewed?: unknown;
+      christianStatus?: unknown; samePerson?: unknown } | null;
+    requireValue(request?.spreadsheetId === config.spreadsheetId && request.selectedTab === config.selectedTab,
+      'The helper is connected to a different Sheet.', 'wrong_target');
+    const { ids, reviewed, christianStatus } = request;
+    requireValue(Array.isArray(ids) && ids.length === 2 && ids.every(id => typeof id === 'string' && id.length > 0 &&
+      id.length <= 200 && id === id.trim()) && (!commit || request.samePerson === true &&
+        typeof reviewed === 'string' && /^[\da-f]{64}$/.test(reviewed)) &&
+      (christianStatus === undefined || typeof christianStatus === 'boolean'), 'Invalid merge request.', 'invalid_merge');
+    const pair: [string, string] = [ids[0], ids[1]];
+    const live = await read(checkedGridId, true);
+    const grid = exactGrid(live);
+    const snapshot = projectPreviewSheet(live.bytes, 'private', live.retrievedAt);
+    rememberAliases(snapshot.sheet);
+    const page = readPrivateFile(config.triageFile, MAX_PAGE_BYTES, 'Published Tag page unavailable.');
+    const isBusiness = sheetMergeBusiness(page, edits?.snapshot().entries[LEGACY_CHART]);
+    const choice = commit && typeof christianStatus === 'boolean' ? christianStatus : undefined;
+    const plan = planSheetMerge(grid, snapshot, pair, { limit: config.range.columns, isBusiness, choice });
+    const baseline = crypto.createHmac('sha256', mergeReviewKey).update(mergeState(grid, pair))
+      .update(String(plan.business)).digest('hex');
+    if (commit && baseline !== reviewed)
+      return { state: 'conflict', message: 'The Sheet or business choices changed since review. Nothing was written.' };
+    if (!commit) return { state: 'ready', reviewed: baseline, names: plan.names, rows: plan.rows, statuses: plan.statuses, writable: canWrite };
+    if (plan.christianConflict && christianStatus === undefined)
+      return { state: 'conflict', message: 'Choose which Christian status to keep. Nothing was written.' };
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
+    const predict = (cells: SavedCell[]): MergeGrid => ({ sheetId: live.sheetId,
+      values: withMergeCells(grid.values, cells, cell => cell.written),
+      entered: withMergeCells(grid.entered, cells, cell => cell.written as EnteredCell) });
+    const expected = predict(plan.cells);
+    const projected = projectPreviewSheet(workbookBytes(expected.values, live.retrievedAt), 'private', live.retrievedAt);
+    const survivor = projected.contacts.find(contact => contact.id === plan.survivor);
+    requireValue(survivor && (plan.business ? survivor.business : !isBusiness(survivor)),
+      'The merge would change the surviving contact’s business classification. Nothing was written.', 'invalid_merge');
+    const sheetIds = { selected: live.sheetId }, after = mergeAliasState(expected, pair);
+    const before = mergeAliasState(predict(plan.cells.filter(cell => cell.row === 0)), pair);
+    const mergeEntry = { ids: pair, before, after, guard: 'written-cells' as const };
+    let recorded = false, outcome: Awaited<ReturnType<typeof writeAndRead>>;
+    try {
+      outcome = await writeAndRead(plan.cells, sheetIds, null, cell => cell.written, {
+        width: live.width, merge: mergeEntry, state: 'after', beforeSend() {
+          mergeLog.add({ at: now(), summary: plan.summary, sheetIds, cells: plan.cells, merge: mergeEntry });
+          recorded = true;
+        }
+      });
+    } catch (error) {
+      if (!recorded || errorCode(error) === 'gwscli_not_launched') throw error;
+      return { state: 'pending', message: 'The merge could not be checked. Open Recent saves to check for Undo before trying again.' };
+    }
+    const { applied, declined } = outcome;
+    if (!applied) return { state: 'conflict', message: declined ?? 'Could not confirm the merge. Check your Sheet before trying again.',
+      aliasRevision, mergedIds };
+    syncedAt = now();
+    return { state: 'saved', message: 'Rows merged and checked in your Sheet.', aliasRevision, mergedIds };
+  }
+
+  async function recentSaves() {
+    if (!mergeLog.entries.length) return { saves: saves.list([]) };
+    const live = await read(checkedGridId, true);
+    rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
+    return { saves: saves.list(mergeLog.entries.filter(({ merge, cells }) =>
+      matchesMerge(live, cells, merge, 'after', cell => cell.written))) };
   }
 
   async function editHousehold(body: unknown, form?: { id: string; openingContact: string }) {
@@ -719,7 +844,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.', contact: null as ContactMethods | null };
     const { applied, declined, selected } = await writeAndRead(plan.cells, { selected: sheetId }, null, cell => cell.written);
     const after = currentMethods(selected, add.contactId);
-    if (!applied || !after || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
+    if (!after) return { state: 'conflict', message: declined ??
+      'The contact changed during the save. Refresh and reopen the current contact before trying again.', contact: after };
+    if (!applied || after.emails.join('\n') !== plan.desired.emails.join('\n') ||
       after.phones.join('\n') !== plan.desired.phones.join('\n'))
       return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
         contact: after };
@@ -729,19 +856,35 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
   }
 
   async function undo(body: unknown) {
-    const entry = saves.get((body as { id?: unknown } | null)?.id);
+    const id = (body as { id?: unknown } | null)?.id;
+    const entry = saves.get(id) ?? mergeLog.entries.find(save => save.id === id);
     if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
-    const selected = await read(checkedGridId);
+    const selected = await read(checkedGridId, entry.merge !== undefined);
     const table = entry.sheetIds.households !== undefined || entry.cells.some(cell => cell.tab === 'households') ? readHouseholdTable() : null;
     if (selected.sheetId !== entry.sheetIds.selected || entry.sheetIds.households !== undefined && table?.sheetId !== entry.sheetIds.households)
       return { state: 'conflict', message: 'The Sheet tab was replaced since this save. Nothing was undone.' };
+    if (entry.merge && !matchesMerge(selected, entry.cells, entry.merge, 'after', cell => cell.written))
+      return { state: 'conflict', message: 'The Sheet rows or their linked duplicates changed. Nothing was undone.' };
+    const marker = selected.values[0].indexOf(MERGED_INTO_COLUMN);
+    if (!entry.merge && marker >= 0) {
+      const aliases = projectPreviewSheet(selected.bytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
+      const touched = new Set(entry.cells.filter(cell => cell.tab === 'selected').map(cell => cell.key?.value));
+      if (entry.cells.some(cell => cell.tab === 'selected' && isMergedRow(selected.values[cell.row] ?? [], marker)) ||
+        mergeLog.entries.some(save => save.at > entry.at && save.merge.ids.some(id => touched.has(id)) &&
+          aliases.some(alias => save.merge.ids.includes(alias.id))))
+        return { state: 'conflict', message: 'A row in this save has since been merged. Undo the merge first.' };
+    }
     const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
-    const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior);
-    entry.state = applied ? 'undone' : 'undo-failed';
-    entry.message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
-    return { state: applied ? 'saved' : 'conflict', message: entry.message };
+    const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
+      entry.merge && { width: selected.width, merge: entry.merge, state: 'before' });
+    const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
+    if (!entry.merge) {
+      entry.state = applied ? 'undone' : 'undo-failed';
+      entry.message = message;
+    }
+    return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}) };
   }
 
   const session = dependencies.session;
@@ -843,7 +986,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (req.method === 'GET' && req.url === '/v1/status') {
       send(200, { kind: 'heartbeat-triage-sync', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
-        writes: canWrite, syncedAt });
+        writes: canWrite, syncedAt, ...(sameOrigin && aliasRevision ? { aliasRevision, mergedIds } : {}) });
       return;
     }
     // Owner edits are made only on the helper's own pages, never by another origin.
@@ -878,7 +1021,12 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       });
       return;
     }
-    if (req.method === 'GET' && req.url === '/v1/saves') { send(200, { saves: saves.list() }); return; }
+    if (req.method === 'GET' && req.url === '/v1/saves') {
+      serial(recentSaves).then(value => send(200, value), () => send(500, { error: 'sync_failed',
+        message: 'The Sheet could not be checked for Recent saves. Try again when it is reachable.' }));
+      return;
+    }
+    if (url.pathname.startsWith('/v1/sheet-merges/') && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
     if (req.url === '/v1/households/check' || req.url === '/v1/households/commit' || req.url === '/v1/contact-methods') {
       if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
     }
@@ -924,16 +1072,19 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         householdGeneration = crypto.randomUUID();
         return editHousehold(request.edit, { id: creationId, openingContact });
       },
-      '/v1/saves/undo': undo
+      '/v1/saves/undo': undo,
+      '/v1/sheet-merges/review': body => merge(body, false),
+      '/v1/sheet-merges/commit': body => merge(body, true)
     };
     const route = req.method === 'POST' && Object.hasOwn(routes, req.url ?? '') ? routes[req.url] : null;
     if (!route) { send(404, { error: 'not_found' }); return; }
     readBody(TRIAGE_SYNC_MAX_BODY_BYTES, body => {
       serial(() => route(body)).then(value => send(200, value), error => {
         const code = errorCode(error);
-        const client = ['invalid_changes', 'wrong_target', 'invalid_input', 'invalid_household', 'invalid_contact'].includes(code);
-        send(client ? 400 : 500, { error: client ? code : 'sync_failed', ...((code === 'invalid_household' || code === 'invalid_contact') &&
-          error instanceof Error ? { message: error.message } : {}) });
+        const explained = ['invalid_household', 'invalid_contact', 'invalid_merge'].includes(code);
+        const client = explained || ['invalid_changes', 'wrong_target', 'invalid_input'].includes(code);
+        send(client ? 400 : 500, { error: client ? code : 'sync_failed', ...(explained && error instanceof Error ?
+          { message: error.message } : {}) });
       });
     });
 

@@ -4,6 +4,7 @@ import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/na
 import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
+import { sheetContactsBy } from '../model/preview-sheet.ts';
 import { MAX_STABLE_PEOPLE_LINK_BYTES, packReviewRejections } from '../links/link-files.ts';
 import { reviewPersonKey, withReviewIdentity } from '../model/people-review.ts';
 import { localDate } from '../core/period.ts';
@@ -137,10 +138,13 @@ graph: ConnectionModel, localPhotos = false) {
     peopleLinks?.reviewEvidenceDigest ? person : { ...person, carriedLegacy: true },
     member => accountsByRef[memberRef(member)], sourceGroups));
   const persisted = savedPeople ?? people;
+  const bySource = sheetContactsBy(snapshot, 'sourceKey');
+  const contactAliases: Record<string, string> = Object.fromEntries((snapshot.sheet?.aliases ?? [])
+    .map(({ sourceKey }) => [sourceKey, bySource.get(sourceKey).sourceKey]));
   const groupsOf = (person: typeof people[number]) => person.identity ? person.together ?? [person.identity.accounts] : [];
   const pairKey = (person: typeof people[number], accounts: string[]) => {
     const contact = person.members.find(member => member.source === 'google-contacts')?.sourceKey;
-    return JSON.stringify([memberGroupKey(accounts), contact]);
+    return JSON.stringify([memberGroupKey(accounts), contactAliases[contact] ?? contact]);
   };
   const active = new Set(people.flatMap(person => groupsOf(person).map(group => pairKey(person, group))));
   const applied: number[] = [];
@@ -282,10 +286,11 @@ graph: ConnectionModel, localPhotos = false) {
       ...(node.reviewableSheetLink ? { confirmedMatch: node.reviewableSheetLink } : {}),
       previous: previousFor(members, identity.accounts) });
   }
+  const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
   return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, savedPeople: persisted, applied, accountsByRef,
-    rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections: peopleLinks?.rejections ?? [], reviewAttention,
+    contactAliases, rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections, reviewAttention,
     mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
@@ -380,11 +385,13 @@ function exactLinkBatch(data: LinkPeopleData, decisions: LinkDecision[], conflic
   });
 }
 
-// Same export path in the offline page and the round-trip tests; no implicit approvals.
+// Embedded via toString(); named local functions can introduce esbuild's out-of-scope __name helper.
 function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirmedAt: string,
   { ref, pack, maxBytes } = { ref: memberRef, pack: packReviewRejections, maxBytes: MAX_STABLE_PEOPLE_LINK_BYTES }) {
+  const aliases = data.contactAliases;
   const people = [...data.savedPeople];
-  const anchors = people.map(p => p.members.find(m => m.source === 'google-contacts')?.sourceKey);
+  const originalAnchors = people.map(person => person.members.find(member => member.source === 'google-contacts')?.sourceKey);
+  const anchors = originalAnchors.map(key => key === undefined ? key : aliases[key] ?? key);
   const rejections = [...data.rejections];
   const mailboxReviewRefs = new Set(data.mailboxReviewRefs);
   const reversed = new Set<number>();
@@ -417,7 +424,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     if (!row?.identity?.accounts.length || !target || (row.inferredTarget !== undefined && row.inferredTarget !== index))
       throw new Error('A draft does not belong to this review.');
     if (kind === 'rejected') {
-      if (!rejections.some(saved => saved.person === row.identity.person && saved.contact === contact))
+      if (!rejections.some(saved => saved.person === row.identity.person && (aliases[saved.contact] ?? saved.contact) === contact))
         rejections.push({ ...row.identity, contact, label: row.label });
       continue;
     }
@@ -433,12 +440,13 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     }
     for (let i = rejections.length - 1; i >= 0; i--) {
       const saved = rejections[i];
-      if (saved.contact === contact && (saved.person === row.key ||
+      if ((aliases[saved.contact] ?? saved.contact) === contact && (saved.person === row.key ||
         saved.accounts?.every(account => row.identity.accounts.includes(account)))) rejections.splice(i, 1);
     }
     const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
       ...data.applied.filter(i => people[i].carriedLegacy && anchors[i] === contact)])]
-      .filter(i => !absorbed.has(i) && people[i].carriedLegacy);
+      // A separate confirmation must not move a legacy approval off an alias that Undo can restore.
+      .filter(i => !absorbed.has(i) && people[i].carriedLegacy && anchors[i] === originalAnchors[i]);
     const groups = [...(row.identity.together ?? [row.identity.accounts])];
     const accounts = new Set(row.identity.accounts);
     const members = new Map(row.members.map(member => [ref(member), member]));

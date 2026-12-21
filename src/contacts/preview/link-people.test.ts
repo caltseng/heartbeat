@@ -14,7 +14,7 @@ import type { FieldCoverageReport } from '../model/field-coverage.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import type { GmailRow } from '../sources/gmail-metadata.ts';
 import type { TriageActivity } from './triage-activity.ts';
-import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { TRIAGE_SYNC_KEY } from '../model/triage-sync-protocol.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
@@ -1524,6 +1524,95 @@ test('a split person holds only its saved choice even though both source account
   assert.deepEqual(after.activeRejections, []);
   assert.deepEqual(after.rejections, file.rejections);
   assert.ok(f.graph(split).nodes.some(node => node.sheetContactKey === accepted && node.confirmed));
+});
+
+test('Sheet merge projects saved review decisions without rewriting their export keys, including after Undo', t => {
+  const folder = tempFolder(t, 'link-rejected-merge-');
+  const save = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const output = path.join(folder, 'output');
+  fs.mkdirSync(output);
+  const workbook = { schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+    spreadsheetId: 'synthetic-rejected-merge', selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{
+      title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+        'Postal addresses', 'Source CSV rows', 'Household (review)', MERGED_INTO_COLUMN],
+        ['survivor', 'Riley Fixture', [], [{ label: 'Home', value: 'survivor@example.invalid' }], [], [], [], '', ''],
+        ['duplicate', 'Riley Fixture', [], [], [], [], [], '', '']] as unknown[][]
+    }] };
+  const reviewedSheetFile = save('before.json', workbook);
+  const museFile = save('muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'messenger',
+    retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'riley-fixture-chat', reportedLatestSentAt: instant(24),
+      nativeEvidenceVerified: false, participants: [{ id: null, name: 'Riley Fixture' }] }] });
+  const options = { output, museFiles: [museFile], timeZone: 'UTC' };
+  const build = (input: Parameters<typeof loadContactImport>[0]) => {
+    const imported = loadContactImport(input);
+    const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
+    return { graph, review: prepareLinkPeople(imported, graph) };
+  };
+  const { review: before } = build({ ...options, sheetFile: reviewedSheetFile });
+  const duplicate = before.contacts.find(row => row.id === 'duplicate').key;
+  const survivor = before.contacts.find(row => row.id === 'survivor').key;
+  const [row] = before.rows;
+  const rejection = { person: row.key, contact: duplicate };
+  const rejectedFile = linkPeopleFile(before, [{ ...rejection, kind: 'rejected' }], now);
+  const confirmedFile = linkPeopleFile(before, [{ ...rejection, kind: 'confirmed' }], now);
+  const peopleLinksFile = save('rejected.json', rejectedFile);
+  const [savedRejection] = rejectedFile.rejections;
+  assert.equal(savedRejection.contact, duplicate);
+
+  workbook.tabs[0].values[2][8] = 'survivor';
+  const sheetFile = save('after.json', workbook);
+  const unreviewed = build({ ...options, sheetFile });
+  assert.ok(unreviewed.graph.nodes.some(node => node.sheetContactKey === survivor && node.lastActivity !== null));
+  const rejected = build({ ...options, sheetFile, reviewedSheetFile, peopleLinksFile });
+  assert.ok(!rejected.graph.nodes.some(node => node.sheetContactKey === survivor && node.lastActivity !== null));
+  assert.equal(pendingLinkSuggestions(rejected.review).suggested, 0);
+  assert.deepEqual(rejected.review.activeRejections, [{ ...savedRejection, contact: survivor }]);
+  const exported = linkPeopleFile(rejected.review, [], now);
+  assert.deepEqual(exported.rejections, rejectedFile.rejections);
+  const refreshed = build({ ...options, sheetFile, peopleLinksFile: save('reexported.json', exported) });
+  assert.deepEqual(refreshed.review.activeRejections, rejected.review.activeRejections);
+  const restored = build({ ...options, sheetFile: reviewedSheetFile, reviewedSheetFile: sheetFile, peopleLinksFile });
+  assert.deepEqual(restored.review.activeRejections, rejectedFile.rejections);
+
+  const confirmed = build({ ...options, sheetFile, reviewedSheetFile, peopleLinksFile: save('confirmed.json', confirmedFile) });
+  assert.ok(confirmed.graph.nodes.some(node => node.sheetContactKey === survivor && node.confirmed));
+  const kept = linkPeopleFile(confirmed.review, [], now);
+  assert.deepEqual(kept.people, confirmedFile.people);
+  const linked = confirmed.review.rows.find(row => row.confirmedMatch === 'review');
+  assert.ok(linked);
+  assert.deepEqual(linkPeopleFile(confirmed.review, [{ person: linked.key, contact: survivor, kind: 'rejected' }], now).people, []);
+  const unmerged = build({ ...options, sheetFile: reviewedSheetFile, reviewedSheetFile: sheetFile,
+    peopleLinksFile: save('kept.json', kept) });
+  assert.ok(unmerged.graph.nodes.some(node => node.sheetContactKey === duplicate && node.confirmed));
+
+  const otherFile = save('other-muse.json', { schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'instagram', retrievedAt: now, requestedPeriod: 'Synthetic period', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: [{ chatType: 'one_to_one', reportedChatId: 'other-fixture-chat', reportedLatestSentAt: instant(23),
+      nativeEvidenceVerified: false, participants: [{ id: null, name: 'Other Fixture' }] }] });
+  const both = { ...options, museFiles: [museFile, otherFile] };
+  const { review: bothBefore } = build({ ...both, sheetFile: reviewedSheetFile });
+  const { displayName, members } = confirmedFile.people[0];
+  const legacy = { ...v3Review(bothBefore), people: [{ displayName, members }] };
+  const carried = { ...confirmedFile, people: [{ ...confirmedFile.people[0], carriedLegacy: true }] };
+  for (const input of [legacy, carried]) {
+    const merged = build({ ...both, sheetFile, reviewedSheetFile, peopleLinksFile: save(`v${input.schemaVersion}.json`, input) });
+    const other = merged.review.rows.find(row => row.label === 'Other Fixture');
+    assert.ok(other);
+    assert.ok(merged.graph.nodes.some(node => node.sheetContactKey === survivor && node.confirmed));
+    const exported = linkPeopleFile(merged.review, [{ person: other.key, contact: survivor, kind: 'confirmed' }], now);
+    assert.equal(exported.people.length, 2);
+    assert.deepEqual(exported.people[0], merged.review.savedPeople[0], `untouched v${input.schemaVersion} approval`);
+    const undone = build({ ...both, sheetFile: reviewedSheetFile, reviewedSheetFile: sheetFile,
+      peopleLinksFile: save(`after-v${input.schemaVersion}.json`, exported) });
+    assert.deepEqual(undone.review.reviewAttention, []);
+    assert.deepEqual(undone.graph.nodes.filter(node => node.confirmed).map(node => node.sheetContactKey).sort(),
+      [survivor, duplicate].sort());
+  }
 });
 
 test('adding a Sheet anchor preserves prior approvals already bound through exact email', (t: TestContext) => {

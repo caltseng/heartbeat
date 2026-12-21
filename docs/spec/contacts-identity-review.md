@@ -27,43 +27,46 @@ rosters) and nicknames. Missing eligible name activity fails.
 
 ### Saved Review links decisions
 
-V4 pairs source accounts or saved chat and participant evidence (never just
-names) with Sheet Contact IDs. Refreshes and renames preserve decisions.
-**Saved links to check** lists missing, split,
-unverified or conflicting pairs. Jointly confirmed accounts stay together;
-independent decisions still apply.
+V4 pairs accounts or chat/participant evidence (not names) with Sheet Contact
+IDs across refreshes and renames. **Saved links to check** lists missing, split,
+unverified or conflicting pairs. Joint confirmations stay together; independent
+decisions still apply.
 
-Rebuild v3 against its original inputs with `--people-links "<old-file>"`.
-Heartbeat verifies the binding, keeps the original and writes
-`preview\people-links.json` for reuse without reapproval. Unplaceable choices
-stay saved, not applied. Keep both files private and out of Git. CLI candidate
-approvals still pin inputs. V4 shares rejection evidence (16 MiB; older files 1 MiB).
+To upgrade v3, rebuild against original inputs with `--people-links "<old-file>"`.
+Heartbeat verifies, preserves the original and writes reusable
+`preview\people-links.json`. Unplaceable choices stay inactive. Keep both files
+private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
+(16 MiB; older files 1 MiB).
+
+### Merging duplicate Sheet rows
+
+The helper unions details, sources, tags and households, preserves business
+classification, and verifies writes. Reviews follow aliases without rewriting IDs or combining
+distinct roster slots. Undo verifies cells and alias paths. Previously shared
+phones can suspend conflicting Messages approvals without losing them.
 
 ## Request and workflow
 
-After explicit adoption, the [Sheet directory](#sheet-backed-canonical-directory)
+After adoption, the [Sheet directory](#sheet-backed-canonical-directory)
 owns canonical people, contact details and households.
 
 `npm run contacts:review -- --inspect <request.json>` inspects;
 `npm run contacts:review -- --request <request.json>` commits one transaction.
 
-Shapes: [`identity-review.ts`](../../src/contacts/review/identity-review.ts).
-Examples: [`identity-review.test.ts`](../../src/contacts/review/identity-review.test.ts).
-Mutations need inspected `expectedRevision` (`0` for new), exact
-`collectionDigest` and a nonempty `reason` citing explicit review. Checkout
-output belongs under `.private/contacts/`. Empty `operations` registers new
-identities or reaffirms a new snapshot digest; no-change repeats fail.
+See [shapes](../../src/contacts/review/identity-review.ts) and
+[examples](../../src/contacts/review/identity-review.test.ts).
+Mutations require inspected `expectedRevision` (`0` for new), exact
+`collectionDigest`, and `reason` citing review. Output: `.private/contacts/`.
+Empty `operations` registers identities or reaffirms changed digests.
 
-Unknown fields, payloads, bodies, notes, missing inputs and malformed JSON fail.
-Complete or partial collections must expose CONTACTS-021's version-1
-`reconciliation`; replay legacy synthetic snapshots through the current collector.
-Private requests fail with `private_collection_disabled` before reading
-collection paths, even on inspection. Apply the
+Unknown fields, payloads, bodies, notes, missing inputs and bad JSON fail.
+Collections require CONTACTS-021's version-1 `reconciliation`; replay legacy
+synthetic snapshots. Private requests fail before reading inputs
+(`private_collection_disabled`). Follow
 [shared operating rules](contacts-technical-spec.md#shared-operating-rules).
 
-Person IDs are
-`person-<full SHA-256 of namespaced key>` at registration. Source keys are JSON
-tuples `[source, account, "identity", originalId]`. No display name is an identifier.
+Registration IDs are `person-<full SHA-256 of namespaced key>`. Source keys:
+`[source, account, "identity", originalId]`. Display names aren't identifiers.
 
 ### Operation rules
 

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
 import { contactMethodAdd, planContactMethodAdd, readMethods, type ContactMethods } from './helper-contact-methods.ts';
+import { MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 
@@ -42,7 +43,7 @@ test('planning appends to the Sheet lists, skips values already saved and refuse
   assert.deepEqual(readMethods(''), []);
 });
 
-function fakeSheet() {
+function fakeSheet(afterWrite?: (values: unknown[][]) => void) {
   const tab = { sheetId: GRID, values: contacts() };
   const grid = (values: unknown[][]) => [{ rowData: values.map(row => ({ values: row.map(cell =>
     cell === null || cell === '' ? {} : { effectiveValue: { stringValue: cell } }) })) }];
@@ -58,6 +59,7 @@ function fakeSheet() {
       const { start: { rowIndex, columnIndex }, rows } = JSON.parse(arg.slice('--requests='.length)).updateCells;
       tab.values[rowIndex][columnIndex] = rows[0].values[0].userEnteredValue.stringValue ?? '';
     }
+    afterWrite?.(tab.values);
   };
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts', spreadsheetId: ID,
     selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: contacts() }] }));
@@ -112,4 +114,27 @@ test('the side panel adds contact info through the helper with read-back and Und
   assert.deepEqual([save.id, save.kind, save.summary, save.undoable], [saved.body.saveId, 'contact', 'Contact info for Ben Fixture', true]);
   assert.deepEqual((await call('POST', '/v1/saves/undo', { id: save.id })).body, { state: 'saved', message: 'Undone and read back.' });
   assert.deepEqual(sheet.tab.values[2].slice(3, 5), ['[]', '[]']);
+});
+
+test('contact info saves reject merged rows before writing and cannot confirm a newly merged row', async t => {
+  const marker = HEADERS.length;
+  const sheet = fakeSheet(values => { values[2][marker] = 'contact-a'; });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  sheet.tab.values[0].push(MERGED_INTO_COLUMN);
+  sheet.tab.values[2][marker] = 'contact-a';
+  const call = (method: string, urlPath: string, value?: unknown) => api(port, method, urlPath, value, `http://127.0.0.1:${port}`);
+  const body = { kind: 'contact-method-add', contactId: 'contact-b', email: 'ben@example.invalid', before: nothing() };
+  const blocked = await call('POST', '/v1/contact-methods', body);
+  assert.deepEqual([blocked.body.state, blocked.body.notWritten, blocked.body.contact], ['conflict', true, null]);
+  assert.match(blocked.body.message, /surviving contact/);
+  assert.equal(sheet.receipts.length, 0);
+  assert.equal(sheet.tab.values[2][3], '[]');
+
+  sheet.tab.values[2][marker] = '';
+  const raced = await call('POST', '/v1/contact-methods', body);
+  assert.deepEqual([raced.body.state, raced.body.contact], ['conflict', null]);
+  assert.match(raced.body.message, /changed during the save/);
+  assert.deepEqual(sheet.receipts.map(entry => entry.kind), ['helper-cell-write', 'helper-cell-readback']);
+  assert.deepEqual((await call('GET', '/v1/saves')).body.saves, []);
 });

@@ -32,10 +32,10 @@ import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { reachOutBackup, reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, DECISION_TRANSFER_STYLE } from './decision-transfer-panel.ts';
 import { LINK_PEOPLE_FILE, linkPeopleNotice, linkPeoplePanel } from './link-people-panel.ts';
+import { sheetDuplicatePairs } from '../model/sheet-duplicates.ts';
 import { AUTO_JOIN_STYLE, autoJoinSection } from './auto-join-panel.ts';
-import type { AutoJoinSummary } from './link-people-data.ts';
 import { trackingScope } from './tracking-choice.ts';
-import type { LinkPeopleData } from './link-people-data.ts';
+import type { AutoJoinSummary, LinkPeopleData } from './link-people-data.ts';
 import type { TriageActivity } from './triage-activity.ts';
 import { businessList, businessTransfer, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import { activityRows, activitySummary, ACTIVITY_SUMMARY_STYLE, ACTIVITY_TIMELINE_SCRIPT } from './activity-summary.ts';
@@ -197,6 +197,7 @@ function workspaceActivity(options: DashboardOptions) {
   const groupTagging = groupTagData(snapshot, graph);
   const chrome = workspaceChrome(snapshot, activityData, { reviewCount: options.linkPeopleCount ?? 0,
     photoFor, connectionsByContact, addressNames: graph.addressNames, portraitKeys: graph.contactPortraitKeys,
+    duplicatePairs: snapshot.sheet ? sheetDuplicatePairs(snapshot.contacts.filter(contact => !ownerKeys.has(contact.sourceKey)), selfLinks) : undefined,
     groupDates, groups: workspaceGroups(graph, groupTagRoutes(groupTagging)),
     untaggableIds: new Set(snapshot.contacts.filter(contact => ownerKeys.has(contact.sourceKey)).map(contact => contact.id)) });
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
@@ -426,7 +427,7 @@ function renderTriagePage(options: TriageOptions): string {
     selectionEditor: connectionTagEditor(true, false, '', 'triage'),
     timeZone: options.timeZone ?? graph.timeZone, chrome: { ...(options.chrome ?? workspaceChrome(snapshot, [],
       { reviewCount: options.linkPeopleCount ?? 0, photoFor: options.photoFor, addressNames: graph.addressNames,
-        portraitKeys: graph.contactPortraitKeys })),
+        portraitKeys: graph.contactPortraitKeys, duplicatePairs: sheetDuplicatePairs(snapshot.contacts, options.selfLinks) })),
       groups: workspaceGroups(groupGraph, groupTagRoutes(grouping)) },
     about: '',
     style: FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE,

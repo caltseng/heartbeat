@@ -167,6 +167,7 @@ interface ConnectionOptions {
   googlePhotos?: GooglePhotoSet | null;
   gmailNames?: GmailNames | null;
   memberLinks?: MessagesMemberLinks | null;
+  separateRosterSlots?: ReadonlyMap<string, ReadonlyMap<string, ReadonlySet<string>>>;
   participantIdentities?: ParticipantIdentities | null;
   collectLinkEvidence?: boolean;
   mailboxReviewRefs?: ReadonlySet<string>;

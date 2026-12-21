@@ -93,6 +93,59 @@ function messagesOwner(contacts: readonly SavedContact[], selfLinks: ConnectionO
     });
   return { name, phones, contact, slot };
 }
+
+type GroupParticipant = NonNullable<NonNullable<TextObservations['threads']>[number]['participants']>[number];
+export function reconcileMessagesRoster(names: readonly string[], captured: readonly GroupParticipant[],
+  linkedSlots: ReadonlyMap<string, SavedContact>, reviewed: ReadonlyMap<string, SavedContact>,
+  { owner, separate }: { owner: ReturnType<typeof messagesOwner>; separate?: ReadonlyMap<string, ReadonlySet<string>> }) {
+  const ownerNames = new Set([owner.name, ...captured.filter(owner.slot).map(row => comparableName(row.displayName))]);
+  type RosterEntry = { slots: string[]; label: string; phones: readonly string[]; contact?: SavedContact };
+  const details: (RosterEntry & { capturedName: boolean })[] = [], roster: RosterEntry[] = [];
+  for (const [index, participant] of captured.entries()) {
+    if (participant.isSelf === null || owner.slot(participant)) continue;
+    const contact = linkedSlots.get(participant.key), capturedName = participant.displayName;
+    const label = messagesPersonName(capturedName) ? capturedName : contact?.displayName;
+    if (!messagesPersonName(label)) continue;
+    details.push({ slots: [participant.key ?? `participant:${index}`], label, phones: participant.phones, contact,
+      capturedName: messagesPersonName(capturedName) });
+  }
+  const matched = new Set<RosterEntry>(), assigned = new Set<string>();
+  const labels = names.flatMap((label, index) => {
+    const slot = `member-name:${index}`, name = comparableName(label);
+    return messagesPersonName(label) && !ownerNames.has(name) ? [{ slot, label, name, contact: reviewed.get(slot) }] : [];
+  }).sort((a, b) => Number(!!b.contact) - Number(!!a.contact));
+  const counts = new Map<string, number>(), unreviewedCounts = new Map<string, number>();
+  for (const { name, contact } of labels) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+    if (!contact) unreviewedCounts.set(name, (unreviewedCounts.get(name) ?? 0) + 1);
+  }
+  const observedNames = new Set(details.filter(row => row.capturedName).map(row => comparableName(row.label)));
+  // Reconcile observed names first; ambiguous observed matches must not give way to a conflicting fallback.
+  for (const fallback of [false, true]) {
+    for (const { slot, name, contact } of labels) {
+      if (assigned.has(slot) || (fallback && (counts.get(name) !== 1 || observedNames.has(name)))) continue;
+      const candidates = details.filter(row => !matched.has(row) &&
+        !separate?.get(slot)?.has(row.slots[0]) &&
+        (!contact || row.contact === contact || !row.contact && !row.phones.length) &&
+        (fallback ? !!row.contact && comparableName(row.contact.displayName) === name &&
+          (!row.capturedName || !counts.has(comparableName(row.label))) : row.capturedName && comparableName(row.label) === name));
+      const match = candidates.find(row => contact && row.contact === contact) ??
+        (candidates.length === 1 && (fallback || contact || unreviewedCounts.get(name) === 1) ? candidates[0] : undefined);
+      if (!match) continue;
+      assigned.add(slot);
+      matched.add(match);
+      match.slots.push(slot);
+      match.contact ??= contact;
+    }
+  }
+  for (const { slot, label, contact } of labels)
+    if (!assigned.has(slot)) roster.push({ slots: [slot], label, phones: [], contact });
+  return { roster: [...details.filter(row => row.capturedName || matched.has(row)), ...roster], ownerNames };
+}
+
+export const sheetBusinessEvidence = (contact: Pick<SavedContact, 'displayName' | 'addresses'>) =>
+  hashJSON([contact.displayName, contact.addresses]);
+
 // Disc text for a group bubble: its saved title's initials, else the first two members' initials joined by "+".
 function groupInitials(groupName: string | null | undefined, members: readonly (string | null)[]): string {
   const letter = (word: string | null | undefined) => word?.match(/[\p{L}\p{N}]/u)?.[0];

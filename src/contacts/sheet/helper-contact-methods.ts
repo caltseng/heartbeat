@@ -1,4 +1,5 @@
 import { requireValue } from '../core/lib.ts';
+import { isMergedRow, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import type { SavedCell } from './helper-saves.ts';
 
 // Adding an email or phone number from the shared side panel. The Sheet keeps each list as JSON text of {label, value};
@@ -62,7 +63,7 @@ const shown = (methods: Method[]) => methods.map(method => method.value);
 export function currentMethods(contacts: unknown[][], contactId: string): ContactMethods | null {
   const header = contacts[0] ?? [], id = header.indexOf('Contact ID');
   const row = id < 0 ? undefined : contacts.findIndex((cells, index) => index > 0 && cells[id] === contactId);
-  if (row === undefined || row < 1) return null;
+  if (row === undefined || row < 1 || isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return null;
   const emails = readMethods(contacts[row][header.indexOf(CONTACT_METHOD_COLUMNS.email)]);
   const phones = readMethods(contacts[row][header.indexOf(CONTACT_METHOD_COLUMNS.phone)]);
   return emails && phones ? { emails: shown(emails), phones: shown(phones) } : null;
@@ -80,6 +81,8 @@ export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][
     'The Sheet tab needs Contact ID, Email addresses and Phone numbers columns.', 'invalid_contact');
   const row = contacts.findIndex((cells, index) => index > 0 && cells[idColumn] === add.contactId);
   if (row < 1) return { kind: 'conflict', message: 'This person is no longer in the Sheet.', current: null };
+  if (isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return { kind: 'conflict',
+    message: 'This row was merged. Refresh and reopen the surviving contact before adding contact info.', current: null };
   requireValue(row < contactRows, 'The Sheet range is too small for this person.', 'invalid_contact');
   const lists = { email: readMethods(contacts[row][columns.email]), phone: readMethods(contacts[row][columns.phone]) };
   if (!lists.email || !lists.phone) return { kind: 'conflict', current: null,

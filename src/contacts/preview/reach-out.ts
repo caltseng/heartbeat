@@ -167,10 +167,11 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     // Group history adds neither positive nor competing evidence for a saved person's contact methods.
     const panelChats = panelConnection ? panelConnection.chats.filter(chatId => chartChats.get(chatId)?.kind !== 'group') : [];
     const photo = graph.contactPhotos?.get(contact.sourceKey) ?? null;
-    const householdId = contact.sheet?.householdId ?? null;
+    const memberships = contact.sheet?.householdIds;
+    const householdId = memberships?.length === 1 ? memberships[0] : contact.sheet?.householdId ?? null;
     const id = legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
       householdId === null ? 'person' : 'household', householdId ?? contact.sourceKey);
-    const household = contact.sheet?.householdId ? snapshot.sheet?.households[contact.sheet.householdId] : null;
+    const household = householdId === null ? null : snapshot.sheet?.households[householdId];
     const candidate = groups.get(id) ?? { id, label: household?.label ?? null, members: [] };
     const filter = (label: string, editKey: string | undefined, hidden: boolean, business: ReachOutFilter['business']) =>
       ({ tag: chartTag(label, editKey), hidden, business });

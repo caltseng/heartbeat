@@ -446,7 +446,9 @@ const sharedText=p=>{const names=(p.shared||[]).map(i=>data.sharedChats[i][0]+' 
 if(!names.length&&!p.sharedMore)return '';
 return names.length?'Group chats: '+names.join(', ')+(p.sharedMore?' +'+p.sharedMore+' more':''):
 p.sharedMore+' shared group chat'+(p.sharedMore===1?'':'s')+' without a name';};
-const householdMembers=p=>p.household?people.filter(o=>o.id!==p.id&&o.household===p.household):[];
+const householdIds=p=>p.householdIds||(p.household?[p.household]:[]);
+const householdMembers=p=>{const ids=householdIds(p);
+ return ids.length?people.filter(o=>o.id!==p.id&&householdIds(o).some(id=>ids.includes(id))):[];};
 // After a tag is added to someone, offer it for the rest of their household. Nobody is tagged until the owner confirms;
 // members who already have the tag, or are Done, are skipped and listed.
 let householdOffer=null;

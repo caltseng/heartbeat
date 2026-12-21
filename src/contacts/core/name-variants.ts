@@ -67,4 +67,4 @@ function nameMatchReasonText(reason: NameMatchReason, from: string, to: string):
 }
 
 export type { NameMatchReason };
-export { NAME_MATCH_REASONS, NICKNAMES, nameMatchReasonText, nicknameOf, firstNamePrefix, obviousNameMatch };
+export { NAME_MATCH_REASONS, NICKNAMES, nameMatchReasonText, obviousNameMatch };

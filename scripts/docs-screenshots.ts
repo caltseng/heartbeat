@@ -20,12 +20,12 @@ import { loadContactImport } from '../src/contacts/model/contact-import.ts';
 import type { MuseRecency } from '../src/contacts/links/messages-observations.ts';
 import type { GraphRecency } from '../src/contacts/links/native-meta-inputs.ts';
 import { connectionModel } from '../src/contacts/model/connection-graph.ts';
-import { projectPreviewSheet } from '../src/contacts/model/preview-sheet.ts';
+import { projectPreviewSheet, sheetAliasRevision } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
 import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
   TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
-import { renderTriagePage, renderWorkspace } from '../src/contacts/preview/contact-dashboard.ts';
+import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
 import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
@@ -1294,9 +1294,20 @@ async function captureHelper(output: string) {
     snapshot: { ...snapshot, contacts: [{ ...maya, sheet: { ...maya.sheet, friendshipTags: [] } }] },
     graph, observations: null, photoFor: () => `data:image/png;base64,${bytes.toString('base64')}`
   });
+  const duplicateSheet = sheet(), duplicateRows = duplicateSheet.tabs[0].values;
+  duplicateRows.push(['c-maya-copy', 'Maya Rivera', '[]', duplicateRows[1][3], '[]', '[]', '[20]', '', '']);
+  const duplicateSnapshot = projectPreviewSheet(Buffer.from(json(duplicateSheet)), DATA_CLASS, RETRIEVED);
+  const duplicateOptions: Parameters<typeof renderWorkspace>[0] = {
+    snapshot: duplicateSnapshot, observations: null, suggestions: [], timeZone: 'UTC'
+  };
+  const duplicateActivity = workspaceActivity(duplicateOptions);
+  const duplicatePages = renderWorkspace(duplicateOptions, duplicateActivity);
   const privatePages = new Map([
     ['/dashboard.html', pages.dashboard], ['/people.html', pages.people], ['/sources.html', pages.sources],
-    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/portrait-tag.html', portraitTag]
+    ['/triage.html', renderTriagePage({ snapshot, observations: null })], ['/portrait-tag.html', portraitTag],
+    ['/duplicate-people.html', duplicatePages.people],
+    ['/link-people.html', renderLinkPeoplePage({ snapshot: duplicateSnapshot, sources: [], chrome: duplicateActivity.chrome,
+      data: null, businessData: '', reachActions: null })]
   ].map(([name, html]) => [name, withHelperUI(html)] as const));
   const key = 'heartbeat.friendshipStatusDraft.v1:' + json(['example-sheet', 'Contacts', 'c-maya']);
   const draft = json({ faith: { before: false, after: true }, editedAt: RETRIEVED });
@@ -1305,7 +1316,11 @@ async function captureHelper(output: string) {
     notes: 'Ask about the neighborhood garden.' };
   const portraitKey = 'heartbeat.wrongPhoto.v1:synthetic-portrait-account';
   let portraitEdit: string | null = null;
+  const mergeEdits = new Map<string, string>();
   let revision = 1;
+  let sheetMerged = false;
+  const mergeState = () => sheetMerged ? { aliasRevision: 'b'.repeat(64), mergedIds: ['c-maya-copy'] } :
+    { aliasRevision: sheetAliasRevision(snapshot.sheet), mergedIds: [] };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', TRIAGE_SYNC_ORIGIN);
     const html = privatePages.get(url.pathname);
@@ -1316,6 +1331,7 @@ async function captureHelper(output: string) {
         res.end(json({ kind: 'heartbeat-edits', importVersion: EDIT_STORE_IMPORT_VERSION, revision, imported: [],
           entries: {
             ...(!url.searchParams.has('since') && /[?&](?:pending=1|resume-sheet)\b/.test(req.headers.referer ?? '') ? { [key]: draft } : {}),
+            ...Object.fromEntries(mergeEdits),
             ...(portraitEdit === null ? {} : { [portraitKey]: portraitEdit })
           },
           changes: {} }));
@@ -1332,14 +1348,28 @@ async function captureHelper(output: string) {
             if (edit.expected !== portraitEdit) { res.writeHead(409); res.end(json({ current: portraitEdit, revision })); return; }
             portraitEdit = edit.value;
           }
+          if (/^heartbeat\.sheetMerge\.separate\.[a-f0-9]{64}$/.test(edit.key)) {
+            const current = mergeEdits.get(edit.key) ?? null;
+            if (edit.expected !== current) { res.writeHead(409); res.end(json({ current, revision })); return; }
+            if (edit.value === null) mergeEdits.delete(edit.key);
+            else mergeEdits.set(edit.key, edit.value);
+          }
           res.end(json({ ok: true, revision: ++revision }));
         });
         break;
       }
       case 'GET /v1/status':
-        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true })); break;
+        res.end(json({ kind: 'heartbeat-triage-sync', spreadsheetId: 'example-sheet', selectedTab: 'Contacts', writes: true,
+          ...mergeState() })); break;
+      case 'POST /v1/sheet-merges/review':
+        req.resume(); res.end(json({ state: 'ready', reviewed: 'a'.repeat(64), rows: [2, 16], names: ['Maya Rivera', 'Maya Rivera'],
+          statuses: [true, false], writable: true })); break;
+      case 'POST /v1/sheet-merges/commit':
+        req.resume(); sheetMerged = true;
+        res.end(json({ state: 'saved', message: 'Rows merged.', ...mergeState() })); break;
       case 'GET /v1/saves':
-        res.end(json({ saves: [{ id: 'example-save', kind: 'tags', summary: 'Friendship tags and Christian status',
+        res.end(json({ saves: [{ id: 'example-save', ...(sheetMerged ? { kind: 'merge', summary: 'Duplicate rows merged' } :
+          { kind: 'tags', summary: 'Friendship tags and Christian status' }),
           state: 'saved', at: new Date().toISOString(), undoable: true }] })); break;
       case 'GET /v1/households':
         res.end(json({ households: household.members.includes(url.searchParams.get('contact') ?? '') ? [household] : [] })); break;
@@ -1449,6 +1479,63 @@ async function captureHelper(output: string) {
           throw Error('Reach out evidence is outside the visible viewport');`);
     await capture([reachOutShot(390, 844, true), ...[[1440, 900], [390, 844]].flatMap(([width, height]) => [
       reachOutShot(width, height),
+      shot('link-people.html', 'sheet-merge-review', width, height, `
+        const panel=await wait('main .app-merge-panel:not([hidden])');
+        const action=(root,text)=>[...root.querySelectorAll('button')].find(button=>button.textContent===text);
+        action(panel,'Keep separate').click();
+        if(action(panel,'Merge rows'))throw Error('Kept-separate row still offered a merge');
+        const response=await fetch(${json(EDIT_STORE_PATH)});
+        const {entries}=await response.json();
+        if(!Object.entries(entries).some(([key,value])=>key.startsWith('heartbeat.sheetMerge.separate.')&&value==='yes'))
+          throw Error('The helper did not persist Keep separate');
+        const reopened=document.createElement('iframe');reopened.hidden=true;reopened.src='link-people.html';
+        try{
+          document.body.append(reopened);
+          const other=await until(()=>reopened.contentDocument?.querySelector('main .app-merge-panel:not([hidden])'),'reopened Review links');
+          if(action(other,'Merge rows')||!action(other,'Show kept separate'))throw Error('Keep separate was lost when reopened');
+        }finally{reopened.remove();}
+        action(panel,'Show kept separate').click();
+        action(panel,'Review again').click();
+        const merge=await wait('main .app-merge-panel .ui-primary');
+        if(merge.textContent!=='Merge rows')throw Error('Missing duplicate row action');
+        merge.click();
+        await wait('#app-sheet-merge fieldset:not([hidden])');
+        if(!$('#app-sheet-merge').open||!$('#app-sheet-merge [name=samePerson]').required)
+          throw Error('Merge requires a same-person decision');
+        for(const choice of document.querySelectorAll('#app-sheet-merge label')){
+          const control=choice.querySelector('input').getBoundingClientRect(),label=choice.getBoundingClientRect();
+          if(control.width!==20||control.left!==label.left||label.height<44)
+            throw Error('Merge choices need aligned controls and touch-sized labels');
+        }`),
+      shot('duplicate-people.html', 'sheet-merge-side-panel', width, height, `
+        (await wait('[data-contact] [data-person="c-maya"]')).click();
+        const merge=await wait('.app-selection .app-merge-panel .ui-primary');
+        if(merge.textContent!=='Merge rows')throw Error('Missing side-panel duplicate row action');
+        const separate=merge.nextElementSibling;
+        const sheet=merge.closest('.app-sheet');
+        if(sheet)await Promise.all(sheet.getAnimations().map(animation=>animation.finished));
+        await until(()=>{
+          merge.scrollIntoView({block:'center',behavior:'instant'});
+          const a=merge.getBoundingClientRect(),b=separate?.getBoundingClientRect(),panel=sheet?.getBoundingClientRect();
+          return b&&a.top===b.top&&a.top>=Math.max(0,panel?.top??0)&&
+            Math.max(a.bottom,b.bottom)<=Math.min(innerHeight,panel?.bottom??innerHeight);
+        },'both duplicate row actions in the viewport');`),
+      ...(width === 390 ? [{ ...shot('duplicate-people.html', 'mobile-merge-saves', width, height, `
+        (await wait('[data-contact] [data-person="c-maya"]')).click();
+        const inspector=$('#app-mobile-details'), dialog=$('#app-sheet-merge');
+        if(!inspector.open)throw Error('Missing mobile contact dialog');
+        (await wait('.app-selection .app-merge-panel .ui-primary')).click();
+        (await wait('#app-sheet-merge [name=samePerson]')).click();
+        (await wait('#app-sheet-merge [name=christian]')).click();
+        dialog.querySelector('[type=submit]').click();
+        await until(()=>dialog.querySelector('[role=status]').textContent.includes('You can undo'), 'verified merge');
+        dialog.querySelector('[data-close]').click();
+        const notice=await wait('.app-merge-notice:focus');
+        if(!notice.textContent.includes('Refresh')||inspector.open||dialog.open)
+          throw Error('Closing the merge left an open dialog or hid the refresh notice');
+        (await wait('.app-saves-open')).click();
+        await wait('#app-saves[open] [aria-label="Undo: Duplicate rows merged"]');`), clips: [],
+        afterCapture: async () => { sheetMerged = false; } }] : []),
       wrongPhotoShot(width, height),
       shot('people.html', 'contact-info-after-switch', width, height, `
         const maya=window.heartbeatWorkspace.people.find(person=>person.id==='c-maya');

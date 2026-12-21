@@ -1,6 +1,7 @@
 import { scriptHash } from '../core/lib.ts';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN, TRIAGE_SYNC_TOKEN_HEADER } from '../model/triage-sync-protocol.ts';
 import { icon } from './workspace-ui.ts';
+import { SHEET_MERGE_SCRIPT, SHEET_MERGE_STYLE } from './sheet-merge-ui.ts';
 
 // Recent saves, Undo and household editing work only through the Sheet helper, so the helper adds them to the pages it
 // serves. Published files stay within their size budget and never carry controls that can't work from disk.
@@ -8,7 +9,7 @@ const SAVES_BUTTON = `<button type="button" class="ui-icon-button ui-ghost app-s
 const SAVES_DIALOG = `<dialog class="app-dialog" id="app-saves" aria-labelledby="app-saves-title">
 <div class="app-dialog-heading"><h2 id="app-saves-title">Recent saves</h2>
 <button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
-<p class="muted">Changes saved to your Sheet by the helper since it last started.</p>
+<p class="muted">Recent Sheet changes saved by the helper.</p>
 <ul class="app-saves-list"></ul><p class="muted app-saves-status" role="status"></p></dialog>`;
 const HOUSEHOLD = `<section class="app-household" hidden><div class="app-household-heading"><h3>Household</h3>
 <button type="button" class="ui-icon-button ui-ghost app-household-edit" aria-label="Edit household" title="Edit household">${icon('edit')}</button></div>
@@ -48,7 +49,8 @@ border-radius:var(--radius-input);padding:var(--space-3);background:var(--surfac
 .app-contact-form label{display:grid;gap:var(--space-1);font-weight:600}.app-contact-form input{width:100%;min-width:0}
 .app-contact-actions{display:flex;gap:var(--space-2);flex-wrap:wrap}
 .app-contact-status{margin:var(--space-2) 0 0}.app-contact-status:empty{display:none}
-@media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}`;
+@media(max-width:899px){.app-sheet-status .ui-icon-button,.app-household-members .ui-icon-button,.app-save .ui-icon-button{width:44px;min-height:44px}}
+${SHEET_MERGE_STYLE}`;
 
 export const HELPER_UI_SCRIPT = `(()=>{
 const ws=window.heartbeatWorkspace,sync=document.querySelector('.app-sheet-status');
@@ -82,11 +84,13 @@ const ago=at=>{const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(at))/1
  return !Number.isFinite(seconds)?'':seconds<60?'just now':seconds<3600?Math.floor(seconds/60)+' min ago':
  seconds<86400?Math.floor(seconds/3600)+' hr ago':Math.floor(seconds/86400)+' days ago';};
 const savesOpen=$('.app-saves-open');
+${SHEET_MERGE_SCRIPT}
 async function sheetStatus(refreshHousehold=true){
  if(!onHelper)return;
  let state=null;
  try{state=await helperCall('/v1/status');}catch{}
  helperReady=state?.kind==='heartbeat-triage-sync'&&state.spreadsheetId===data.sheet.id&&state.selectedTab===data.sheet.tab;
+ showSheetMerges(helperReady?state:null);
  if(savesOpen)reveal(savesOpen,helperReady);
  for(const [area,person] of contactAreas)if(area.isConnected&&!area.hidden)contactAdd(area,person);
  if(refreshHousehold){const shown=ws.selection();if(shown&&!shown.members)void drawHousehold(shown);}
@@ -101,7 +105,8 @@ const savesDialog=$('#app-saves'),savesList=savesDialog.querySelector('.app-save
 let savesReturn=null;
 async function drawSaves(){
  let saves;
- try{saves=(await helperCall('/v1/saves')).saves;}catch(error){savesStatus.textContent=error.message;return;}
+ try{saves=(await helperCall('/v1/saves')).saves;}
+ catch(error){savesList.replaceChildren();savesStatus.textContent=error.message;return;}
  savesList.replaceChildren(...saves.map(save=>{
   const item=el('li','','app-save'),copy=el('span','','ui-row-copy');
   const title=el('strong',save.summary,'ui-ellipsis');title.title=save.summary;
@@ -114,6 +119,7 @@ async function drawSaves(){
     undo.disabled=true;savesStatus.textContent='Undoing…';
     try{
      const result=await helperCall('/v1/saves/undo',{id:save.id});
+     if(result.aliasRevision)showSheetMerges(result);
      savesStatus.textContent=result.state==='saved'?(save.kind==='tags'||save.kind==='contact'?'Undone in your Sheet. Reload this page to see it.':'Undone in your Sheet.'):result.message;
      document.dispatchEvent(new Event('heartbeat-sheet-undo'));
     }catch(error){savesStatus.textContent=error.message;}
@@ -125,7 +131,10 @@ async function drawSaves(){
  }));
  if(!saves.length&&!savesStatus.textContent)savesStatus.textContent='Nothing saved yet.';
 }
-if(savesOpen)savesOpen.onclick=()=>{savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();void drawSaves();};
+if(savesOpen)savesOpen.onclick=()=>{
+ savesReturn=savesOpen;savesStatus.textContent='';savesList.replaceChildren();savesDialog.showModal();
+ void drawSaves().then(()=>sheetStatus(false));
+};
 savesDialog.querySelector('[data-close]').onclick=()=>savesDialog.close();
 savesDialog.addEventListener('close',()=>{savesReturn?.focus();savesReturn=null;});
 const household=detail.querySelector('.app-household'),householdView=household.querySelector('.app-household-view');
@@ -161,6 +170,12 @@ async function drawHousehold(person){
  try{
   const result=await helperCall('/v1/households?contact='+encodeURIComponent(person.id));
   if(householdRead!==read)return;
+  if(result.households.length>1){
+   householdView.replaceChildren(...result.households.map(value=>{
+    const group=el('div');group.append(...householdText(value));return group;
+   }));
+   return;
+  }
   shownHousehold=result.households[0]??null;renderHousehold();householdEdit.hidden=false;
  }catch(error){if(householdRead===read)householdView.replaceChildren(el('p',error.message,'muted'));}
 }

@@ -88,11 +88,10 @@ function reviewSourceGroups(graph: ConnectionModel) {
   return groupsByAccount(reviewIndex(graph).byAccount);
 }
 
-function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts: readonly SavedContact[],
+function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
   retainsAddress?: (key: string, address: string | null) => boolean) {
   const { byAccount } = reviewIndex(graph);
   const sourceGroups = groupsByAccount(byAccount);
-  const byContact = new Map(contacts.map(contact => [contact.sourceKey, contact]));
   const attention: ReviewAttention[] = [];
   function identityProblem(accounts: readonly string[]): ReviewAttention['reason'] | undefined {
     if (accounts.some(account => !byAccount.has(account))) return 'missing-person';
@@ -107,12 +106,13 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
     return pinned.identity.accounts.every(account => byAccount.has(account)) ? pinned : person;
   });
   const people = savedPeople.flatMap<ConfirmedPerson>(person => {
-    const anchors = person.members.filter(member => member.source === 'google-contacts');
-    const contact = byContact.get(anchors[0]?.sourceKey);
-    if (anchors.length && !contact?.displayName) {
+    const anchor = person.members.find(member => member.source === 'google-contacts');
+    const contact = anchor && byContact.get(anchor.sourceKey);
+    if (anchor && !contact?.displayName) {
       attention.push({ kind: 'Confirmation', label: person.displayName, reason: 'missing-contact' });
       return [];
     }
+    const anchors = contact ? [{ ...anchor, sourceKey: contact.sourceKey }] : [];
     if (!person.identity) {
       attention.push({ kind: 'Confirmation', label: person.displayName,
         reason: hasChatSlot(person) ? 'unverified-person' : 'missing-person' });
@@ -128,7 +128,7 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, contacts
         const current = byAccount.get(account).members;
         return [...current].find(([ref]) => originals.has(ref))?.[1] ?? current.values().next().value;
       });
-      if (retainsAddress && contact && members.some(member => !retainsAddress(contact.sourceKey,
+      if (retainsAddress && contact && members.some(member => !retainsAddress(anchor.sourceKey,
         member.source === 'gmail' ? member.address : 'participantName' in member ? member.participantName : null))) {
         problems.push('conflict');
         return [];

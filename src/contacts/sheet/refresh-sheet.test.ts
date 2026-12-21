@@ -6,7 +6,7 @@ import childProcess from 'node:child_process';
 import { tempFolder, cli } from '../dev/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { projectPreviewSheet, projectSheetAliases } from '../model/preview-sheet.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, parseChristianStatus } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, parseChristianStatus } from '../model/sheet-tables.ts';
 import { refreshSheet } from './refresh-sheet.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
 import { loadContactImport } from '../model/contact-import.ts';
@@ -154,6 +154,46 @@ test('Sheet refresh rechecks a legacy alias supported by a literal spelling of a
   const refreshed = projectSheetAliases(aliases, project(value), before);
   assert.ok(refreshed.droppedKeys.has(legacyKey));
   assert.deepEqual(refreshed.attention, [{ kind: 'Legacy alias', label: 'Same Fixture' }]);
+});
+
+test('legacy aliases follow chained Sheet merges and return to their original rows on exact Undo', () => {
+  const before = workbook(), rows = before.tabs[0].values;
+  rows[0] = [...rows[0], MERGED_INTO_COLUMN];
+  const email = (value: string) => [{ label: 'Home', value }];
+  rows[1][3] = JSON.stringify(email('fixture.mailbox@gmail.com'));
+  rows[2][3] = JSON.stringify(email('fixturemailbox+other@googlemail.com'));
+  rows.push(['contact-c', 'Third Fixture', '[]', JSON.stringify(email('c@example.invalid')), '[]', '[]', '[4]', '', '']);
+  const first = structuredClone(before), [, a, b] = first.tabs[0].values;
+  a[3] = JSON.stringify([...JSON.parse(a[3]), ...JSON.parse(b[3])]);
+  b[9] = 'contact-a';
+  const second = structuredClone(first), [, middle, , c] = second.tabs[0].values;
+  c[3] = JSON.stringify([...JSON.parse(c[3]), ...JSON.parse(middle[3])]);
+  c[4] = middle[4];
+  middle[9] = 'contact-c';
+  const saved = project(before), digest = 'a'.repeat(64);
+  const bindings = ['a', 'b', 'c'].map((id, index) => ({ contactId: `contact-${id}`,
+    legacySourceKey: JSON.stringify(['google-contacts', `csv-export:${digest}`, 'identity', `csv-row:${index + 2}`]) }));
+  let record = { schemaVersion: 1, dataClass: 'private', kind: 'sheet-contact-aliases',
+    sheetInputDigest: saved.inputDigest, legacyContactsInputDigest: digest, bindings };
+  let previous = saved;
+  for (const [value, expected] of [[first, ['contact-a', 'contact-a', 'contact-c']],
+    [second, ['contact-c', 'contact-c', 'contact-c']], [first, ['contact-a', 'contact-a', 'contact-c']],
+    [before, ['contact-a', 'contact-b', 'contact-c']]] as const) {
+    const next = project(value);
+    const refreshed = projectSheetAliases(encode(record), next, previous);
+    assert.deepEqual([...refreshed.bindings.values()].map(contact => contact.id), expected);
+    assert.deepEqual(refreshed.migrated.bindings, bindings);
+    if (previous.inputDigest === project(first).inputDigest && value === before) {
+      const changed = structuredClone(before);
+      changed.tabs[0].values[2][3] = JSON.stringify(email('changed@example.invalid'));
+      const stale = projectSheetAliases(encode(record), project(changed), previous);
+      assert.deepEqual([...stale.droppedKeys], [bindings[1].legacySourceKey]);
+      changed.tabs[0].values[3][3] = rows[1][3];
+      assert.throws(() => projectSheetAliases(encode(record), project(changed), previous), /newly duplicated email address/);
+    }
+    record = refreshed.migrated;
+    previous = next;
+  }
 });
 
 test('one refresh preserves saved reviews and immutable provenance, then reuses migrated review on another refresh', t => {

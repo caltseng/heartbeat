@@ -15,6 +15,7 @@ import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SY
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
 import { EDIT_STORE_SCRIPT } from '../preview/edit-store-client.ts';
 import { HELPER_UI_SCRIPT, HELPER_UI_STYLE } from '../preview/helper-ui.ts';
@@ -28,23 +29,25 @@ const rows = (): unknown[][] => [[...HEADERS],
   ['contact-a', 'Ada Fixture', '[]', '[]', '[]', '[]', '[2]', '', '', ''],
   ['contact-b', 'Ben Fixture', '[]', '[]', '[]', '[]', '[3]', '', '["Choir"]', true]];
 const PANEL = 'http://browser-preview-local.localhost', SHEET_GRID_ID = 14;
+const workbook = (values: unknown[][]) => Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
+  spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] }));
 
 function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: boolean; failReadback?: boolean; beforeWrite?: (values: unknown[][]) => void;
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
-  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number } = {}) {
+  edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
+  formula?: { row: number; column: number; value: string } } = {}) {
   const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
-  let gridWidth = options.missingStatusColumn ? STATUS : 12;
+  let gridWidth = options.gridWidth ?? (options.missingStatusColumn ? STATUS : 12);
   if (options.missingStatusColumn) for (const row of values) row.length = STATUS;
   if (options.formulaErrorColumn === HEADERS.length) {
     values[0] = [...HEADERS, 'Unrelated formula'];
     values[1].push('#N/A');
   }
-  let failReads = options.failReads ?? 0;
+  let failReads = options.failReads ?? 0, unreachable = false;
   let gridId = SHEET_GRID_ID;
-  const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
-    spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: rows() }] }));
+  const baseline = workbook(rows());
   const execute = (args: string[]) => {
     calls.push(args);
     if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
@@ -53,20 +56,25 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
       gwscliHelp(call.service, call.command).replace('--requests stringArray', '--requests string') : gwscliHelp(call.service, call.command));
     if (args[1] === 'get_spreadsheet') {
       const meta = !args.includes('--includeGridData');
+      const entered = args.includes('--fields=sheets.data.rowData.values.userEnteredValue');
       const rangeWidth = meta ? 1 : args[3].charCodeAt(args[3].length - 3) - 64;
       assert.deepEqual(args, ['sheets', 'get_spreadsheet', `--spreadsheetId=${ID}`,
         `--ranges='Friends'' tab'!A1${meta ? '' : ':' + String.fromCharCode(64 + rangeWidth) + '20'}`,
         ...(meta ? [] : ['--includeGridData']),
-        ...(meta ? READ_FIELDS.filter(field => field.startsWith('sheets.properties.')) : READ_FIELDS).map(field => `--fields=${field}`)]);
-      if (options.signedOut || rangeWidth > gridWidth || !meta && (failReads-- > 0 || (options.failReadback && writes.length)))
+        ...(meta ? READ_FIELDS.filter(field => field.startsWith('sheets.properties.')) : READ_FIELDS).map(field => `--fields=${field}`),
+        ...(entered ? ['--fields=sheets.data.rowData.values.userEnteredValue'] : [])]);
+      if (options.signedOut || unreachable || rangeWidth > gridWidth || !meta && (failReads-- > 0 || (options.failReadback && writes.length)))
         throw new CollectionError('gwscli_failed', 'synthetic transient failure');
       const rowData = values.map((row, rowIndex) => ({ values: row.slice(0, rangeWidth).map((cell, column) =>
         rowIndex === 1 && column === options.formulaErrorColumn
           ? { effectiveValue: { errorValue: { type: 'N_A' } }, formattedValue: '#N/A' }
-          : cell === null ? {} : {
-        effectiveValue: typeof cell === 'string' ? { stringValue: cell } :
-          typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell }
-      }) }));
+          : cell === null ? {} : (() => {
+            const effectiveValue = typeof cell === 'string' ? { stringValue: cell } :
+              typeof cell === 'boolean' ? { boolValue: cell } : { numberValue: cell };
+            const formula = options.formula;
+            return { effectiveValue, ...(entered ? { userEnteredValue: formula?.row === rowIndex && formula.column === column ?
+              { formulaValue: formula.value } : effectiveValue } : {}) };
+          })()) }));
       return gwscliOutput('sheets', 'get_spreadsheet', { content: { sheets: [{ properties: { title: 'Other tab', sheetId: 0 } },
         { properties: { title: TAB, sheetId: gridId, gridProperties: { columnCount: gridWidth, rowCount: 20 } },
           ...(meta ? {} : { data: [{ rowData }] }) }] } });
@@ -93,8 +101,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
       assert.equal(sheetId, SHEET_GRID_ID);
       assert.equal(fields, 'userEnteredValue');
       assert.ok(column < gridWidth + append);
-      const { stringValue, boolValue } = data[0].values[0].userEnteredValue;
-      const value: unknown = stringValue ?? boolValue;
+      const entered = data[0].values[0].userEnteredValue;
+      const value: unknown = entered?.stringValue ?? entered?.boolValue ?? entered?.numberValue ?? null;
       return [{ column, row, value }];
     });
     writes.push(updates.map(({ column, row, value }) => ({
@@ -104,20 +112,23 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
     if (options.failWrite || choice === 'closed' || choice === 'deny') throw new CollectionError('gwscli_failed', 'synthetic write failure');
     gridWidth += append;
     for (const { column, row, value } of updates) {
-      while (values[row].length <= column) values[row].push('');
+      while (values[row].length <= column) values[row].push(null);
       values[row][column] = value;
+      while (values[row].at(-1) === null) values[row].pop();
     }
     options.afterWrite?.(values);
   };
-  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: options.triageFile ?? 'triage.html', receiptFile: null,
+  const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: options.triageFile ?? 'triage.html',
+    receiptFile: options.receiptFile ?? null,
     range: { qualified: `'Friends'' tab'!A1:${String.fromCharCode(64 + columns)}20`, columns, rows: 20 }, allowedOrigins: [PANEL],
     cli: {} };
   const sleeps: number[] = [], receipts: Record<string, unknown>[] = [];
-  const helper = createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
+  const start = () => createTriageSync(config, { execute, write, now: () => NOW, sleep: async ms => { sleeps.push(ms); }, token: 'k'.repeat(43),
     mode: options.mode ?? 'single-writer', port: 0, session: options.session, ...(options.edits ? { edits: options.edits } : {}),
     ...(options.noReceipt ? {} : { receipt: (entry: Record<string, unknown>) => {
       receipts.push(entry); } }) });
-  return { helper, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; }, widenGrid: () => { gridWidth++; } };
+  return { helper: start(), start, values, writes, calls, sleeps, receipts, replaceGrid: () => { gridId++; },
+    widenGrid: () => { gridWidth++; }, setUnreachable: (value: boolean) => { unreachable = value; } };
 }
 const body = (changes: unknown[], extra: Record<string, unknown> = {}) => ({ schemaVersion: 3, dataClass: 'private',
   kind: 'friendship-tag-changes', spreadsheetId: ID, selectedTab: TAB, idColumn: 'Contact ID', sheetInputDigest: 'a'.repeat(64),
@@ -1082,4 +1093,212 @@ test('each save is listed for the page, and Undo restores prior cells only while
   assert.deepEqual([refused.state, sheet.writes.length, sheet.values[1][TAGS]], ['conflict', writes, '["Edited in the Sheet"]']);
   assert.match(refused.message, /changed since this save/);
   assert.equal(JSON.parse((await post('/v1/saves/undo', { id: 'missing' })).body).state, 'conflict');
+});
+
+function fakeMergeSheet(t: Parameters<typeof tempFolder>[0], options: Parameters<typeof fakeSheet>[0] = {}) {
+  const folder = tempFolder(t, 'heartbeat-merge-'), triageFile = path.join(folder, 'triage.html');
+  const edits = openEditStore(path.join(folder, 'edits.jsonl'));
+  const sheet = fakeSheet({ ...options, edits, triageFile, receiptFile: path.join(folder, 'receipts.jsonl') });
+  const publish = () => {
+    const snapshot = projectPreviewSheet(workbook(sheet.values), 'private', NOW);
+    fs.writeFileSync(triageFile, renderTriagePage({ snapshot, observations: null, timeZone: 'UTC' }));
+    return snapshot;
+  };
+  return { ...sheet, edits, publish };
+}
+
+async function mergeFixture(t: Parameters<typeof tempFolder>[0], sheet: ReturnType<typeof fakeMergeSheet>, helper = sheet.helper) {
+  sheet.publish();
+  const port = await helper.listen();
+  t.after(() => helper.close());
+  const pair = { spreadsheetId: ID, selectedTab: TAB, ids: ['contact-b', 'contact-a'] };
+  const post = (path: string, value: unknown, origin = `http://127.0.0.1:${port}`) => request(port, { method: 'POST', path,
+    headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(value) });
+  const review = async () => JSON.parse((await post('/v1/sheet-merges/review', pair)).body);
+  const commit = (reviewed: string, choice: Record<string, unknown> = {}) =>
+    post('/v1/sheet-merges/commit', { ...pair, reviewed, samePerson: true, ...choice });
+  const saves = async () => JSON.parse((await request(port, { path: '/v1/saves' })).body).saves;
+  return { pair, post, review, commit, saves };
+}
+
+test('Sheet merge keeps the richer row, requires an explicit status choice, and exactly undoes both rows', async t => {
+  const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14 });
+  const [a, b] = sheet.values.slice(1);
+  a[2] = '[{"givenName":"Ada"}]';
+  a[3] = '[{"label":"Work","value":"a@example.invalid"}]';
+  a[4] = '[{"label":"Home","value":"+12025550110"}]';
+  a[5] = '[{"city":"Fixture One"}]';
+  a[TAGS] = null;
+  a[STATUS] = false;
+  b[3] = '[{"label":"Home","value":"b@example.invalid"}]';
+  b[4] = '[{"label":"Mobile","value":"+1 (202) 555-0110"}]';
+  b[5] = '[{"city":"Fixture Two"}]';
+  const original = structuredClone(sheet.values.slice(1));
+  const snapshot = () => projectPreviewSheet(workbook(sheet.values), 'private', NOW);
+  const fingerprint = snapshot().sheet.identityFingerprint;
+  const { pair, post, review, commit, saves } = await mergeFixture(t, sheet);
+  assert.equal((await post('/v1/sheet-merges/review', pair, PANEL)).status, 403);
+  const plan = await review();
+  assert.equal(plan.state, 'ready', JSON.stringify(plan));
+  assert.deepEqual([plan.names, plan.statuses], [['Ada Fixture', 'Ben Fixture'], [false, true]]);
+  assert.equal((await commit(plan.reviewed, { samePerson: false })).status, 400);
+  assert.equal(JSON.parse((await commit(plan.reviewed)).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 0);
+  const saved = JSON.parse((await commit(plan.reviewed, { christianStatus: true })).body);
+  assert.deepEqual([saved.state, saved.mergedIds], ['saved', ['contact-b']]);
+  const methods: { value: string }[] = JSON.parse(String(a[3])), addresses: { city: string }[] = JSON.parse(String(a[5]));
+  assert.deepEqual(methods.map(method => method.value), ['a@example.invalid', 'b@example.invalid']);
+  assert.deepEqual(addresses.map(address => address.city), ['Fixture One', 'Fixture Two']);
+  assert.deepEqual([a[6], a[TAGS], a[STATUS], b[HEADERS.length]], ['[2,3]', '["Choir"]', true, 'contact-a']);
+  assert.deepEqual(b.slice(0, HEADERS.length), original[1]);
+  assert.deepEqual(snapshot().sheet.aliases[0].sharedPhoneKeys, ['+12025550110']);
+  assert.equal((await sheet.helper.sync(body([{ ...ada, contactId: 'contact-b', before: ['Choir'] }])))[0].state, 'conflict');
+  assert.deepEqual(sheet.receipts.slice(0, 2).map(entry => entry.kind), ['helper-cell-write', 'helper-cell-readback']);
+  const [entry] = await saves();
+  assert.equal(entry.kind, 'merge');
+  assert.equal(JSON.parse((await post('/v1/saves/undo', { id: entry.id })).body).state, 'saved');
+  assert.deepEqual(sheet.values.slice(1), original);
+  assert.equal(snapshot().sheet.identityFingerprint, fingerprint);
+
+  pair.ids.reverse();
+  assert.equal(JSON.parse((await commit((await review()).reviewed, { christianStatus: true })).body).state, 'saved');
+  const repeated = await saves();
+  assert.equal(repeated.length, 1);
+  assert.notEqual(repeated[0].id, entry.id);
+  assert.equal(JSON.parse((await post('/v1/saves/undo', { id: entry.id })).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 3);
+});
+
+test('Sheet merge breaks ties by row and refuses moved rows, overwritten formulas and failed read-back', async t => {
+  const tied = fakeMergeSheet(t);
+  tied.values[2][TAGS] = ''; tied.values[2][STATUS] = '';
+  const first = await mergeFixture(t, tied);
+  const plan = await first.review();
+  assert.deepEqual(plan.names, ['Ada Fixture', 'Ben Fixture']);
+  [tied.values[1], tied.values[2]] = [tied.values[2], tied.values[1]];
+  assert.equal(JSON.parse((await first.commit(plan.reviewed)).body).state, 'conflict');
+  assert.equal(tied.writes.length, 0);
+
+  const formula = fakeMergeSheet(t, { formula: { row: 2, column: 6, value: '="[3]"' } });
+  const guarded = await mergeFixture(t, formula);
+  const refused = await guarded.post('/v1/sheet-merges/review', guarded.pair);
+  assert.equal(refused.status, 400);
+  assert.match(JSON.parse(refused.body).message, /formula/);
+  assert.equal(formula.writes.length, 0);
+
+  const failed = fakeMergeSheet(t, { afterWrite: values => { values[2][6] = '[3]'; } });
+  const readback = await mergeFixture(t, failed);
+  const outcome = JSON.parse((await readback.commit((await readback.review()).reviewed)).body);
+  assert.equal(outcome.state, 'conflict');
+  assert.equal(failed.writes.length, 1);
+  assert.deepEqual(await readback.saves(), []);
+});
+
+test('Sheet merge rechecks saved business choices and preserves a company-only survivor', async t => {
+  const changed = fakeMergeSheet(t);
+  const first = await mergeFixture(t, changed), review = await first.review();
+  const tag = chartTag('', changed.publish().contacts[0].sourceKey);
+  assert.equal(changed.edits.write(LEGACY_CHART, JSON.stringify({ hide: [], show: [], combine: [], business: [tag] }), null).ok, true);
+  const blocked = await first.commit(review.reviewed);
+  assert.equal(blocked.status, 400);
+  assert.match(JSON.parse(blocked.body).message, /business and a person/);
+  assert.equal(changed.writes.length, 0);
+
+  const companies = fakeMergeSheet(t, { columns: 16, gridWidth: 16 });
+  const [headers, a, b] = companies.values;
+  headers.push('Organization Name', 'Business');
+  a.push('Fixture Shop', '');
+  b.push('', true);
+  a[1] = '';
+  b[1] = 'Fixture Shop';
+  a[6] = '[2,4,5,6]';
+  const original = structuredClone(companies.values.slice(1));
+  const second = await mergeFixture(t, companies), plan = await second.review();
+  assert.deepEqual(plan.rows, [2, 3]);
+  assert.equal(JSON.parse((await second.commit(plan.reviewed)).body).state, 'saved');
+  assert.equal(a[1], 'Fixture Shop');
+  assert.deepEqual(companies.publish().contacts.map(contact => [contact.id, contact.business]), [['contact-a', 'label']]);
+  const [entry] = await second.saves();
+  assert.equal(JSON.parse((await second.post('/v1/saves/undo', { id: entry.id })).body).state, 'saved');
+  assert.deepEqual(companies.values.slice(1).map(row => row.slice(0, headers.length)), original);
+  assert.deepEqual(companies.publish().contacts.map(contact => contact.business), ['company', 'label']);
+});
+
+test('Sheet merge refuses a stale business flag rather than writing it back', async t => {
+  const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14 });
+  const [headers, a, b] = sheet.values;
+  headers.push('Business');
+  a.push(true);
+  b.push(true);
+  const fixture = await mergeFixture(t, sheet);
+  b[HEADERS.length] = false;
+  const response = await fixture.post('/v1/sheet-merges/review', fixture.pair);
+  assert.equal(response.status, 400);
+  assert.match(JSON.parse(response.body).message, /business status changed.*Refresh/);
+  assert.equal(sheet.writes.length, 0);
+});
+
+test('Sheet merge refuses a stale automated business classification after the live contact is corrected', async t => {
+  const sheet = fakeMergeSheet(t);
+  const [, a, b] = sheet.values;
+  a[1] = b[1] = '';
+  a[3] = '[{"label":"Work","value":"orders@fixture.invalid"}]';
+  b[3] = '[{"label":"Work","value":"noreply@fixture.invalid"}]';
+  const fixture = await mergeFixture(t, sheet), plan = await fixture.review();
+  assert.equal(plan.state, 'ready');
+  b[1] = 'Ben Fixture';
+  b[3] = '[{"label":"Home","value":"ben@fixture.invalid"}]';
+  const response = await fixture.commit(plan.reviewed);
+  assert.equal(response.status, 400);
+  assert.match(JSON.parse(response.body).message, /business status changed.*Refresh/);
+  assert.equal(sheet.writes.length, 0);
+});
+
+test('Sheet merge and Undo verify the changed cells without pinning independent formulas or columns', async t => {
+  const column = HEADERS.length;
+  const sheet = fakeMergeSheet(t, { columns: 14, gridWidth: 14,
+    formula: { row: 2, column, value: '=LEN(G3)' },
+    afterWrite: values => { values[2][column] = String(values[2][6]).length; } });
+  sheet.values[0].push('Formula result');
+  sheet.values[2].push(3);
+  const original = structuredClone(sheet.values.slice(1));
+  const fixture = await mergeFixture(t, sheet);
+  assert.equal(JSON.parse((await fixture.commit((await fixture.review()).reviewed)).body).state, 'saved');
+  assert.equal(sheet.values[2][column], 5);
+  sheet.values[0].push('Independent note');
+  sheet.values[2].push(null, 'Keep this note');
+  const [entry] = await fixture.saves();
+  const written = sheet.values[2][6];
+  sheet.values[2][6] = '[9]';
+  assert.equal(JSON.parse((await fixture.post('/v1/saves/undo', { id: entry.id })).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 1);
+  sheet.values[2][6] = written;
+  assert.equal(JSON.parse((await fixture.post('/v1/saves/undo', { id: entry.id })).body).state, 'saved');
+  assert.deepEqual(sheet.values.slice(1).map(row => row.slice(0, column + 1)), original);
+  assert.equal(sheet.values[2][column + 2], 'Keep this note');
+});
+
+test('Sheet merge recovers Undo after an unavailable read-back and helper restart without replaying either write', async t => {
+  const sheet = fakeMergeSheet(t, { afterWrite: () => sheet.setUnreachable(true) });
+  const original = structuredClone(sheet.values.slice(1));
+  const first = await mergeFixture(t, sheet);
+  assert.equal(JSON.parse((await first.commit((await first.review()).reviewed)).body).state, 'pending');
+  assert.equal(sheet.writes.length, 1);
+
+  await sheet.helper.close();
+  sheet.setUnreachable(false);
+  const helper = sheet.start(), restarted = await mergeFixture(t, sheet, helper);
+  const [save] = await restarted.saves();
+  assert.deepEqual([save.kind, save.undoable, sheet.writes.length], ['merge', true, 1]);
+  assert.ok(!('cells' in save) && !('merge' in save));
+  const undo = await restarted.post('/v1/saves/undo', { id: save.id });
+  assert.equal(undo.status, 500);
+  assert.deepEqual(sheet.values.slice(1), original);
+
+  await helper.close();
+  sheet.setUnreachable(false);
+  const after = await mergeFixture(t, sheet, sheet.start());
+  assert.deepEqual(await after.saves(), []);
+  assert.equal(JSON.parse((await after.post('/v1/saves/undo', { id: save.id })).body).state, 'conflict');
+  assert.equal(sheet.writes.length, 2);
 });
