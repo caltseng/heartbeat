@@ -33,6 +33,7 @@ import { exactLinkBatch, linkReviewItems, packLinkPeopleData, pendingLinkSuggest
   type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
+import type { DashboardProjection } from '../src/contacts/store/dashboard-summary.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
@@ -1871,14 +1872,14 @@ function syntheticSharedContact(month = '11') {
 
 function syntheticCuratedReachOut() {
   const workbookId = 'example-curated-reach-out';
-  const people = ['Brook', 'Hill'].flatMap(last => PEOPLE.slice(0, 12).map(([id, name]) => ({
+  const people = ['Brook', 'Hill'].flatMap(last => PEOPLE.slice(0, 12).map<DashboardProjection['people'][number]>(([id, name]) => ({
     id: `${id}-${last}`, name: `${name.split(' ')[0]} ${last}`, isSelf: 0, householdId: null, interval: null
   })));
   return renderStoreDashboard('synthetic', {
     workbookId, builtAt: RETRIEVED, sourceDigest: workbookId, peopleTab: 'Contacts',
     window: resolvePeriod({ ...PERIOD, asOf: PERIOD.end, timeZone: 'UTC', preset: 'custom' }),
     people, households: [], tags: [], direct: [], sources: [], catalogue: [], history: null,
-    methods: people.map(({ id }) => ({ id, personId: id, householdId: null, kind: 'email',
+    methods: people.map<DashboardProjection['methods'][number]>(({ id }) => ({ id, personId: id, householdId: null, kind: 'email',
       raw: `${id}@example.invalid`, normalized: `${id}@example.invalid`, label: 'Home' })),
     reachOutDirect: people.map(({ id }, index) => {
       const contactDays = index < 12 ? ['2026-09-05', '2026-09-12', '2026-09-19', '2026-09-26'] : ['2022-05-10'];
