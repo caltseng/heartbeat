@@ -14,8 +14,8 @@ npm run ci
 ```
 
 - `scripts/check-types.ts` caps implicit-any and wide exported signatures project-wide.
-  Only lower caps. Keep `STRICT_FILES` current and implicit-any-free. Validate
-  parsed input shape and privacy at runtime.
+  Lower caps as counts drop; never raise them. Keep `STRICT_FILES` current and
+  implicit-any-free. Validate parsed input shape and privacy at runtime.
 - `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
   `--test-name-pattern` and `--shard`. Windows full CI needs all shards; local CI
   is unsharded. Keep helpers outside test patterns.
@@ -42,17 +42,17 @@ Inspect `contacts:demo` at 320/375/797/812px and desktop: evidenced source icons
 simultaneous member names, resting counts, no overflow, 44px controls, keyboard navigation,
 focus return, no motion and script-disabled fallback.
 
-For Edge timeouts, let overlapping checks finish, then probe Chrome from the
-worktree with any provisioned check wrapper:
+For Edge timeouts, finish overlapping checks before probing Chrome from the
+worktree with any provisioned wrapper:
 
 ```powershell
 $env:HEARTBEAT_BROWSER = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 node --import tsx scripts\browser-startup.ts
 ```
 
-If Chrome starts, retry with it. On busy hosts, run `npm run ci` serially without
-skips (`$env:HEARTBEAT_TEST_SERIAL = '1'`). Separate launch/capture and teardown
-failures; retain privacy and CI gates.
+If Chrome starts, retry with it. On busy hosts, set `$env:HEARTBEAT_TEST_SERIAL = '1'`
+for serial CI without skips. Distinguish launch/capture from teardown; retain
+privacy and CI gates.
 
 See the [Windows quarantine registry](../.github/quarantine.json).
 
@@ -114,13 +114,13 @@ Brute-force pulls require an explicit owner reason.
 1. Read [specs](spec/README.md) and [contract](spec/contacts-technical-spec.md); preserve stable IDs.
 2. Clear route/format gates; distinguish proposals from authorized tools.
    Separate private-run approval; fixtures stay synthetic.
-3. Separate acquisition/conversion from the importer; reuse its versioned
-   envelope, namespaced IDs, explicit self identities, roles, timestamps,
-   cursors, coverage and provenance; minimize dependencies.
-4. Mirror export shapes synthetically; list shapes only in PRs. Cover pagination,
+3. Keep acquisition/conversion separate; reuse the importer's versioned envelope,
+   namespaced IDs, explicit self identities, roles, timestamps, cursors, coverage
+   and provenance. Minimize dependencies.
+4. Mirror export shapes synthetically; PRs list shapes only. Cover pagination,
    expiry, failures, unknown coverage, replay and ambiguous formats. Import fixes
    require passing `32a3abf9` on authorized real data.
 5. Update skills, capability matrix and docs. Mark unavailable routes.
 
 Preserve `contacts-*` skill names, `src/contacts/` layout, schema version and store
-names unless changing compatibility.
+names absent a separate compatibility change.
