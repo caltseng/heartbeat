@@ -4,7 +4,7 @@ import { requireSyntheticV2 } from '../core/v2-policy.ts';
 import { readSheetSelectionInTransaction } from '../sheet/v2-cache.ts';
 import { decisionAcknowledgements } from './decision-transfer.ts';
 import { addScope, readInteractionStore, writeInteractionStore, type StoreLocation, type StoreTransaction } from './interaction-store.ts';
-import { nativeMetaProjection } from './native-meta-lineages.ts';
+import { nativeGroupDates, nativeMetaProjection, type NativeGroupDate } from './native-meta-lineages.ts';
 import { whatsappChartChats, type WhatsAppChat } from './whatsapp-chart.ts';
 
 export const DASHBOARD_ALGORITHM = 'dashboard-direct-v1';
@@ -98,6 +98,8 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const since = `${Number(asOf.slice(0, 4)) - 1}${asOf.endsWith('-02-29') ? '-02-28' : asOf.slice(4)}`;
     const history: { day: string; platform: DirectSource['platform']; importId: string }[] = [];
     const ids = new Set(people.map(person => person.id));
+    const group = nativeGroupDates(tx, window, { builtAt, imports: evidence.imports, limit: MAX_ROWS,
+      people: new Set(people.filter(person => !person.isAlias && person.isSelf !== 1).map(person => person.id)) });
     for (const lineage of evidence.lineage.lineages) {
       if (!ids.has(lineage.personId)) continue;
       const key = JSON.stringify([lineage.personId, lineage.accountId]);
@@ -142,7 +144,8 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const sources = savedSources.map(({ scopeId, ...source }) => source);
     const whatsapp = whatsappChartChats(tx, window, builtAt);
     const projection = { workbookId, builtAt, window, people, households, methods, tags, catalogue: selection.catalogue, sources,
-      direct, monthlyDirect: [...monthly.values()], triageDays: [...contactDays].map(([id, days]): [string, number] => [id, days.size]),
+      direct, ...(group.dates.length && { groupDates: group.dates }),
+      monthlyDirect: [...monthly.values()], triageDays: [...contactDays].map(([id, days]): [string, number] => [id, days.size]),
       whatsapp: whatsapp.chats, decisions, history: historyPerson ? { personId: historyPerson, days: historyDays.map(day => ({
         day, sources: historyByDay.get(day).map(({ platform, importId }) => ({ platform, importId })) })) } : null,
       sourceDigest: selected.sourceDigest, peopleTab: 'People', sheetObservedAt: selection.observedAt };
@@ -151,7 +154,7 @@ export function materializeDashboard(location: StoreLocation, period: PeriodRequ
     const id = `dashboard-${hashJSON([DASHBOARD_ALGORITHM, payload])}`;
     const decisionScopes = tx.prepare<[string], { scope_id: string }>(`SELECT scope_id FROM legacy_inputs WHERE kind='decisions'
       AND json_extract(metadata_json,'$.schemaVersion')=2 AND json_extract(metadata_json,'$.workbookId')=?`).all(workbookId);
-    const scopes = [...new Set([scopeId, ...evidence.scopes, ...whatsapp.scopes, ...savedSources.map(source => source.scopeId),
+    const scopes = [...new Set([scopeId, ...evidence.scopes, ...group.scopes, ...whatsapp.scopes, ...savedSources.map(source => source.scopeId),
       ...decisionScopes.map(row => row.scope_id)])].sort();
     addScope(tx, id, 'generation', scopes);
     tx.prepare(`INSERT INTO summary_generations VALUES(?,?,?,?,?,?,?,?,?)`).run(id, id, tx.metadata.generation,
@@ -167,6 +170,7 @@ export type DashboardProjection = {
   catalogue: NonNullable<ReturnType<typeof readSheetSelectionInTransaction>>['catalogue'];
   sources: DashboardSource[];
   whatsapp?: WhatsAppChat[];
+  groupDates?: NativeGroupDate[];
   triageDays?: [string, number][];
   monthlyDirect?: MonthlyDirect[];
   direct: DirectSource[]; decisions: ReturnType<typeof decisionAcknowledgements>;
