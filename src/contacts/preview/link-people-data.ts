@@ -1,6 +1,7 @@
 import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
+import { instagramHandle, instagramHandleGivenName, instagramHandleMatch, instagramHandleText } from '../core/instagram-handles.ts';
 import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
@@ -103,6 +104,10 @@ graph: ConnectionModel, localPhotos = false) {
   const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const sheetIdentityNames = directory.map(contact => sheetNameKeys(contact));
   const sheetIdentityCounts = countNames(sheetIdentityNames);
+  const sheetFirstNames = countNames(directory.filter(contact => contact.sheet).map(contact => {
+    const key = fullNameKey(contact.displayName);
+    return key ? [key.split(' ')[0]] : [];
+  }));
   const chartNames = countNames(namesByNode.values());
   const sheetBySurname = new Map<string, { name: string; given: string }[]>();
   for (const name of sheetNames.keys()) {
@@ -249,6 +254,7 @@ graph: ConnectionModel, localPhotos = false) {
       const parts = nameParts(name);
       return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
     });
+    const handle = node.platforms.every(platform => platform === 'instagram') ? instagramHandle(node.label) : null;
     const choices = directory.flatMap((contact, index) => {
       if (inferredTarget !== undefined && index !== inferredTarget) return [];
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
@@ -268,6 +274,14 @@ graph: ConnectionModel, localPhotos = false) {
       const given = shortEligible && name === nickname && contact.sheet ?
         contact.displayName?.trim().split(/\s+/u, 1)[0] : undefined;
       if (given) evidence.push(`${nicknameEvidencePrefix}${given}, same last name`);
+      const handleMatch = handle && contact.sheet && !(autoJoin && index === inferredTarget) ? instagramHandleMatch(handle,
+        sheetIdentityNames[index], contact.addresses.filter(address => address.type === 'email').map(address => address.value)) : null;
+      if (handleMatch) evidence.push(instagramHandleText(handleMatch));
+      else if (handle && contact.sheet && primaryKey && !(autoJoin && index === inferredTarget)) {
+        const first = primaryKey.split(' ')[0];
+        if (sheetFirstNames.get(first) === 1 && instagramHandleGivenName(handle, first))
+          evidence.push('Instagram username contains this first name, and no other Sheet contact has it');
+      }
       if (nameParts(name) && headerNames.has(name)) evidence.push('Saved email display name matches');
       if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
       else if (addressMatch) evidence.push(needsMailboxReview ? 'Same Gmail mailbox' : 'Same email or phone');

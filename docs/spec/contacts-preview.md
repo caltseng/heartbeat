@@ -247,6 +247,20 @@ name keep people apart; so do rows sharing only an alias, unless the person
 matches one row by exact email or phone and the other row's saved email or
 phone conflicts with it.
 
+Instagram shows an account without a display name by its username. A username
+takes the one display name saved for the same account: by account ID in another
+thread, by a native one-to-one folder named for that username, or from a group
+titled with two names (for example "A and B Surname") whose only other members
+are two usernames that each fit exactly one of the names. Differing display
+names leave the username shown. A username still shown joins exactly one Sheet
+row automatically, under **Joined automatically** with **Not the same**, when it
+spells that row's name or saved alias (first and last name, a nickname or
+3+ letter prefix with the last name, or first initial and last name) or equals
+a saved email's local part. A last name alone never matches. Several matching
+rows, namesake rows or a guard leave it as a **Review links** choice, as does a
+distinctive first name (4+ letters) in the username that no other Sheet row
+has. Builds report counts only for these usernames.
+
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```

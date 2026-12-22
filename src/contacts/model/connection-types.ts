@@ -152,6 +152,9 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   nameMatches?: { autoJoined: number; keptApart: ReadonlySet<string>; guards?: ReadonlyMap<string, readonly NameGuard[]>;
     // Name joins to a Sheet contact by reason, and Sheet rows whose names obviously belong to one person.
     byReason?: Partial<Record<NameMatchReason, number>>; sheetDuplicates?: readonly SheetNameDuplicate[] };
+  // Counts only. Distinct Instagram usernames shown without a display name, those named from the same account's saved
+  // display name, joins to Sheet contacts by username evidence, Review links suggestions and people still shown by username.
+  instagramHandles?: { shown: number; named: number; joined: number; suggested: number; unresolved: number };
   gmailNames?: { applied: number; conflicting: number; empty: number };
   // Not rendered: the Google name (Contacts, latest Gmail header, Other contacts) for each email address that has one.
   addressNames?: Map<string, string>;
