@@ -1,9 +1,6 @@
 # Heartbeat architecture and local data flow
 
-Heartbeat runs locally for one person, with no server, product account,
-schedule or background sync. Run commands by hand on saved files.
-[V0 retrieval](spec/contacts-manual-retrieval.md) needs separate approval;
-[import guards](privacy.md) always apply.
+Heartbeat is a local saved-file pipeline. [Privacy](privacy.md) governs access.
 
 ## End-to-end data flow
 
@@ -102,12 +99,8 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `check` | — | `typecheck`, `check:types` and `check:private` |
 | `ci` | — | `check` then `test`; run before publishing |
 
-Run unlisted entry points with `node --import tsx <file>`:
-`scripts/gwscli-contract.ts --gwscli <gwscli.exe>` refreshes the
-[gwscli contract snapshot](spec/README.md#build-gates);
-`scripts/browser-startup.ts` probes local browser startup on timeouts
-([development](development.md)). Settings: `HEARTBEAT_BROWSER` (Chromium path),
-`HEARTBEAT_FFMPEG` (GIFs), `HEARTBEAT_TEST_SERIAL`.
+See [development](development.md#checks-and-ci) for contract refresh, browser
+probes and check settings.
 
 Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata-retrieval)).
 
@@ -149,12 +142,10 @@ and graph generations. `graph.svg` is reserved, not emitted.
 
 ## Failure and recovery
 
-Follow [atomic collection recovery](spec/contacts-technical-spec.md#storage-atomicity-and-recovery)
+Use [collection recovery](spec/contacts-technical-spec.md#storage-atomicity-and-recovery)
 or [managed recovery](spec/contacts-source-operations.md#interrupted-operation-recovery).
-For unmanaged stores, preserve inputs and history, remove only verified stale
-locks and resume at the matching cursor/period. Never use temp JSON as a snapshot.
-Verify revision/digest and lock ownership after uncertain review writes; rebuild
-stale reports from pinned inputs.
+Never use temp JSON as a snapshot. Verify revision, digest and lock ownership
+after uncertain review writes; rebuild stale reports from pinned inputs.
 
 ## Automated publication boundary
 

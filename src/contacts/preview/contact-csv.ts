@@ -90,7 +90,8 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     const exactActivity = new Map(activityFor(workspaceActivity({ ...workspace, graph: exact, activityGraph: exact })));
     gainedActivity = matchedActivities.filter(([key]) => !exactActivity.get(key)).length;
   }
-  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length, noActivityContactKeys, nicknameSuggestions },
+  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.filter(source => source.source !== 'whatsapp').length,
+    noActivityContactKeys, nicknameSuggestions },
     graph, imported.criticalFieldExclusions);
   if (fieldCoverageReport.duplicates.unexplainedPairs || fieldCoverageReport.duplicates.unexplainedNoMessages)
     publish(path.join(imported.folder, 'duplicate-coverage.failed.json'),
@@ -211,6 +212,7 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'a correlated Details name is identity evidence for one participant slot of a retained conversation in its run; it never titles a chat, dates a message or links on its own: only an owner-reviewed details-name binding of a direct conversation with one non-owner participant links it to a Sheet contact, after exact numbers' } : null,
       museSources: muse.map((source, index) => ({ source: source.source, file: originals[index],
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
+        ...(source.source === 'whatsapp' && { gaps: source.gaps }),
         ...(source.source === 'text-messages' && { gaps: source.gaps,
           scanned: textCoverage.get(index)?.scanned ?? null, readGaps: textCoverage.get(index)?.readGaps ?? [],
           directWithoutParticipants: source.records.filter(row => row.chatType !== 'group' && !row.participants.length).length,

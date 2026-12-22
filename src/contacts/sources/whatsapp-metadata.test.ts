@@ -9,6 +9,7 @@ import { findBrowser } from '../../../scripts/fixtures.ts';
 import { hash } from '../core/lib.ts';
 import { cli, tempFolder } from '../dev/fixtures.ts';
 import { readPeopleLinks } from '../links/link-files.ts';
+import { readMuseRecency } from '../links/messages-observations.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
@@ -411,4 +412,153 @@ test('WhatsApp preview retains only canonical metadata bytes and exposes the ver
   assert.match(read('sources.html'), /id="source-whatsapp"[\s\S]*#whatsapp-setup">WhatsApp setup guide/);
   assert.match(read('activity.html'), /Will Alder[\s\S]*WhatsApp . Direct chat . matched by name/u);
   assert.match(read('connections.html'), /"memberDatesOnly":true/);
+});
+
+const phoneReport = (retrievedAt: string, records: unknown[], gap = 'Some chats were not returned.') => ({
+  schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'whatsapp', retrievedAt,
+  requestedPeriod: 'February 2025', coverage: 'partial', gaps: [gap], records
+});
+const reportedChat = (id: string, groupName: string | null, at: string | null, participants: Participant[]) => ({
+  chatType: groupName === null ? 'direct' : 'group', reportedChatId: id, groupName, reportedLatestSentAt: at,
+  participants: participants.map(({ name, phone }) => ({ name, phone })), nativeEvidenceVerified: false
+});
+
+test('WhatsApp recency from two phones merges with Web and keeps each group roster dated separately', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-fixture-');
+  const save = (name: string, content: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(content, null, 2));
+    return file;
+  };
+  const numberedWill = { ...will, phone: sharedPhone };
+  const input = path.join(folder, 'contacts.csv'), output = path.join(folder, 'out');
+  fs.writeFileSync(input, `Name,Phone 1 - Value\n${ada.name},${adaPhone}\n${will.name},${sharedPhone}\n${lena.name},${lena.phone}\n`);
+  fs.mkdirSync(output);
+  const web = save('web.json', webBatch('2025-02-03', [
+    chat(group, 'group', '2025-02-03', [ada, numberedWill, lena, self]), chat(direct, 'direct', '2025-02-03', [ada, self])
+  ]));
+  const first = save('first.json', phoneReport('2025-02-11T11:00:00Z', [
+    reportedChat('device-one-a', null, '2025-02-11T00:05:00+02:00', [ada]),
+    reportedChat('device-one-b', 'Fixture group', '2025-02-08', [ada, numberedWill])
+  ]));
+  const laterAt = '2025-02-10T20:30:00-06:00';
+  const groupAt = '2025-02-12T00:30:00+14:00';
+  const second = save('second.json', phoneReport('2025-02-12T11:00:00Z', [
+    reportedChat('device-two-a', null, laterAt, [{ ...ada, name: 'Another Display Name', phone: '(202) 555-0100' }]),
+    reportedChat('device-two-b', 'Fixture group', groupAt, [numberedWill, ada])
+  ], 'No older chats were returned from phone two.'));
+  const options = { input, output, whatsappFiles: [web], museFiles: [first, second], timeZone: 'UTC' };
+  const imported = loadContactImport(options);
+  const graphFor = (buildAt: string) => contactSnapshotGraph({ ...imported, buildAt });
+  const graph = graphFor(buildAt);
+  const chats = graph.chats.filter(chat => chat.platform === 'whatsapp');
+  assert.equal(chats.length, 2);
+  const directChat = chats.find(chat => chat.kind === 'one-to-one');
+  const groupChat = chats.find(chat => chat.kind === 'group');
+  assert.deepEqual([directChat.latest, directChat.latestMuseAt], ['2025-02-10', laterAt]);
+  const earlierChat = graphFor('2025-02-11T01:00:00Z').chats.find(chat => chat.kind === 'one-to-one');
+  assert.equal(earlierChat.latestMuseAt, '2025-02-11T00:05:00+02:00');
+  assert.deepEqual(Object.fromEntries(groupChat.groupActivity.members.map(([id, day]) =>
+    [graph.nodes.find(node => node.id === id).label, day])),
+  { [ada.name]: '2025-02-12', [will.name]: '2025-02-12', [lena.name]: '2025-02-03' });
+  assert.equal(graph.nodes.find(node => node.label === will.name).lastActivity, '2025-02-12');
+  assert.equal(graph.nodes.find(node => node.label === lena.name).lastActivity, '2025-02-03');
+  const willKey = imported.snapshot.contacts.find(contact => contact.displayName === will.name).sourceKey;
+  for (const [asOf, at, day] of [
+    ['2025-02-11T11:00:00Z', groupAt, '2025-02-12'], ['2025-02-11T10:00:00Z', null, '2025-02-08']
+  ] as const) {
+    const { groupDates } = workspaceActivity({ ...imported, suggestions: [], buildAt: asOf });
+    const [row] = groupDates.get(willKey);
+    assert.deepEqual([row.day, row.at, row.sourceLocalDay, row.source], [day, at, at ? true : undefined, 'WhatsApp']);
+    assert.equal(buildCoverageLedger(imported, graphFor(asOf), asOf).unusedEvidence.groupMemberDate, 0);
+  }
+  assert.equal(buildCoverageLedger(imported, graph, buildAt).sources.find(row => row.source === 'whatsapp').captured, 2);
+
+  importContactCSV(options);
+  const read = (name: string) => fs.readFileSync(path.join(output, 'preview', name), 'utf8');
+  const receipt: { museSources: { file: string }[]; sources: { source: string; retrievals: { label: string }[] }[] } =
+    JSON.parse(read('contact-import.json'));
+  assert.deepEqual(receipt.museSources.map(({ file }) => file), ['muse-whatsapp.original.json', 'muse-whatsapp-2.original.json']);
+  receipt.museSources.forEach(({ file }, index) => assert.equal(read(file), fs.readFileSync([first, second][index], 'utf8')));
+  assert.deepEqual(receipt.sources.filter(({ source }) => source !== imported.snapshot.source).map(({ source, retrievals }) =>
+    [source, retrievals.map(({ label }) => label)]), [['whatsapp', ['Saved batch 1', 'Muse phone file 1', 'Muse phone file 2']]]);
+  assert.match(read('sources.html'), /No older chats were returned from phone two/);
+  assert.doesNotMatch(read('activity.html'), /Reported Messenger and Instagram activity/);
+});
+
+test('WhatsApp merges reviewed TXT days without assigning its sender dates to the Muse roster', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-txt-');
+  const write = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const batch = write('batch.json', {
+    ...webBatch('2025-02-10', [chat(group, 'group', '2025-02-09', [{ ...ada, days: ['2025-02-09'] }])]),
+    method: 'iphone-txt'
+  });
+  const file = write('phone.json', phoneReport(buildAt, [
+    reportedChat('phone-group', 'Fixture group', '2025-02-08', [ada, lena])
+  ]));
+  const whatsapp = readWhatsAppBatches([batch], [readMuseRecency(file, 'private')]);
+  const graph = contactSnapshotGraph({ snapshot: { contacts: [] }, observations: null, whatsapp, timeZone: 'UTC', buildAt });
+  assert.equal(whatsapp.chats.size, 1);
+  assert.deepEqual(Object.fromEntries(graph.nodes.map(node => [node.label, node.lastActivity])),
+    { [ada.name]: '2025-02-09', [lena.name]: '2025-02-08' });
+  assert.equal(graph.chats[0].groupActivity.size, null);
+});
+
+test('WhatsApp does not join differently named groups with the same visible peers', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-partial-');
+  const write = (name: string, value: unknown) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(value));
+    return file;
+  };
+  const peers = [ada, lena];
+  const web = write('web.json', webBatch('2025-02-03', [chat(group, 'group', '2025-02-03', peers)]));
+  const reports = ['Reading group', 'Weekend group'].map((title, index) => {
+    const file = write(`phone-${index}.json`, phoneReport(buildAt,
+      [reportedChat('device-group', title, '2025-02-05', peers)], 'Other group members were not visible.'));
+    return readMuseRecency(file, 'private');
+  });
+  const { chats } = readWhatsAppBatches([web], reports);
+  assert.deepEqual([...chats.values()].map(entry => entry.observations.map(({ chat }) => chat.name)),
+    [['Fixture group'], ['Reading group'], ['Weekend group']]);
+});
+
+test('An exact visible roster does not override a second plausible WhatsApp group', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-same-title-');
+  const web = path.join(folder, 'web.json'), phone = path.join(folder, 'phone.json');
+  const peers = [ada, lena];
+  fs.writeFileSync(web, JSON.stringify(webBatch('2025-02-03', [
+    chat(group, 'group', '2025-02-03', peers),
+    chat('00000000-0000-4000-8000-000000000004', 'group', '2025-02-03', [...peers, { ...will, phone: sharedPhone }])
+  ])));
+  fs.writeFileSync(phone, JSON.stringify(phoneReport(buildAt,
+    [reportedChat('device-group', 'Fixture group', '2025-02-05', peers)], 'Other group members were not visible.')));
+  const { chats } = readWhatsAppBatches([web], [readMuseRecency(phone, 'private')]);
+  assert.deepEqual([...chats.values()].map(entry => entry.observations.map(({ batch }) => batch.method)),
+    [['web'], ['web'], ['muse']]);
+});
+
+test('WhatsApp keeps ambiguous phone rosters separate and rejects content even under overwritten keys', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-metadata-');
+  const write = (name: string, data: string) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, data);
+    return file;
+  };
+  const group = reportedChat('one', 'Fixture group', '2025-02-03', [ada]);
+  const direct = reportedChat('two', null, null, [lena]);
+  const a = phoneReport(buildAt, [group, { ...group, reportedChatId: 'another' }, direct]);
+  const b = phoneReport(buildAt, [group, { ...direct, participants: [{ name: lena.name, phone: null }] }]);
+  const reports = [a, b].map((report, index) => readMuseRecency(write(`${index}.json`, JSON.stringify(report)), 'private'));
+  assert.equal(readWhatsAppBatches([], reports).chats.size, 5);
+  const withBody = JSON.stringify(phoneReport(buildAt, [{ ...direct, body: 'Synthetic message text' }]));
+  assert.throws(() => readMuseRecency(write('body.json', withBody), 'private'), /unsupported fields|prohibited/);
+  const withRequest = JSON.stringify({ ...a, request: 'Synthetic message text\nSynthetic reply' });
+  assert.throws(() => readMuseRecency(write('request.json', withRequest), 'private'), /unsupported request field/);
+  const hidden = JSON.stringify(a).replace('"name":"Ada Alder"', '"n\\u0061me":"Synthetic message text","name":"Ada Alder"');
+  assert.throws(() => readMuseRecency(write('hidden.json', hidden), 'private'), /duplicate field/);
 });

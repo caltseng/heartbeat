@@ -1,25 +1,14 @@
 # Heartbeat private prayer triage: CONTACTS-029
 
-Implemented: user-invoked, synthetic-only local JSON requests, append-only updates
-and editable ordered plans through `contacts:prayer`. This is a separate overlay
-over [original curated notes](contacts-curated-records.md), not a collector,
-outreach exporter, hosted interface or recurring job.
-
-**No real notes or prayer content are authorized.** CONTACTS-010's approved
-[metadata policy](../privacy.md) excludes this content. A separate owner-approved
-content boundary, exact source/run authorization and enforceable local protection
-and retention/deletion controls are still required. Engineering decisions below
-do not grant privacy consent. Do not prepare real requests or relabel real data
-as synthetic; validation cannot establish text provenance.
+`contacts:prayer` is a synthetic-only overlay of append-only updates and ordered
+plans over [original notes](contacts-curated-records.md). [CONTACTS-010](../privacy.md)
+does not authorize real prayer or note content.
 
 ## Synthetic local workflow
 
-Collect synthetic inputs, register canonical people/households with
-`contacts:review`, then capture the original synthetic notes with
-`contacts:curate`. No source/account/device/browser access is needed or implied.
-
-Keep a **synthetic** request in ignored `.private\contacts\` or an external
-synthetic temporary directory. Request and operation shapes:
+Use [shared operating rules](contacts-technical-spec.md#shared-operating-rules).
+For synthetic fixtures, import and review identities before saving original
+notes with `contacts:curate`. Request and operation shapes:
 [`prayer.ts`](../../src/contacts/reports/prayer.ts); runnable examples:
 [`prayer.test.ts`](../../src/contacts/reports/prayer.test.ts).
 
@@ -28,15 +17,10 @@ npm run contacts:prayer -- --inspect .private\contacts\prayer\request.json
 npm run contacts:prayer -- --request .private\contacts\prayer\request.json
 ```
 
-Inspection is read-only, needs no
-operations/reason/preconditions and creates no store. Before each mutation copy
-`revision` to `expectedRevision` and `curatedDigest` from fresh inspection. The
-digest binds the exact in-memory curated revision/records, canonical mapping digest
-and collection digest. It prevents editing against evidence that changed before
-the read; it is not a cross-file transaction or protection against later changes.
-Reinspect after source/identity/curation changes. Missing evidence/references,
-malformed JSON, unknown fields, stale preconditions and lock/storage failures
-fail explicitly, never as an empty successful result.
+Read-only inspection needs no operations, reason or preconditions. For each
+mutation copy `revision` to `expectedRevision` and reuse `curatedDigest` from
+fresh inspection. The digest binds curated revision/records and mapping/collection
+digests, not later concurrent writes. Reinspect on any evidence change.
 
 ## Operations, evidence and status
 
@@ -85,30 +69,20 @@ unchanged. After uncertain completion inspect before retrying; stale locks
 follow the [shared recovery rule](contacts-technical-spec.md#local-execution-and-interpretation).
 No automatic recovery replays an update.
 
-Use a separate prayer directory under `curated` (for example
-`<managed-store>\curated\prayer`) or an external sibling; never put it in a managed
-source root, `cache` or `derived`. CONTACTS-032 preserves the opaque curated
-directory, not unclassified root prayer artifacts. Its source-metadata purge
-does not implement prayer-content retention/deletion. No real store is enabled.
-
-Output uses the shared resolved-path boundary (inside this checkout only ignored
-`.private\contacts\`; external synthetic folders allowed). Reserved
-`prayer.json`, `prayer.lock` and atomic temporary filenames are rejected as Git
-delivery candidates. These guards are not ACL or payload scanning.
+Keep a separate prayer directory under `curated` or an external sibling, not
+the source root, `cache` or `derived`. CONTACTS-032's purge preserves `curated`;
+it does not implement prayer retention. The publication guard reserves
+`prayer.json`, `prayer.lock` and atomic temporaries.
 
 The CLI returns JSON headed **Heartbeat private prayer triage**, labeled
 `audience: private-local-only`. **All stdout, originals, updates, plans, reasons
 and status questions are private local content, not outreach-safe output.**
-Do not paste them into PRs, public files, messages or audience drafts. This module
-offers no outreach/send/export operation or audience/recipient fields. Curation
-inspection does not load the prayer overlay; downstream outreach must likewise
-not load it or reuse these fields. A future separately specified outreach workflow
-must use an allowlisted projection excluding all prayer/note content by default;
-this item grants no sharing consent.
+Curation inspection doesn't load the overlay. Any future outreach projection
+must be separately specified and allowlisted, excluding prayer/note content
+by default.
 
 Source statuses, errors, coverage, reconciliation findings and binding digests
 travel with inspection. Exit 0/2 preserves complete/partial identity-inspection
 semantics; a successful prayer transaction does not claim complete source access.
-Exit 1 is fatal; stderr exposes only bounded error codes, not paths/content.
-Private requests fail before evidence/path reads or output creation. There is no
-approval flag, account access, network transport, sending or schedule creation.
+Exit 1 is fatal with bounded error codes, not paths/content. Private requests
+fail before evidence/path reads or output creation.

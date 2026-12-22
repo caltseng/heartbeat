@@ -102,7 +102,9 @@ function reviewSourceGroups(graph: ConnectionModel) {
   return groupsByAccount(reviewIndex(graph).byAccount);
 }
 
-function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly MuseSource[] = []) {
+type ReviewedMuse = Pick<MuseSource, 'records'> & { source: MuseSource['source'] | 'whatsapp' };
+
+function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly ReviewedMuse[] = []) {
   const { byAccount } = reviewIndex(graph);
   const names = graph.reviewNameAccounts;
   const legacy = new Map<string, string>(), ambiguous = new Set<string>();
@@ -182,7 +184,7 @@ function coalesceRejections(rejections: NonNullable<PeopleLinks['rejections']>) 
 }
 
 function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContact: ReadonlyMap<string, SavedContact>,
-  retainsAddress?: (key: string, address: string | null) => boolean, reviewedMuse?: readonly MuseSource[]) {
+  retainsAddress?: (key: string, address: string | null) => boolean, reviewedMuse?: readonly ReviewedMuse[]) {
   const { byAccount } = reviewIndex(graph);
   const resolve = reviewAccountResolver(graph, reviewedMuse);
   const sourceGroups = groupsByAccount(byAccount);

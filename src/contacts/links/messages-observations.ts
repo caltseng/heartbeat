@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 import { validateManualRun } from '../review/manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, readPrivateJSON } from '../core/lib.ts';
+import { array, decodeUTF8, object, text, instant, requireValue, hash, readPrivateJSON } from '../core/lib.ts';
 import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.ts';
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
@@ -115,8 +115,7 @@ interface ObservationRunBudget {
 // Per saved batch; larger retrievals need an explicitly supplied run budget.
 const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
 const MAX_EXPLICIT_BATCHES = 100;
-interface MuseRecency {
-  source: 'messenger' | 'instagram' | 'text-messages';
+type MuseRecency = ({ source: 'messenger' | 'instagram' | 'text-messages' } | { source: 'whatsapp' }) & {
   retrievedAt: string;
   requestedPeriod?: string;
   retrievedDay?: string;
@@ -136,7 +135,7 @@ interface MuseRecency {
     nativeEvidenceVerified: false;
   }[];
   gaps: string[];
-}
+};
 interface MuseNativeParticipantEvidence {
   nativeParticipantId: string | null;
   name: string | null;
@@ -1058,6 +1057,20 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
     nativeEvidence: { schemaVersion: 2, dataClass, kind: 'muse-selected-sourceReply-evidence', source, localCapturedAt, sourceReply } };
 }
 
+function requireUniqueMuseKeys(bytes: Buffer) {
+  const objects: Set<string>[] = [];
+  // The JSON has already parsed. Scan complete string tokens so quoted braces and colons cannot affect the object stack.
+  for (const [token, key] of decodeUTF8(bytes, 'Muse WhatsApp report').matchAll(/("(?:[^"\\]|\\.)*")\s*:|"(?:[^"\\]|\\.)*"|[{}]/gs)) {
+    if (token === '{') objects.push(new Set());
+    else if (token === '}') objects.pop();
+    else if (key) {
+      const keys = objects.at(-1), decoded = JSON.parse(key) as string;
+      requireValue(keys && !keys.has(decoded), 'Muse WhatsApp metadata contains a duplicate field.');
+      keys.add(decoded);
+    }
+  }
+}
+
 function readMuseRecency(file: string, dataClass: string): MuseRecency & { originalBytes: Buffer; inputDigest: string } {
   const { value, ...input } = readPrivateJSON(file, dataClass);
   if (value && typeof value === 'object' && !Array.isArray(value) &&
@@ -1066,28 +1079,36 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   }
   object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'retrievedAt', 'requestedPeriod', 'records', 'coverage', 'gaps', 'request', 'selfIds'], 'Muse recency');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
-    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram', 'text-messages'].includes(value.source) &&
+    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram', 'text-messages', 'whatsapp'].includes(value.source) &&
     value.coverage === 'partial', 'Invalid bounded Muse recency snapshot.');
   const texts = value.source === 'text-messages';
+  const whatsapp = value.source === 'whatsapp', phoneReport = texts || whatsapp;
+  if (whatsapp) requireUniqueMuseKeys(input.originalBytes);
   text(value.requestedPeriod, 'requested period');
-  if (value.request !== undefined) text(value.request, 'retrieval request');
+  if (value.request !== undefined) {
+    requireValue(!whatsapp, 'Muse WhatsApp metadata contains an unsupported request field.');
+    text(value.request, 'retrieval request');
+  }
   const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
-  const retrievedDay = texts ? value.retrievedAt.slice(0, 10) : undefined;
+  const retrievedDay = phoneReport ? value.retrievedAt.slice(0, 10) : undefined;
   requireValue(rows.length <= (texts ? 1000 : 100), 'Muse snapshot exceeds its approved source budget.');
+  const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
+  selfIds?.forEach(id => text(id, 'self ID'));
+  const self = new Set(selfIds);
   const ids = new Set<string>();
   const records: MuseRecency['records'] = [];
   for (const row of rows) {
     object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified',
-      ...(texts ? ['chatName'] : [])], 'chat recency record');
-    requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', ...(texts ? [] : ['unknown'])].includes(row.chatType) &&
+      ...(phoneReport ? ['chatName'] : [])], 'chat recency record');
+    requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', ...(phoneReport ? [] : ['unknown'])].includes(row.chatType) &&
       (texts ? typeof row.nativeEvidenceVerified === 'boolean' : row.nativeEvidenceVerified === false),
       'Muse results must preserve their unverified native evidence.');
-    const chatName = texts && row.chatName !== undefined ? bounded(row.chatName, 'chat name', 200, true) : undefined;
-    if (row.groupName !== undefined && !(texts && row.groupName === null)) {
+    const chatName = phoneReport && row.chatName !== undefined ? bounded(row.chatName, 'chat name', 200, true) : undefined;
+    if (row.groupName !== undefined && !(phoneReport && row.groupName === null)) {
       requireValue(row.chatType === 'group', 'Group names are supported only for group chats.');
       validateGroupName(row.groupName);
     }
-    if (texts && row.chatType === 'group' && chatName) {
+    if (phoneReport && row.chatType === 'group' && chatName) {
       validateGroupName(chatName);
       requireValue(!row.groupName || row.groupName.trim() === chatName.trim(), 'Muse group names disagree.');
     }
@@ -1096,46 +1117,55 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
       requireValue(!ids.has(row.reportedChatId), 'Duplicate reported chat ID.'); ids.add(row.reportedChatId);
     }
     const latest = row.reportedLatestSentAt;
-    if (texts && typeof latest === 'string' && /^\d{4}-\d\d-\d\d$/.test(latest)) {
+    if (phoneReport && typeof latest === 'string' && /^\d{4}-\d\d-\d\d$/.test(latest)) {
       requireValue(Number.isFinite(Date.parse(latest)) && new Date(latest).toISOString().slice(0, 10) === latest,
         'Reported latest date must be a real calendar day.');
       requireValue(latest <= retrievedDay, 'Reported latest date is after Muse retrieval.');
     } else if (latest !== null) {
       const at = instant(latest, 'reported latest sent timestamp');
-      if (texts) {
+      if (phoneReport) {
         requireValue(at <= retrievedAt, 'Reported latest timestamp is after retrieval.');
       }
     }
     const members = array(row.participants, 'reported participants');
-    requireValue(!texts || members.length <= 100, 'Muse text chat exceeds its participant budget.');
+    requireValue(!phoneReport || members.length <= 100, 'Muse phone chat exceeds its participant budget.');
     const participants = members.map(participant => {
-      object(participant, ['name', 'id', ...(texts ? ['phone'] : [])], 'reported participant');
-      const name = texts ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
-      const id = texts ? participant.id ?? null : participant.id;
-      if (!texts && name !== null) text(name, 'participant name');
+      object(participant, ['name', 'id', ...(phoneReport ? ['phone'] : [])], 'reported participant');
+      const name = phoneReport ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
+      const id = phoneReport ? participant.id ?? null : participant.id;
+      if (!phoneReport && name !== null) text(name, 'participant name');
       if (id !== null) text(id, 'participant ID');
-      const explicitPhone = texts && participant.phone !== undefined ? bounded(participant.phone, 'participant phone', 40, true) : undefined;
-      const idPhone = texts && id !== null && /^\+[1-9]\d{6,14}$/.test(id) ? capturedPhoneKey(id) : null;
+      const explicitPhone = phoneReport && participant.phone !== undefined ? bounded(participant.phone, 'participant phone', 40, true) : undefined;
+      const idPhone = phoneReport && id !== null && /^\+[1-9]\d{6,14}$/.test(id) ? capturedPhoneKey(id) : null;
       const phoneKey = explicitPhone ? capturedPhoneKey(explicitPhone) : null;
       requireValue(!explicitPhone || phoneKey !== null, 'Invalid Muse participant phone.');
       requireValue(!phoneKey || !idPhone || phoneKey === idPhone, 'Muse participant phones disagree.');
       const phone = explicitPhone ?? idPhone;
-      requireValue(texts || name !== null || id !== null, 'Participant evidence is missing.');
+      requireValue(phoneReport || name !== null || id !== null, 'Participant evidence is missing.');
       return { name: repairMetaName(name), id, ...(phone && { phone }) };
     });
-    const groupName = texts && row.chatType === 'group' ? row.groupName ?? chatName : row.groupName;
+    if (whatsapp && row.chatType !== 'group') {
+      requireValue(participants.filter(({ id, name, phone }) => !self.has(id) && (name || phone || id)).length <= 1,
+        'A Muse WhatsApp direct chat cannot report more than one peer.');
+    }
+    const groupName = phoneReport && row.chatType === 'group' ? row.groupName ?? chatName : row.groupName;
     records.push({ ...row, ...(chatName !== undefined && { chatName: repairMetaName(chatName) }),
       ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest, participants,
       nativeEvidenceVerified: false });
   }
   const gaps = array(value.gaps, 'Muse gaps');
   requireValue(gaps.length > 0, 'Partial Muse snapshots need explicit gaps.');
-  requireValue(!texts || gaps.length <= 1000, 'Muse text snapshot exceeds its coverage note budget.');
+  requireValue(!phoneReport || gaps.length <= 1000, 'Muse phone snapshot exceeds its coverage note budget.');
   gaps.forEach(gap => text(gap, 'Muse gap'));
-  const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
-  selfIds?.forEach(id => text(id, 'self ID'));
   return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
     ...(retrievedDay && { retrievedDay }), ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
+}
+
+export function musePhoneRoster(group: boolean, phones: (string | null)[], title: string | null): string | null {
+  const singleGroupPeer = group && phones.length === 1;
+  return phones.length && (group ? !singleGroupPeer || title : phones.length === 1) &&
+    phones.every(Boolean) && new Set(phones).size === phones.length ?
+    JSON.stringify([group, [...phones].sort(), ...(singleGroupPeer ? [title] : [])]) : null;
 }
 
 export function museTextServiceParticipant(participant: { id: string | null; phone?: string }): boolean {

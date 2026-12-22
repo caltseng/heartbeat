@@ -20,7 +20,7 @@ import { confirmPeopleLinks } from '../links/people-links.ts';
 import { readGmailMetadata } from '../sources/gmail-metadata.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { validateObservations, validateIncrementalBatch, mergeObservationBatches, readObservationBatches,
-  readMuseRecency } from '../links/messages-observations.ts';
+  readMuseRecency as readMuseReport } from '../links/messages-observations.ts';
 import { renderDashboard, renderWorkspace, workspaceActivity } from './contact-dashboard.ts';
 import { peopleDirectory } from './people-directory.ts';
 import { groupMemberCount, type connectionData } from './connection-network.ts';
@@ -35,6 +35,11 @@ import type { ManualRun } from '../review/manual-retrieval.ts';
 
 
 const now = '2026-11-26T12:00:00.000Z';
+function readMuseRecency(file: string, dataClass: string) {
+  const report = readMuseReport(file, dataClass);
+  assert.ok(report.source !== 'whatsapp');
+  return report;
+}
 // Every workspace page in one string, for content checks that do not depend on which page shows it.
 const workspaceHTML = (options: Parameters<typeof renderWorkspace>[0]) => Object.values(renderWorkspace(options)).join('\n');
 const bytes = (csv: string) => Buffer.from(csv, 'utf8');

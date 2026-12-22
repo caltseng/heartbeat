@@ -61,8 +61,12 @@ function museTextCoverage(muse: readonly MuseRecency[]) {
 }
 
 const museSourceNames = (sources: readonly MuseRecency[]) => {
-  let textFiles = 0;
-  return sources.map(({ source }) => source !== 'text-messages' || ++textFiles === 1 ? `muse-${source}` : `muse-${source}-${textFiles}`);
+  const counts = new Map<MuseRecency['source'], number>();
+  return sources.map(({ source }) => {
+    const count = (counts.get(source) ?? 0) + 1;
+    counts.set(source, count);
+    return `muse-${source}${count === 1 ? '' : `-${count}`}`;
+  });
 };
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
@@ -128,18 +132,21 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
       savedCount: { value: observations.messages.length, unit: 'text record' as const } }] : []),
     ...(whatsapp ? [{
       source: 'whatsapp', family: 'whatsapp' as const, label: 'WhatsApp',
-      retrievedAt: whatsapp.batches.map(({ batch }) => batch.retrievedAt).sort().at(-1) ?? null, asOf: null,
-      coverage: { ...partial, basis: 'Only saved chats, participants and dates' },
-      retrievals: whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt,
+      retrievedAt: [...whatsapp.batches.map(({ batch }) => batch.retrievedAt), ...whatsapp.reports.map(report => report.retrievedAt)]
+        .sort().at(-1) ?? null, asOf: null,
+      coverage: { ...partial, basis: whatsapp.reports.length ?
+        'Only saved chats, people and dates; activity in Muse gaps is unknown' : 'Only saved chats, participants and dates' },
+      retrievals: [...whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt,
         ...(!latestWhatsAppBatches.has(batch) && { superseded: true as const }) })),
+      ...whatsapp.reports.map(({ retrievedAt }, index) => ({ label: `Muse phone file ${index + 1}`, retrievedAt }))],
       savedCount: { value: whatsapp.chats.size, unit: 'chat record' as const }
     }] : []),
-    ...muse.map((source, index): FreshnessSource => ({ source: source.source === 'text-messages' ? museNames[index] : source.source,
+    ...muse.flatMap((source, index): FreshnessSource[] => source.source === 'whatsapp' ? [] : [{ source: source.source === 'text-messages' ? museNames[index] : source.source,
       family: source.source, viaMuse: true,
       label: source.source === 'text-messages' ? `Google Messages via Muse${multipleTextSaves ? ` (file ${++textFile})` : ''}` :
         source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null, savedCount: { value: source.records.length, unit: 'chat record' },
-      coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
+      coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } }]),
     ...nativeMeta.map((source): FreshnessSource => ({ source: nativeProjectionName(source.profile).slice(0, -'.json'.length), family: source.source,
       label: source.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'Messenger via Facebook Accounts Center' : NATIVE_EXPORT_LABELS[source.source],
       retrievedAt: source.retrievedAt, asOf: null,

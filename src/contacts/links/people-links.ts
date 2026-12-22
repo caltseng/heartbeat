@@ -22,6 +22,7 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
     'Choose one or two Muse snapshots and/or protected native exports.');
   const museSnapshots = options.muse.map(file => readMuseRecency(path.resolve(file), dataClass));
   requireValue(museSnapshots.every(source => source.source !== 'text-messages'), 'Review Google Messages identities in the contact dashboard.');
+  requireValue(museSnapshots.every(source => source.source !== 'whatsapp'), 'Review WhatsApp identities in the contact dashboard.');
   requireValue(new Set(museSnapshots.map(source => source.source)).size === museSnapshots.length, 'Duplicate Muse source snapshot.');
   const native = nativeFiles.map(file => readNativeMetaInput(path.resolve(file), dataClass));
   // Native chats use the same Muse merge as the dashboard, so candidate slots match the chart's participant slots.

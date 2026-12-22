@@ -68,7 +68,9 @@ Chat names, people, phone numbers and dates for direct and group chats. No messa
 1. Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.
 2. Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.
 3. Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.
-4. If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.
+4. For Muse, use the WhatsApp phone query in the setup guide. Muse reads conversations to answer. Save only the metadata JSON.
+5. Keep one file per phone outside Git, and add each with its own `--muse` flag. Keep earlier WhatsApp batches.
+6. For the separately approved iPhone option, see the setup guide. The TXT contains messages; keep it private.
 
 ## Muse
 
@@ -80,17 +82,77 @@ Saved Instagram and Messenger chat names, latest dates and direct or group label
 
 <!-- End of dashboard source cards -->
 
-On your phone, [use Muse instead of the browser](spec/contacts-manual-retrieval.md#google-messages-via-muse).
+## Native Meta export details
+
+Before downloading, approve the exact profile, settings and private handling
+([policy](privacy.md#owner-authorized-manual-v0-retrieval)). Exports can contain
+message text even without media.
+
+- **Accounts Center:** select categories one at a time. After restarting the form,
+  check the settings and **Current activity** before retrying. Ready archives
+  expire after four days. Don't open attachments.
+- **Messenger encrypted storage:** if **Download file** is disabled, wait for
+  history discovery. Export can ask for the password again, even when signed
+  in. Enter credentials only in Messenger; don't use **Forgot PIN** or reset
+  message storage. A vanished PIN prompt isn't recovery; check status before
+  retrying. Choose **Download** once, keep the tab open through discovery and
+  don't choose **Download chats found so far**. Verify both **Export complete**
+  and the downloaded ZIP; **All time** doesn't prove complete history.
+
+## Google Messages via Muse
+
+Use this phone-only option without browser pairing. Muse reads conversations to
+answer; this is not a metadata-only read. Approve each phone/account, date range,
+fields, budget, processor access and private destination before starting
+([privacy rules](privacy.md#bounded-processor-access-exception)).
+
+1. Replace `<start date>`; replace `<name>` with one approved older conversation
+   or remove that sentence. Copy the query below into Muse on your phone.
+2. Stop if the reply contains anything beyond approved metadata. Save each
+   phone's JSON unchanged in a fresh private folder outside Git; don't paste it
+   into agent chat. Different phones may return different chats and dates.
+3. Repeat `--muse "<texts.json>"` once per phone in your `contacts:csv` command.
+   Preview import is a separate approval. Keep existing `--observations` and
+   decision inputs. Gaps mean unknown activity.
+
+```text
+Look through my Google Messages conversations, newest first, from <start date> to now, up to 100 conversations. Also include my conversation with <name> even if it's older. Skip short-code, bot and business senders.
+
+Reply with JSON only, no other text, in exactly this shape:
+{"schemaVersion":1,"dataClass":"private","kind":"muse-reported-chat-recency","source":"text-messages","retrievedAt":"<now, like 2026-12-21T10:31:00-08:00>","requestedPeriod":"<start date> to now","coverage":"partial","request":"Owner-run Muse phone query","gaps":["<anything you couldn't read or skipped; always at least one entry>"],"records":[{"chatType":"direct or group","reportedChatId":"<the conversation's stable ID, or null>","groupName":"<the group's name, or null; always null for direct chats>","participants":[{"name":"<contact name or null>","id":"<phone number in international form like +15551234567, or null>"}],"reportedLatestSentAt":"<time of the newest message in that chat in either direction, like 2026-12-21T10:31:00-08:00, or null>","nativeEvidenceVerified":false}]}
+
+Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and a colon in the offset. Write every phone number exactly like +15551234567: a plus sign and digits only, no spaces, dashes or brackets; use null if you can't. Leave me out of participants. List every member of each group. Use null for anything you can't see; don't guess. Never include message text, previews, links, photos or attachments.
+```
 
 ## WhatsApp setup
 
-[Web helper and iPhone export steps](spec/contacts-sources.md#whatsapp-019020).
+Approve the account, already-read chats, fields, dates and private destination
+for this run ([privacy](privacy.md#bounded-processor-access-exception)).
+
+1. After linking in the approved Web panel, open Chat info only for
+   already-read chats. Load the [Web helper](../src/contacts/sources/whatsapp-web.cjs)
+   there and run `whatsappWeb({mode:'estimate'})` first.
+2. Save with `whatsappWeb({mode:'save', account, chatId, alreadyRead:true, privateDownloadVerified:true})`.
+   Reuse local UUIDs for `account` and `chatId`, not titles. Approve live layout
+   checks separately. If save refuses, use only the
+   [reviewed fallback fields](spec/contacts-sources.md#whatsapp-019020).
+3. For the separately approved iPhone fallback, choose **Export Chat** >
+   **Without Media**. Keep the TXT unchanged; it still contains messages.
+   Inspect the actual message-start lines locally, then prepare the
+   [digest-pinned ledger](spec/contacts-sources.md#whatsapp-019020) and run:
+
+   ```powershell
+   npm run contacts:whatsapp-days -- --txt "<chat.txt>" --ledger "<private.json>" --output "<existing private folder>"
+   ```
 
 ```powershell
 npm run contacts:csv -- --sheet "<selected-sheet.json>" --whatsapp "<batch.json>" --output "<fresh-private-dir>"
 ```
 
-Repeat `--whatsapp` for each batch.
+Repeat `--whatsapp` for all saved batches, never the TXT or ledger.
+
+[WhatsApp phone query](../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt):
+add `--muse "<phone-report.json>"` once for each approved file.
 
 ## Google Takeout (no Gmail API calls)
 

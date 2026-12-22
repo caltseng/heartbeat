@@ -1,16 +1,10 @@
 # CONTACTS-028: Heartbeat weekly reconnection review
 
-Implemented **synthetic only** through `contacts:reconnect` and the
-`contacts-reconnection` skill. This is a user-invoked local JSON workflow, not a
-weekly job, live connector, hosted dashboard or importance score. It reuses the
-current CONTACTS-027 curated overlay and the CONTACTS-024 summary/reducer over
-the exact reviewed collection. Optional CONTACTS-029 prayer context stays
-original-note grounded. Collection, mapping, notes, connections and rhythms are
-never rewritten here.
-
-Apply the [shared operating rules](contacts-technical-spec.md#shared-operating-rules).
-Every private request fails before resolving input or output paths, including
-inspection and report publication.
+The synthetic `contacts:reconnect` workflow is user-invoked, not scheduled.
+It reads CONTACTS-027 curation, CONTACTS-024 summary evidence and optional
+CONTACTS-029 prayer context without modifying them. Follow the
+[shared rules](contacts-technical-spec.md#shared-operating-rules); private
+requests fail before resolving paths.
 
 ## Input and commands
 
@@ -20,13 +14,10 @@ Save an untracked synthetic request. Request and operation shapes:
 
 `mapping` and `curated` are directories containing the existing
 `identity-review.json` and `curated.json`. Optional `prayer` is a directory
-containing the saved prayer overlay. Omission explicitly reports
-`prayer.status: not_provided`, never an empty/resolved prayer list. Passing an
-empty prayer store inspects its revision-zero state; it does not collect content.
-The current mapping must bind the exact collection bytes. Changed evidence
-requires explicit identity review/rebinding, not bypassing digest validation.
-`period` retains the summary's 7d/30d/custom semantics, time zone and as-of.
-`limit` defaults to five; any positive safe integer is permitted.
+containing the saved overlay; omission is `prayer.status: not_provided`, while
+an empty store has revision zero. Bind the exact collection and mapping per
+the [summary contract](contacts-period-summary.md#invocation-and-period).
+`limit` defaults to five; any positive safe integer works.
 
 ```powershell
 npm run contacts:reconnect -- --inspect .private\contacts\reconnection.synthetic.json
@@ -48,18 +39,11 @@ or writes leave existing bytes unchanged. Do not copy snapshots between identiti
 Keep this overlay under `curated` or outside a source-operation managed cache;
 do not place extra files in that cache's root or extend its purge inventory.
 
-`--report` requires no `operations` and publishes an immutable `report.json`
-containing the same complete review dataset. It never mutates the overlay.
-Choose a fresh `output` directory for a fresh independent report, or archive an
-existing report explicitly outside Git; publication never overwrites a report
-or symlink. To snapshot an existing overlay, use that overlay's output directory
-for its first report. Reports remain point-in-time evidence, not live truth.
-
-Exit **0** means complete declared source/identity evidence, **2** retains a usable
-partial review and its explicit unavailable/auth-limited/unsupported sources,
-and **1** means fatal failure with sanitized diagnostics, not empty success.
-Missing optional prayer context and a missing source-opening link are separately
-labeled availability limits, not claims about complete personal context.
+`--report` has no `operations` and writes immutable `report.json`, never
+overwriting files/symlinks or editing the overlay. Use fresh output or archive
+an existing report outside Git; an overlay's first report can share its directory.
+Use [shared exits](contacts-technical-spec.md#local-execution-and-interpretation).
+Label missing prayer context and missing links separately from source coverage.
 
 ## Explicit operations
 
@@ -119,9 +103,5 @@ saved context/confirming a connection rather than inventing a conversation.
 Saved thread references do not establish current source access. A missing link
 offers manual source/account/thread lookup, never a fabricated URL.
 
-Retain `context` with its exact period/zone/as-of, digest, mapping revision,
-source coverage/status/errors/freshness, reconciliation, exclusions, certainty
-and limitations in every presentation. Positive partial counts are lower bounds;
-missing history is unknown, never proof of silence/neglect. Current snapshots
-and curated/prayer context are not historical as-of reconstruction. Historical
-reports are immutable snapshots; changing `asOf` does not rewind overlay history.
+Keep the [summary context and uncertainty](contacts-period-summary.md#reconciliation-and-presentation)
+in every view. Changing `asOf` doesn't rewind curated/prayer history.

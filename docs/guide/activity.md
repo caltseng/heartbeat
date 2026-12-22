@@ -13,8 +13,9 @@ Under **About this data**:
   **Conversation** filter and outgoing, incoming and unknown direction counts.
   Google Messages dates are calendar days worked out from the page, not exact
   times. Empty days mean nothing was saved, not that nothing happened.
-- **Messenger and Instagram chat recency reported by Muse** lists the latest
-  sent time Muse reported for each chat, when you imported Muse files.
+- **Reported Messenger and Instagram activity** lists the latest sent time
+  Muse reported. **Google Messages activity reported by Muse** shows the latest
+  reported date or time in either direction, not a message count.
 - **Capture limitations** lists anything the saved files say was left out.
 
 Times use your saved time zone, or UTC when none was saved.
