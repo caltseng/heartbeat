@@ -9,7 +9,11 @@ Sheet rows, receipts, or input paths into a PR or chat.
 Create a request with `schemaVersion: 1`, `kind: "heartbeat-readable-sheet"`,
 `spreadsheetId`, `activeTab` (the current selected title), an unused `trialTab`
 and an unused `backupTab` ending in `YYYY-MM-DD`. Set `baseline` and `candidate`
-to the approved full baseline and PR-head commit SHAs. Set `gwscli`, `snapshotFile`,
+to the approved full baseline and PR-head commit SHAs. The baseline is the
+`main` commit the PR head was last merged with, so the pair compares only the
+migration and keeps strict equality. If that `main` differs in runtime from
+the live helper's revision, qualify that difference separately before the
+trial; never widen the pair to absorb it. Set `gwscli`, `snapshotFile`,
 `helperConfig` and `refreshConfig` to absolute local paths. `snapshotFile`
 must already select that workbook and title. Pin the config actually used by
 the helper and the refresh. Give the helper a bounded `A1` range that covers
@@ -57,8 +61,10 @@ requires the saved-input config through the switch, too.
    The unchanged active title keeps contact and review bindings stable. The
    shared snapshot is replaced separately, after verified Sheet readback.
 4. Keep consumers paused until both titles and the shared snapshot are
-   confirmed and the rebuild succeeds with the same config and inputs. Then
-   reopen the helper. Existing
+   confirmed and the rebuild succeeds with the same config and inputs. Run
+   the rebuild and the reopened helper from the approved candidate checkout;
+   an older helper requires the legacy headers and stops on the readable tab.
+   Existing
    Sheet references bound to the legacy tab's ID still refer to the backup;
    verify any such references locally rather than editing them automatically.
 
