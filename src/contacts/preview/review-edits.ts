@@ -8,7 +8,7 @@ import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts'
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import type { ReviewAttention } from '../model/people-review.ts';
-import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, type LinkPeopleData } from './link-people-data.ts';
+import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, usernameGroupKeys, type LinkPeopleData } from './link-people-data.ts';
 
 // Every Review links choice the owner saves lives in the helper's edit store under one key per draft scope. Builds merge
 // all of them, oldest to newest, into the owner-confirmed people links, so no saved choice waits for a manual download.
@@ -109,6 +109,14 @@ function resolveChoices(entries: [string, string][]) {
 
 type Outcome = 'applied' | 'apply' | StaleReason;
 
+// A choice saved before an Instagram username took its display name follows that username's entries into the person
+// they now belong to.
+export function currentChoice(data: LinkPeopleData, choice: SavedChoice): SavedChoice {
+  if (data.rows.some(row => row.key === choice.person)) return choice;
+  const rows = data.rows.filter(row => row.usernameKeys?.includes(choice.person));
+  return rows.length === 1 ? { ...choice, person: rows[0].key } : choice;
+}
+
 // Mirrors the Review links page: a choice applies only to its own person and contact and never over a hard conflict.
 function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoice[]): Outcome {
   const row = data.rows.find(r => r.key === choice.person), index = data.contacts.findIndex(c => c.key === choice.contact);
@@ -116,7 +124,8 @@ function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoi
   if (!row && choice.kind === 'confirmed' && [...data.savedPeople, ...data.people].some(person =>
     person.members.some(member => member.source === 'google-contacts' &&
       (data.contactAliases[member.sourceKey] ?? member.sourceKey) === choice.contact) &&
-    memberGroupKey(person.members.filter(member => member.source !== 'google-contacts').map(memberRef)) === choice.person))
+    [memberGroupKey(person.members.filter(member => member.source !== 'google-contacts').map(memberRef)),
+      ...usernameGroupKeys(person.members)].includes(choice.person)))
     return 'applied';
   // A separated title slot no longer has a row, but its validated rejection is still in effect.
   if (!row && choice.kind === 'rejected' && data.activeRejections.some(rejection =>
@@ -184,8 +193,8 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
     let apply: SavedChoice[] = [];
     stale = [];
-    for (const choice of remaining) {
-      const outcome = classify(data, choice, apply);
+    for (const saved of remaining) {
+      const choice = currentChoice(data, saved), outcome = classify(data, choice, apply);
       if (outcome === 'applied') alreadyApplied++;
       else if (outcome === 'apply') apply.push(choice);
       else stale.push({ choice, reason: outcome });

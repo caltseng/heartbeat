@@ -262,7 +262,9 @@ spells that row's name or saved alias (first and last name, a nickname or
 a saved email's local part. A last name alone never matches. Several matching
 rows, namesake rows or a guard leave it as a **Review links** choice, as does a
 distinctive first name (4+ letters) in the username that no other Sheet row
-has. Builds report counts only for these usernames.
+has. A Review links choice saved for a username before it took its display name
+still applies to that username's entries after they join the person's other
+entries. Builds report counts only for these usernames.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"

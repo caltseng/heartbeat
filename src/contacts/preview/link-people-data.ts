@@ -3,7 +3,7 @@ import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
 import { instagramHandle, instagramHandleGivenName, instagramHandleMatch, instagramHandleText } from '../core/instagram-handles.ts';
 import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
-import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
+import type { ChartMember, ConnectionModel, GraphNode, PersonMember, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
 import { sheetNameKeys } from '../model/sheet-name-details.ts';
@@ -32,6 +32,18 @@ interface LinkRow {
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
+  // Keys this person had before its Instagram usernames took their display names and joined its other entries.
+  usernameKeys?: string[];
+}
+
+// One key per Instagram username over that username's own entries, as the person was keyed before the username was named.
+export function usernameGroupKeys(members: readonly PersonMember[]) {
+  const byHandle = new Map<string, string[]>();
+  for (const member of members) {
+    const handle = member.source === 'instagram' ? instagramHandle(member.participantName) : null;
+    if (handle) byHandle.set(handle, [...byHandle.get(handle) ?? [], memberRef(member)]);
+  }
+  return [...byHandle.values()].map(memberGroupKey);
 }
 
 const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
@@ -311,7 +323,9 @@ graph: ConnectionModel, localPhotos = false) {
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     // Not the same on an automatic variant join separates only the accounts that join added.
     const identity = reviewPersonKey(primaryVariant?.accounts ?? linkFacts.accounts.values(), sourceGroups);
-    rows.push({ id: node.id, key: memberGroupKey(primaryVariant?.refs ?? refs), identity,
+    const key = memberGroupKey(primaryVariant?.refs ?? refs);
+    const usernameKeys = usernameGroupKeys(members ?? []).filter(alias => alias !== key);
+    rows.push({ id: node.id, key, identity, ...(usernameKeys.length ? { usernameKeys } : {}),
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs, graph.legacyTrackingKeys),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
