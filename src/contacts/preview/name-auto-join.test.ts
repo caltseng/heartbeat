@@ -35,7 +35,8 @@ test('Muse Instagram usernames add unbound accounts without moving existing link
     selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{ title: 'Fixture', values: [
       ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'],
       ['a', 'Taylor Fen', [], [], [], [], [], ''],
-      ['b', 'River Dale', aliases ? [{ Name: '@TAYLOR.FEN' }, { Name: '@blue.camera' }, { Name: '@native.label' }] : [], [], [], [], [], '']
+      ['b', 'River Dale', aliases ? [{ Name: '@TAYLOR.FEN' }, { Name: '@blue.camera' }, { Name: '@native.label' }] : [], [], [], [], [], ''],
+      ['c', 'Cedar Vale', [], [], [], [], [], '']
     ] }]
   })), 'synthetic', now);
   const direct = (reportedChatId: string, id: string | null, name: string, reportedLatestSentAt: string) => ({
@@ -50,9 +51,12 @@ test('Muse Instagram usernames add unbound accounts without moving existing link
       direct('300', null, 'native.label', now)
     ] }
   ];
-  const build = (aliases: boolean) => {
+  const build = (aliases: boolean, savedRule = false) => {
     const snapshot = snapshotFor(aliases);
-    const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, buildAt: now, timeZone: 'UTC' });
+    const selfLinks = savedRule ? Object.assign(new Map<string, string>(), {
+      sameAs: [{ name: comparableName('blue.camera'), as: comparableName('Cedar Vale'), label: 'Cedar Vale' }]
+    }) : undefined;
+    const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, selfLinks, buildAt: now, timeZone: 'UTC' });
     const { contactsByChat } = indexDirectContacts(snapshot, graph, null);
     const days = activityRows({ graph, contacts: contactsByChat, zone: 'UTC', observations: null, buildAt: now });
     return { graph, owners: [...contactsByChat].map(([chat, contact]) => [chat, contact.displayName]),
@@ -65,6 +69,11 @@ test('Muse Instagram usernames add unbound accounts without moving existing link
   assert.deepEqual(before.dates, [['Taylor Fen', '2026-11-25']]);
   assert.deepEqual(after.dates, [...before.dates, ['River Dale', '2026-11-24']]);
   assert.equal(after.graph.nodes.find(node => node.sheetContactKey === after.river)?.autoJoinReason, 'sheet-handle');
+  const beforeRule = build(false, true), afterRule = build(true, true);
+  assert.deepEqual(beforeRule.owners, [['c1', 'Taylor Fen'], ['c2', 'Cedar Vale']]);
+  assert.deepEqual(afterRule.owners, beforeRule.owners);
+  assert.deepEqual(beforeRule.dates, [['Taylor Fen', '2026-11-25'], ['Cedar Vale', '2026-11-24']]);
+  assert.deepEqual(afterRule.dates, beforeRule.dates);
 });
 
 test('Sheet handles link exact social accounts, remain reversible, and flag competing claims', t => {

@@ -2431,7 +2431,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
   joinObviousVariants();
   joinInstagramHandles();
   settleDeferredMailboxes();
-  // Explicit aliases can add accounts, but must not displace existing links or their activity.
+  joinExplicitNames(context);
+  // Handle aliases must not displace inferred or owner-confirmed links and their activity.
   joinSheetHandles();
   findExactSheetDuplicates();
 
@@ -2465,7 +2466,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     const offers = new Map<SavedContact, Offer[]>();
     for (const [current, roots] of clusters) {
-      if (established.has(current) || roots.some(root => context.linkedPeople.has(root))) continue;
+      if (established.has(current) || context.sameAsJoined.has(current) ||
+        roots.some(root => context.linkedPeople.has(root))) continue;
       const members = roots.flatMap(root => entriesByRoot.get(root) ?? []);
       const keys = new Set(members.flatMap(entry => [...context.socialHandleKeys.get(entry.key) ?? []]));
       const matches = new Set([...keys].flatMap(key => [...byHandleKey.get(key) ?? []]));
@@ -3619,7 +3621,6 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
       exactRoots.set(context.find(key), root);
     }
     joinUniqueFullNames(context);
-    joinExplicitNames(context);
   }
   joinSheetAliasRoots(context);
   const messagesTitleNameJoins = options.exactIdentitiesOnly ? undefined : linkMessagesTitleGroups(context, titleGroups, owner);
