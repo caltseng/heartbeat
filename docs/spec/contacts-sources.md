@@ -6,33 +6,23 @@ Commands are in the [architecture](../architecture.md#commands).
 
 ## Shared rules
 
-Adapters follow [shared operating rules](contacts-technical-spec.md#shared-operating-rules),
-[handoff/storage/recovery](contacts-technical-spec.md#storage-atomicity-and-recovery)
-and the [privacy importer gate](../privacy.md#existing-importer-enforcement-synthetic-only), plus:
-
-- **Synthetic only:** no HTTP/OAuth, credentials, accounts/devices/browser,
-  pairing, bridges, source writes, sending or schedules. Private requests fail
-  before native reads, locks or output resolution. Manual V0 lifts no guards.
-- Native payloads, content, display names, tokens and paths stay out of handoffs,
-  IDs, logs and CLI output; diagnostics use sanitized codes/ordinals.
-- Publish fresh immutable bundles together via exclusive same-parent staging; never commit
-  `.converter-staging-*`. `.private\contacts` and external synthetic output
-  aren't real storage. Import only matching emitted handoffs through
-  `contacts:collect`, never native checkpoints.
-- See [coverage semantics](contacts-technical-spec.md#shared-operating-rules);
-  valid bundles, even empty, exit **2**.
-- Native page/sync/list tokens are not importer cursors. Failed pages do not
-  advance checkpoints; retries repeat the page and deduplicate IDs.
-- Follow [overlap review](contacts-technical-spec.md#revisions-mutations-and-overlap-review):
-  names, addresses, times, bodies and households imply no equivalence; native
-  bindings are hard gates. Never rename accounts or reset stores to evade them.
+Follow [shared rules](contacts-technical-spec.md#shared-operating-rules),
+[overlap review](contacts-technical-spec.md#revisions-mutations-and-overlap-review)
+and the [synthetic-only importer gate](../privacy.md#existing-importer-enforcement-synthetic-only).
+Private adapter requests fail before native reads, locks or output resolution.
+Keep native payloads, content, names, tokens and paths out of handoffs, IDs and
+diagnostics. Publish fresh immutable bundles via exclusive same-parent `.converter-staging-*`
+(never commit it). Import only matching emitted handoffs, not native page/sync/list
+checkpoints; retries repeat failed pages and deduplicate IDs. Valid partial bundles
+exit 2, even when empty. Don't rename accounts or reset stores to evade bindings.
 
 ## Critical-field coverage gate
 
-`contact-import.json` compares raw and charted names, dates, participants and photos.
-Non-photo losses beyond floor(0.5%) fail `critical_field_dropped` unless excluded
-with `--exclude-critical-field <source>:<field>`. Chats or people shown older than
-their newest raw date fail `latest_activity_stale`. Unexplained
+The `32a3abf9` gate compares raw and charted person and group names, dates,
+participants and photos in `contact-import.json`. Non-photo losses beyond
+floor(0.5%) fail `critical_field_dropped`. `--exclude-critical-field <source>:<field>`
+requires owner approval for that run. A chat/person shown older than its newest
+raw date fails `latest_activity_stale`. Unexplained
 [duplicate people](contacts-identity-review.md#separate-offline-preview-candidate-review)
 always fail; details stay local in `duplicate-coverage.failed.json`.
 
@@ -252,35 +242,23 @@ private Instagram/Messenger archives open only via the
 
 ## WhatsApp (019/020)
 
-Approve each run's account, chats, fields, dates and private destination. No bridges or unattended readers.
+Use the [owner setup steps](../import-data.md#whatsapp-setup) and
+[browser boundary](../privacy.md#bounded-processor-access-exception), not bridges
+or unattended readers. On a refused Web capture, `reviewed: {name, kind, participants}`
+accepts `direct` or `group` and `{name, phone, self}` per participant. Use `null`
+for unknown names/numbers and `explicitDay: 'YYYY-MM-DD'` only for known dates.
+Never save an incomplete roster.
 
-1. Link by QR in the approved WhatsApp Web panel. Save outside Git and agent
-   artifacts. Open Chat info only for already-read chats.
-2. Load [`whatsapp-web.cjs`](../../src/contacts/sources/whatsapp-web.cjs) in the
-   panel. Run `whatsappWeb({mode:'estimate'})` first. Reuse local UUIDs for each
-   account and chat, not titles.
-3. Call `whatsappWeb({mode:'save', account, chatId, alreadyRead:true, privateDownloadVerified:true})`.
-   If capture refuses, supply `reviewed: {name, kind, participants}` with
-   `kind` `direct` or `group` and each participant's `{name, phone, self}`.
-   Use `null` for unavailable names/numbers. Set `explicitDay: 'YYYY-MM-DD'`
-   only for known dates. Don't save incomplete rosters. Live layout checks need separate approval.
-
-**Separately approved iPhone fallback:** Export Chat > Without Media still contains messages.
-Keep the TXT unchanged. Review actual message-start line numbers locally,
-skipping system lines and continuations even when they look like headers.
-Make a private JSON ledger: `schema: "whatsapp-iphone-days-ledger-v1"`, `account`
+The separately approved iPhone fallback ledger skips system lines and
+continuations, even when they look like headers. Private JSON:
+`schema: "whatsapp-iphone-days-ledger-v1"`, `account`
 UUID, `timeZone` (export's IANA zone), `dateOrder` (`DMY` or `MDY`), lowercase
 `sha256` of the TXT, `chat: {id, name, kind, participants}` and sorted 1-based
 `messageStarts`. Each participant also supplies the exact `sender` label. Include
 one self; direct exports also require the peer. Use full international phone
 numbers or `null`. The reviewed format is bracketed date/time with seconds.
 
-```powershell
-npm run contacts:whatsapp-days -- --txt "<chat.txt>" --ledger "<private.json>" --output "<existing private folder>"
-```
-
-Exit 2 saves partial metadata. Pass each batch with `--whatsapp`, never the TXT
-or ledger. Web dates and reminder sizes use each member's observed roster; TXT
+Exit 2 saves partial metadata. Web dates and reminder sizes use each member's observed roster; TXT
 group dates cover only observed senders and don't establish size. Details show
 the newest Web count. Name-only rejections hold across plausible repeats in
 the same room. Freshness uses each chat's newest save. Legacy `contacts:whatsapp`

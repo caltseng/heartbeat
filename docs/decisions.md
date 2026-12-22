@@ -13,34 +13,19 @@ decision when its tradeoff changes and never restate a spec or list PRs.
 [preview contract](spec/contacts-preview.md) and
 [policy boundary](privacy.md#approved-local-contacts-and-dashboard-design).
 
-Use local JSON with stable canonical IDs and independent curated records, not
-Google as the relationship store. One user-invoked read-only refresh is the design,
-not delivered native refresh. Source changes cannot erase notes/history. Start
-with supplied CSV and saved Messages/Muse snapshots; exact-export IDs are not
-provider IDs or automatic cross-export reconciliation. Keep anonymous
-conversations and inferred dates. No hosting, backend, source writes or
-recurring automation.
+Choose local JSON over Google for curated relationships so source changes
+cannot erase notes or history. One owner-invoked refresh, not continuous sync,
+keeps collection intentional.
 
-Official `gwscli` Personal-mode client setup is normal owner setup, not
-permission for credential extraction. Because of its search-only limits,
-community `gws` is the owner-approved future full People transport; schemas,
-dry runs and authentication remain distinct. No search-union completeness claim.
+Official `gwscli` Personal-mode search cannot enumerate a complete People
+directory. Community `gws` remains the owner-approved future full People
+transport, subject to [route verification](spec/contacts-sources.md#google-identities-011012).
 
-The reported Muse Messenger/Instagram recency/group route used snippet/body
-fetch-and-filter, not verified metadata-only access. Root/thread/message help
-has no field selector; participant/admin helpers expose writes, not membership
-reads. Help lacks runtime schemas: current capability is unverified, not an
-authentication failure; hypothetical alternatives are not ruled out. This
-decision and code grant no content-processing exception. Bounded processor
-access requires direct owner approval ([privacy policy](privacy.md#bounded-processor-access-exception))
-and remains distinct from metadata-only capability. The versioned saved-
-sourceReply reader supports projection only, not acquisition; native
-participant IDs remain unlinked. Submission, delivery,
-returned records and private persistence remain separate evidence; reconcile
-uncertain delivery before retries. Missing records are not proof of missing
-access. Phone/email suggestions preserve shared/stale ambiguity; a contacts
-import cannot attribute opaque Messages conversations. Independent review and
-synthetic validation precede any separately approved live preview.
+The observed Muse Meta route fetched snippets or bodies and then filtered.
+Help had neither a field selector nor a membership read with a verified schema,
+so it did not prove metadata-only capability or an auth failure. Revisit with
+verified runtime field/schema evidence; processor access remains a distinct
+[privacy decision](privacy.md#bounded-processor-access-exception).
 
 ### Branding
 

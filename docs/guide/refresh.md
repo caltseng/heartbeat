@@ -1,30 +1,12 @@
 # Refresh your data
 
-Heartbeat never fetches anything by itself. To update the pages you save new
-exports or metadata files, then rebuild into a new, empty private folder.
-
-## What to save
-
-Follow the [import guide](../import-data.md) for each source: the Google Sheet,
-Google Contacts, Gmail, Google Messages, Instagram, Messenger, GroupMe,
-WhatsApp and Muse. Each source needs your approval for the account, dates and
-fields before anything is collected. Keep every file outside the Heartbeat
-folder and out of Git.
+Save new files using the [import guide](../import-data.md) and
+[privacy rules](../privacy.md), then rebuild into a fresh private folder.
 
 ## Rebuild
 
-For a repeatable refresh of every source, use the
-[private refresh runbook](../runbooks/private-refresh.md):
-
-```powershell
-npm run contacts:refresh -- --config "<private refresh.json>"
-```
-
-It checks your files, reads the approved Sheet cells, builds once, tests the
-pages in a browser and only then copies them to your dashboard folders. If
-something goes wrong, `--rollback` restores the previous pages.
-
-For a quick build from saved files, call the builder directly:
+Use the [private refresh runbook](../runbooks/private-refresh.md) for validation
+and rollback, or build directly from saved files:
 
 ```powershell
 npm run contacts:csv -- --sheet "<saved Sheet file>" --observations "<messages metadata>" --gmail "<gmail metadata>" --output "<new empty private folder>"
@@ -42,6 +24,4 @@ Add the files that keep your earlier choices: `--people-links`, `--review-edits`
 - Exit code **1**: nothing published; fix the named problem and use a new
   folder.
 
-Builds stop if names, dates, chat members or photos go missing, a chat shows an
-older date than its saved file, or someone appears twice unexplained. See
-[build gates](../spec/README.md#build-gates).
+For a refused build, see [build gates](../spec/README.md#build-gates).

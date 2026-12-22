@@ -1,10 +1,8 @@
 # Private dashboard refresh
 
-Use owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), official
-`gwscli` for approved Sheet reads, and native sign-ins/pairing. Approve source,
-window, fields, budget and destinations [per run](../spec/contacts-manual-retrieval.md#per-source-routes).
-Preserve originals/hashes in [private storage](../privacy.md#owner-authorized-manual-v0-retrieval),
-outside Git, sync/sharing, agent apps, development, CI and review.
+Use owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`) and
+official `gwscli` for approved Sheet reads. Follow [private handling](../privacy.md)
+and preserve original files and digests.
 
 ### Restore Graphiti without the npm registry
 
@@ -15,7 +13,8 @@ to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
 
-Follow the [per-run source checklist](../development.md#adding-a-collector).
+Before acquiring new inputs, use the [import guide](../import-data.md) and
+[source cost checklist](../development.md#adding-a-collector).
 Check the owner's private pending-gate list (source and PR) before refreshing. Run
 `32a3abf9` on each listed source at its next authorized refresh, before
 publication. Fix or revert failures; clear entries only after a pass or revert.
@@ -75,11 +74,7 @@ continue with `--seed-from` into an empty sibling folder. `--gmail` takes their 
 ### Gmail from Takeout
 
 [Export only approved Mail labels](../import-data.md#google-takeout-no-gmail-api-calls).
-Save the ZIP unchanged outside Git. Import headers (zero Gmail API calls):
-
-```powershell
-npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<Gmail address>" --output "<empty private folder>"
-```
+Follow the linked steps to import headers locally.
 
 Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
 `recipe.args`. Gains: private `contact-import.json`.
