@@ -31,6 +31,10 @@ test('a two-name group title names its two usernames only when each fits exactly
   assert.equal(instagramPairNames('Mei and Tom', ['meifang', 'tomfang']), null, 'no last name to match');
   assert.equal(instagramPairNames('Mei, Tom and Lu Fang', ['meifang', 'tomfang']), null);
   assert.equal(instagramPairNames('Mei and Tom Fang', ['meifang']), null);
+  assert.deepEqual([...instagramPairNames('Mei and Tom Fang', ['mei.lin', 'tomfang']) ?? []], [['tomfang', 'Tom Fang']],
+    'the trailing surname is the second name\'s; the first member is identified but not given it');
+  assert.deepEqual([...instagramPairNames('Tom Fang and Mei', ['mei_lin22', 'tomfang']) ?? []], [['tomfang', 'Tom Fang']]);
+  assert.equal(instagramPairNames('Mei and Tom Fang', ['zed.lin', 'tomfang']), null, 'a member that fits no name');
 });
 
 test('a distinctive first name counts only as a whole part of the username', () => {

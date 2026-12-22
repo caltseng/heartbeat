@@ -55,29 +55,46 @@ function instagramHandleMatch(handle: string, names: Iterable<string>, emails: I
   return best;
 }
 
-// A group titled "A and B Surname" (or "A Surname and B Surname") whose only other members are two usernames names
-// them when each username matches exactly one of the two names and they match different names.
+// A group titled with two names ("A and B Surname", "A Surname and B Surname" or "A Surname and B") whose only other
+// members are two usernames names them when each username fits exactly one name and they fit different names. A
+// given name alone belongs to its member only by assignment: a trailing surname is B's, and names A only when A's own
+// username carries it. Usernames that fit both names, or neither, stay unnamed.
 function instagramPairNames(title: string | null | undefined, handles: readonly string[]): Map<string, string> | null {
   if (typeof title !== 'string' || handles.length !== 2 || handles[0] === handles[1]) return null;
   const parts = title.trim().split(/\s+(?:and|&|\+)\s+/i);
   if (parts.length !== 2) return null;
   const words = parts.map(part => part.split(/\s+/));
   if (words.some(list => !list.every(word => /^\p{L}[\p{L}'-]*$/u.test(word)))) return null;
-  if (words[0].length === 1 && words[1].length >= 2) words[0].push(words[1].at(-1));
-  if (words.some(list => list.length < 2)) return null;
-  const names = words.map(list => list.join(' '));
-  const keys = names.map(fullNameKey);
-  if (keys.some(key => !key) || keys[0] === keys[1]) return null;
-  const fits = handles.map(handle => keys.flatMap((key, index) => instagramHandleMatch(handle, [key]) ? [index] : []));
-  if (fits.some(list => list.length !== 1) || fits[0][0] === fits[1][0]) return null;
-  return new Map(handles.map((handle, index) => [handle, names[fits[index][0]]]));
+  const fit = (handle: string, index: number): { name: string | null } | null => {
+    const own = words[index], other = words[1 - index];
+    if (own.length >= 2) {
+      const name = own.join(' ');
+      return instagramHandleMatch(handle, [fullNameKey(name)].filter(Boolean)) ? { name } : null;
+    }
+    const borrowed = other.length >= 2 ? `${own[0]} ${other.at(-1)}` : null;
+    if (borrowed && instagramHandleMatch(handle, [fullNameKey(borrowed)].filter(Boolean))) return { name: borrowed };
+    const given = own[0].normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+    return handleHasGiven(handle, given, 3) ? { name: null } : null;
+  };
+  const fits = handles.map(handle => [0, 1].flatMap(index => {
+    const result = fit(handle, index);
+    return result ? [{ index, name: result.name }] : [];
+  }));
+  if (fits.some(list => list.length !== 1) || fits[0][0].index === fits[1][0].index) return null;
+  const named = new Map(handles.flatMap((handle, index) => fits[index][0].name ? [[handle, fits[index][0].name] as const] : []));
+  if (new Set([...named.values()].map(fullNameKey)).size !== named.size) return null;
+  return named.size ? named : null;
+}
+
+function handleHasGiven(handle: string, given: string, minimum: number) {
+  if (given.length < minimum || !/^[a-z]+$/.test(given)) return false;
+  const segments = handle.split(/[\d._]+/).filter(Boolean);
+  return segments.includes(given) || (handleLetters(handle) ?? '').startsWith(given);
 }
 
 // A weaker hint for Review links only: a distinctive first name (4+ letters) as a whole part of the username.
 function instagramHandleGivenName(handle: string, given: string): boolean {
-  if (!/^[a-z]{4,}$/.test(given)) return false;
-  const segments = handle.split(/[\d._]+/).filter(Boolean);
-  return segments.includes(given) || (handleLetters(handle) ?? '').startsWith(given);
+  return handleHasGiven(handle, given, 4);
 }
 
 function instagramHandleText(match: HandleMatch): string {
