@@ -119,8 +119,14 @@ Brute-force pulls require an explicit owner reason.
    namespaced IDs, explicit self identities, roles, timestamps, cursors, coverage
    and provenance. Minimize dependencies.
 4. Mirror export shapes synthetically; PRs list shapes only. Cover pagination,
-   expiry, failures, unknown coverage, replay and ambiguous formats. Import fixes
-   require passing `32a3abf9` on authorized real data.
+   expiry, failures, unknown coverage, replay and ambiguous formats. If a saved
+   real export exists, the authorized adopter must pass critical-field coverage
+   gate `32a3abf9` before merge in a separately approved run. A new-source
+   importer with no saved real export may merge after synthetic tests, required
+   CI and independent review pass. At merge, record the source and PR on the
+   owner's [private refresh checklist](runbooks/private-refresh.md#1-prepare-approved-inputs).
+   Run the gate at the owner's next separately authorized refresh of that source;
+   fix or revert the importer if the gate fails.
 5. Update skills, capability matrix and docs. Mark unavailable routes.
 
 Preserve `contacts-*` skill names, `src/contacts/` layout, schema version and store

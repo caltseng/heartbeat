@@ -5,7 +5,7 @@ import { projectGoogleCSV } from './contact-data.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
-import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import { MAX_NATIVE_META_INPUTS, mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { readWhatsAppBatches } from '../sources/whatsapp-metadata.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
@@ -191,9 +191,8 @@ function readContactImport(options: ContactImportOptions) {
   const whatsappMuse = muse.filter(snapshot => snapshot.source === 'whatsapp');
   const whatsapp = whatsappFiles.length || whatsappMuse.length ?
     readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file)), whatsappMuse) : null;
-  requireValue(nativeMetaFiles.length <= 3, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
+  requireValue(nativeMetaFiles.length <= MAX_NATIVE_META_INPUTS, 'Choose at most one protected native export per profile.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
-  const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta);
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
   const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
@@ -370,6 +369,7 @@ function readContactImport(options: ContactImportOptions) {
         gmailInputDigest: peopleLinks.gmailInputDigest, sheetIdentityFingerprint: snapshot.sheet.identityFingerprint
       } : undefined, ...(workspace ? { rejections: peopleLinks.rejections } : {}) };
   }
+  const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta, { photoLinks, selfLinks, peopleLinks });
   for (const folder of options.closePortraitFolders ?? []) {
     const fill = readClosePortraitAssets(folder);
     if (fill.google) googlePhotos = mergeGooglePortraitFill(googlePhotos, fill.google);

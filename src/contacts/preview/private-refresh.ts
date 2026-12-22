@@ -7,7 +7,7 @@ import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, 
 import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-run.ts';
-import { parseRunRequest, PROTECTED_PROFILES } from '../protected/run-request.ts';
+import { nativeProjectionName, parseRunRequest, runArchives } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
@@ -167,7 +167,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         requireValue(!config.groupMeParts.length || group?.archive === groupMeArchive,
           'The protected request must pin the deterministic GroupMe output.', 'refresh_groupme_approval_required');
         // Only the protected runner can open raw archives; its request pins their approved digests.
-        requireValue(native.inputs.every(({ archive }) => archive === groupMeArchive ||
+        requireValue(native.inputs.flatMap(runArchives).every(({ archive }) => archive === groupMeArchive ||
           writable.every(folder => !within(folder, archive))), 'A protected original overlaps a refresh output.', 'unsafe_refresh_overlap');
       }
       if (sheetInput) {
@@ -308,7 +308,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           requireValue(receipt?.schemaVersion === 1 && receipt.kind === RECEIPT_KIND && receipt.dataClass === 'private' &&
             receipt.requestDigest === native.requestDigest && receipt.status === 'committed' &&
             Array.isArray(receipt.outputs) && receipt.outputs.length === native.inputs.length && native.inputs.every(({ profile }) => {
-              const file = `native-meta-${PROTECTED_PROFILES[profile]}.json`;
+              const file = nativeProjectionName(profile);
               return receipt.outputs!.some(output => output?.file === file && isDigest(output.sha256) && tree[file] === output.sha256);
             }),
             'Protected output does not match this exact request.', 'refresh_native_receipt_mismatch');
@@ -318,7 +318,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         verifyNative();
         const run = path.join(native.outputRoot, 'run');
         for (const { profile } of native.inputs) {
-          const file = path.join(run, `native-meta-${PROTECTED_PROFILES[profile]}.json`);
+          const file = path.join(run, nativeProjectionName(profile));
           readNativeMetaInput(file);
           nativeFiles.push(file);
         }

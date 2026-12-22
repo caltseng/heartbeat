@@ -25,7 +25,7 @@ interface GroupMember { nativeId: string; name: string | null; nickname: string 
 interface Roster { members: GroupMember[]; muted: Set<string>; mutedUntil: number | null; groupName: string | null }
 interface OtherUser { nativeId: string; name: string | null }
 interface SavedFolder { roster?: Roster; otherUser?: OtherUser; messages?: MessageMetadata[];
-  avatars?: { id: string; urls: string[] }[]; groupImage?: string }
+  avatars?: { id: string; urls: string[] }[]; groupImages?: string[] }
 interface NameCandidate { name: string; at: string | null; thread: string }
 export interface GroupMeShard { name: string; location: ShardLocation;
   shard: Omit<Shard, 'messages'> & { messages: MessageMetadata[] }; groupName?: string; groupImage?: string }
@@ -56,6 +56,14 @@ function avatarUrl(value: unknown): URL | null {
     if (url.href.length > MAX_AVATAR_URL) return null;
   }
   return url.protocol === 'https:' ? url : null;
+}
+
+export function groupMePortraitUrl(value: unknown): string | null {
+  const url = avatarUrl(value);
+  return url?.hostname === AVATAR_CDN && !url.search && url.pathname !== '/' &&
+    !/^\/[a-f0-9]+$/i.test(url.pathname) &&
+    !/\/default(?:[-_]?(?:avatar|profile|user)(?:[-_](?:image|photo|picture))?)?(?:\.[a-z]+)?\/?$/i.test(url.pathname)
+    ? url.href : null;
 }
 
 function avatarFields(row: Record<string, unknown>, cdnUrls?: string[], issues?: NativeShape, prefix = '') {
@@ -208,7 +216,7 @@ export function slimGroupMeFile(name: string, value: unknown, onDrop: (count: nu
     }
     const roster = readRoster(row, folder, strictNativeShape, names);
     return { ...pick(row, ['id', 'group_id', 'muted_until']), ...(roster.groupName && { name: roster.groupName }),
-      ...slimAvatars({ image_url: row.image_url }, onDrop),
+      ...slimAvatars(row, onDrop),
       members: (row.members as unknown[]).map((value, index) => {
         const member = record(value), parsed = roster.members[index], slim: Record<string, unknown> = {
           user_id: parsed.nativeId
@@ -267,8 +275,7 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
           const roster = readRoster(group, folder, rules, shape);
           saved.roster = roster;
           records += Array.isArray(group.members) ? group.members.length : 0;
-          [saved.groupImage] = readAvatars({ image_url: group.image_url,
-            dropped_avatar_urls: group.dropped_avatar_urls }, includeAvatars, 'conversation.');
+          saved.groupImages = readAvatars(group, includeAvatars, 'conversation.');
           if (Array.isArray(group.members)) {
             const avatars = (group.members as unknown[]).flatMap((value, index) => {
               if (value === null || typeof value !== 'object' || Array.isArray(value)) return [];
@@ -357,24 +364,37 @@ export function groupMeFolders(asOf: string | null, maxRecords: number, includeA
           saved.roster?.members.map(member => ({ name: names.get(member.nativeId) ?? null, nativeId: member.nativeId })) ?? [];
         return [{ name, location: { thread: name, part: 1 },
           ...(saved.roster?.groupName && { groupName: saved.roster.groupName }),
-          ...(saved.groupImage && { groupImage: saved.groupImage }), shard: { nativeId: folder.threadId,
+          ...(saved.groupImages?.[0] && { groupImage: saved.groupImages[0] }), shard: { nativeId: folder.threadId,
           marker: folder.kind, roster, messages: saved.messages ?? [] } }];
       });
     },
-    avatars(): Map<string, string[]> {
+    avatars(forPortraitFill = false): Map<string, string[]> {
       const avatars = new Map<string, Set<string>>();
+      const groupImages = new Set([...folders.values()].flatMap(saved => saved.groupImages ?? []));
+      const ownerByUrl = new Map<string, string | null>();
       // Prefer the direct-peer reference to group-specific avatars, then use stable folder order.
       for (const [, saved] of [...folders].sort(([a], [b]) =>
         Number(b.includes('_')) - Number(a.includes('_')) || a.localeCompare(b))) {
         if (muted(saved)) continue;
         for (const { id, urls } of saved.avatars ?? []) {
-          if (id === self || urls.length === 0) continue;
+          if (!forPortraitFill && id === self) continue;
           const known = avatars.get(id) ?? new Set<string>();
-          urls.forEach(url => known.add(url));
-          avatars.set(id, known);
+          for (const url of urls) {
+            if (forPortraitFill) {
+              if (groupImages.has(url) || !groupMePortraitUrl(url)) continue;
+              const owner = ownerByUrl.get(url);
+              ownerByUrl.set(url, owner === undefined || owner === id ? id : null);
+            }
+            if (id !== self) known.add(url);
+          }
+          if (known.size) avatars.set(id, known);
         }
       }
-      return new Map([...avatars].map(([id, urls]) => [id, [...urls]]));
+      // Resolve claims before owner and non-participant IDs are omitted from the projection.
+      return new Map([...avatars].flatMap(([id, urls]): [string, string[]][] => {
+        const eligible = [...urls].filter(url => !forPortraitFill || ownerByUrl.get(url) === id);
+        return eligible.length ? [[id, eligible]] : [];
+      }));
     },
     projectedCount: () => [...folders.values()].filter(saved => !muted(saved)).length,
     excluded: () => excluded,

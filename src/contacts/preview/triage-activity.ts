@@ -5,6 +5,7 @@ import { observedActivityDay } from '../links/messages-observations.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
+import { memberChatActivity } from '../model/connection-identity.ts';
 import type { TagSuggestionGroup } from './tag-suggestions.ts';
 
 interface ActivityBasis { day: string; asOf: string; source: string; group: boolean; nameMatched?: true; exactName?: true }
@@ -139,10 +140,15 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, obser
     const datedMuseText = museDate && (museDate.length === 10 ? !buildDay || museDate <= buildDay :
       Date.parse(museDate) <= buildInstant);
     for (const member of onlyMember ? [onlyMember] : chat.members) {
+      // A Facebook group shared with a peer source dates each member from the roster that listed them.
+      const activity = chat.sharedGroupActivity ? memberChatActivity(chat, member, asOf) : { at: day, snapshot: asOf };
+      const memberDay = chat.sharedGroupActivity ? dayOf(activity?.at ?? null) : day;
+      const memberAsOf = activity?.snapshot;
+      if (!memberAsOf || !memberDay || memberDay > memberAsOf) continue;
       const id = (whatsapp ? whatsappPeople : people).get(member);
       if (id === undefined) continue;
       const rows = evidence.get(id) ?? [];
-      rows.push({ day, asOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
+      rows.push({ day: memberDay, asOf: memberAsOf, source: PLATFORMS[chat.platform], group, ...(recencyOnly && { recencyOnly }),
         ...(datedMuseText && { museContact: true as const }),
         ...((whatsapp ? whatsappNameMatches : nameMatches).get(member)?.has(chat.id) && { nameMatched: true as const }),
         ...((whatsapp ? whatsappExact : exact).get(member)?.has(chat.id) && { exactName: true as const }) });

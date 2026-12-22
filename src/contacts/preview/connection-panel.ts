@@ -1,4 +1,5 @@
 import { chatChronology, PLATFORMS, RINGS } from '../model/connection-graph.ts';
+import { memberChatActivity, memberChatLatest } from '../model/connection-identity.ts';
 import type { ConnectionModel, GraphChat, GraphNode, Platform } from '../model/connection-types.ts';
 import { jsonForHtml } from '../core/lib.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
@@ -43,7 +44,9 @@ const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
 const groupOnly=${groupOnly.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
-const chronology=${chatChronology.toString()}(model.chats,model.timeZone);
+const chatChronology=${chatChronology.toString()};
+const memberChatActivity=${memberChatActivity.toString()},memberChatLatest=${memberChatLatest.toString()};
+const chronology=chatChronology(model.chats,model.timeZone);
 const chatDates=new Map(chronology.map(({chat,day,dayOnly,instant},rank)=>[chat.id,{day,dayOnly,instant,rank}]));
 const groupContact=chat=>chat.kind==='group'||chat.kind==='shared-email';
 const directContact=({chat})=>chat.kind==='one-to-one'||chat.kind==='text';
@@ -268,7 +271,14 @@ const nameMatches=new Set(n.nameMatchedChats);
 const exactNameMatches=new Set(n.exactNameMatchedChats);
 const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
-return {...date,chat,nameMatched:nameMatches.has(id)&&!exactNameMatches.has(id)};});
+if(n.groupChat||!chat.sharedGroupActivity)return {...date,chat,nameMatched:nameMatches.has(id)&&!exactNameMatches.has(id)};
+// A Facebook group shared with a peer source dates each person only from the roster that listed them.
+let latest=null;
+for(const member of n.connectionIds??[n.id]){
+const at=memberChatLatest(chat,member);
+if(at&&(!latest||Date.parse(at)>Date.parse(latest)))latest=at;}
+const own=latest===null?{day:null,dayOnly:false,instant:NaN}:latest===chat.latest?date:chatChronology([{...chat,latest}],model.timeZone)[0];
+return {...date,chat,day:own.day,dayOnly:own.dayOnly,instant:own.instant,nameMatched:nameMatches.has(id)&&!exactNameMatches.has(id)};});
 const dates=[],verified=new Map();
 if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,museAt] of groupDates.get(id)??[]){
 const instant=Date.parse(museAt??at);

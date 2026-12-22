@@ -182,7 +182,8 @@ disable optional telemetry and don't call search unions complete.
 
 Even without media, these exports contain content. Under the [manual policy](../privacy.md#owner-authorized-manual-v0-retrieval),
 obtain bounded owner approval for profile, route, raw acquisition, settings and private
-local handling. No remote processing or private import. Reuse the approved signed-in
+local handling. No remote processing; import only via a
+[protected run](contacts-sources.md#protected-native-meta-run). Reuse the approved signed-in
 tab; a new canvas may be signed out. No iMazing, extension, pairing or bridge.
 
 #### Accounts Center: Facebook or Instagram

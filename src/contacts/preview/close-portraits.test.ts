@@ -27,9 +27,12 @@ test('saved GroupMe rosters exclude the group portrait and URLs shared by distin
     { user_id: '11', image_url: url('group') },
     { user_id: '12', image_url: url('shared') },
     { user_id: '13', image_url: url('shared') },
-    { user_id: '14', image_url: url('unique') }
+    { user_id: '14', image_url: url('unique') },
+    { user_id: '15', image_url: '' },
+    { user_id: '16', image_url: url('default-avatar.png') },
+    { user_id: '17', image_url: url('a1b2') }
   ] } });
-  assert.deepEqual([...roster].map(([id, urls]) => [id, [...urls]]), [['14', [url('unique')]]]);
+  assert.deepEqual(roster, new Map([['14', new Set([url('unique')])]]));
 });
 
 test('a portrait fill cannot overwrite an existing People account or discard its asset', () => {

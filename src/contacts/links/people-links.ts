@@ -26,8 +26,8 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
   requireValue(new Set(museSnapshots.map(source => source.source)).size === museSnapshots.length, 'Duplicate Muse source snapshot.');
   const native = nativeFiles.map(file => readNativeMetaInput(path.resolve(file), dataClass));
   // Native chats use the same Muse merge as the dashboard, so candidate slots match the chart's participant slots.
-  const muse = mergeNativeMeta(museSnapshots, native).graph;
   const selfLinks = options.selfLinks === undefined ? null : readSelfLinks(options.selfLinks, dataClass);
+  const muse = mergeNativeMeta(museSnapshots, native, { selfLinks }).graph;
   const gmail = options.gmail === undefined ? null : readGmailMetadata(path.resolve(options.gmail), dataClass);
   let contacts = null;
   if (options.contacts !== undefined) {

@@ -1337,6 +1337,12 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const card=document.getElementById('source-messenger');
       if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
         !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
+    { page: sourcesStore, name: 'sources-messenger-import', script:
+      click('#source-messenger details:first-child summary') + show('#source-messenger') +
+      `const steps=document.querySelectorAll('#source-messenger details[open] .import-steps li');
+      if(!['Facebook Accounts Center','Download your information','Facebook profile'].every(label=>steps[0]?.textContent.includes(label)) ||
+        !['Messages only','All time','JSON','low media quality'].every(label=>steps[1]?.textContent.includes(label)))
+        throw Error("Messenger guide must lead with the Facebook Messages export");` },
     { page: preview('review-saved-links.html'), name: 'review-saved-links',
       script: `const notice=document.querySelector('[aria-labelledby="saved-link-attention"]');
         if(notice.querySelectorAll('li').length!==2||!notice.textContent.includes('now appear as separate people'))

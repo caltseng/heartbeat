@@ -71,7 +71,7 @@ interface DashboardOptions extends Omit<ConnectionOptions, 'contacts' | 'observa
   suggestions: { evidence: string; people: string[] }[];
   muse?: MuseRecency[];
   // Protected native export inputs; their chats reach pages through `graph`, these only label provenance.
-  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'records' | 'gaps' | 'retrievedAt' | 'builtAt'>[];
+  nativeMeta?: readonly Pick<NativeMetaInput, 'profile' | 'source' | 'records' | 'gaps' | 'retrievedAt' | 'builtAt'>[];
   sources?: FreshnessSource[];
   coverageLedger?: CoverageLedger;
   coverage?: ReturnType<typeof namingCoverage>;

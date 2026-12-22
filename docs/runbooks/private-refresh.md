@@ -15,9 +15,10 @@ to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
 
-Before each import or refresh, state minimum fields/window, cheapest route (bulk/list/contact
-over per-item), filters (people-only mail), calls including pagination versus quota, and
-resume plan without refetching. Brute-force pulls need an explicit owner reason.
+Follow the [per-run source checklist](../development.md#adding-a-collector).
+Check the owner's private pending-gate list (source and PR) before refreshing. Run
+`32a3abf9` on each listed source at its next authorized refresh, before
+publication. Fix or revert failures; clear entries only after a pass or revert.
 
 | Source | Save in a private input folder |
 | --- | --- |
@@ -26,7 +27,7 @@ resume plan without refetching. Brute-force pulls need an explicit owner reason.
 | Messages | Approved `--observations` batches; separately approved identities and reviewed bindings. |
 | WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
-| Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
+| Instagram and Messenger | Pin the Instagram Accounts Center ZIP and every Facebook Accounts Center Messages ZIP part in `sources.nativeMetaRequest`. Use a separate profile for optional Messenger encrypted storage. Leave originals intact. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
@@ -105,10 +106,10 @@ Sheet directory/baseline replacements before typing the displayed approval phras
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
 verified manifest (CSV or saved People alone exempt). Verify locked Graphiti at
-build and publication; `rendererDigest` hashes its LF inline script with SHA-256.
+build/publication; `rendererDigest` hashes its LF inline script (SHA-256).
 Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
-Prepare recoveries, back up and remove obsolete pages, then copy verified
-photos/pages with Home last. Never publish exports or manifests.
+Prepare recoveries; back up and remove obsolete pages; copy verified
+photos/pages, Home last. Never publish exports/manifests.
 
 Old chart bookmarks redirect to `connections.html`. The sidebar shows
 "Using saved Sheet" until the helper confirms a matching sync. Store group tags
