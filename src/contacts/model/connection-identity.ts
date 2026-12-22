@@ -31,7 +31,7 @@ export function memberChatActivity(chat: GraphChat, member: string, snapshot = c
   if (!shared) return { at: chat.latest, snapshot };
   const micros = (value: string) => Number(/\.\d{3}(\d{1,3})(?=Z|[+-])/.exec(value)?.[1].padEnd(3, '0') ?? 0);
   const newer = (a: string, b: string) => a.length === 10 || b.length === 10 ?
-    a.slice(0, 10) > b.slice(0, 10) || a.slice(0, 10) === b && a.length > 10 :
+    a.slice(0, 10) > b.slice(0, 10) || a.slice(0, 10) === b.slice(0, 10) && a.length > b.length :
     Date.parse(a) > Date.parse(b) || Date.parse(a) === Date.parse(b) && micros(a) > micros(b);
   let best = shared.at && shared.members.includes(member) ? shared : null;
   for (const roster of [shared.prior, ...shared.archived ?? []])

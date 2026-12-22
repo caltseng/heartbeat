@@ -1831,6 +1831,19 @@ test('successive Muse group saves retain titles and only date the members each s
       assert.deepEqual(dates.get(contacts[index].sourceKey)?.map(date => [date.day, date.at]), [[day, at]]);
     }
   }
+  // A capture just after local midnight keeps its source-local day, so its same-day activity is not later than the save.
+  const peer = { name: 'Riley Fixture', id: '+12025550131', phone: '+12025550131' }, other = { ...peer, name: 'Morgan Fixture',
+    id: '+12025550132', phone: '+12025550132' };
+  const local = (retrievedAt: string, retrievedDay: string, lastActivityAt: string, participants: typeof peer[]): MuseRecency =>
+    ({ source: 'text-messages', retrievedAt, retrievedDay, gaps: [], records: [{ chatType: 'group', reportedChatId: '777',
+      groupName: 'Fixture Late', participants, reportedLatestSentAt: null, lastActivityAt, nativeEvidenceVerified: false }] });
+  const contact: SavedContact = { displayName: peer.name, sourceKey: 'sheet-late', sheet: { householdId: null },
+    addresses: [{ type: 'phone', value: peer.phone }] };
+  const late = connectionModel({ observations: null, contacts: [contact], buildAt: '2026-01-06T00:00:00Z', timeZone: 'UTC',
+    muse: mergeNativeMeta([local('2026-01-04T14:30:00.000Z', '2026-01-05', '2026-01-05T00:05:00+10:00', [peer, other]),
+      local('2026-01-05T14:30:00.000Z', '2026-01-06', '2026-01-06T00:05:00+10:00', [other])], []).graph });
+  assert.deepEqual(savedGroupDates(late, '2026-01-06T00:00:00Z').get('sheet-late')?.map(date => [date.day, date.snapshot]),
+    [['2026-01-05', '2026-01-05']]);
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {

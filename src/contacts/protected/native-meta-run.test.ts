@@ -1080,6 +1080,33 @@ test('private archives stay closed without a live-verified grant', windows, asyn
   assert.throws(() => activateProtectedNativeMeta(missing, NOW), (error: { code?: string }) => /^protection_/.test(error.code ?? ''));
 });
 
+test('repeated Muse group saves reconcile name-only members and date native activity by matched roster', () => {
+  const at = (day: number) => `2026-11-${String(day).padStart(2, '0')}T12:00:00.000Z`;
+  const save = (day: number, participants: MuseRecency['records'][number]['participants'], id = 'ig-group'): MuseRecency => ({
+    source: 'instagram', retrievedAt: at(day + 1), selfIds: ['ig-self'], gaps: [], records: [{ chatType: 'group',
+      reportedChatId: id, groupName: 'Fixture Club', participants, reportedLatestSentAt: null, lastActivityAt: at(day),
+      nativeEvidenceVerified: false }] });
+  const ann = { name: 'Ann Fixture', id: 'ig-ann' }, bo = { name: 'Bo Fixture', id: 'ig-bo' }, self = { name: 'Owner', id: 'ig-self' };
+  const contacts: SavedContact[] = ['Ann Fixture', 'Bo Fixture', 'Cy Fixture', 'Di Fixture'].map((displayName, index) =>
+    ({ displayName, sourceKey: `sheet-${index}`, sheet: { householdId: null }, addresses: [] }));
+  const native: NativeMetaInput = { source: 'instagram', profile: 'instagram-accounts-center-v1', profileStatus: 'canary-passed',
+    runId: '0'.repeat(36), accountId: 'owner', archiveSha256: 'a'.repeat(64), retrievedAt: at(29),
+    builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
+    inputDigest: 'b'.repeat(64), records: [{ chatType: 'group', reportedChatId: 'ig-group', participants: [ann, bo],
+      reportedLatestSentAt: at(28) }] };
+  const named = [{ name: 'Cy Fixture', id: null }, { name: 'Di Fixture', id: null }];
+  const graph = mergeNativeMeta([save(10, [self, ann, bo]), save(20, [bo, self]),
+    save(11, named, 'ig-names'), save(21, [...named].reverse(), 'ig-names')], [native]).graph;
+  const model = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC' });
+  const club = model.chats.filter(chat => chat.label === 'Fixture Club');
+  assert.equal(club.length, 2);
+  const names = graph.flatMap(source => source.records).find(row => row.reportedChatId === 'ig-names');
+  assert.deepEqual(names?.participants.map(member => member.name).sort(), ['Cy Fixture', 'Di Fixture']);
+  const dates = savedGroupDates(model, NOW.toISOString());
+  assert.deepEqual(contacts.map(({ sourceKey }) => dates.get(sourceKey)?.[0]?.at),
+    [at(28), at(28), at(21), at(21)], 'native activity dates the members it listed; name-only repeats are one person each');
+});
+
 test('native chats merge with Muse only on exact IDs and never turn groups into one-to-one contact', () => {
   const muse: MuseRecency[] = [{ source: 'instagram' as const, retrievedAt: '2026-11-01T00:00:00.000Z', selfIds: ['ig-self'], gaps: [], records: [
     { chatType: 'one_to_one' as const, reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'ig-peer' },

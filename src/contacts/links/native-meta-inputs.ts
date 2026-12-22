@@ -397,11 +397,16 @@ function mergeFacebookThread(peer: Peer, chat: NativeChat, positions: number[], 
   if (isGroup(chat.chatType)) match.groupName ??= chat.threadTitle;
   const days = facebookGraphDays(chat);
   if (days.length) match.activityDays = [...new Set([...(match.activityDays ?? []), ...days])].sort();
-  updateLatest(peer, days.at(-1) ?? null, retrievedAt);
+  updateLatest(peer, days.at(-1) ?? null, retrievedAt, []);
 }
 
-function updateLatest({ record, source }: Peer, at: string | null, retrievedAt: string) {
+function updateLatest({ record, source }: Peer, at: string | null, retrievedAt: string, positions?: number[]) {
   const prior = museContactAt(record);
+  // A reconciled group dates members per roster, so the native date joins with the members it actually matched.
+  if (at && record.museGroupRosters) {
+    const members = positions?.filter(position => position >= 0) ?? record.museGroupRosters[0].positions;
+    if (members.length) record.museGroupRosters = [...record.museGroupRosters, { at, retrievedAt, positions: members }];
+  }
   if (at && (!prior || compareMuseInstants(at, prior) > 0)) {
     if (source.nativeProfile) record.reportedLatestSentAt = at;
     else record.lastActivityAt = at;
@@ -553,7 +558,8 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
           match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
         }
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
-        updateLatest(match, chat.reportedLatestSentAt, input.retrievedAt);
+        updateLatest(match, chat.reportedLatestSentAt, input.retrievedAt, byId ? chat.participants.map(({ id }) =>
+          id === null ? -1 : byId.record.participants.findIndex(other => other.id === id)) : undefined);
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return null;
       }

@@ -116,7 +116,7 @@ interface ObservationRunBudget {
 const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
 const MAX_EXPLICIT_BATCHES = 100;
 export interface MuseReviewSlot { captureDigest: string; snapshotChatIndex: number; participantIndex: number }
-export interface MuseGroupRoster { at: string | null; retrievedAt: string; positions: number[] }
+export interface MuseGroupRoster { at: string | null; retrievedAt: string; retrievedDay?: string; positions: number[] }
 interface MuseRecency {
   source: 'messenger' | 'instagram' | 'text-messages';
   inputDigest?: string;
@@ -1232,18 +1232,35 @@ export function deduplicateMuseChats(sources: readonly MuseRecency[]): MuseRecen
     record.participants = [...record.participants];
     const ordered = [winner, ...rows.filter(row => row !== winner)
       .sort((a, b) => compareMuseInstants(b.source.retrievedAt, a.source.retrievedAt))];
-    const identity = (member: Record['participants'][number]) => member.phone ?? member.id;
+    // A name stands in for an ID-less member only when it is unique in both rosters; repeated names stay separate slots.
+    const nameKey = (member: Record['participants'][number]) =>
+      !member.phone && member.id === null && member.name?.trim() ? `name:${member.name.trim().toLowerCase()}` : null;
+    const uniqueNames = (participants: Record['participants'], repeated = false) => {
+      const counts = new Map<string, number>();
+      for (const member of participants) {
+        const key = nameKey(member);
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return new Set([...counts].flatMap(([key, count]) => (count > 1) === repeated ? [key] : []));
+    };
     const slots = new Map<string, number>();
     const self = new Set(winner.source.selfIds);
+    const winnerRepeated = uniqueNames(record.participants, true);
+    const identity = (member: Record['participants'][number], names: Set<string>) => {
+      const key = member.phone ?? member.id ?? nameKey(member);
+      return key && (!key.startsWith('name:') || names.has(key) && !winnerRepeated.has(key)) ? key : null;
+    };
+    const winnerNames = uniqueNames(record.participants);
     record.participants.forEach((member, position) => {
-      const key = identity(member);
+      const key = identity(member, winnerNames);
       if (key !== null) slots.set(key, position);
     });
     record.museGroupRosters = ordered.map(({ source, record: row, index }) => {
       record.groupName ??= row.groupName;
       const own = new Set(source.selfIds);
+      const rowNames = uniqueNames(row.participants);
       const positions = row.participants.flatMap((member, position) => {
-        const key = identity(member);
+        const key = identity(member, rowNames);
         if (member.id !== null && (own.has(member.id) || self.has(member.id))) return [];
         if (row === record) return [position];
         const prior = key === null ? undefined : slots.get(key);
@@ -1259,7 +1276,8 @@ export function deduplicateMuseChats(sources: readonly MuseRecency[]): MuseRecen
         }
         return [added];
       });
-      return { at: museContactAt(row), retrievedAt: source.retrievedAt, positions };
+      return { at: museContactAt(row), retrievedAt: source.retrievedAt,
+        ...(source.retrievedDay && { retrievedDay: source.retrievedDay }), positions };
     });
   }
   for (const bucket of seen.values()) {

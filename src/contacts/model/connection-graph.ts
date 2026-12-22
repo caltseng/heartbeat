@@ -874,22 +874,25 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const datedWithOffset = reported && reported.length > 10;
       requireValue(datedWithOffset || !sourceDay || !asOf || sourceDay <= asOf, 'Reported latest date is after Muse retrieval.');
       const observedThrough = datedWithOffset && (!asOf || sourceDay > asOf) ? sourceDay : asOf;
-      const phones = peers.map(peer => peer.phoneKey);
-      const singleGroupPeer = group && peers.length === 1;
       const anonymousSlots = row.participants.length - peers.length -
         row.participants.filter((_, position) => trace.self.has(`${ref}|${position}`)).length;
       const historical = row.museGroupRosters && new Set(row.museGroupRosters[0].positions.map(position => `${ref}|${position}`));
-      const containsOlderPeers = historical && peers.some(peer => !historical.has(peer.slot));
-      const roster = peers.length && (!singleGroupPeer || title) && !ambiguousDirect &&
-        phones.every(Boolean) && new Set(phones).size === peers.length && !anonymousSlots && !containsOlderPeers ?
-        JSON.stringify([group, phones.sort(), ...(singleGroupPeer ? [title] : [])]) : null;
+      // Match other sources on the winning capture's roster; older members only keep their own dates.
+      const current = historical ? peers.filter(peer => historical.has(peer.slot)) : peers;
+      const currentPhones = current.map(peer => peer.phoneKey);
+      const singleCurrentPeer = group && current.length === 1;
+      const currentAnonymous = historical ? row.museGroupRosters[0].positions.filter(position =>
+        !trace.self.has(`${ref}|${position}`) && !peers.some(peer => peer.slot === `${ref}|${position}`)).length : anonymousSlots;
+      const roster = current.length && (!singleCurrentPeer || title) && !ambiguousDirect &&
+        currentPhones.every(Boolean) && new Set(currentPhones).size === current.length && !currentAnonymous ?
+        JSON.stringify([group, currentPhones.sort(), ...(singleCurrentPeer ? [title] : [])]) : null;
       const stableId = stableMuseTextChatId(row.reportedChatId);
-      const rosters = row.museGroupRosters?.map(({ at, retrievedAt, positions }) => ({
-        at: museTextActivityDay(at, cutoff) ? at : null, snapshot: retrievedAt.slice(0, 10),
+      const rosters = row.museGroupRosters?.map(({ at, retrievedAt, retrievedDay, positions }) => ({
+        at: museTextActivityDay(at, cutoff) ? at : null, snapshot: retrievedDay ?? retrievedAt.slice(0, 10),
         members: positions.map(position => `${ref}|${position}`), sourceLocalDay: true as const
       }));
-      return { ref, sourceIndex, group, title, peers, anonymousSlots, roster, stableId, date: museTextActivityDay(reported, cutoff) ? reported : null,
-        observedThrough, rosters, historical, chatName: row.chatName };
+      return { ref, sourceIndex, group, title, peers, anonymousSlots: currentAnonymous, currentPeers: current.length, roster, stableId,
+        date: museTextActivityDay(reported, cutoff) ? reported : null, observedThrough, rosters, historical, chatName: row.chatName };
     });
   });
   type MuseTextRow = typeof rawRows[number];
@@ -931,11 +934,11 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const byPhone = [...pairs].filter(([peer, other]) => sharedPhone(peer, other)).length;
       const sameTitle = !!title && titles.every(name => name === saved.title);
       const exactRoster = row.roster && saved.completeRoster &&
-        (byPhone >= 2 || byPhone === 1 && sameTitle) && byPhone === peers.length && byPhone === saved.peers.length;
+        (byPhone >= 2 || byPhone === 1 && sameTitle) && byPhone === row.currentPeers && byPhone === saved.peers.length;
       const phonePairs = new Set([...pairs].filter(([peer, other]) => sharedPhone(peer, other)).map(([, other]) => other));
       const paired = new Set(pairs.values());
       const hasUnnumberedSlot = saved.peers.some(peer => !peer.phones.length);
-      const reportedSlots = peers.length + row.anonymousSlots;
+      const reportedSlots = row.currentPeers + row.anonymousSlots;
       // Disagreeing Details counts cannot corroborate an otherwise incomplete same-title match.
       const fitsCount = saved.maxPeers === undefined ||
         saved.maxPeers !== null && Math.max(reportedSlots, saved.peers.length) <= saved.maxPeers;
@@ -975,7 +978,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const phones = new Set(identified.peers.map(peer => peer.phoneKey));
     const partials = claims.filter(row => row !== identified);
     if (!partials.every(({ members: [row], peers }) =>
-      row.anonymousSlots > 0 && peers.length + row.anonymousSlots === phones.size &&
+      row.anonymousSlots > 0 && row.currentPeers + row.anonymousSlots === phones.size &&
       new Set(peers.map(peer => peer.phoneKey)).size === peers.length &&
       peers.every(peer => peer.phoneKey !== null && phones.has(peer.phoneKey)))) continue;
     const members = [...identified.members, ...partials.flatMap(row => row.members)];
