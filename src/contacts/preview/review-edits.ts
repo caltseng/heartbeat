@@ -123,14 +123,6 @@ function choiceInEffect(data: LinkPeopleData, choice: SavedChoice) {
   return choice.accounts.every(account => active.has(account));
 }
 
-// A choice saved before an Instagram username took its display name follows that username's entries into the person
-// they now belong to.
-export function currentChoice(data: LinkPeopleData, choice: SavedChoice): SavedChoice {
-  if (data.rows.some(row => row.key === choice.person)) return choice;
-  const rows = data.rows.filter(row => row.usernameKeys?.includes(choice.person));
-  return rows.length === 1 ? { ...choice, person: rows[0].key } : choice;
-}
-
 // Mirrors the Review links page: a choice applies only to its own person and contact and never over a hard conflict.
 function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoice[]): Outcome {
   if (choice.unresolved) return 'missing-person';
@@ -199,6 +191,11 @@ function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: Retur
     }
   }
   return { ...choice, person, accounts: identity.accounts };
+}
+
+// The replay's resolution of one saved choice: a legacy key counts only through the build its draft scope verifies.
+export function replayChoice(data: LinkPeopleData, graph: ConnectionModel, choice: SavedChoice, verifiedBuild: LinkPeopleData | null) {
+  return resolveChoice(data, choice, reviewAccountResolver(graph), verifiedBuild ? legacyChoices(verifiedBuild, true) : legacyChoices(data, false));
 }
 
 // An older journal choice that carries no verified identity is still the owner's saved decision when the supplied links,
@@ -283,7 +280,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const legacy = legacyChoices(data, false);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
-      currentChoice(data, resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy))]));
+      resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
     if (round === 0) {
       const duplicates = verifiedDuplicates(candidates);
       inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys, resolve);
@@ -343,7 +340,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const legacy = legacyChoices(data, false);
     for (const [choice, sent] of submitted) {
       // Linking can change a legacy key's slot group, so check the identity the build submitted when it no longer resolves.
-      const again = currentChoice(data, resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy));
+      const again = resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy);
       const current = again.accounts || again.unresolved ? again : sent;
       if (choiceInEffect(data, current) || !current.accounts && !current.unresolved && classify(data, current, []) === 'applied') applied++;
       else held.push({ choice, reason: current.unresolved ? 'missing-person' : 'conflict' });

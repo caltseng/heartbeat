@@ -12,7 +12,7 @@ import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connecti
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
-import { businessCheck, classify, currentChoice } from './review-edits.ts';
+import { businessCheck, classify, replayChoice } from './review-edits.ts';
 import { mergeRowsSection } from './auto-join-panel.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -385,26 +385,32 @@ test('a saved link for an Instagram username follows it after it takes its displ
     tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
       'Postal addresses', 'Source CSV rows', 'Household (review)'], ['june', 'June Fixture', [], [], [], [], [], '']] }] })),
   'synthetic', now);
-  const review = (named: boolean) => {
+  const review = (named: boolean, handle = 'jfx.photos') => {
     const muse: MuseSource[] = [{ source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
-      { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: 'jfx.photos', id: null }], reportedLatestSentAt: now },
+      { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: handle, id: null }], reportedLatestSentAt: now },
       ...named ? [{ chatType: 'one_to_one' as const, reportedChatId: 'i-b', participants: [{ name: 'June Fixture', id: null }],
-        reportedLatestSentAt: now, instagramUsernameKey: hashJSON(['instagram-dm-username', 'jfx.photos']) }] : []] }];
+        reportedLatestSentAt: now, instagramUsernameKey: hashJSON(['instagram-dm-username', handle]) }] : []] }];
     const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, buildAt: now, timeZone: 'UTC',
       collectLinkEvidence: true });
-    return prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+    return { graph, data: prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
       googlePhotos: null, mailboxReviewRefs: new Set(),
       linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
-        sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+        sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph) };
   };
-  const before = review(false), username = before.rows.find(row => row.label === 'jfx.photos');
+  const before = review(false).data, username = before.rows.find(row => row.label === 'jfx.photos');
   assert.equal(username?.inferredTarget, undefined, 'the username alone does not join');
+  // The key the page saved before this username took its display name.
   const saved = { person: username.legacyKey, contact: before.contacts[0].key, kind: 'confirmed' as const, scope: 'older' };
-  const after = review(true), joined = after.rows.find(row => row.inferredTarget === 0);
+  const after = review(true), joined = after.data.rows.find(row => row.inferredTarget === 0);
   assert.equal(joined?.members.length, 2, 'the named username joins its other entries and the Sheet contact');
-  assert.notEqual(joined.key, username.key);
   assert.notEqual(joined.legacyKey, username.legacyKey);
-  assert.equal(classify(after, saved, []), 'missing-person', 'the saved key alone no longer names a row');
-  assert.equal(currentChoice(after, saved).person, joined.key);
-  assert.equal(classify(after, currentChoice(after, saved), []), 'apply', 'the choice still applies to its own accounts');
+  assert.equal(classify(after.data, saved, []), 'missing-person', 'the saved key alone no longer names a row');
+  const verified = replayChoice(after.data, after.graph, saved, before);
+  assert.deepEqual(verified.accounts, username.identity?.accounts, 'the build that saved it verifies the username accounts');
+  assert.equal(classify(after.data, verified, []), 'apply', 'the choice still applies to its own accounts');
+  assert.equal(classify(after.data, replayChoice(after.data, after.graph, saved, null), []), 'missing-person',
+    'an unverified legacy key never follows the username into a larger row');
+  const replaced = review(true, 'other.handle');
+  assert.equal(classify(replaced.data, replayChoice(replaced.data, replaced.graph, saved, before), []), 'missing-person',
+    'a replacement username in the same chat does not inherit the choice');
 });
