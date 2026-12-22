@@ -1896,8 +1896,15 @@ test('replacing a Muse export preserves historical and stable choices, including
     [0, 2], 'a saved link dropped before this build cannot hold an unverifiable choice');
   for (const [name, file] of [['stable-links', stableLinks], ['pinned-links', pinnedLinks]] as const) {
     const output = f.output(name), peopleLinksFile = f.save(`${name}.json`, file);
-    const result = importContactCSV({ ...refresh, peopleLinksFile, reviewedMuseFiles: [beforeMuse], output });
+    const result = importContactCSV({ ...refresh, peopleLinksFile, reviewedMuseFiles: [beforeMuse], output,
+      ...(name === 'pinned-links' ? { reviewEditsFile: journal('pinned-unverifiable-rejection.json', [legacyDecisions[1]],
+        'unknown-history') } : {}) });
     const reviewed = f.review(output);
+    if (name === 'pinned-links') {
+      const { reviewEdits: pinnedEdits } = importManifest(output);
+      assert.deepEqual([pinnedEdits.inSavedLinks, pinnedEdits.stale.length], [1, 0],
+        'the pinned rejection, translated through its retained and current accounts, holds the same unverifiable choice');
+    }
     assert.equal(result.unresolvedPeopleLinks, 0);
     assert.deepEqual([reviewed.people.length, reviewed.activeRejections.length], [1, 1]);
     assert.equal(f.page(output, 'people-links.original.json'), fs.readFileSync(peopleLinksFile, 'utf8'));

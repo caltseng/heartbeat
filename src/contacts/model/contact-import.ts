@@ -444,7 +444,7 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   const before = contactSnapshotGraph({ ...evidence, peopleLinks: null });
   const after = contactSnapshotGraph(evidence);
   const links = { ...supplied, people: baseline.peopleLinks.people };
-  const legacyRejectionKeys = new Map<string, string>();
+  const legacyRejectionKeys = new Map<string, string[]>();
   const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs,
     { activeRejections: baseline.peopleLinks.rejections, legacyRejectionKeys }));
   const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
@@ -477,7 +477,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
   const reviewAttention: ReviewAttention[] = [];
   let savedPeople: PeopleLinks['people'] | undefined;
   let savedRejections: PeopleLinks['rejections'];
-  const legacyRejectionKeys = new Map<string, string>();
+  const legacyRejectionKeys = new Map<string, string[]>();
   let baseline: typeof imported | undefined;
   if (receipt && (migratingPeople || receipt.needsAttention.some(item => item.kind !== 'Legacy alias'))) {
     baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,

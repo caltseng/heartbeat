@@ -196,7 +196,8 @@ function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: Retur
 // An older journal choice that carries no verified identity is still the owner's saved decision when the supplied links,
 // as they reach this build, hold that exact decision under the same legacy key. That saved link reports its own state
 // (in effect, held or dropped with attention), so the choice is neither replayed nor reported a second time.
-function savedLinkDecisions(data: LinkPeopleData, legacyRejectionKeys: ReadonlyMap<string, string>) {
+function savedLinkDecisions(data: LinkPeopleData, legacyRejectionKeys: ReadonlyMap<string, string[]>,
+  resolve: (key: string) => string | null) {
   const contact = (key: string) => data.contactAliases[key] ?? key;
   const saved = new Set<string>();
   for (const person of data.savedPeople) {
@@ -207,8 +208,10 @@ function savedLinkDecisions(data: LinkPeopleData, legacyRejectionKeys: ReadonlyM
   for (const rejection of data.rejections) saved.add(JSON.stringify(['rejected', rejection.person, contact(rejection.contact)]));
   return (choice: SavedChoice, candidate: SavedChoice) => {
     if (encodedAccounts(choice.person) || candidate.accounts || candidate.unresolved) return false;
-    const persons = choice.kind === 'rejected' && legacyRejectionKeys.has(choice.person) ?
-      [choice.person, legacyRejectionKeys.get(choice.person)] : [choice.person];
+    // A pinned rejection keeps the roster's accounts, which this build's reload translates once more.
+    const accounts = choice.kind === 'rejected' ? legacyRejectionKeys.get(choice.person) : undefined;
+    const persons = accounts ? [choice.person, memberGroupKey(accounts),
+      reviewPersonKey(accounts.map(account => resolve(account) ?? account)).person] : [choice.person];
     return persons.some(person => saved.has(JSON.stringify([choice.kind, person, contact(choice.contact)])));
   };
 }
@@ -259,7 +262,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
       resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
     if (round === 0) {
-      inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys);
+      inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys, resolve);
       ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
       choiceCount = remaining.length;
       const isBusiness = businessCheck(imported, graph, read.chart), current = data;

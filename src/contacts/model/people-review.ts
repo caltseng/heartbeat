@@ -67,8 +67,8 @@ function reviewIndex(graph: ConnectionModel) {
 function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, applied: ConnectionModel,
   mailboxReviewRefs: Set<string>, { activeRejections, legacyRejectionKeys }: {
     activeRejections: PeopleLinks['rejections'];
-    // Receives the pinned roster's translation of each legacy rejection key; never part of the saved file.
-    legacyRejectionKeys?: Map<string, string>;
+    // Receives the pinned roster's accounts for each legacy rejection key; never part of the saved file.
+    legacyRejectionKeys?: Map<string, string[]>;
   }) {
   const before = reviewIndex(baseline), after = reviewIndex(applied);
   const sourceGroups = groupsByAccount(before.byAccount);
@@ -88,7 +88,7 @@ function migrateReviewLinks(links: PeopleLinks, baseline: ConnectionModel, appli
     identities.set(rejection.person, stable);
     return { ...rejection, ...stable };
   });
-  for (const [legacy, stable] of identities) legacyRejectionKeys?.set(legacy, stable.person);
+  for (const [legacy, stable] of identities) legacyRejectionKeys?.set(legacy, stable.accounts);
   return { schemaVersion: 4 as const, dataClass: 'private', kind: 'owner-confirmed-people-links',
     confirmedAt: links.confirmedAt, people: coalesceConfirmations(people), rejections: coalesceRejections(rejections),
     ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {}) };
