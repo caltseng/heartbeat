@@ -18,7 +18,9 @@ npm run ci
   implicit-any-free. Validate parsed input shape and privacy at runtime.
 - `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
   `--test-name-pattern` and `--shard`. Windows full CI needs all shards; local CI
-  is unsharded. Keep helpers outside test patterns.
+  is unsharded. The three-shard run starts Link people, Connections, and
+  Friendship tags on separate shards to spread the longest browser work.
+  Use hosted timings before changing that order. Keep helpers outside test patterns.
 - `scripts/docs.test.ts` checks Owner rules, budgets, script index and links.
   Link [privacy.md](privacy.md) instead of duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, not live endpoints, accounts, devices or
