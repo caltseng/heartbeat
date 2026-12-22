@@ -17,6 +17,8 @@ import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
 import { businessCheck, classify, currentChoice } from './review-edits.ts';
 import { mergeRowsSection } from './auto-join-panel.ts';
+import { activityRows } from './activity-summary.ts';
+import { indexDirectContacts } from './reach-out.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
 const sheetRows: [string, string, string][] = [
@@ -27,15 +29,52 @@ const sheetRows: [string, string, string][] = [
 ];
 const chatNames = ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh', 'Erin Vale 🌿', 'Chris Pine'];
 
+test('Muse Instagram usernames add unbound accounts without moving existing links or their dates', () => {
+  const snapshotFor = (aliases: boolean) => projectPreviewSheet(Buffer.from(JSON.stringify({
+    schemaVersion: 1, dataClass: 'synthetic', kind: 'google-sheets-contacts', spreadsheetId: 'fixture',
+    selectedTab: 'Fixture', retrievedAt: now, asOf: now, tabs: [{ title: 'Fixture', values: [
+      ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows', 'Household (review)'],
+      ['a', 'Taylor Fen', [], [], [], [], [], ''],
+      ['b', 'River Dale', aliases ? [{ Name: '@TAYLOR.FEN' }, { Name: '@blue.camera' }, { Name: '@native.label' }] : [], [], [], [], [], '']
+    ] }]
+  })), 'synthetic', now);
+  const direct = (reportedChatId: string, id: string | null, name: string, reportedLatestSentAt: string) => ({
+    chatType: 'one_to_one' as const, reportedChatId, participants: [{ id, name }], reportedLatestSentAt
+  });
+  const muse: MuseSource[] = [
+    { source: 'instagram', retrievedAt: now, records: [
+      direct('100', '9001', 'taylor.fen', '2026-11-25T12:00:00Z'),
+      direct('200', '9002', 'blue.camera', '2026-11-24T12:00:00Z')
+    ] },
+    { source: 'instagram', nativeProfile: 'instagram-accounts-center-v1', retrievedAt: now, records: [
+      direct('300', null, 'native.label', now)
+    ] }
+  ];
+  const build = (aliases: boolean) => {
+    const snapshot = snapshotFor(aliases);
+    const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, buildAt: now, timeZone: 'UTC' });
+    const { contactsByChat } = indexDirectContacts(snapshot, graph, null);
+    const days = activityRows({ graph, contacts: contactsByChat, zone: 'UTC', observations: null, buildAt: now });
+    return { graph, owners: [...contactsByChat].map(([chat, contact]) => [chat, contact.displayName]),
+      dates: days.filter(row => row.contactKey).map(row => [row.name, row.day]),
+      river: snapshot.contacts.find(contact => contact.displayName === 'River Dale').sourceKey };
+  };
+  const before = build(false), after = build(true);
+  assert.deepEqual(before.owners, [['c1', 'Taylor Fen']]);
+  assert.deepEqual(after.owners, [...before.owners, ['c2', 'River Dale']]);
+  assert.deepEqual(before.dates, [['Taylor Fen', '2026-11-25']]);
+  assert.deepEqual(after.dates, [...before.dates, ['River Dale', '2026-11-24']]);
+  assert.equal(after.graph.nodes.find(node => node.sheetContactKey === after.river)?.autoJoinReason, 'sheet-handle');
+});
+
 test('Sheet handles link exact social accounts, remain reversible, and flag competing claims', t => {
   const rows = [
     ['a', 'Robin Grove', [{ Name: '@FiXtUrE.Peer_19' }], [], [], [], [], ''],
-    ['b', 'Taylor Fen', [{ Name: 'taylor.fen' }], [], [], [], [], ''],
-    ['c', 'River Dale', [{ Name: '@TAYLOR.FEN' }], [], [], [], [], ''],
+    ['b', 'Taylor Fen', [{ Name: 'shared.fixture' }], [], [], [], [], ''],
+    ['c', 'River Dale', [{ Name: '@SHARED.FIXTURE' }], [], [], [], [], ''],
     ['d', 'Cedar Vale', [{ Name: 'roster_handle' }], [{ label: 'Home', value: 'cedar@example.invalid' }], [], [], [], ''],
     ['e', 'Rowan Fox', [{ Name: 'rowan_handle' }], [], [], [], [], ''],
-    ['f', 'Elm Brook', [{ Name: 'elm.handle' }], [], [], [], [], ''],
-    ['g', 'Elm Handle', [], [], [], [], [], '']
+    ['f', 'Elm Brook', [{ Name: 'elm.handle' }], [], [], [], [], '']
   ];
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
@@ -53,7 +92,7 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
         { instagramUsernameKey: instagramKey('fixture.peer_19') }), participants: [{ id: null, name: 'A different display name' }] },
       direct('2', 'Fixture Peer 19'),
       direct('3', 'Only a prefix', { instagramUsernameKey: instagramKey('fixture.peer_190') }),
-      direct('4', 'taylor.fen')
+      direct('4', 'shared.fixture', { instagramUsernameKey: instagramKey('shared.fixture') })
     ] },
     { source: 'messenger', retrievedAt: now, records: [direct('50005', 'Other Display', { username: '@FIXTURE.PEER_19' })] },
     { source: 'groupme', retrievedAt: now, records: [direct('6', 'Third Display', { handle: 'fixture.peer_19' }),
@@ -85,7 +124,7 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
       sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, model);
   const review = reviewFor(graph);
   const summary = autoJoinSummary(review, graph, snapshot.contacts);
-  assert.equal(summary.items.filter(item => item.reason === 'sheet-handle').length, 5);
+  assert.equal(summary.items.filter(item => item.reason === 'sheet-handle').length, 4);
   assert.match(mergeRowsSection(summary.duplicates), /Both rows claim the same account handle; neither claim was used/);
   const instagram = review.rows.find(row => row.autoJoin?.name === 'A different display name');
   assert.ok(instagram);

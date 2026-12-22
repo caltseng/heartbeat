@@ -492,6 +492,10 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         }
         if (platform === 'instagram' || platform === 'messenger' || platform === 'groupme') {
           const handles = observedSocialHandles(participant);
+          // Muse's Instagram contract puts the username in `name`; native exports may put a display name there.
+          const museUsername = platform === 'instagram' && !source.nativeProfile && reported &&
+            /^\d+$/.test(participant.id ?? '') ? instagramHandle(participant.name) : null;
+          if (museUsername) handles.add(museUsername);
           const keys = context.socialHandleKeys.get(entryKey) ?? new Set<string>();
           for (const handle of handles) keys.add(socialHandleKey(platform, handle));
           if (username) keys.add(`instagram:${username}`);
@@ -2213,20 +2217,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   const whatsappContact = (contact: SavedContact | null, roots: Set<string>) =>
     !!contact && !contact.sheet && [...roots].some(key => facts.get(key).whatsappChats.size > 0);
-  const handleAttributions = new Map<SavedContact, Set<string>>();
   const join = (roots: Set<string>, contact: SavedContact | null, label: string) => {
-    const handleRoots = handleAttributions.get(contact);
-    if (handleRoots) {
-      const added = new Set([...roots].filter(key => !handleRoots.has(key)));
-      if (!added.size || conflictsWithHandle(fullNameKey(contact.displayName), added, contact)) return;
-      const combined = new Set([...handleRoots, ...added]);
-      joinVariant(combined, added, contact,
-        [{ name: fullNameKey(contact.displayName), label, reason: 'same-name', roots: added }]);
-      for (const key of added) for (const chat of facts.get(key).chats)
-        context.exactNameChats.add(`${contact.sourceKey}|${chat}`);
-      handleAttributions.set(contact, combined);
-      return;
-    }
     const root = [...roots].find(key => bound.has(key)) ?? [...roots][0];
     for (const key of roots) if (key !== root) {
       parent.set(key, root);
@@ -2255,15 +2246,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   // The last reason recorded for a root wins; counts are taken once all name joins are done.
   const recordReason = (root: string, reason: NameMatchReason) => context.nameJoinReasons.set(root, reason);
-  const { handled: handleRoots, conflicts: handleConflicts } = joinSheetHandles();
-  const conflictsWithHandle = (name: string, roots: Set<string>, contact: SavedContact | null) => {
-    const attributed = handleAttributions.get(contact);
-    if (!attributed) return false;
-    const combined = new Set([...attributed, ...roots]);
-    const allowed = new Set([...combined].flatMap(root => [...facts.get(root).names]));
-    const { guards, unsafe } = evaluate(name, combined, [contact], contact, allowed);
-    return unsafe || guards.length > 0;
-  };
   // An address conflict keeps only the conflicting observations apart: the rest of the name still joins, and every
   // pair left apart cites the conflict that separated it.
   const addressConflictGuard = (guard: RootNameGuard) => guard.scope !== 'bucket' && guard.evidenceRoots.length > 0 &&
@@ -2336,7 +2318,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
     return matches.size === 1 ? [...matches][0] : null;
   };
   for (const [name, group] of groups) {
-    for (const root of group.keys()) if (handleRoots.has(root)) group.delete(root);
     if (!group.size) continue;
     const primary = contactsByName.get(name) ?? [];
     const matchingDetails = byDetail.get(name) ?? [];
@@ -2400,7 +2381,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
       }
     }
     if (!roots.size) continue;
-    if (conflictsWithHandle(name, roots, contact)) continue;
     if (roots.size < 2 && !directory.some(candidate => (candidate.sheet || whatsappContact(candidate, roots)) &&
       !bound.get([...roots][0])?.has(candidate))) continue;
     const { guards, unsafe, held, affected } = evaluate(name, roots, directory, contact);
@@ -2451,7 +2431,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
   joinObviousVariants();
   joinInstagramHandles();
   settleDeferredMailboxes();
-  nameMatches.sheetDuplicates.push(...handleConflicts);
+  // Explicit aliases can add accounts, but must not displace existing links or their activity.
+  joinSheetHandles();
   findExactSheetDuplicates();
 
   function joinSheetHandles() {
@@ -2462,54 +2443,59 @@ function joinUniqueFullNames(context: ConnectionContext) {
       claims.set(handle, rows);
     }
     const byHandleKey = new Map<string, Set<SavedContact>>();
-    const conflicts: SheetNameDuplicate[] = [];
     for (const [handle, rows] of claims) {
       for (const platform of socialPlatforms) byHandleKey.set(socialHandleKey(platform, handle), rows);
       const contacts = [...rows];
       for (const [index, contact] of contacts.entries()) for (const other of contacts.slice(0, index)) {
-        conflicts.push({ contactKeys: [contact.sourceKey, other.sourceKey], reason: 'shared-handle', obvious: false });
+        nameMatches.sheetDuplicates.push({ contactKeys: [contact.sourceKey, other.sourceKey], reason: 'shared-handle', obvious: false });
       }
     }
-    const handled = new Set<string>(), offers = new Map<SavedContact, Offer[]>();
-    for (const [root, members] of entriesByRoot) {
+    const established = contactsByConnectionRoot(context);
+    const clusters = new Map<string, string[]>();
+    for (const root of entriesByRoot.keys()) {
+      const current = find(root), roots = clusters.get(current) ?? [];
+      roots.push(root);
+      clusters.set(current, roots);
+    }
+    const anchors = new Map<SavedContact, string[]>();
+    for (const [root, contacts] of established) for (const contact of contacts) {
+      const existing = anchors.get(contact) ?? [];
+      existing.push(root);
+      anchors.set(contact, existing);
+    }
+    const offers = new Map<SavedContact, Offer[]>();
+    for (const [current, roots] of clusters) {
+      if (established.has(current) || roots.some(root => context.linkedPeople.has(root))) continue;
+      const members = roots.flatMap(root => entriesByRoot.get(root) ?? []);
       const keys = new Set(members.flatMap(entry => [...context.socialHandleKeys.get(entry.key) ?? []]));
       const matches = new Set([...keys].flatMap(key => [...byHandleKey.get(key) ?? []]));
-      if (bound.has(root) || context.linkedPeople.has(root)) continue;
-      if (!matches.size) {
-        const handle = instagramUsernameOnly([root]);
-        // A displayed username can block fallback, but cannot prove an explicit handle join.
-        if (handle && claims.has(handle)) handled.add(root);
-        continue;
-      }
-      handled.add(root);
       const [contact] = matches;
       if (matches.size !== 1 || !contact.sourceKey || rejectedContacts.has(contact.sourceKey) ||
-        rejectedRoots.get(contact.sourceKey)?.has(root) ||
+        roots.some(root => rejectedRoots.get(contact.sourceKey)?.has(root)) ||
         members.some(entry => !context.stableSocialMembers.has(entry.member) || context.socialHandleKeys.get(entry.key)?.size !== 1) ||
         !members.some(entry => context.datedSocialHandles.has(entry.key)) ||
         socialPlatforms.some(platform => [...keys].filter(key => key.startsWith(`${platform}:`)).length > 1)) continue;
       const name = fullNameKey(contact.displayName);
       if (!name || hidden.has(name) || businessKeys.has(name) ||
-        [...facts.get(root).names].some(observed => separate.has(observed) || hidden.has(observed) || businessKeys.has(observed))) continue;
+        roots.some(root => [...facts.get(root).names].some(observed =>
+          separate.has(observed) || hidden.has(observed) || businessKeys.has(observed)))) continue;
       const list = offers.get(contact) ?? [];
-      list.push({ name, label: comparableName(members[0].label), reason: 'sheet-handle', roots: new Set([root]) });
+      list.push({ name, label: comparableName(members[0].label), reason: 'sheet-handle', roots: new Set(roots) });
       offers.set(contact, list);
     }
     for (const [contact, list] of offers) {
       const added = new Set(list.flatMap(offer => [...offer.roots]));
-      const anchored = new Set(rootsByContact.get(contact) ?? []);
-      for (const [root, key] of context.sheetAnchors) if (key === contact.sourceKey) anchored.add(find(root));
-      if ([...anchored].some(root => context.reviewedSheetRoots.has(root) || context.sameAsJoined.has(root))) continue;
-      const roots = new Set([...anchored, ...added]);
+      const anchored = anchors.get(contact) ?? [];
+      if (anchored.length > 1 || anchored.some(root =>
+        established.get(root)?.size !== 1 || context.reviewedSheetRoots.has(root) || context.sameAsJoined.has(root))) continue;
+      const roots = new Set([...anchored.flatMap(root => clusters.get(root) ?? []), ...added]);
       const name = list[0].name;
       const names = new Set([...roots].flatMap(root => [...facts.get(root).names]));
       const { guards, unsafe } = evaluate(name, roots, [contact], contact, names);
       if (guards.length || unsafe) continue;
-      joinVariant(roots, added, contact, list);
-      handleAttributions.set(contact, roots);
+      joinVariant(roots, added, contact, list, anchored[0]);
       nameMatches.autoJoined++;
     }
-    return { handled, conflicts };
   }
 
   function instagramUsernameOnly(roots: string[]) {
@@ -2547,7 +2533,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
       clusters.set(current, held);
     }
     for (const [current, roots] of clusters) {
-      if (roots.some(root => handleRoots.has(root))) continue;
       const handle = instagramUsernameOnly(roots);
       if (!handle) continue;
       const handleName = fullNameKey(handle);
@@ -2692,7 +2677,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     const offers = new Map<SavedContact, Map<string, Offer[]>>();
     for (const [current, roots] of clusters) {
-      if ([...roots].some(root => handleRoots.has(root))) continue;
       const held = [...roots].map(root => facts.get(root));
       const names = new Set(held.flatMap(fact => [...fact.names]));
       if (names.size !== 1) continue;
@@ -2744,7 +2728,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
         const roots = new Set([...existing, ...added]);
         const allowed = new Set([...sheetNameKeys(contact), contactName, ...offered.map(offer => offer.name)]);
         const result = evaluate(contactName, roots, [contact], contact, allowed);
-        return { added, roots, ...result, unsafe: result.unsafe || conflictsWithHandle(contactName, roots, contact) };
+        return { added, roots, ...result };
       };
       let accepted = list, result = batch(list);
       // An address conflict that cites an offered root keeps only that offer apart, never the offers or earlier joins
@@ -2780,9 +2764,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
       eligible(contact) && !heldApart.has(comparableName(contact.displayName)));
   }
   type Offer = { roots: Set<string>; name: string; label: string; reason: NameMatchReason };
-  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, offers: Offer[]) {
+  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, offers: Offer[], establishedRoot?: string) {
     const currents = [...new Set([...roots].map(find))];
-    const root = currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
+    const root = establishedRoot ?? currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
       currents.find(key => personOf.has(key)) ?? currents[0];
     const matched = new Set(context.nameMatchedChats.get(root) ?? []);
     for (const key of currents) if (key !== root) {
@@ -2799,14 +2783,19 @@ function joinUniqueFullNames(context: ConnectionContext) {
     context.textProjection.unmatched -= textNames;
     personOf.set(root, contact.displayName);
     context.sameNameJoined.add(root);
-    // The variant reason replaces any same-name reason, so the owner sees why the names differ.
-    recordReason(root, offers[0].reason);
     const variants = offers.map(({ roots, label, reason }) => {
       const joined = [...roots].flatMap(key => entriesByRoot.get(key) ?? []);
       return { label: joined.find(entry => comparableName(entry.label) === label)?.label ?? label,
         reason, refs: joined.flatMap(entry => entry.member ? [memberRef(entry.member)] : []) };
     });
-    context.nameJoinVariants.set(root, [...variants, ...currents.flatMap(key => context.nameJoinVariants.get(key) ?? [])]);
+    const existing = currents.flatMap(key => context.nameJoinVariants.get(key) ??
+      (establishedRoot === key && context.nameJoinReasons.get(key) === 'same-name' ?
+        [{ label: contact.displayName, reason: 'same-name' as const, refs: [...roots].filter(original => !added.has(original))
+          .flatMap(original => (entriesByRoot.get(original) ?? []).flatMap(entry => entry.member &&
+            context.exactNameChats.has(`${contact.sourceKey}|${entry.chat.id}`) ? [memberRef(entry.member)] : [])) }] : []));
+    context.nameJoinVariants.set(root, [...variants, ...existing]);
+    // The variant reason replaces any same-name reason, so the owner sees why the names differ.
+    recordReason(root, offers[0].reason);
   }
   // Sheet rows that are obviously one person are flagged for the owner; the Sheet itself is never changed.
   function findSheetDuplicates(sheetNames: Map<string, SavedContact[]>, byToken: Map<string, Set<string>>,

@@ -254,7 +254,8 @@ To link a social account, add the username as a `Name` entry in that contact's
 **Name details**, for example `{"Name":"@fixture.peer_19"}`. Use one handle per
 entry. The `@` and letter case do not matter; punctuation does. This matches
 only a saved Instagram, Messenger, or GroupMe account username or handle, never
-a display name, part of a name, or an account ID. Accounts without a reviewable
+a display name, part of a name, or an account ID. A handle can add an unlinked
+account but cannot move or remove an existing contact link. Accounts without a reviewable
 identity or usable activity, and accounts with conflicting saved handles, stay
 unlinked. The link appears under
 **Joined automatically**, where **Not the same** reverses that match without
@@ -270,8 +271,8 @@ titled with two names ("A and B Surname", "A Surname and B Surname" or
 exactly one of the names. A trailing surname belongs to the name it follows; a
 given name alone identifies its member without naming it, unless that member's
 username carries the other surname. Differing display names leave the username
-shown. Without an explicit saved handle claim, a username still shown joins exactly one Sheet
-row automatically, under **Joined automatically** with **Not the same**, when it
+shown. A username still shown joins exactly one Sheet row automatically, under
+**Joined automatically** with **Not the same**, when it
 spells that row's name or saved alias (first and last name, a nickname or
 3+ letter prefix with the last name, or first initial and last name) or equals
 a saved email's local part. A last name alone never matches. Several matching
