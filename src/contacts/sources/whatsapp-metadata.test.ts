@@ -12,7 +12,7 @@ import { readPeopleLinks } from '../links/link-files.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
-import { dashboardSources, newestMuseExports } from '../model/source-coverage.ts';
+import { dashboardSources, newestMuseExports, usableRetrievalTimes } from '../model/source-coverage.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { detachedGroupDates, groupMemberCount } from '../preview/connection-network.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
@@ -538,7 +538,8 @@ test('the newest daily WhatsApp export drives the refresh check even when it lis
   const snapshot = { source: 'contacts-csv', contacts: [] as unknown[], exportedAt: null as string | null } as never;
   const sources = dashboardSources({ snapshot, observations: null, whatsapp, muse: [], photoRounds: [] });
   const card = sources.find(({ family }) => family === 'whatsapp');
-  assert.deepEqual(card?.retrievals?.map(row => !!row.superseded), [false, false]);
+  assert.deepEqual(card?.retrievals?.map(row => !!row.superseded), [true, false]);
+  assert.deepEqual(card && usableRetrievalTimes(card), [reports[1].retrievedAt], 'an older archive cannot trigger the 14-day warning');
   const daily = newestMuseExports(sources).get('whatsapp');
   assert.deepEqual([daily?.museExportDay, daily?.retrievedAt], ['2025-02-09', reports[1].retrievedAt]);
 });

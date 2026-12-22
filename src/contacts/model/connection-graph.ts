@@ -906,14 +906,17 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     byRoster.set(row.roster, bucket);
   }
   const projectRow = (members: MuseTextRow[]) => {
-    // The first report anchors matching; every corroborated report keeps its numbered members and their dated slots.
+    // The first report anchors matching; every corroborated report keeps its members and their dated slots.
     const [row] = members;
     const { group } = row;
     const currentSlots = new Set(members.flatMap(other =>
       other.peers.filter(peer => !other.historical || other.historical.has(peer.slot)).map(peer => peer.slot)));
+    // Numbered members dedupe by phone and name-only members by full name; an unnamed slot is never merged.
+    const peerKey = (peer: MuseTextRow['peers'][number]) =>
+      peer.phoneKey ?? (peer.name && fullNameKey(peer.name) ? `name:${fullNameKey(peer.name)}` : `slot:${peer.slot}`);
     const memberPeers = [...row.peers];
     for (const other of members) for (const peer of other.peers)
-      if (peer.phoneKey !== null && !memberPeers.some(known => known.phoneKey === peer.phoneKey)) memberPeers.push(peer);
+      if (!memberPeers.some(known => peerKey(known) === peerKey(peer))) memberPeers.push(peer);
     const titles = [...new Set(members.flatMap(other => other.title ? [other.title] : []))].sort();
     const title = titles[0] ?? null;
     const date = newestMuseTextDate(members.map(other => other.date));
@@ -922,7 +925,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const observedThrough = members.flatMap(other => other.observedThrough ? [other.observedThrough] : []).sort().at(-1) ?? null;
     const chatName = members.flatMap(other => other.chatName ? [other.chatName] : []).sort()[0];
     const peers = memberPeers.map(peer => {
-      const copies = members.length === 1 ? [peer] : members.flatMap(other => other.peers.filter(p => p.phoneKey === peer.phoneKey));
+      const copies = members.length === 1 ? [peer] : members.flatMap(other => other.peers.filter(p => peerKey(p) === peerKey(peer)));
       const names = [...new Set(copies.flatMap(copy => copy.name ? [copy.name] : []))].sort();
       const ambiguousName = new Set(names.map(fullNameKey).filter(Boolean)).size > 1;
       return { ...peer, name: names[0] ?? null, names, ambiguousName, slots: copies.map(copy => copy.slot) };

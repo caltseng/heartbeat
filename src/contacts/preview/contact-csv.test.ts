@@ -1878,6 +1878,13 @@ test('successive Muse group saves retain titles and only date the members each s
     muse: mergeNativeMeta([legacy, daily('2026-01-05', [peer, other, third]), daily('2026-01-06', [peer, other])], []).graph });
   assert.deepEqual(trio.chats.map(chat => chat.label), ['Fixture Trio']);
   assert.equal(trio.nodes.find(node => node.sheetContactKey === 'sheet-casey')?.lastActivity, '2026-01-05');
+  // The same holds for a historical member reported by name only.
+  const named = daily('2026-01-05', [peer, other]);
+  named.records[0].participants.push({ name: third.name, id: null });
+  const unnumbered = connectionModel({ observations: null, contacts: [], buildAt: '2026-01-08T00:00:00Z', timeZone: 'UTC',
+    muse: mergeNativeMeta([legacy, named, daily('2026-01-06', [peer, other])], []).graph });
+  assert.deepEqual(unnumbered.chats.map(chat => chat.members.length), [3]);
+  assert.equal(unnumbered.nodes.find(node => node.label === third.name)?.lastActivity, '2026-01-05');
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {
