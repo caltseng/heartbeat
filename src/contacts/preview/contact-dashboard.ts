@@ -343,7 +343,8 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     return chat?.kind === 'group' && !chat.unresolved ? [`<option value="${escape(id)}">${escape(chat.label)} · ${
       chat.members.length ? 'members listed' : 'unlinked'}</option>`] : [];
   }).join('');
-  const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.filter(source => source.source !== 'text-messages').flatMap(source => source.gaps),
+  const captureGaps = [...new Set([...(observations?.gaps ?? []),
+    ...muse.filter(source => source.source !== 'text-messages' && source.source !== 'whatsapp').flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];
   const textCoverage = museTextCoverage(muse);
   const readGap = ({ start, end }: { start: string; end: string }) => escape(start === end ? formatDay(start) :
@@ -359,7 +360,9 @@ ${textCoverage.files.length > 1 ? `<p>Dates not covered by any report: ${textCov
 ${textCoverage.files.map((file, index) => `${textCoverage.files.length > 1 ? `<h4>File ${index + 1}</h4>` : ''}
 ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
 <ul class="limits">${file.notes.map(note => `<li>${textNote(note)}</li>`).join('')}</ul>`).join('')}`;
-  const reportedMuse = deduplicateMuseChats(muse);
+  const reportedMuse = deduplicateMuseChats(muse.filter(source => source.source !== 'whatsapp'));
+  const whatsappGaps = muse.filter(source => source.source === 'whatsapp').map((source, index) =>
+    `<h4>Muse phone file ${index + 1}</h4><ul class="limits">${source.gaps.map(note => `<li>${textNote(note)}</li>`).join('')}</ul>`).join('');
   const museActivity = (texts: boolean, title: string) => {
     const museEvidence = reportedMuse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
     const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
@@ -400,7 +403,8 @@ ${museActivity(true, 'Google Messages activity reported by Muse')}` });
   const sourcesPage = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE + (autoJoins.body ? AUTO_JOIN_STYLE : ''), reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...autoJoins.scripts],
     data: businessData + autoJoins.data + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
-    about: `${captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : ''}${textCoverageNotes}`,
+    about: `${captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : ''}${textCoverageNotes}${
+      whatsappGaps ? `<h3>WhatsApp via Muse</h3><p>Activity is unknown for dates Muse could not read.</p>${whatsappGaps}` : ''}`,
     body: `${options.coverageLedger ? coverageLedgerSection(options.coverageLedger) : ''}
 ${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${autoJoins.body}

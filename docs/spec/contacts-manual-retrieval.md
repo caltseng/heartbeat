@@ -108,7 +108,7 @@ Prefer inspected clients; propose one bounded run once a route is viable.
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | [Native Meta exports](#native-meta-exports) or [bounded Muse reports](#muse); neither proves metadata-only access. |
-| Personal WhatsApp | [Already-read Web chats or reviewed iPhone TXT](contacts-sources.md#whatsapp-019020); save only names, numbers and days. No Business or bridge access. |
+| Personal WhatsApp | [Already-read Web chats or reviewed iPhone TXT](contacts-sources.md#whatsapp-019020), or [owner-run Muse](#whatsapp-via-muse); save only approved metadata. No Business or bridge access. |
 | Personal GroupMe | Owner-operated [web export](#groupme-export); slim locally; originals remain unless the owner deletes them. |
 
 Unexplored routes (not selected, each needing separate review): unofficial
@@ -125,6 +125,15 @@ with nonempty `gaps`, nullable unknowns and offset timestamps or calendar-day
 recency. A reported `nativeEvidenceVerified` flag never verifies native evidence.
 See the [preview contract](contacts-preview.md#chat-recency-groups-and-the-connections-map)
 for merging and display.
+
+### WhatsApp via Muse
+
+Approve the account, window, fields, chat budget and private destination
+separately for each run. Use the [WhatsApp phone query](../../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt).
+Save one metadata-only `muse-reported-chat-recency` file (`source: "whatsapp"`)
+per phone. Stop if a reply includes messages or attachments. With separate
+import approval, pass each unchanged file with `--muse`. Keep earlier Web and
+iPhone batches; a missing or unread chat is not evidence of no contact.
 
 ### Google clients
 

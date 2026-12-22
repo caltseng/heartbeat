@@ -181,10 +181,12 @@ function readContactImport(options: ContactImportOptions) {
   const observationFiles = observationsFile === undefined ? [] : typeof observationsFile === 'string' ? [observationsFile] : observationsFile;
   const observations = observationFiles.length === 0 ? null :
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
-  const whatsapp = whatsappFiles.length ? readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file))) : null;
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
   const muse = readMuseRecencyFiles(museFiles, 'private');
+  const whatsappMuse = muse.filter(snapshot => snapshot.source === 'whatsapp');
+  const whatsapp = whatsappFiles.length || whatsappMuse.length ?
+    readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file)), whatsappMuse) : null;
   requireValue(nativeMetaFiles.length <= MAX_NATIVE_META_INPUTS, 'Choose at most one protected native export per profile.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));

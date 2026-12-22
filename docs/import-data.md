@@ -68,7 +68,9 @@ Chat names, people, phone numbers and dates for direct and group chats. No messa
 1. Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.
 2. Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.
 3. Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.
-4. If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.
+4. For Muse, use the WhatsApp phone query in the setup guide. Muse reads conversations to answer. Save only the metadata JSON.
+5. Keep one file per phone outside Git, and add each with its own `--muse` flag. Keep earlier WhatsApp batches.
+6. For the separately approved iPhone option, see the setup guide. The TXT contains messages; keep it private.
 
 ## Muse
 
@@ -166,6 +168,9 @@ npm run contacts:csv -- --sheet "<selected-sheet.json>" --whatsapp "<batch.json>
 ```
 
 Repeat `--whatsapp` for all saved batches, never the TXT or ledger.
+
+[WhatsApp phone query](../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt):
+add `--muse "<phone-report.json>"` once for each approved file.
 
 ## Google Takeout (no Gmail API calls)
 

@@ -33,6 +33,7 @@ import { withFaithData, withHelperUI } from '../src/contacts/preview/helper-ui.t
 import { exactLinkBatch, linkReviewItems, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
   type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
+import { readWhatsAppBatches } from '../src/contacts/sources/whatsapp-metadata.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
 import type { DashboardProjection } from '../src/contacts/store/dashboard-summary.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
@@ -1096,10 +1097,16 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const textActivity = save('polish-activity-muse-text', textPages.activity);
   const textConnections = save('polish-connections-muse-text', textPages.connections);
   const textReachOut = save('polish-reach-out-muse-text', textPages.reachOut);
-  const sourcesWhatsApp = save('polish-sources-whatsapp', pages([...saved, {
-    source: 'whatsapp', family: 'whatsapp', label: 'WhatsApp', retrievedAt: stamp(1), asOf: null, coverage,
-    savedCount: { value: 2, unit: 'chat record' }
-  }]).sources);
+  const whatsappMuse = [
+    { ...textReport('Fixture Book Club', '2026-12-03 through 2026-12-05', 'Bea Fixture'),
+      source: 'whatsapp' as const, inputDigest: hash('whatsapp phone one'), retrievedAt: stamp(2) },
+    { ...textReport('Fixture Book Club', '2026-12-05 through 2026-12-06', 'Bea Fixture'),
+      source: 'whatsapp' as const, inputDigest: hash('whatsapp phone two'), retrievedAt: stamp(1) }
+  ];
+  const sourcesWhatsApp = save('polish-sources-whatsapp', renderWorkspace({
+    snapshot, observations: null, suggestions: [], timeZone: 'UTC', muse: whatsappMuse,
+    whatsapp: readWhatsAppBatches([], whatsappMuse)
+  }).sources);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
@@ -1347,7 +1354,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         /12:15|AM|PM/.test(label.parentElement.textContent))throw Error('Expected a day without a time');
       label.scrollIntoView({block:'center'});` },
     { page: sourcesWhatsApp, name: 'sources-whatsapp', script: click('#source-whatsapp details:first-child summary') +
-      `${select('#source-whatsapp')}.scrollIntoView({block:'center'});` },
+      `const card=${select('#source-whatsapp')};
+      if(!card.textContent.includes('Muse phone file 1')||!card.textContent.includes('Muse phone file 2')||
+        !card.textContent.includes('1 chat record'))throw Error('Missing merged WhatsApp phone files');
+      card.scrollIntoView({block:'center'});` },
+    { page: sourcesWhatsApp, name: 'sources-whatsapp-gaps', script: `
+      const about=document.querySelector('.about-data');
+      about.open=true;
+      if(!about.textContent.includes('WhatsApp via Muse')||
+        [...about.querySelectorAll('h4')].map(row=>row.textContent).join(',')!=='Muse phone file 1,Muse phone file 2')
+        throw Error('Missing separate WhatsApp gap notes');
+      about.scrollIntoView({block:'center'});` },
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
       `if(document.querySelector('.app-sheet-status').textContent.includes('Using saved Sheet'))throw Error("Empty page has a saved Sheet");` },
     { page: sourcesStore, name: 'sources-mixed-imports', script: click('#source-messenger details:last-child summary') + show('#source-messenger') +

@@ -62,9 +62,11 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       if (!Number.isFinite(Date.parse(at))) continue;
       const day = dayOnly ? at : localDate(at, zone);
       dated.add(key);
-      if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
+      const museAt = chat.groupMemberMuseAt?.[identity];
+      if (museAt ? Date.parse(museAt) > asOfInstant : day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
       const size = whatsapp ? whatsappSizes?.get(identity) ?? null : activity.size;
-      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
+      add(key, { day, at: museAt ?? (dayOnly ? null : at), snapshot: activity.snapshot, size, ...where,
+        ...(museAt && { sourceLocalDay: true as const }),
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
         ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
     }

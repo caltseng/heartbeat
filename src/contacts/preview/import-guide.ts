@@ -92,12 +92,14 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   {
     id: 'whatsapp', name: 'WhatsApp',
     contribution: 'Chat names, people, phone numbers and dates for direct and group chats. No messages or media are imported.',
-    gap: 'Only saved chats, people and dates are included.',
+    gap: 'Only saved chats, people and dates are included. Activity in Muse gaps is unknown.',
     steps: [
       'Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.',
       'Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.',
       'Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.',
-      'If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.'
+      'For Muse, use the WhatsApp phone query in the setup guide. Muse reads conversations to answer. Save only the metadata JSON.',
+      'Keep one file per phone outside Git, and add each with its own `--muse` flag. Keep earlier WhatsApp batches.',
+      'For the separately approved iPhone option, see the setup guide. The TXT contains messages; keep it private.'
     ]
   },
   {

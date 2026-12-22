@@ -1088,13 +1088,13 @@ test('repeated Muse group saves reconcile name-only members and date native acti
       nativeEvidenceVerified: false }] });
   const ann = { name: 'Ann Fixture', id: 'ig-ann' }, bo = { name: 'Bo Fixture', id: 'ig-bo' }, self = { name: 'Owner', id: 'ig-self' };
   const contacts: SavedContact[] = ['Ann Fixture', 'Bo Fixture', 'Cy Fixture', 'Di Fixture'].map((displayName, index) =>
-    ({ displayName, sourceKey: `sheet-${index}`, sheet: { householdId: null }, addresses: [] }));
+    ({ displayName, sourceKey: `sheet-${index}`, sheet: { householdId: null as string | null }, addresses: [] as SavedContact['addresses'] }));
   const native: NativeMetaInput = { source: 'instagram', profile: 'instagram-accounts-center-v1', profileStatus: 'canary-passed',
     runId: '0'.repeat(36), accountId: 'owner', archiveSha256: 'a'.repeat(64), retrievedAt: at(29),
     builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
     inputDigest: 'b'.repeat(64), records: [{ chatType: 'group', reportedChatId: 'ig-group', participants: [ann, bo],
       reportedLatestSentAt: at(28) }] };
-  const named = [{ name: 'Cy Fixture', id: null }, { name: 'Di Fixture', id: null }];
+  const named = [{ name: 'Cy Fixture', id: null as string | null }, { name: 'Di Fixture', id: null as string | null }];
   const graph = mergeNativeMeta([save(10, [self, ann, bo]), save(20, [bo, self]),
     save(11, named, 'ig-names'), save(21, [...named].reverse(), 'ig-names')], [native]).graph;
   const model = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC' });

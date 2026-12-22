@@ -264,11 +264,23 @@ the newest Web count. Name-only rejections hold across plausible repeats in
 the same room. Freshness uses each chat's newest save. Legacy `contacts:whatsapp`
 stays synthetic-only.
 
+**Owner-run Muse:** use the [WhatsApp phone query](../../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt)
+on each approved phone. Muse may read conversations; check that the reply is
+metadata only. Save each original JSON privately and pass each with `--muse`
+alongside earlier `--whatsapp` batches. Direct chats match on the peer's phone.
+Groups need the same title and matching phone rosters, because unseen members may
+be missing. An unambiguous match can also join a Web or iPhone batch with the
+same group title and corroborating members. If more than one saved group could
+match, keep the Muse report separate.
+Each roster dates only its own observed members. Muse group dates are shared
+contact, not direct messages or Web member counts. Sources counts merged chats
+under WhatsApp, with separate retrieval times and gaps. Gaps mean unknown activity.
+
 ### Protected adoption handoff
 
 The [saved-file preview](contacts-preview.md) (`contacts:csv`, `contacts:refresh`)
 reads native ZIP projections only from [protected runs](#protected-native-meta-run).
-Muse and WhatsApp day batches are separate. `contacts:retrieve-save` saves
+Muse reports and WhatsApp day batches use separate input flags. `contacts:retrieve-save` saves
 ManualRun metadata, not native conversions. Never relabel native bytes.
 
 | State | Required evidence |

@@ -90,7 +90,8 @@ function prepareContactPreview(imported: LoadedContactImport & { reviewEditsDige
     const exactActivity = new Map(activityFor(workspaceActivity({ ...workspace, graph: exact, activityGraph: exact })));
     gainedActivity = matchedActivities.filter(([key]) => !exactActivity.get(key)).length;
   }
-  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.length, noActivityContactKeys, nicknameSuggestions },
+  const fieldCoverageReport = fieldCoverage({ ...imported, museCount: muse.filter(source => source.source !== 'whatsapp').length,
+    noActivityContactKeys, nicknameSuggestions },
     graph, imported.criticalFieldExclusions);
   if (fieldCoverageReport.duplicates.unexplainedPairs || fieldCoverageReport.duplicates.unexplainedNoMessages)
     publish(path.join(imported.folder, 'duplicate-coverage.failed.json'),
@@ -213,6 +214,7 @@ function contactImportManifest(preview: ContactPreview) {
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
         ...(source.retrievedDay && { retrievedDay: source.retrievedDay }),
         droppedDirectGroupNames: source.droppedDirectGroupNames ?? 0,
+        ...(source.source === 'whatsapp' && { gaps: source.gaps }),
         ...(source.source === 'text-messages' && { gaps: source.gaps,
           scanned: textCoverage.get(index)?.scanned ?? null, readGaps: textCoverage.get(index)?.readGaps ?? [],
           directWithoutParticipants: source.records.filter(row => row.chatType !== 'group' && !row.participants.length).length,

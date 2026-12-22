@@ -3606,7 +3606,7 @@ test('browser group tagging reviews exceptions, applies and undoes together, and
       participants: [owner, later ? exception : participant('100009', 'late@example.invalid')] };
     const partial = { ...circle, reportedChatId: 'partial', groupName: 'Partial Circle',
       participants: [owner, { id: null, name: 'River Fixture' }] };
-    const muse: MuseRecency[] = [{ source: 'messenger', retrievedAt: later ? '2026-12-02T12:00:00.000Z' : now,
+    const muse: Exclude<MuseRecency, { source: 'whatsapp' }>[] = [{ source: 'messenger', retrievedAt: later ? '2026-12-02T12:00:00.000Z' : now,
       selfIds: [owner.id], gaps: [], records: later ? [other, circle, partial] : [circle, other, partial] }];
     if (!later) muse.push({ source: 'instagram', retrievedAt: now, gaps: [], records: [{
       chatType: 'direct', reportedChatId: 'fixture-native', reportedLatestSentAt: now, nativeEvidenceVerified: false,
