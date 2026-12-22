@@ -650,7 +650,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   unzoned.addChat(unzoned.saved.contacts[0], 'one-to-one', '2026-10-03T00:05:06Z', 'gmail');
   const muse = unzoned.addChat(unzoned.saved.contacts[1], 'one-to-one', '2026-10-04');
   muse.latestFromMuse = true;
-  muse.latestMuseAt = '2026-10-04T00:05:06+02:00';
+  muse.latestMuseAt = '2026-10-04T00:05:06.123456+02:00';
   writePage('unzoned.html', unzoned);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;

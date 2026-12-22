@@ -305,6 +305,93 @@ frame.src=${JSON.stringify(pathToFileURL(dashboard).href)};document.body.append(
 `);
 });
 
+test('hiding group chats preserves person recency with and without a source filter', async t => {
+  if (!findBrowser()) return t.skip('No Chromium browser found.');
+  const folder = tempFolder(t, 'group-chat-recency-synthetic-');
+  const dashboard = path.join(folder, 'connections.html');
+  const base = muse(['100001']), [direct, group] = base.records, [owner] = direct.participants;
+  const mixed = { name: 'Casey Fixture', id: '200001' };
+  const groupOnly = { name: 'Jamie Fixture', id: '200002' };
+  const older = { name: 'Robin Fixture', id: '200003' };
+  const messenger: MuseRecency = { ...base, records: [
+    { ...group, groupName: 'Fixture Book Club', participants: [owner, mixed, groupOnly],
+      reportedLatestSentAt: '2026-11-24T12:00:00Z' },
+    { ...group, reportedChatId: 'old-group', groupName: 'Fixture Walking Club', participants: [owner, older],
+      reportedLatestSentAt: '2026-10-12T12:00:00Z' }
+  ] };
+  const instagram: MuseRecency = { ...base, source: 'instagram', records: [
+    { ...direct, participants: [{ ...mixed, id: 'ig-casey' }], reportedLatestSentAt: '2026-10-05T12:00:00Z' }
+  ] };
+  fs.writeFileSync(dashboard, renderDashboard({
+    snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), buildAt: now,
+    observations: null, suggestions: [], muse: [messenger, instagram], timeZone: 'UTC'
+  }));
+  await withBrowser(async browser => {
+    const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 900);
+    const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
+      returnByValue: true, awaitPromise: true, expression: `(async()=>{
+const doc=document,win=window;
+await win.heartbeatConnectionsReady;
+const model=JSON.parse(doc.getElementById('connections-data').textContent);
+const person=label=>model.nodes.find(n=>n.label===label).id;
+const mixed=person('Casey Fixture'),member=person('Jamie Fixture'),older=person('Robin Fixture');
+const group=model.groups.find(n=>n.label==='Fixture Book Club').id;
+const toggle=doc.getElementById('group-chat-filter'),showOlder=doc.getElementById('older-filter');
+const search=doc.getElementById('connection-search');
+const mark=id=>doc.querySelector('[data-network-node="'+id+'"]');
+const ring=id=>mark(id)?.querySelector('.gn-node-shape').getAttribute('stroke');
+const click=id=>mark(id).dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+const searchFor=value=>{search.value=value;search.dispatchEvent(new win.Event('input',{bubbles:true}));};
+const clear=()=>doc.getElementById('connection-clear').click();
+const fill=()=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
+const read=async id=>{
+  await fill();
+  return {
+    summary:doc.getElementById('connection-summary').textContent,
+    date:doc.querySelector('#connection-chats time')?.dateTime,
+    picker:[...search.list.options].find(option=>option.dataset.nodeId===id)?.label
+  };
+};
+const matches=({summary,date,picker})=>date==='2026-11-24'&&
+  /^Last contacted Nov 24(?:, 2026)? in Fixture Book Club$/.test(summary)&&picker?.includes('Contacted Nov 24');
+const sameContact=(before,after)=>before.summary===after.summary&&before.date===after.date&&matches(after);
+const checks={};
+for(const phase of ['all sources','Messenger only']){
+  if(phase==='Messenger only')doc.querySelector('[data-platform-filter][value="instagram"]').click();
+  checks[phase+' draws the cross-source person']=!!mark(mixed);
+  const groupRing=ring(group),mixedRing=ring(mixed);
+  const mixedBefore=mark(mixed)?(click(mixed),await read(mixed)):null;
+  click(group);
+  doc.querySelector('#connection-members [data-member="'+member+'"]').click();
+  const memberBefore=await read(member);
+  checks[phase+' dates members through the group']=matches(memberBefore)&&!!mixedBefore&&matches(mixedBefore);
+  clear();toggle.click();await fill();
+  checks[phase+' hides group marks']=model.groups.every(n=>!mark(n.id));
+  checks[phase+' hides group lines']=[...doc.querySelectorAll('.gn-member-connector')]
+    .every(line=>!line.checkVisibility({opacityProperty:true,visibilityProperty:true}));
+  checks[phase+' draws both recent people but not the older one']=!!mark(mixed)&&!!mark(member)&&!mark(older);
+  checks[phase+' keeps both recent rings']=!!groupRing&&!!mixedRing&&ring(member)===groupRing&&ring(mixed)===mixedRing;
+  if(mark(mixed)){
+    click(mixed);
+    checks[phase+' keeps the mixed person date']=!!mixedBefore&&sameContact(mixedBefore,await read(mixed));
+    clear();
+  }
+  searchFor('Jamie Fixture');
+  checks[phase+' finds the group-only person']=!!mark(member)&&!mark(mixed)&&!mark(group);
+  if(mark(member)){click(member);checks[phase+' keeps the group-only date']=sameContact(memberBefore,await read(member));clear();}
+  searchFor('');
+  showOlder.click();
+  checks[phase+' reveals the older group-only person separately']=!!mark(older)&&!!mark(mixed)&&!!mark(member);
+  showOlder.click();toggle.click();
+}
+return Object.entries(checks).filter(([,passed])=>!passed).map(([name])=>name);
+})()`
+    }, sessionId);
+    assert.equal(exceptionDetails, undefined, JSON.stringify(exceptionDetails));
+    assert.deepEqual(result?.value, []);
+  });
+});
+
 test('chart notes are concise, dismissible and restorable, and typography follows one role scale', t => {
   const page = renderDashboard({ snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now),
     observations: null, suggestions: [], muse: [muse(['100001'])], photos: null, timeZone: 'UTC' });

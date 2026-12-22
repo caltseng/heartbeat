@@ -2,27 +2,41 @@ import { text, requireValue, hashJSON } from '../core/lib.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { normalized, emailKey, mailboxKey, capturedPhoneKey, comparableName, contactLookup, displayNaming, phoneResolver } from '../core/identity.ts';
 import type { GmailSource } from '../sources/gmail-metadata.ts';
-import type { ChartMember, ConnectionOptions, GroupThreadMetadata, PersonMember, Platform, TextObservations } from './connection-types.ts';
+import type { ChartMember, ConnectionOptions, GroupThreadMetadata, MuseSource, PersonMember, Platform, TextObservations } from './connection-types.ts';
 import type { GraphChat } from './connection-types.ts';
 
 // Exact identity keys and display naming shared by the connection graph, link files and identity review.
 const memberRef = (member: PersonMember) => member.source === 'gmail' ? `gmail|${member.address}` :
   member.source === 'google-contacts' ? member.sourceKey : member.source === 'groupme' ? `groupme|user:${member.userId}` :
   member.source === 'whatsapp' ? `whatsapp|${member.participantKey}` :
+  member.captureDigest ? `capture|${member.source}|${member.captureDigest}|${member.snapshotChatIndex}|${member.participantIndex}` :
   member.reportedChatId === null ?
     `snapshot|${member.source}|${member.snapshotChatIndex}|${member.participantIndex}` :
     `${member.source}|${member.reportedChatId}|${member.participantIndex}`;
 const memberGroupKey = (refs: Iterable<string>) => hashJSON([...new Set(refs)].sort());
 
+export function metaChatMember(source: 'messenger' | 'instagram',
+  row: Pick<MuseSource['records'][number], 'reportedChatId' | 'participants' | 'museReviewSlots'>, position: number,
+  rowIndex?: number): Extract<ChartMember, { reportedChatId: string | null }> {
+  const scope = row.museReviewSlots?.[position];
+  return { source, reportedChatId: row.reportedChatId ?? null, participantName: row.participants[position].name,
+    ...(scope ?? { participantIndex: position, ...(row.reportedChatId == null && { snapshotChatIndex: rowIndex }) }) };
+}
+
 export function memberChatActivity(chat: GraphChat, member: string, snapshot = chat.asOf): {
-  at: string | null; snapshot: string | null;
+  at: string | null; snapshot: string | null; sourceLocalDay?: true; members?: string[];
 } | null {
   if (chat.memberDatesUnknown) return null;
   const shared = chat.sharedGroupActivity;
   if (!shared) return { at: chat.latest, snapshot };
-  const current = shared.members.includes(member) && shared.at ? shared : null;
-  const prior = shared.prior?.members.includes(member) && shared.prior.at ? shared.prior : null;
-  return !current?.at ? prior : !prior?.at || Date.parse(current.at) >= Date.parse(prior.at) ? current : prior;
+  const micros = (value: string) => Number(/\.\d{3}(\d{1,3})(?=Z|[+-])/.exec(value)?.[1].padEnd(3, '0') ?? 0);
+  const newer = (a: string, b: string) => a.length === 10 || b.length === 10 ?
+    a.slice(0, 10) > b.slice(0, 10) || a.slice(0, 10) === b.slice(0, 10) && a.length > b.length :
+    Date.parse(a) > Date.parse(b) || Date.parse(a) === Date.parse(b) && micros(a) > micros(b);
+  let best = shared.at && shared.members.includes(member) ? shared : null;
+  for (const roster of [shared.prior, ...shared.archived ?? []])
+    if (roster?.at && roster.members.includes(member) && (!best?.at || newer(roster.at, best.at))) best = roster;
+  return best;
 }
 
 export function memberChatLatest(chat: GraphChat, member: string): string | null {
@@ -34,6 +48,7 @@ function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?
   if (member.source === 'groupme') return hashJSON(['groupme', 'account', member.userId]);
   if (member.source === 'whatsapp') return hashJSON([member.source, member.participantKey]);
   if (reported) return hashJSON([member.source, 'account', reported]);
+  if (member.captureDigest) return hashJSON([memberRef(member), member.participantName]);
   return hashJSON([member.source, 'slot', member.reportedChatId ?? anonymousChat ?? memberRef(member),
     member.participantIndex, member.participantName]);
 }

@@ -1672,6 +1672,42 @@ test('an absent carried legacy approval does not prevent newer confirmations fro
   }
 });
 
+test('successive Muse saves keep local chats separate and scope anonymous decisions to their original rows', t => {
+  const f = fixture(t);
+  const dm = (reportedChatId: string | null, name: string, day: number): MuseRecency['records'][number] => ({
+    chatType: 'direct', reportedChatId, participants: [{ id: null, name }],
+    reportedLatestSentAt: null, lastActivityAt: instant(day), nativeEvidenceVerified: false
+  });
+  const older = f.save('older-muse.json', { ...f.muse, retrievedAt: instant(25), records: [
+    dm('42', 'Stable Fixture', 18), dm(null, 'First Anonymous', 19), dm('local-1', 'First Local', 20)
+  ] });
+  const newer = f.save('newer-muse.json', { ...f.muse, records: [
+    dm(null, 'Second Anonymous', 22), dm('local-1', 'Second Local', 23), dm('42', 'Stable Fixture', 24)
+  ] });
+  const options = { ...f.options, gmailFile: undefined as string, nativeMetaFiles: [] as string[] };
+  const build = (name: string, museFiles: string[], peopleLinksFile?: string) => {
+    const output = f.output(name);
+    importContactCSV({ ...options, museFiles, peopleLinksFile, output });
+    return output;
+  };
+  const first = f.review(build('old-export', [older]));
+  const oldRow = first.rows.find(row => row.label === 'First Anonymous');
+  const oldFile = f.save('old-link.json', linkPeopleFile(first,
+    [{ person: oldRow.key, contact: f.target('older'), kind: 'confirmed' }], now));
+  const both = f.review(build('both-exports', [newer, older], oldFile));
+  assert.deepEqual(both.reviewAttention, []);
+  const local = both.rows.filter(row => row.label.endsWith(' Local'));
+  assert.deepEqual(local.map(row => row.label).sort(), ['First Local', 'Second Local']);
+  const recent = both.rows.find(row => row.label === 'Second Anonymous');
+  const approvals = linkPeopleFile(both, [{ person: recent.key, contact: f.target('group'), kind: 'confirmed' }], now);
+  const saved = f.save('two-links.json', approvals);
+  assert.deepEqual(readPeopleLinks(saved, 'private').people, approvals.people);
+  assert.notDeepEqual(approvals.people[0].identity.accounts, approvals.people[1].identity.accounts);
+  const applied = f.graph(build('reordered', [older, newer], saved));
+  assert.deepEqual(applied.nodes.filter(node => node.confirmed).map(node => [node.sheetContactKey, node.lastActivity]).sort(),
+    [[f.target('older'), '2026-11-19'], [f.target('group'), '2026-11-22']].sort());
+});
+
 test('an old carried chat slot cannot transfer approval to a replacement account with the same name', t => {
   const f = fixture(t), contact = f.target('groupme-direct');
   const peer = JSON.parse(fs.readFileSync(f.options.nativeMetaFiles[0], 'utf8'));

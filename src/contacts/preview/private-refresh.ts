@@ -18,6 +18,7 @@ import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
 import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
+import { captureMuseExports, capturedMuseFiles } from './muse-refresh.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
 const CHECKPOINT = 'private-refresh-step.json';
@@ -98,7 +99,7 @@ function coveragePassed(preview: string, expectSources: boolean) {
 
 export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {}) {
   const config = loadPrivateRefreshConfig(configFile);
-  const { digest, runDirectory: root, targets } = config;
+  const { digest, runDirectory: root, targets, museDirectory } = config;
   const writable = [root, ...targets];
   writable.forEach((location, index) => {
     manualOutputLocation(location, 'private');
@@ -110,6 +111,19 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
   const native = mode === 'refresh' && config.nativeMetaRequest
     ? parseRunRequest(readPrivateFile(config.nativeMetaRequest, 64 * 1024, 'Choose a bounded protected request.'), 'private')
     : undefined;
+  if (native) {
+    const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
+    requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
+      'The protected run needs its own external output root.', 'unsafe_refresh_overlap');
+    writable.push(nativeOutput);
+  }
+  const confirmMuseLocation = () => {
+    if (!museDirectory) return;
+    requireValue(writable.every(directory => !overlap(directory, museDirectory)),
+      'Keep the synced Muse folder separate from refresh output directories.', 'unsafe_refresh_overlap');
+    if (fs.existsSync(museDirectory)) manualOutputLocation(museDirectory, 'private');
+  };
+  confirmMuseLocation();
   const approved: [string, string][] = [[path.resolve(configFile), digest]];
   if (sheetInput) {
     const baseline = sheetInput.request.sheetFile;
@@ -125,6 +139,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
   requireValue(await (dependencies.approve ?? approve)(mode, hashJSON(approved)), 'Exact owner approval is required for this invocation.',
     'refresh_approval_required');
   verifyApproval();
+  confirmMuseLocation();
   const lock = path.join(root, '.heartbeat-refresh.lock'), receiptFile = path.join(root, RECEIPT);
   const fd = openLock(lock, () => new CollectionError('refresh_locked', 'This private refresh directory is locked.'), {});
   try {
@@ -159,10 +174,6 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const originals = [...config.inputs];
       originals.forEach(file => confirmLocation(file, writable));
       if (native) {
-        const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
-        requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
-          'The protected run needs its own external output root.', 'unsafe_refresh_overlap');
-        writable.push(nativeOutput);
         const group = native.inputs.find(input => input.profile === 'groupme-export-v1');
         requireValue(!config.groupMeParts.length || group?.archive === groupMeArchive,
           'The protected request must pin the deterministic GroupMe output.', 'refresh_groupme_approval_required');
@@ -198,15 +209,37 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         verify?: (files: ReturnType<typeof treeHashes>) => void) => {
         step = name;
         const directory = path.join(root, name), present = fs.existsSync(directory), prior = state.steps[name];
+        const verifyCheckpoint = (folder: string) => {
+          manualOutputLocation(folder, 'private');
+          const memo = read(path.join(folder, CHECKPOINT)) as {
+            configDigest?: string; inputDigest?: string; digest?: string; completedAt?: string;
+          } | null;
+          const files = treeHashes(folder, CHECKPOINT);
+          requireValue(memo?.configDigest === digest && memo.inputDigest === inputDigest &&
+            isDigest(memo.digest) && typeof memo.completedAt === 'string' &&
+            (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(files),
+          'A completed checkpoint changed; do not replay it.', 'refresh_checkpoint_changed');
+          verify?.(files);
+          return memo;
+        };
         if (!present) {
           requireValue(!prior, 'A checkpoint is missing; do not replay a completed step.', 'refresh_checkpoint_changed');
           const prefix = `.refresh-stage-${name}-`;
           const previous = fs.readdirSync(root).filter(file => file.startsWith(prefix));
           const interrupted = previous.length > 0;
+          const interruptedMuse = name === 'muse' && interrupted;
           requireValue(name !== 'sheet' || previous.length <= 1, 'Multiple Sheet stages need reconciliation.', 'refresh_sheet_interrupted');
-          const stage = name === 'sheet' && interrupted ? path.join(root, previous[0]) : fs.mkdtempSync(path.join(root, prefix));
+          requireValue(!interruptedMuse || previous.length === 1,
+            'Multiple Muse capture stages need reconciliation.', 'refresh_muse_interrupted');
+          const stage = interrupted && (name === 'sheet' || interruptedMuse) ? path.join(root, previous[0]) :
+            fs.mkdtempSync(path.join(root, prefix));
           manualOutputLocation(stage, 'private');
           const marker = path.join(stage, CHECKPOINT), pending = path.join(stage, CHECKPOINT_TEMP);
+          if (interruptedMuse) {
+            requireValue(fs.existsSync(marker), 'The interrupted Muse capture was not pinned; use a fresh approved run.',
+              'refresh_muse_interrupted');
+            verifyCheckpoint(stage);
+          }
           if (fs.existsSync(pending)) {
             fileHash(pending);
             fs.unlinkSync(pending);
@@ -220,20 +253,17 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           }
           fs.renameSync(stage, directory);
         }
-        manualOutputLocation(directory, 'private');
-        const memo = read(path.join(directory, CHECKPOINT)) as {
-          configDigest?: string; inputDigest?: string; digest?: string; completedAt?: string;
-        } | null;
-        const files = treeHashes(directory, CHECKPOINT);
-        requireValue(memo?.configDigest === digest && memo.inputDigest === inputDigest &&
-          isDigest(memo.digest) && typeof memo.completedAt === 'string' &&
-          (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(files),
-        'A completed checkpoint changed; do not replay it.', 'refresh_checkpoint_changed');
-        verify?.(files);
+        const memo = verifyCheckpoint(directory);
         state.steps[name] = { digest: memo.digest, completedAt: memo.completedAt };
         save();
         return directory;
       };
+
+      const museFiles = [...(config.recipe.museFiles ?? [])];
+      if (museDirectory) {
+        const capture = await checkpoint('muse', directory => captureMuseExports(museDirectory, directory));
+        museFiles.push(...capturedMuseFiles(capture));
+      }
 
       const sheet = sheetInput ? await checkpoint('sheet', (directory, interrupted) => {
         verifyApproval();
@@ -325,14 +355,14 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       }
       // A CSV or People directory alone is outside the gate's covered sources.
       const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
-        config.recipe.gmailFile || config.recipe.museFiles?.length || nativeFiles.length);
+        config.recipe.gmailFile || museFiles.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
       const publishedGmail = targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
       const coverageBaselines = () => targets.map(target => path.join(target, COVERAGE_LEDGER))
         .filter(file => fileHash(file, true) !== null);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
-        importContactCSV({ ...config.recipe, output: directory, nativeMetaFiles: nativeFiles,
+        importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
           previousCoverageFiles: coverageBaselines(),
           ...(publishedGmail !== undefined && config.recipe.gmailPreviousFile === undefined ? { gmailPreviousFile: publishedGmail } : {}),
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });

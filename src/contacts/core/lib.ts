@@ -98,6 +98,7 @@ interface ValidationOptions {
   identifierMessage?: string;
   instantMessage?: string;
   canonicalInstant?: boolean;
+  microseconds?: boolean;
   fourDigitYear?: boolean;
   dateMessage?: string;
   nullableDate?: boolean;
@@ -176,11 +177,14 @@ function instant(value: unknown, label: string, guard: Guard = requireValue, opt
       new Date(value).toISOString() === value, options.instantMessage);
     return value as string;
   }
-  guard(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+  const pattern = options.microseconds ? /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/ :
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/;
+  guard(typeof value === 'string' && pattern.test(value) &&
     Number.isFinite(Date.parse(value)), `${label} must be an ISO timestamp with an offset.`);
   const timestamp = value as string, date = timestamp.slice(0, 10);
   guard(new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date, `${label} has an invalid calendar date.`);
-  return new Date(timestamp).toISOString();
+  const utc = new Date(timestamp).toISOString(), fraction = /\.(\d{4,6})(?=Z|[+-])/.exec(timestamp);
+  return fraction ? `${utc.slice(0, -1)}${fraction[1].slice(3).padEnd(3, '0')}Z` : utc;
 }
 function parseEmailSentTime(value: unknown, retrievedAt: string): string | null {
   const match = typeof value === 'string' &&

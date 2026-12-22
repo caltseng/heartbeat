@@ -11,7 +11,6 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
-import type { ChartMember } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
@@ -366,7 +365,8 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(overlap.get(secure.profile)?.shown, 2);
   assert.deepEqual(graph[0].records[0].participants, museGroup.participants);
   assert.equal(graph[0].records[0].reportedChatId, 'muse-club');
-  assert.equal(graph[0].records[0].reportedLatestSentAt, at(20));
+  assert.equal(graph[0].records[0].lastActivityAt, at(20));
+  assert.equal(graph[0].records[0].reportedLatestSentAt, at(17));
   const mergedDM = graph[1].records.find(chat => chat.chatType === 'one_to_one')!;
   assert.equal(mergedDM.reportedLatestSentAt, at(5));
   assert.equal(mergedDM.reportedChatId, secure.records.find(chat => chat.chatType === 'one_to_one')?.reportedChatId);
@@ -393,16 +393,17 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.ok(trackingMemberKeys([rosterMember], after.linkCaptureKeys, undefined, after.linkRosterRefs,
     after.legacyTrackingKeys).includes(oldKeys[0]), 'keep the prior tracking decision on an unchanged roster slot');
   const anonymousMuse: MuseRecency = { ...muse, records: [{ ...museGroup, reportedChatId: null }] };
-  const anonymousMember: ChartMember = { ...rosterMember, reportedChatId: null, snapshotChatIndex: 0 };
   const trackingModel = (sources: MuseRecency[], includeFacebook: boolean) => connectionModel({ observations: null,
     muse: mergeNativeMeta(sources, includeFacebook ? [facebook, secure] : [secure]).graph, contacts,
     timeZone: 'UTC', collectLinkEvidence: true });
   const anonymousBefore = trackingModel([anonymousMuse], false);
   const anonymousAfter = trackingModel([anonymousMuse], true);
-  const [anonymousKey] = trackingMemberKeys([anonymousMember], anonymousBefore.linkCaptureKeys);
-  assert.ok(anonymousKey);
-  assert.ok(trackingMemberKeys([anonymousMember], anonymousAfter.linkCaptureKeys, undefined, undefined,
-    anonymousAfter.legacyTrackingKeys).includes(anonymousKey), 'keep the old decision for an unchanged anonymous roster slot');
+  const anonymousMember = (model: typeof anonymousBefore) => [...model.linkEvidence.values()].flatMap(facts => facts.members)
+    .find(member => 'captureDigest' in member && member.participantName === rosterMember.participantName);
+  const beforeMember = anonymousMember(anonymousBefore), afterMember = anonymousMember(anonymousAfter);
+  assert.ok(beforeMember && afterMember);
+  assert.deepEqual(trackingMemberKeys([afterMember]), trackingMemberKeys([beforeMember]),
+    'keep the capture-scoped decision when native overlap retains the original slot');
   const ambiguousTracking = mergeNativeMeta([anonymousMuse, anonymousMuse], [facebook, secure]).graph
     .find(source => source.nativeProfile === facebook.profile)?.legacyTrackingKeys;
   assert.equal(ambiguousTracking?.has(`snapshot|messenger|0|${nameOnly}`), false,
@@ -425,7 +426,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.equal(mergeNativeMeta([{ ...muse, records: [incompatible] }], [facebook]).graph.flatMap(source => source.records).length, 3);
   const secondGroup = { ...group, reportedChatId: 'local-other-club', threadTitle: 'Different group' };
   const repeatedRoster = mergeNativeMeta([muse], [{ ...facebook, records: [group, secondGroup] }]).graph;
-  assert.equal(repeatedRoster[0].records[0].reportedLatestSentAt, at(20));
+  assert.equal(repeatedRoster[0].records[0].lastActivityAt, at(20));
   assert.deepEqual(repeatedRoster[1].records.map(chat => chat.groupName), ['Different group']);
 
   const ambiguous = { ...secondGroup, threadTitle: title };
@@ -490,7 +491,8 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
     reportedLatestSentAt: at(19), activityDays: undefined };
   const updated = mergeNativeMeta([{ ...muse, records: [museDm] }],
     [{ ...secure, records: [secureDm] }, { ...facebook, records: [dm] }]);
-  assert.deepEqual(updated.graph.flatMap(source => source.records.map(chat => chat.reportedLatestSentAt)), [at(19)]);
+  assert.deepEqual(updated.graph.flatMap(source => source.records.map(chat => chat.lastActivityAt)), [at(19)]);
+  assert.equal(updated.graph[0].records[0].reportedLatestSentAt, at(1));
   assert.equal(updated.graph[0].records[0].directEvents, undefined);
   const exactMuse = { ...museDm, reportedChatId: '9000' };
   const exactSecure = { ...secureDm, reportedChatId: '9000', participants: [{ name: 'Friend', id: '8001' }] };
@@ -1078,6 +1080,34 @@ test('private archives stay closed without a live-verified grant', windows, asyn
   assert.throws(() => activateProtectedNativeMeta(missing, NOW), (error: { code?: string }) => /^protection_/.test(error.code ?? ''));
 });
 
+test('repeated Muse group saves reconcile name-only members and date native activity by matched roster', () => {
+  const at = (day: number) => `2026-11-${String(day).padStart(2, '0')}T12:00:00.000Z`;
+  const save = (day: number, participants: MuseRecency['records'][number]['participants'], id = 'ig-group'): MuseRecency => ({
+    source: 'instagram', retrievedAt: at(day + 1), selfIds: ['ig-self'], gaps: [], records: [{ chatType: 'group',
+      reportedChatId: id, groupName: 'Fixture Club', participants, reportedLatestSentAt: null, lastActivityAt: at(day),
+      nativeEvidenceVerified: false }] });
+  const ann = { name: 'Ann Fixture', id: 'ig-ann' }, bo = { name: 'Bo Fixture', id: 'ig-bo' }, self = { name: 'Owner', id: 'ig-self' };
+  const contacts: SavedContact[] = ['Ann Fixture', 'Bo Fixture', 'Cy Fixture', 'Di Fixture'].map((displayName, index) =>
+    ({ displayName, sourceKey: `sheet-${index}`, sheet: { householdId: null as string | null }, addresses: [] as SavedContact['addresses'] }));
+  const native: NativeMetaInput = { source: 'instagram', profile: 'instagram-accounts-center-v1', profileStatus: 'canary-passed',
+    runId: '0'.repeat(36), accountId: 'owner', archiveSha256: 'a'.repeat(64), retrievedAt: at(29),
+    builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
+    inputDigest: 'b'.repeat(64), records: [{ chatType: 'group', reportedChatId: 'ig-group', participants: [ann, bo],
+      reportedLatestSentAt: at(28) }, { chatType: 'group', reportedChatId: 'ig-names',
+      participants: [{ name: 'Cy Fixture', id: null }, { name: 'Di Fixture', id: 'ig-di' }], reportedLatestSentAt: at(27) }] };
+  const named = [{ name: 'Cy Fixture', id: null as string | null }, { name: 'Di Fixture', id: null as string | null }];
+  const graph = mergeNativeMeta([save(10, [self, ann, bo]), save(20, [bo, self]),
+    save(11, named, 'ig-names'), save(21, [...named].reverse(), 'ig-names')], [native]).graph;
+  const model = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC' });
+  const club = model.chats.filter(chat => chat.label === 'Fixture Club');
+  assert.equal(club.length, 2);
+  const names = graph.flatMap(source => source.records).find(row => row.reportedChatId === 'ig-names');
+  assert.deepEqual(names?.participants.map(member => member.name).sort(), ['Cy Fixture', 'Di Fixture']);
+  const dates = savedGroupDates(model, NOW.toISOString());
+  assert.deepEqual(contacts.map(({ sourceKey }) => dates.get(sourceKey)?.[0]?.at),
+    [at(28), at(28), at(27), at(27)], 'native activity dates the members it listed, by ID or unique name; name-only repeats are one person each');
+});
+
 test('native chats merge with Muse only on exact IDs and never turn groups into one-to-one contact', () => {
   const muse: MuseRecency[] = [{ source: 'instagram' as const, retrievedAt: '2026-11-01T00:00:00.000Z', selfIds: ['ig-self'], gaps: [], records: [
     { chatType: 'one_to_one' as const, reportedChatId: 'thread-ig', participants: [{ name: 'Friend', id: 'ig-peer' },
@@ -1096,13 +1126,21 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
         reportedLatestSentAt: '2026-11-22T00:00:00.000Z' }] };
   const { graph, overlap } = mergeNativeMeta(muse, [native]);
   assert.deepEqual(overlap.get('instagram-accounts-center-v1'), { exactChatId: 1, participantIds: 0, sameNames: 1, shown: 1 });
-  assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(graph[0].records[0].lastActivityAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.equal(graph[0].records[0].latestSnapshotAt, native.retrievedAt);
   assert.equal(graph[0].records[1].latestSnapshotAt, undefined);
   assert.equal(graph[0].records[1].reportedLatestSentAt, '2026-10-02T00:00:00.000Z');
   assert.equal(muse[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.deepEqual(graph[1].records.map(row => [row.chatType, row.reportedChatId]), [['one_to_one', 'local-2']]);
   assert.equal(graph[1].selfOmitted, true);
+  const [direct] = muse[0].records;
+  const daily: MuseRecency = { ...muse[0], retrievedAt: '2026-11-25T03:27:00.123456Z',
+    records: [{ ...direct, lastActivityAt: '2026-11-24T20:01:00.123456-05:00' }] };
+  const olderSave: MuseRecency = { ...muse[0], retrievedAt: '2026-12-01T04:27:00Z' };
+  const withOlderSaves = mergeNativeMeta([daily, olderSave], [native]).graph;
+  const kept = withOlderSaves.flatMap(source => source.records).filter(row => row.reportedChatId === direct.reportedChatId);
+  assert.deepEqual(kept, daily.records, 'neither a newer export of older chat activity nor older native activity replaces the daily date');
   const verified: NativeMetaInput = { ...native, records: [{ chatType: 'one_to_one', reportedChatId: 'native-local',
     participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: new Date(millis(2)).toISOString(),
     directEvents: [[millis(2), 'incoming']] }] };
@@ -1164,7 +1202,8 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(mergedGroup.groupParticipation, undefined);
   assert.deepEqual(mergedGroup.unmatchedGroupParticipation, { participants: idLessRoster,
     evidence: nativeMessenger.groupParticipation, snapshot: groupInput.retrievedAt });
-  assert.equal(mergedGroup.reportedLatestSentAt, groupAt);
+  assert.equal(mergedGroup.lastActivityAt, groupAt);
+  assert.equal(mergedGroup.reportedLatestSentAt, savedMessenger.reportedLatestSentAt);
   assert.deepEqual(mergedGroup.participants, savedMessenger.participants);
   const model = connectionModel({ observations: null, muse: unresolved.graph });
   assert.deepEqual(model.chats.map(chat => [chat.label, chat.groupPhoto, chat.groupActivity]),

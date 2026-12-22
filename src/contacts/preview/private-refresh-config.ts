@@ -31,7 +31,7 @@ function validate(value: unknown, rule: Schema, label: string): void {
 }
 
 type RawConfig = { schemaVersion: 1; kind: 'heartbeat-private-refresh'; runDirectory: string; publishTargets: string[];
-  sources: { sheetRequest?: string; nativeMetaRequest?: string; manualRuns?: string[]; groupMeParts?: string[] };
+  sources: { sheetRequest?: string; nativeMetaRequest?: string; manualRuns?: string[]; groupMeParts?: string[]; museDirectory?: string };
   recipe: { args: string[] } };
 
 function resolveConfig(value: RawConfig, file: string, digest: string) {
@@ -67,6 +67,7 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   }
   const sheetRequest = optionalPath(value.sources.sheetRequest, 'Sheet request');
   const nativeMetaRequest = optionalPath(value.sources.nativeMetaRequest, 'Protected native request');
+  const museDirectory = optionalPath(value.sources.museDirectory, 'Synced Muse export folder');
   requireValue(output === undefined && !nativeMetaFiles?.length,
     'Remove --output and --native-meta from the recipe; the refresh owns both.');
   requireValue([options.input, options.googlePeopleFile, options.sheetFile, sheetRequest].filter(Boolean).length === 1,
@@ -85,7 +86,7 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   const manualRuns = resolvePaths(value.sources.manualRuns ?? [], 'Manual retrieval handoffs');
   const targets = resolvePaths(value.publishTargets, 'Publish targets');
   const runDirectory = resolve(value.runDirectory, 'Run directory');
-  return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, recipe, targets,
+  return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, museDirectory, recipe, targets,
     inputs: [...new Set([path.resolve(file), ...inputs, ...manualRuns, ...groupMeParts,
       ...(sheetRequest ? [sheetRequest] : []), ...(nativeMetaRequest ? [nativeMetaRequest] : [])])] };
 }
@@ -124,9 +125,9 @@ export function convertRefreshRecipe(legacyFile: string, templateFile: string, d
     newArgs.push(flag, literalFlags.has(flag) ? value : path.resolve(formerRoot, value));
   }
   const templateConfig = resolveConfig({ ...config, recipe: { args: newArgs } }, templateFile, '');
-  const { sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, runDirectory, targets } = templateConfig;
+  const { sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, museDirectory, runDirectory, targets } = templateConfig;
   const result: RawConfig = { schemaVersion: 1, kind: 'heartbeat-private-refresh', runDirectory, publishTargets: targets,
-    sources: { sheetRequest, nativeMetaRequest, manualRuns, groupMeParts }, recipe: { args: newArgs } };
+    sources: { sheetRequest, nativeMetaRequest, manualRuns, groupMeParts, museDirectory }, recipe: { args: newArgs } };
   resolveConfig(result, destination, '');
   manualOutputLocation(path.dirname(path.resolve(destination)), 'private');
   publish(path.resolve(destination), result);
