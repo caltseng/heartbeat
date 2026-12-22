@@ -12,9 +12,9 @@ import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts'
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
 import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
-import type { CoverageLedger } from './coverage-ledger.ts';
+import { COVERAGE_LEDGER, type CoverageLedger } from './coverage-ledger.ts';
 import { checkRefreshBrowser } from './private-refresh-browser.ts';
-import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines } from './private-refresh-config.ts';
 import { publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
 import { runPrivateRefresh } from './private-refresh.ts';
 
@@ -71,7 +71,7 @@ test('schema accepts the example and conversion preserves ordered saved argument
   const source = f.directory('former'), results = f.directory('converted');
   const legacy = path.join(source, 'recipe.json'), converted = path.join(results, 'private-refresh.json');
   const args = ['--output', 'unused', '--sheet', 'old-sheet.json', '--observations', 'first.json',
-    '--observations', 'second.json', '--time-zone', 'UTC'];
+    '--observations', 'second.json', '--previous-coverage', 'coverage-floor.json', '--time-zone', 'UTC'];
   fs.writeFileSync(legacy, JSON.stringify({ args }));
   const example = read(path.join(REPO_ROOT, 'docs', 'runbooks', 'private-refresh.synthetic.example.json'));
   assert.equal(loadPrivateRefreshConfig(f.write('example.json', example)).targets.length, 2);
@@ -81,6 +81,13 @@ test('schema accepts the example and conversion preserves ordered saved argument
   const migrated = loadPrivateRefreshConfig(converted);
   assert.deepEqual(migrated.recipe.observationsFile, ['first.json', 'second.json'].map(file => path.join(source, file)));
   assert.equal(migrated.recipe.timeZone, 'UTC');
+  // An explicit saved coverage floor survives conversion, is pinned, and stays beside published ledgers.
+  const floor = path.join(source, 'coverage-floor.json'), published = path.join(f.targets[0], COVERAGE_LEDGER);
+  fs.writeFileSync(published, '{}');
+  assert.equal(migrated.previousCoverageFile, floor);
+  assert.ok(migrated.inputs.includes(floor) && migrated.savedBuildFiles.includes(floor));
+  assert.deepEqual(refreshCoverageBaselines(migrated), [floor, published]);
+  assert.deepEqual(refreshCoverageBaselines({ ...migrated, previousCoverageFile: published }), [published]);
   assert.equal(migrated.runDirectory, f.run);
   assert.equal(migrated.sheetRequest, path.join(f.root, config.sources.sheetRequest));
   assert.deepEqual(read(legacy), { args });

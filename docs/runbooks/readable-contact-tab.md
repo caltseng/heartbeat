@@ -33,6 +33,7 @@ requires the saved-input config through the switch, too.
    config used for the cutover rebuild. The pair substitutes only its two
    Sheet copies, the private output directories and a common clock. It pins
    saved inputs, including `--review-edits`, the published coverage baselines,
+   any saved `--previous-coverage` floor,
    the Gmail coverage floor and the daily Muse exports in a configured synced
    folder. If a legacy review pins old Sheet bytes,
    keep a separate immutable copy of the exact `--reviewed-sheet` input; do

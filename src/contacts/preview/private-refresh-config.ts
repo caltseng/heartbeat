@@ -10,7 +10,8 @@ import { fileHash } from './private-refresh-publish.ts';
 import { savedNativeRuns } from './committed-native.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
-const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses'];
+const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
+  '--previous-coverage'];
 const literalFlags = new Set(['--time-zone', '--contacts-exported-at', '--messages-batch-budget', '--messages-thread-budget',
   '--messages-observation-budget', '--exclude-critical-field', '--gmail-remove']);
 type Schema = { const?: string | number; type?: 'object' | 'array' | 'string'; required?: string[];
@@ -96,7 +97,7 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   const targets = resolvePaths(value.publishTargets, 'Publish targets');
   const runDirectory = resolve(value.runDirectory, 'Run directory');
   return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, nativeMetaRuns, museDirectory,
-    recipe, targets,
+    recipe, targets, previousCoverageFile: flags.get('--previous-coverage'),
     // The pair supplies the Sheet but pins the mutable edit store. Ordinary refreshes read the store fresh.
     savedBuildFiles: buildFiles('--sheet'),
     inputs: [...new Set([path.resolve(file), ...buildFiles('--review-edits'), ...manualRuns, ...groupMeParts, ...nativeMetaRuns,
@@ -114,8 +115,10 @@ export function loadPrivateRefreshConfig(file: string) {
   return resolveConfig(value as RawConfig, file, digest);
 }
 
-export function refreshCoverageBaselines(targets: readonly string[]) {
-  return targets.map(target => path.join(target, COVERAGE_LEDGER)).filter(file => fileHash(file, true) !== null);
+// An explicit saved floor from the recipe stays alongside each ledger already published to a target.
+export function refreshCoverageBaselines(config: Pick<ReturnType<typeof loadPrivateRefreshConfig>, 'targets' | 'previousCoverageFile'>) {
+  return [...new Set([...(config.previousCoverageFile ? [config.previousCoverageFile] : []),
+    ...config.targets.map(target => path.join(target, COVERAGE_LEDGER)).filter(file => fileHash(file, true) !== null)])];
 }
 
 export function refreshGmailFloor(config: ReturnType<typeof loadPrivateRefreshConfig>) {

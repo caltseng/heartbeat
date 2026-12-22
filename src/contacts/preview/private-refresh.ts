@@ -355,7 +355,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         config.recipe.gmailFile || museFiles.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
       const gmailPreviousFile = refreshGmailFloor(config);
-      const coverageBaselines = () => refreshCoverageBaselines(targets);
+      const coverageBaselines = () => refreshCoverageBaselines(config);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
         importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
