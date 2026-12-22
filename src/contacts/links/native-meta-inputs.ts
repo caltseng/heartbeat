@@ -26,7 +26,7 @@ export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: E
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; facebook?: FacebookThreadEvidence;
-    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; instagramNativeThreadIds?: string[]; nativePeerId?: NativePeerId })[];
   inputDigest?: string; nativeProfile?: NativeMetaInput['profile']; avatarPhotos?: ReadonlyMap<string, NativePhoto>;
   legacyTrackingKeys?: ReadonlyMap<string, string> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
@@ -573,7 +573,10 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       if (match) {
         if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
         if (byId && chat.groupName) byId.record.groupName ??= chat.groupName;
-        if (chat.instagramUsernameKey && match.others.length === 1) match.record.instagramUsernameKey = chat.instagramUsernameKey;
+        if (input.source === 'instagram' && chat.chatType === 'one_to_one' && match.others.length === 1) {
+          if (chat.instagramUsernameKey) match.record.instagramUsernameKey = chat.instagramUsernameKey;
+          (match.record.instagramNativeThreadIds ??= []).push(chat.reportedChatId);
+        }
         const nativeId = chat.chatType === 'one_to_one' ? chat.participants[0]?.id : null;
         if (byId && nativeId && match.others.length === 1 && match.others[0].id === null) {
           // Retain conflict evidence without changing the original Muse participant slot or review identity.

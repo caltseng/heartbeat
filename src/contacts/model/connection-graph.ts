@@ -178,7 +178,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     socialHandleKeys: new Map<string, Set<string>>(),
     stableSocialMembers: new Set<ChartMember>(),
     priorNativeReviewAccounts: new Map<ChartMember, string>(),
-    nativeThreadRejectionAliases: new Map<ChartMember, string>(),
+    nativeThreadRejectionAliases: new Map<ChartMember, string[]>(),
     datedSocialHandles: new Set<string>(),
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
@@ -409,16 +409,19 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           participantKey(platform, row.nativePeerId.id) : null;
         const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         // A protected Instagram DM can lack a participant ID but still has a stable, opaque native thread reference.
-        const nativeThread = username && source.nativeProfile === 'instagram-accounts-center-v1' &&
-          row.reportedChatId && /^(?:\d+|local-[a-f0-9]{32})$/.test(row.reportedChatId) ? `native-dm:${row.reportedChatId}` : null;
-        const stableAccount = reported ?? nativePeer ?? nativeThread;
+        const standaloneThread = source.nativeProfile === 'instagram-accounts-center-v1' ? row.reportedChatId : null;
+        const nativeThreads = platform === 'instagram' && kind === 'one-to-one' ?
+          [...new Set([standaloneThread, ...row.instagramNativeThreadIds ?? []])]
+          .filter(id => id && /^(?:\d+|local-[a-f0-9]{32})$/.test(id)).map(id => `native-dm:${id}`) : [];
+        const stableAccount = reported ?? nativePeer ?? (username && nativeThreads.length === 1 ? nativeThreads[0] : null);
         if (member && stableAccount) context.stableSocialMembers.add(member);
         if (member && context.reviewAccounts) {
           context.reviewAccounts.set(member, reviewAccountKey(member, stableAccount, anonymousChat));
-          if (nativeThread && !reported && !nativePeer)
+          if (standaloneThread && stableAccount === `native-dm:${standaloneThread}`)
             context.priorNativeReviewAccounts.set(member, reviewAccountKey(member, undefined, anonymousChat));
-          if (nativeThread && stableAccount !== nativeThread)
-            context.nativeThreadRejectionAliases.set(member, reviewAccountKey(member, nativeThread));
+          if (nativeThreads.length)
+            context.nativeThreadRejectionAliases.set(member, nativeThreads.filter(key => key !== stableAccount)
+              .map(key => reviewAccountKey(member, key)));
         }
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           savedRosterContact(context, participant.name);
@@ -1713,7 +1716,7 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
     byPerson.set(membersKey(entries), root);
     const accounts = new Set([...accountsAt(context, entries),
       ...entries.flatMap(({ member }) => [
-        context.priorNativeReviewAccounts.get(member), context.nativeThreadRejectionAliases.get(member)
+        context.priorNativeReviewAccounts.get(member), ...context.nativeThreadRejectionAliases.get(member) ?? []
       ]).filter(Boolean)]);
     for (const account of accounts) {
       const roots = byAccount.get(account) ?? new Set<string>();

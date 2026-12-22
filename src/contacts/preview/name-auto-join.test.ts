@@ -67,7 +67,7 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     { source: 'messenger', retrievedAt: now, records: [direct('92000', 'Elm Brook')] },
     { source: 'instagram', retrievedAt: now, records: [direct('40000', 'Other Elm Display', { handle: 'elm_handle' })] }
   ];
-  const build = (peopleLinks?: PeopleLinks) => connectionModel({ observations: null, contacts: snapshot.contacts, muse,
+  const build = (peopleLinks?: PeopleLinks, sources = muse) => connectionModel({ observations: null, contacts: snapshot.contacts, muse: sources,
     buildAt: now, timeZone: 'UTC', peopleLinks, collectLinkEvidence: true });
   const graph = build();
   const contact = snapshot.contacts[0].sourceKey;
@@ -79,9 +79,10 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   assert.equal(withRoster.filter(node => node.sheetContactKey === snapshot.contacts[3].sourceKey).length, 1);
   assert.ok(withRoster.some(node => node.label === 'Other Member' && !node.sheetContactKey));
   assert.equal(graph.nodes.filter(node => node.chats.includes('c10') && node.sheetContactKey === snapshot.contacts[4].sourceKey).length, 1);
-  const review = prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+  const reviewFor = (model: typeof graph) => prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
     googlePhotos: null, mailboxReviewRefs: new Set(), linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
-      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, model);
+  const review = reviewFor(graph);
   const summary = autoJoinSummary(review, graph, snapshot.contacts);
   assert.equal(summary.items.filter(item => item.reason === 'sheet-handle').length, 5);
   assert.match(mergeRowsSection(summary.duplicates), /Both rows claim the same account handle; neither claim was used/);
@@ -100,6 +101,29 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   assert.deepEqual(remaining(), ['c5', 'c6']);
   muse[0].records[0].participants[0].id = '92001';
   assert.deepEqual(remaining(), ['c5', 'c6']);
+
+  const native: NativeMetaInput = { source: 'instagram', profile: 'instagram-accounts-center-v1',
+    profileStatus: 'canary-passed', runId: 'fixture', accountId: 'fixture', archiveSha256: 'a'.repeat(64),
+    inputDigest: 'b'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: now, retentionBasis: 'fixture',
+    gaps: [], limitations: [], records: [{ chatType: 'one_to_one', reportedChatId: '10000', reportedLatestSentAt: now,
+      participants: [{ id: null, name: 'Native Only Display' }], instagramUsernameKey: instagramKey('fixture.peer_19') }] };
+  const nativeOnly = reviewFor(build(undefined, mergeNativeMeta([], [native]).graph));
+  const nativeRow = nativeOnly.rows.find(row => row.autoJoin?.name === 'Native Only Display');
+  assert.ok(nativeRow);
+  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(nativeOnly, [{ person: nativeRow.key, contact, kind: 'rejected' }], now)));
+  const overlap: MuseRecency = { source: 'instagram', retrievedAt: now, gaps: [], records: [{
+    chatType: 'direct', reportedChatId: '10000', reportedLatestSentAt: now, nativeEvidenceVerified: false,
+    participants: [{ id: '92001', name: 'New Muse Display' }]
+  }] };
+  const merged = mergeNativeMeta([overlap], [native]).graph;
+  assert.equal(build(undefined, merged).nodes.find(node => node.sheetContactKey === contact)?.label, 'Robin Grove');
+  const rejection = readPeopleLinks(links, 'synthetic');
+  assert.ok(build(rejection, merged).nodes.some(node => node.label === 'New Muse Display' && !node.sheetContactKey));
+  delete native.records[0].instagramUsernameKey;
+  overlap.records[0].participants[0].name = 'Robin Grove';
+  const withoutHandle = mergeNativeMeta([overlap], [native]).graph;
+  assert.ok(build(undefined, withoutHandle).nodes.some(node => node.sheetContactKey === contact));
+  assert.ok(!build(rejection, withoutHandle).nodes.some(node => node.sheetContactKey === contact));
 });
 
 test('daily import carries forward handles only for retained participant IDs and keeps conflicts', () => {

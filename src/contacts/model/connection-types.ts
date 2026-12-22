@@ -32,7 +32,7 @@ interface MuseSource {
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; facebook?: FacebookThreadEvidence;
-    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId;
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; instagramNativeThreadIds?: string[]; nativePeerId?: NativePeerId;
     museReviewSlots?: (MuseReviewSlot | null)[]; museGroupRosters?: MuseGroupRoster[] }[];
 }
 // Owner-confirmed participant approvals are keyed within a source chat by reported ID or exact name.
