@@ -646,9 +646,8 @@ const groupOnlyPerson=!chat&&groupOnly(n,chats);
 const groupDrawable=chat&&(chat.membersKnown===false||members.length>0||!!n.photo);
 const drawable=chat?groupDrawable&&(groupsEnabled||n.id===focusId):!gone&&(!groupOnlyPerson||!groupsEnabled);
 const matches=!term||matchesName(n)||matchingMembers.length>0;
-const sourceChats=activeChats(n);
 const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
-  !n.chats.length||sourceChats.some(c=>c.kind!=='group')||groupOnlyPerson&&sourceChats.length>0);
+  !n.chats.length||activeChats(n).length>0);
 const available=drawable&&(n.groupChat||eligible(n));
 if(available)for(const p of n.platforms)sourceCounts.set(p,(sourceCounts.get(p)||0)+1);
 if(groupDrawable&&matchesSource)for(const m of members){
