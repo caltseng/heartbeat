@@ -139,7 +139,8 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
         'Only saved chats, people and dates; activity in Muse gaps is unknown' : 'Only saved chats, participants and dates' },
       retrievals: [...whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt,
         ...(!latestWhatsAppBatches.has(batch) && { superseded: true as const }) })),
-      ...whatsapp.reports.map(({ retrievedAt }, index) => ({ label: `Muse phone file ${index + 1}`, retrievedAt }))],
+      ...whatsapp.reports.map((report, index) => ({ label: `Muse phone file ${index + 1}`, retrievedAt: report.retrievedAt,
+        ...(!latestWhatsAppBatches.has(report) && { superseded: true as const }) }))],
       savedCount: { value: whatsapp.chats.size, unit: 'chat record' as const }
     }] : []),
     ...muse.flatMap((source, index): FreshnessSource[] => source.source === 'whatsapp' ? [] : [{ source: source.source === 'text-messages' ? museNames[index] : source.source,

@@ -109,13 +109,16 @@ test('daily Muse refresh pins unchanged exports and recovers a verified interrup
   const exports = [
     { source: 'text-messages', file: 'chat-recency-2026-01-21.json', latest: 'latest.json', id: '+12025550100' },
     { source: 'messenger', file: 'messenger-2026-01-21.json', latest: 'messenger-latest.json', id: '1100' },
-    { source: 'instagram', file: 'instagram-fixture-2026-01-21.json', latest: 'instagram-fixture-latest.json', id: '1200' }
+    { source: 'instagram', file: 'instagram-fixture-2026-01-21.json', latest: 'instagram-fixture-latest.json', id: '1200' },
+    { source: 'whatsapp', file: 'whatsapp-2026-01-21.json', latest: 'whatsapp-latest.json', id: null }
   ].map(({ source, file, latest, id }) => {
     const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
-      source, retrievedAt: '2026-01-21T23:27:00.123456-05:00', requestedPeriod: 'This month', request: 'Dates only',
+      source, retrievedAt: '2026-01-21T23:27:00.123456-05:00', requestedPeriod: 'This month',
+      ...(source !== 'whatsapp' && { request: 'Dates only' }),
       coverage: 'partial', gaps: ['Named chats only.'], selfIds: [], records: [{ chatType: 'direct',
         reportedChatId: source === 'messenger' ? 'a.a.9:9' : '900', groupName: null,
-        participants: [{ id, name: 'Fictional Person' }], lastActivityAt: '2026-01-21T20:01:00.987654-05:00',
+        participants: [{ id, name: 'Fictional Person', ...(source === 'whatsapp' && { phone: '+12025550100' }) }],
+        lastActivityAt: '2026-01-21T20:01:00.987654-05:00',
         reportedLatestSentAt: null, nativeEvidenceVerified: false }]
     }, null, 2) + '\n');
     for (const name of [file, latest]) fs.writeFileSync(path.join(sync, name), bytes);
@@ -133,8 +136,8 @@ test('daily Muse refresh pins unchanged exports and recovers a verified interrup
     read(path.join(capture, 'muse-capture.private.json'));
   const report: { museSources: { source: string; droppedDirectGroupNames: number; file: string }[] } =
     read(path.join(build, 'contact-import.json'));
-  assert.equal(manifest.exports.length, 3);
-  assert.equal(report.museSources.length, 3);
+  assert.equal(manifest.exports.length, 4);
+  assert.equal(report.museSources.length, 4);
   for (const { source, bytes } of exports) {
     const saved = manifest.exports.find(item => item.source === source);
     assert.ok(saved);
@@ -168,6 +171,7 @@ test('daily Muse refresh pins unchanged exports and recovers a verified interrup
   const messages = ledger.sources.find(source => source.source === 'messages');
   assert.ok(messages?.muse);
   assert.deepEqual([messages.captured, messages.muse.date, messages.muse.stale], [1, '2026-01-21', true]);
+  assert.equal(ledger.sources.find(source => source.source === 'whatsapp')?.captured, 1);
   assert.match(fs.readFileSync(path.join(f.targets[0], 'sources.html'), 'utf8'), /Newest Muse export:[^]*Stale Muse export/);
 });
 

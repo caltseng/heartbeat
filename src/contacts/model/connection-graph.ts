@@ -906,7 +906,8 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     byRoster.set(row.roster, bucket);
   }
   const projectRow = (members: MuseTextRow[]) => {
-    const [row] = members;
+    // Project the reconciled daily row first; a legacy copy of its current roster must not drop its historical members.
+    const row = members.find(other => other.historical) ?? members[0];
     const { group } = row;
     const titles = [...new Set(members.flatMap(other => other.title ? [other.title] : []))].sort();
     const title = titles[0] ?? null;

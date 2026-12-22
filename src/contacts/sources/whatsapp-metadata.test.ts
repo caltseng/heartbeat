@@ -482,6 +482,9 @@ test('WhatsApp recency from two phones merges with Web and keeps each group rost
   receipt.museSources.forEach(({ file }, index) => assert.equal(read(file), fs.readFileSync([first, second][index], 'utf8')));
   assert.deepEqual(receipt.sources.filter(({ source }) => source !== imported.snapshot.source).map(({ source, retrievals }) =>
     [source, retrievals.map(({ label }) => label)]), [['whatsapp', ['Saved batch 1', 'Muse phone file 1', 'Muse phone file 2']]]);
+  // Phone two re-observes every chat, so only its save drives freshness; earlier saves stay listed.
+  assert.deepEqual(imported.sources.find(({ source }) => source === 'whatsapp').retrievals.map(row => !!row.superseded),
+    [true, true, false]);
   assert.match(read('sources.html'), /No older chats were returned from phone two/);
   assert.doesNotMatch(read('activity.html'), /Reported Messenger and Instagram activity/);
 });

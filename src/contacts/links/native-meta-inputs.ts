@@ -400,6 +400,19 @@ function mergeFacebookThread(peer: Peer, chat: NativeChat, positions: number[], 
   updateLatest(peer, days.at(-1) ?? null, retrievedAt, []);
 }
 
+// Map native members to Muse slots by ID, then by a name that is unique on both sides and not claimed by an ID.
+function nativeRosterPositions(native: readonly { id: string | null; name: string | null }[],
+  saved: readonly { id: string | null; name: string | null }[]): number[] {
+  const positions = native.map(({ id }) => id === null ? -1 : saved.findIndex(other => other.id === id));
+  const claimed = new Set(positions);
+  return native.map(({ id, name }, index) => {
+    const key = fullName(name);
+    if (id !== null || key === null || native.filter(other => fullName(other.name) === key).length !== 1) return positions[index];
+    const matches = saved.flatMap((other, position) => fullName(other.name) === key ? [position] : []);
+    return matches.length === 1 && !claimed.has(matches[0]) ? matches[0] : -1;
+  });
+}
+
 function updateLatest({ record, source }: Peer, at: string | null, retrievedAt: string, positions?: number[]) {
   const prior = museContactAt(record);
   // A reconciled group dates members per roster, so the native date joins with the members it actually matched.
@@ -558,8 +571,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
           match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
         }
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
-        updateLatest(match, chat.reportedLatestSentAt, input.retrievedAt, byId ? chat.participants.map(({ id }) =>
-          id === null ? -1 : byId.record.participants.findIndex(other => other.id === id)) : undefined);
+        updateLatest(match, chat.reportedLatestSentAt, input.retrievedAt, byId ? nativeRosterPositions(chat.participants, byId.record.participants) : undefined);
         if (byId) counts.exactChatId++; else counts.participantIds++;
         return null;
       }

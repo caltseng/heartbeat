@@ -1093,7 +1093,8 @@ test('repeated Muse group saves reconcile name-only members and date native acti
     runId: '0'.repeat(36), accountId: 'owner', archiveSha256: 'a'.repeat(64), retrievedAt: at(29),
     builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
     inputDigest: 'b'.repeat(64), records: [{ chatType: 'group', reportedChatId: 'ig-group', participants: [ann, bo],
-      reportedLatestSentAt: at(28) }] };
+      reportedLatestSentAt: at(28) }, { chatType: 'group', reportedChatId: 'ig-names',
+      participants: [{ name: 'Cy Fixture', id: null }, { name: 'Di Fixture', id: null }], reportedLatestSentAt: at(27) }] };
   const named = [{ name: 'Cy Fixture', id: null as string | null }, { name: 'Di Fixture', id: null as string | null }];
   const graph = mergeNativeMeta([save(10, [self, ann, bo]), save(20, [bo, self]),
     save(11, named, 'ig-names'), save(21, [...named].reverse(), 'ig-names')], [native]).graph;
@@ -1104,7 +1105,7 @@ test('repeated Muse group saves reconcile name-only members and date native acti
   assert.deepEqual(names?.participants.map(member => member.name).sort(), ['Cy Fixture', 'Di Fixture']);
   const dates = savedGroupDates(model, NOW.toISOString());
   assert.deepEqual(contacts.map(({ sourceKey }) => dates.get(sourceKey)?.[0]?.at),
-    [at(28), at(28), at(21), at(21)], 'native activity dates the members it listed; name-only repeats are one person each');
+    [at(28), at(28), at(27), at(27)], 'native activity dates the members it listed, by ID or unique name; name-only repeats are one person each');
 });
 
 test('native chats merge with Muse only on exact IDs and never turn groups into one-to-one contact', () => {

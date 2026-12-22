@@ -141,8 +141,8 @@ Last contact uses the newest reported activity in either direction, or the
 reported sent date when no activity date was supplied.
 When a later export lists fewer people in a group, earlier members keep the
 last date supported by a report that listed them.
-The refresh folder does not read WhatsApp files yet. Add a saved WhatsApp
-Muse file with its own `--muse` flag; when it reports the newest activity,
+The refresh also reads `whatsapp-<date>.json` and `whatsapp-latest.json` if
+Muse starts writing them. When a WhatsApp file reports the newest activity,
 Last contact uses that date instead of your last sent message.
 
 ## WhatsApp setup

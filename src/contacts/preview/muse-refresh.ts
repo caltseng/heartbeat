@@ -7,9 +7,11 @@ const date = String.raw`\d{4}-\d{2}-\d{2}`;
 const names = {
   'text-messages': new RegExp(`^(?:latest|chat-recency-${date})\\.json$`),
   messenger: new RegExp(`^messenger-(?:latest|${date})\\.json$`),
-  instagram: new RegExp(`^instagram-[a-zA-Z0-9._]{1,30}-(?:latest|${date})\\.json$`)
+  instagram: new RegExp(`^instagram-[a-zA-Z0-9._]{1,30}-(?:latest|${date})\\.json$`),
+  // Expected WhatsApp names; no daily WhatsApp export has been seen yet.
+  whatsapp: new RegExp(`^whatsapp-(?:latest|${date})\\.json$`)
 } as const;
-const savedName = /^muse-(?:text-messages|messenger|instagram)-[a-f0-9]{64}\.private\.json$/;
+const savedName = /^muse-(?:text-messages|messenger|instagram|whatsapp)-[a-f0-9]{64}\.private\.json$/;
 
 export function captureMuseExports(sourceFolder: string, checkpoint: string): void {
   const folder = manualOutputLocation(sourceFolder, 'private');

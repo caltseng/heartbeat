@@ -1849,6 +1849,20 @@ test('successive Muse group saves retain titles and only date the members each s
       local('2026-01-05T14:30:00.000Z', '2026-01-06', '2026-01-06T00:05:00+10:00', [other])], []).graph });
   assert.deepEqual(savedGroupDates(late, '2026-01-06T00:00:00Z').get('sheet-late')?.map(date => [date.day, date.snapshot]),
     [['2026-01-05', '2026-01-05']]);
+  // A legacy report of the current roster, listed first, must not drop a member only an earlier daily save listed.
+  const third = { name: 'Casey Fixture', id: '+12025550134', phone: '+12025550134' };
+  const daily = (day: string, participants: typeof peer[]): MuseRecency => ({ source: 'text-messages',
+    retrievedAt: `${day}T12:00:00Z`, retrievedDay: day, gaps: [], records: [{ chatType: 'group', reportedChatId: '888',
+      groupName: 'Fixture Trio', participants, reportedLatestSentAt: null, lastActivityAt: `${day}T06:00:00-05:00`,
+      nativeEvidenceVerified: false }] });
+  const legacy: MuseRecency = { ...daily('2026-01-01', [peer, other]), retrievedDay: undefined };
+  legacy.records[0] = { ...legacy.records[0], reportedChatId: null, lastActivityAt: undefined, reportedLatestSentAt: '2026-01-01' };
+  const casey: SavedContact = { displayName: third.name, sourceKey: 'sheet-casey', sheet: { householdId: null },
+    addresses: [{ type: 'phone', value: third.phone }] };
+  const trio = connectionModel({ observations: null, contacts: [casey], buildAt: '2026-01-08T00:00:00Z', timeZone: 'UTC',
+    muse: mergeNativeMeta([legacy, daily('2026-01-05', [peer, other, third]), daily('2026-01-06', [peer, other])], []).graph });
+  assert.deepEqual(trio.chats.map(chat => chat.label), ['Fixture Trio']);
+  assert.equal(trio.nodes.find(node => node.sheetContactKey === 'sheet-casey')?.lastActivity, '2026-01-05');
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {
