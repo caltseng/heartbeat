@@ -638,7 +638,7 @@ refresh();document.addEventListener('heartbeat-chart-identities',refresh);
 const finishLoadingPeople=()=>{loadingPeople=false;refresh();drawBusinessSaves();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',refresh);
-document.addEventListener('heartbeat-created-contacts',refresh);
+document.addEventListener('heartbeat-created-contacts',refresh);document.addEventListener('heartbeat-unsaved-numbers',refresh);
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
 document.addEventListener('heartbeat-portraits',()=>{if(selection)window.heartbeatPortrait.action(detail,selection.members?null:selection.key,selection.photo);});
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');

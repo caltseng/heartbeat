@@ -162,7 +162,7 @@ search.addEventListener('input',()=>update());sort.addEventListener('change',()=
 for(const filter of [source,tag])filter?.addEventListener('change',()=>update());
 untagged?.addEventListener('click',()=>{untagged.setAttribute('aria-pressed',String(untagged.getAttribute('aria-pressed')!=='true'));update();});
 numbers.addEventListener('click',()=>{const on=numbers.getAttribute('aria-pressed')!=='true';numbers.setAttribute('aria-pressed',String(on));
-try{localStorage.setItem(NUMBERS_KEY,String(on));}catch{}update();});
+try{localStorage.setItem(NUMBERS_KEY,String(on));}catch{}update();document.dispatchEvent(new Event('heartbeat-unsaved-numbers'));});
 window.addEventListener('pageshow',event=>{if(event.persisted){readNumbers();update();}});
 $('contact-clear').addEventListener('click',clearFilters);
 $('contact-retry').addEventListener('click',()=>update());

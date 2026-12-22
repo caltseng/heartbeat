@@ -544,7 +544,7 @@ showNumbers.addEventListener('change',()=>{
 focusId=null;numbersEnabled=showNumbers.checked;
 try{localStorage.setItem(NUMBERS_KEY,String(numbersEnabled));}
 catch(e){note.textContent='Unsaved numbers setting not saved.';}
-filter();});
+filter();document.dispatchEvent(new Event('heartbeat-unsaved-numbers'));});
 // Hiding group chats draws their members as people at their usual rings instead.
 const showGroups=document.getElementById('group-chat-filter'),GROUPS_KEY='heartbeat.showGroupChats.v1';
 let groupsEnabled=true;

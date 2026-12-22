@@ -349,7 +349,7 @@ const toggle=doc.getElementById('contact-numbers');
 checks.peopleHidden=JSON.stringify(shown(doc))==='["named Fixture"]'&&toggle.getAttribute('aria-pressed')==='false'&&
   toggle.textContent==='Show unsaved numbers (1)'&&doc.getElementById('contact-count').textContent==='1 contact shown';
 toggle.click();
-checks.peopleShown=shown(doc).length===2&&toggle.getAttribute('aria-pressed')==='true'&&
+checks.peopleShown=shown(doc).length===2&&doc.querySelector('[data-nav-count="people"]').textContent==='2'&&toggle.getAttribute('aria-pressed')==='true'&&
   frame.contentWindow.localStorage.getItem('heartbeat.showUnsavedNumbers.v1')==='true';
 doc=await load(${url('people.html')});
 checks.peopleRemembered=doc.getElementById('contact-numbers').getAttribute('aria-pressed')==='true'&&shown(doc).length===2;
