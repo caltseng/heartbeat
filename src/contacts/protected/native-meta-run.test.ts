@@ -412,7 +412,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.ok(unknownKey);
   assert.ok(trackingMemberKeys([rosterMember], unknownAfter.linkCaptureKeys, undefined, unknownAfter.linkRosterRefs,
     unknownAfter.legacyTrackingKeys).includes(unknownKey), 'keep the prior tracking decision for an unclassified roster');
-  assert.ok(activityRows(model, new Map(), 'UTC', null, '2030-01-01T00:00:00.000Z').some(row => row.group && !row.direct && row.at === at(20)));
+  assert.ok(activityRows({ graph: model, contacts: new Map(), zone: 'UTC', observations: null, buildAt: '2030-01-01T00:00:00.000Z' }).some(row => row.group && !row.direct && row.at === at(20)));
   const coverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
     graphMuse: graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, model);
   const facebookCoverage = coverage.sources.find(row => row.card === 'native-meta-facebook-accounts-center');

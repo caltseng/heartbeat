@@ -74,7 +74,7 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
       // A Facebook group shared with a peer source dates each member from the roster that listed them.
       const latestByKey = new Map<string, SavedGroupDate>();
       for (const identity of new Set(chat.members)) {
-        const { node, key } = contactKey(identity);
+        const { node, key } = contactKey(identity, whatsapp);
         const member = memberChatActivity(chat, identity);
         if (!key || dated.has(key) || !member?.at || !Number.isFinite(Date.parse(member.at))) continue;
         const dayOnly = /^\d{4}-\d\d-\d\d$/.test(member.at);
