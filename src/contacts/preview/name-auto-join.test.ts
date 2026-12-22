@@ -33,7 +33,8 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     ['b', 'Taylor Fen', [{ Name: 'shared_fixture' }], [], [], [], [], ''],
     ['c', 'River Dale', [{ Name: '@SHARED_FIXTURE' }], [], [], [], [], ''],
     ['d', 'Cedar Vale', [{ Name: 'roster_handle' }], [{ label: 'Home', value: 'cedar@example.invalid' }], [], [], [], ''],
-    ['e', 'Rowan Fox', [{ Name: 'rowan_handle' }], [], [], [], [], '']
+    ['e', 'Rowan Fox', [{ Name: 'rowan_handle' }], [], [], [], [], ''],
+    ['f', 'Elm Brook', [{ Name: 'elm_handle' }], [], [], [], [], '']
   ];
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
@@ -62,13 +63,17 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     { chatType: 'group', reportedChatId: '10', reportedLatestSentAt: now,
       participants: [{ id: '90100', name: 'Other Name', handle: 'rowan_handle' }, { id: '90101', name: 'Rowan Fox' }] },
     { ...direct('11', 'No stable Messenger account'), lastActivityAt: now,
-      participants: [{ id: null, name: 'No stable Messenger account', handle: 'fixture.peer_19' }] }] }
+      participants: [{ id: null, name: 'No stable Messenger account', handle: 'fixture.peer_19' }] }] },
+    { source: 'messenger', retrievedAt: now, records: [direct('92000', 'Elm Brook')] },
+    { source: 'instagram', retrievedAt: now, records: [direct('40000', 'Other Elm Display', { handle: 'elm_handle' })] }
   ];
   const build = (peopleLinks?: PeopleLinks) => connectionModel({ observations: null, contacts: snapshot.contacts, muse,
     buildAt: now, timeZone: 'UTC', peopleLinks, collectLinkEvidence: true });
   const graph = build();
   const contact = snapshot.contacts[0].sourceKey;
   assert.deepEqual(graph.nodes.find(node => node.sheetContactKey === contact)?.chats, ['c1', 'c5', 'c6']);
+  const elmContact = snapshot.contacts[5].sourceKey;
+  assert.deepEqual(graph.nodes.filter(node => node.sheetContactKey === elmContact).map(node => node.chats), [['c12', 'c13']]);
   for (const chat of ['c2', 'c3', 'c4', 'c7', 'c8', 'c11']) assert.ok(graph.nodes.some(node => node.chats.includes(chat) && !node.sheetContactKey));
   const withRoster = graph.nodes.filter(node => node.chats.includes('c9'));
   assert.equal(withRoster.filter(node => node.sheetContactKey === snapshot.contacts[3].sourceKey).length, 1);
@@ -78,16 +83,23 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     googlePhotos: null, mailboxReviewRefs: new Set(), linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
       sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
   const summary = autoJoinSummary(review, graph, snapshot.contacts);
-  assert.equal(summary.items.filter(item => item.reason === 'sheet-handle').length, 4);
+  assert.equal(summary.items.filter(item => item.reason === 'sheet-handle').length, 5);
   assert.match(mergeRowsSection(summary.duplicates), /Both rows claim the same account handle; neither claim was used/);
   const instagram = review.rows.find(row => row.autoJoin?.name === 'A different display name');
   assert.ok(instagram);
   const links = path.join(tempFolder(t, 'sheet-handle-separation-'), 'links.json');
+  const exactName = review.rows.find(row => row.autoJoin?.name === 'Elm Brook');
+  assert.ok(exactName);
+  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: exactName.key, contact: elmContact, kind: 'rejected' }], now)));
+  assert.deepEqual(build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === elmContact)?.chats, ['c13']);
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: instagram.key, contact, kind: 'rejected' }], now)));
-  assert.deepEqual(build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === contact)?.chats, ['c5', 'c6']);
+  const remaining = () => build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === contact)?.chats;
+  assert.deepEqual(remaining(), ['c5', 'c6']);
   muse[0].retrievedAt = '2026-11-27T12:00:00Z';
   muse[0].records[0].participants[0].name = 'Updated Display Name';
-  assert.deepEqual(build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === contact)?.chats, ['c5', 'c6']);
+  assert.deepEqual(remaining(), ['c5', 'c6']);
+  muse[0].records[0].participants[0].id = '92001';
+  assert.deepEqual(remaining(), ['c5', 'c6']);
 });
 
 test('daily import carries forward handles only for retained participant IDs and keeps conflicts', () => {

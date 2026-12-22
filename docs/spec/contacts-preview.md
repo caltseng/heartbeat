@@ -254,7 +254,8 @@ only a saved Instagram, Messenger, or GroupMe account username or handle, never
 a display name, part of a name, or an account ID. Accounts without a reviewable
 identity or usable activity, and accounts with conflicting saved handles, stay
 unlinked. The link appears under
-**Joined automatically**, where **Not the same** reverses it. If two rows claim
+**Joined automatically**, where **Not the same** reverses that match without
+removing a separate exact-name match for the same contact. If two rows claim
 the same handle, neither claim applies; **Review links → Merge rows** shows
 the conflict. Remove the handle from the wrong row if the rows are different people.
 

@@ -178,6 +178,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     socialHandleKeys: new Map<string, Set<string>>(),
     stableSocialMembers: new Set<ChartMember>(),
     priorNativeReviewAccounts: new Map<ChartMember, string>(),
+    nativeThreadRejectionAliases: new Map<ChartMember, string>(),
     datedSocialHandles: new Set<string>(),
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
@@ -416,6 +417,8 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           context.reviewAccounts.set(member, reviewAccountKey(member, stableAccount, anonymousChat));
           if (nativeThread && !reported && !nativePeer)
             context.priorNativeReviewAccounts.set(member, reviewAccountKey(member, undefined, anonymousChat));
+          if (nativeThread && stableAccount !== nativeThread)
+            context.nativeThreadRejectionAliases.set(member, reviewAccountKey(member, nativeThread));
         }
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           savedRosterContact(context, participant.name);
@@ -1709,7 +1712,9 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
   for (const [root, entries] of entriesByRoot) {
     byPerson.set(membersKey(entries), root);
     const accounts = new Set([...accountsAt(context, entries),
-      ...entries.map(entry => context.priorNativeReviewAccounts.get(entry.member)).filter(Boolean)]);
+      ...entries.flatMap(({ member }) => [
+        context.priorNativeReviewAccounts.get(member), context.nativeThreadRejectionAliases.get(member)
+      ]).filter(Boolean)]);
     for (const account of accounts) {
       const roots = byAccount.get(account) ?? new Set<string>();
       roots.add(root);
@@ -2146,7 +2151,20 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   const whatsappContact = (contact: SavedContact | null, roots: Set<string>) =>
     !!contact && !contact.sheet && [...roots].some(key => facts.get(key).whatsappChats.size > 0);
+  const handleAttributions = new Map<SavedContact, Set<string>>();
   const join = (roots: Set<string>, contact: SavedContact | null, label: string) => {
+    const handleRoots = handleAttributions.get(contact);
+    if (handleRoots) {
+      const added = new Set([...roots].filter(key => !handleRoots.has(key)));
+      if (!added.size || conflictsWithHandle(fullNameKey(contact.displayName), added, contact)) return;
+      const combined = new Set([...handleRoots, ...added]);
+      joinVariant(combined, added, contact,
+        [{ name: fullNameKey(contact.displayName), label, reason: 'same-name', roots: added }]);
+      for (const key of added) for (const chat of facts.get(key).chats)
+        context.exactNameChats.add(`${contact.sourceKey}|${chat}`);
+      handleAttributions.set(contact, combined);
+      return;
+    }
     const root = [...roots].find(key => bound.has(key)) ?? [...roots][0];
     for (const key of roots) if (key !== root) {
       parent.set(key, root);
@@ -2175,7 +2193,6 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   // The last reason recorded for a root wins; counts are taken once all name joins are done.
   const recordReason = (root: string, reason: NameMatchReason) => context.nameJoinReasons.set(root, reason);
-  const handleAttributions = new Map<SavedContact, Set<string>>();
   const { handled: handleRoots, conflicts: handleConflicts } = joinSheetHandles();
   const conflictsWithHandle = (name: string, roots: Set<string>, contact: SavedContact | null) => {
     const attributed = handleAttributions.get(contact);
