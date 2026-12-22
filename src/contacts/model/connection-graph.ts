@@ -2151,7 +2151,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
     const matchingDetails = byDetail.get(name) ?? [];
     // An alias unique to one Sheet contact uses the same guarded batch as other variants.
     if (!primary.length && matchingDetails.length === 1) continue;
-    const candidates = [...new Set([...primary, ...matchingDetails])];
+    // A Sheet row's primary name outranks another row's Name details alias: that alias row is no namesake unless the
+    // person is already bound to it by exact email or phone. Merge rows still lists the pair.
+    const primaryRow = primary.some(row => row.sheet);
+    const candidates = [...new Set([...primary, ...matchingDetails.filter(row => !primaryRow || primary.includes(row) ||
+      [...group.keys()].some(root => bound.get(root)?.has(row)))])];
     // A person verified by an exact saved email or phone of one candidate does not make the name ambiguous through
     // a row that has it only as an alias and whose saved methods conflict with that person's.
     const verified = candidates.length > 1 ? [...group.keys()].flatMap(root => {
@@ -2335,8 +2339,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
       }
     }
     if (!sheetNames.size) return;
+    const primaryNames = new Set(sheetNames.keys());
     for (const [name, rows] of byDetail) {
-      sheetNames.set(name, [...new Set([...sheetNames.get(name) ?? [], ...rows.filter(row => !row.business)])]);
+      // A Sheet row's primary name outranks another row's Name details alias.
+      if (primaryNames.has(name)) continue;
+      sheetNames.set(name, rows.filter(row => !row.business));
       for (const token of name.split(' ')) {
         const names = byToken.get(token) ?? new Set<string>();
         names.add(name);
@@ -2367,10 +2374,16 @@ function joinUniqueFullNames(context: ConnectionContext) {
         held.some(fact => fact.blocked || [...fact.labels].some(label => heldApart.has(label)))) continue;
       const candidates = new Set([...new Set(name.split(' '))].flatMap(token => [...byToken.get(token) ?? []]));
       const directAlias = byDetail.has(name);
-      const matches = (directAlias ? [name] : [...candidates]).flatMap(sheetName => {
+      const matchesFor = (names: Iterable<string>, only?: NameMatchReason) => [...names].flatMap(sheetName => {
         const reason: NameMatchReason | null = name === sheetName ? 'sheet-alias' : obviousNameMatch(name, sheetName);
-        return reason ? sheetNames.get(sheetName).map(contact => ({ contact, reason, sheetName })) : [];
+        return reason && (!only || reason === only) ? sheetNames.get(sheetName).map(contact => ({ contact, reason, sheetName })) : [];
       });
+      // Primary Sheet names, then their curated nicknames, outrank other rows' Name details aliases.
+      const fromPrimary = [...candidates].filter(sheetName => primaryNames.has(sheetName));
+      const nicknames = directAlias ? matchesFor(fromPrimary, 'nickname') : [];
+      const primaryMatches = directAlias ? [] : matchesFor(fromPrimary);
+      const matches = nicknames.length ? nicknames : directAlias ? matchesFor([name]) :
+        primaryMatches.length ? primaryMatches : matchesFor(candidates);
       // Only a unique Sheet candidate is obvious; several plausible contacts stay suggestions.
       if (new Set(matches.map(match => match.contact)).size !== 1) continue;
       // A saved alias is unique on its own; a shared primary name leaves only primary-name observations unresolved.
