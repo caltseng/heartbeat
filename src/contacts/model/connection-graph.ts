@@ -1468,7 +1468,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
           'A confirmed WhatsApp identity no longer matches a participant, or is your own.');
         return [find(entry.key)];
       }
-      requireValue(entry && (member.source === 'gmail' || (entry.member?.participantName ?? entry.name) === member.participantName),
+      const sourceName = entry?.member && 'participantName' in entry.member ? entry.member.participantName : entry?.name;
+      requireValue(entry && (member.source === 'gmail' || sourceName === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
       return [find(entry.key)];
     }).concat(stableEntries?.map(entry => find(entry.key)) ?? []))];
