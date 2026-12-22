@@ -8,15 +8,9 @@ links work without scripts.
 
 ## Owner demo
 
-```powershell
-npm run contacts:demo -- --output .private\contacts\interactive-001
-Start-Process .private\contacts\interactive-001\index.html
-```
-
-Use a fresh ignored directory. Exit **2 is intentional**: WhatsApp history is
-partial. The index compares frozen all-channel and email-only reports from
-the same synthetic collection and mapping. Covered inactivity in the latter
-applies **only to email**; see [coverage interpretation](contacts-aggregation.md#coverage-interpretation).
+Run the [Quick start demo](../../README.md#quick-start). Exit 2 is intentional
+(partial WhatsApp history). The index compares frozen all-channel and email-only
+reports; covered inactivity in the latter applies only to email.
 
 ## CLI and frozen input
 
@@ -30,13 +24,9 @@ runnable examples: [`graph.test.ts`](../../src/contacts/reports/graph.test.ts).
 npm run contacts:graph -- --request .private\contacts\reports\summary-001\graph.synthetic.json
 ```
 
-Require the digest of exact input bytes (not `selectView`'s envelope digest).
-Unsupported versions, private inputs and stale digests fail before writes.
-Use [shared exits](contacts-technical-spec.md#local-execution-and-interpretation)
-and [immutable publication](contacts-aggregation.md#input-and-local-invocation).
-All views retain the report's context, coverage and unresolved references.
-Change bounds or channels in a new summary, then regenerate; the browser
-doesn't recalculate totals.
+Pin the exact byte digest, not the `selectView` envelope digest. Validate
+version, data class and digest before writing. Keep [shared context and exits](contacts-technical-spec.md#local-execution-and-interpretation).
+Change filters in a new summary; the browser doesn't recalculate.
 
 ## Explainable visual rules
 
