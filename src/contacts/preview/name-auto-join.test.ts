@@ -362,3 +362,19 @@ test('Instagram usernames take the same account display name and join one Sheet 
   assert.equal(review.rows.find(row => row.label === 'binhphoto')?.bulkTarget, null);
   assert.deepEqual(choicesOf('cleo.art') ?? [], [], 'a first name shared by Sheet contacts is not offered');
 });
+
+test('a carried saved link to an Instagram username still loads after the username gains its display name', () => {
+  const muse = (named: boolean): MuseSource[] => [{ source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
+    { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: 'gale.fixture', id: '7001' }], reportedLatestSentAt: now },
+    ...named ? [{ chatType: 'one_to_one' as const, reportedChatId: 'i-b', participants: [{ name: 'Gale Fixture', id: '7001' }],
+      reportedLatestSentAt: now }] : []
+  ] }];
+  const peopleLinks: PeopleLinks = { people: [{ displayName: 'Gale Fixture', carriedLegacy: true,
+    members: [{ source: 'instagram', reportedChatId: 'i-a', participantIndex: 0, participantName: 'gale.fixture' }] }] };
+  for (const named of [false, true]) {
+    const graph = connectionModel({ observations: null, contacts: [], muse: muse(named), buildAt: now, timeZone: 'UTC', peopleLinks });
+    const person = graph.nodes.find(node => node.confirmed);
+    assert.equal(person?.label, 'Gale Fixture');
+    assert.equal(person?.chats.length, named ? 2 : 1);
+  }
+});
