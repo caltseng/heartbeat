@@ -6,6 +6,9 @@
 
 - Labeled rings count back from the build day. Darker shading marks more recent contact, and circle rims match their ring's hue. Source freshness is on **Sources**.
 - Find older contacts with search, selection, or **Filters** > **Show older contacts**. Icons show sources.
+- People known only by a phone number stay off the chart, out of group member lists and out of Reach out until
+  you turn on **Filters** > **Show unsaved numbers**. The count shows how many there are, and groups keep their
+  member counts. Saving a name for the number shows them as usual. The setting is shared with **People** and Home.
 - **Group chats** hides group circles and lines, not group contact dates. Members
   keep their rings and last-contact details, including when you filter by the
   group's source. Finding a group or opening its link shows just that group until

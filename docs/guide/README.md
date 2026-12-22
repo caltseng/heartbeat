@@ -27,7 +27,8 @@ contacts. Home and the sidebar count saved tags, not drafts.
 | [Sources](data-sources.md) | `sources.html` | When each source was last updated and how to import it |
 
 **Recently in touch** shows up to five saved people, newest first, using the
-[same dates as Reach out](connections.md#reach-out).
+[same dates as Reach out](connections.md#reach-out). People known only by a phone
+number appear only while **Show unsaved numbers** is on.
 
 ## Common tasks
 
