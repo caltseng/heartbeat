@@ -1,7 +1,11 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { decodeJSON, hash, manualOutputLocation, object, publish, readPrivateFile, requireValue, text } from '../core/lib.ts';
 import { contactImportArgs } from '../model/contact-import.ts';
-import { gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
+import { CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS } from '../sources/close-portrait-assets.ts';
+import { GMAIL_COVERAGE_FILE, gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
+import { COVERAGE_LEDGER } from './coverage-ledger.ts';
+import { fileHash } from './private-refresh-publish.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
 const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses'];
@@ -45,26 +49,25 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   };
   const optionalPath = (value: unknown, label: string) => value === undefined ? undefined : resolve(value, label);
   const resolvePaths = (value: string[], label: string) => value.map(item => resolve(item, label));
-  const inputs: string[] = [];
-  // The helper's edit store keeps changing between runs, so it is read fresh by each build rather than pinned.
-  const unpinned = new Set(['--review-edits']);
   // Leave non-path operands and repeated flag order to the importer.
   const args = value.recipe.args.map((item, index) => {
     if (index % 2 === 0 || literalFlags.has(value.recipe.args[index - 1])) return item;
-    const file = resolve(item, 'Recipe input');
-    if (!unpinned.has(value.recipe.args[index - 1])) inputs.push(file);
-    return file;
+    return resolve(item, 'Recipe input');
   });
   const { options, flags } = contactImportArgs(args, extras, 'Unsupported or repeated refresh recipe argument.');
   const { output, nativeMetaFiles, ...buildOptions } = options;
   // A Gmail directory passes every saved copy in it, so earlier copies stay in the build; each is pinned like any original.
   const gmailInputs = typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? [];
   const gmailFiles = gmailSnapshotFiles(gmailInputs);
-  if (gmailFiles.length) {
-    buildOptions.gmailFile = gmailFiles;
-    const listed = new Set(gmailInputs), kept = inputs.filter(file => !listed.has(file));
-    inputs.splice(0, inputs.length, ...new Set([...kept, ...gmailFiles]));
-  }
+  if (gmailFiles.length) buildOptions.gmailFile = gmailFiles;
+  const pathInputs = args.flatMap((file, index) => {
+    const flag = args[index - 1];
+    if (index % 2 === 0 || literalFlags.has(flag) || flag === '--gmail') return [];
+    const files = flag === '--portrait-fill' ? [CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS]
+      .map(name => path.join(file, name)).filter(manifest => fs.existsSync(manifest)) : [file];
+    return [{ flag, files }];
+  });
+  const buildFiles = (omit: string) => pathInputs.flatMap(({ flag, files }) => flag === omit ? [] : files).concat(gmailFiles);
   const sheetRequest = optionalPath(value.sources.sheetRequest, 'Sheet request');
   const nativeMetaRequest = optionalPath(value.sources.nativeMetaRequest, 'Protected native request');
   requireValue(output === undefined && !nativeMetaFiles?.length,
@@ -86,7 +89,9 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   const targets = resolvePaths(value.publishTargets, 'Publish targets');
   const runDirectory = resolve(value.runDirectory, 'Run directory');
   return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, recipe, targets,
-    inputs: [...new Set([path.resolve(file), ...inputs, ...manualRuns, ...groupMeParts,
+    // The pair supplies the Sheet but pins the mutable edit store. Ordinary refreshes read the store fresh.
+    savedBuildFiles: buildFiles('--sheet'),
+    inputs: [...new Set([path.resolve(file), ...buildFiles('--review-edits'), ...manualRuns, ...groupMeParts,
       ...(sheetRequest ? [sheetRequest] : []), ...(nativeMetaRequest ? [nativeMetaRequest] : [])])] };
 }
 
@@ -99,6 +104,15 @@ export function loadPrivateRefreshConfig(file: string) {
   const { value, digest } = readConfigInput(file);
   validate(value, schema, 'Refresh config');
   return resolveConfig(value as RawConfig, file, digest);
+}
+
+export function refreshCoverageBaselines(targets: readonly string[]) {
+  return targets.map(target => path.join(target, COVERAGE_LEDGER)).filter(file => fileHash(file, true) !== null);
+}
+
+export function refreshGmailFloor(config: ReturnType<typeof loadPrivateRefreshConfig>) {
+  return config.recipe.gmailPreviousFile ??
+    config.targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
 }
 
 export function convertRefreshRecipe(legacyFile: string, templateFile: string, destination: string) {

@@ -14,10 +14,9 @@ import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/r
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
-import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
-import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
 const CHECKPOINT = 'private-refresh-step.json';
@@ -327,14 +326,12 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
         config.recipe.gmailFile || config.recipe.museFiles?.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
-      const publishedGmail = targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
-      const coverageBaselines = () => targets.map(target => path.join(target, COVERAGE_LEDGER))
-        .filter(file => fileHash(file, true) !== null);
+      const gmailPreviousFile = refreshGmailFloor(config);
+      const coverageBaselines = () => refreshCoverageBaselines(targets);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
         importContactCSV({ ...config.recipe, output: directory, nativeMetaFiles: nativeFiles,
-          previousCoverageFiles: coverageBaselines(),
-          ...(publishedGmail !== undefined && config.recipe.gmailPreviousFile === undefined ? { gmailPreviousFile: publishedGmail } : {}),
+          previousCoverageFiles: coverageBaselines(), gmailPreviousFile,
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
         coveragePassed(path.join(directory, 'preview'), expectCoverageSources);

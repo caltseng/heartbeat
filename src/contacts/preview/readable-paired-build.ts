@@ -3,20 +3,18 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { isDeepStrictEqual } from 'node:util';
 import { canonical, decodeJSON, errorCode, hash, hashJSON, instant, isDigest, jsonForHtml,
-  manualOutputLocation, object, publish, readPrivateFile, REPO_ROOT, requireValue, runCLI } from '../core/lib.ts';
-import { contactImportArgs } from '../model/contact-import.ts';
-import { CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS } from '../sources/close-portrait-assets.ts';
-import { gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
+  manualOutputLocation, publish, readPrivateFile, REPO_ROOT, requireValue, runCLI } from '../core/lib.ts';
+import { readProfilePhotos } from '../links/link-files.ts';
+import { readClosePortraitAssets } from '../sources/close-portrait-assets.ts';
+import { readGooglePhotos } from '../sources/google-photos.ts';
+import { groupTagData } from './group-tag-panel.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
 import type { prepareContactPreview } from './contact-csv.ts';
 import type { loadWithReviewEdits } from './review-edits.ts';
 
 type Preview = ReturnType<typeof prepareContactPreview>;
 export const isRevision = (value: unknown): value is string =>
   typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
-const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions',
-  '--owner-misses', '--previous-coverage'];
-const literals = new Set(['--time-zone', '--messages-batch-budget', '--messages-thread-budget',
-  '--messages-observation-budget', '--exclude-critical-field', '--gmail-remove']);
 const privateFile = (file: string, limit = 10 * 1024 * 1024) => readPrivateFile(file, limit,
   'Choose pinned saved build inputs outside Git.');
 
@@ -34,9 +32,14 @@ function contactWithoutCheckboxRepresentation(contact: Preview['snapshot']['cont
 }
 
 function servedPages(preview: Preview) {
-  const { snapshot, pageFiles } = preview;
+  const { snapshot, graph, pageFiles } = preview;
   const statuses = new Map(snapshot.contacts.filter(contact => contact.sheet).map(contact =>
     [contact.id, Boolean(contact.sheet.christianStatusNative)]));
+  // Only the route derived from this snapshot's bytes may vary, not any other reference to the group.
+  const fallbackRoutes = new Map(groupTagData(snapshot, graph)?.groups.flatMap(({ id, route, key }) =>
+    key === null ? [[id, route] as const] : []));
+  const routeFor = (id: string, route: unknown) =>
+    fallbackRoutes.has(id) && fallbackRoutes.get(id) === route ? `$verified-group-route:${id}` : route;
   return pageFiles.map(([file, html]) => [file, html.replace(
     /(<script\b[^>]*type="application\/json"[^>]*>)([\s\S]*?)(<\/script>)/g, (_, open: string, json: string, close: string) => {
       const data = decodeJSON(Buffer.from(json), 'Served dashboard data');
@@ -48,6 +51,12 @@ function servedPages(preview: Preview) {
         }
       } else if (open.includes('id="link-people-data"') && data.inputs?.contactsInputDigest === snapshot.inputDigest) {
         data.inputs.contactsInputDigest = '$verified-sheet-bytes';
+      } else if (open.includes('id="group-tag-data"') || open.includes('id="workspace-data"')) {
+        for (const group of data.groups ?? []) {
+          if (Object.hasOwn(group, 'route')) group.route = routeFor(group.id, group.route);
+        }
+      } else if (open.includes('id="group-tag-chart-data"')) {
+        for (const group of data.groups ?? []) group[1] = routeFor(group[0], group[1]);
       }
       return open + jsonForHtml(canonical(data)) + close;
     })]);
@@ -86,7 +95,32 @@ export function compareReadablePreviews(before: Preview, after: Preview) {
     coveredFields: after.fieldCoverage.sources.length };
 }
 
-export function pairedReadableBuild(baselineRoot: string, baseline: string, candidate: string, recipeFile: string, trialFolder: string) {
+export function savedRefreshBuild(configFile: string) {
+  const config = loadPrivateRefreshConfig(configFile);
+  requireValue(config.recipe.sheetFile && !config.sheetRequest && !config.nativeMetaRequest && !config.groupMeParts.length,
+    'Use the actual saved-input refresh config with --sheet. Do not drop protected sources or run collection to make the pair pass.',
+    'paired_needs_saved_refresh');
+  const previousCoverageFiles = refreshCoverageBaselines(config.targets), gmailPreviousFile = refreshGmailFloor(config);
+  const saved = { ...config.recipe, previousCoverageFiles, gmailPreviousFile };
+  const files = [...new Set([...config.savedBuildFiles, ...config.manualRuns, ...previousCoverageFiles,
+    ...(gmailPreviousFile ? [gmailPreviousFile] : [])])];
+  const sheetFile = fs.realpathSync(config.recipe.sheetFile);
+  requireValue(files.every(file => fs.realpathSync(file) !== sheetFile),
+    'Use an immutable copy for --reviewed-sheet or any other input that refers to the shared Sheet.',
+    'paired_shared_sheet_input');
+  const inputDigest = hashJSON([path.resolve(configFile), config.digest, files.map(file =>
+    [file, hash(privateFile(file, (file === saved.reviewEditsFile ? 256 : 64) * 1024 * 1024))])]);
+  // The pinned manifests bind their referenced assets. Check those bytes too, including just before cutover.
+  const photoFiles = typeof saved.photosFile === 'string' ? [saved.photosFile] : saved.photosFile ?? [];
+  for (const file of photoFiles) readProfilePhotos(file, 'private');
+  for (const folder of saved.closePortraitFolders ?? []) readClosePortraitAssets(folder);
+  if (saved.googlePhotosFile) readGooglePhotos(saved.googlePhotosFile, 'private');
+  requireValue(config.digest === hash(privateFile(configFile, 256 * 1024)),
+    'The refresh config changed while checking the saved build.', 'paired_input_changed');
+  return { saved, inputDigest };
+}
+
+export function pairedReadableBuild(baselineRoot: string, baseline: string, candidate: string, configFile: string, trialFolder: string) {
   requireValue(path.isAbsolute(baselineRoot) && baseline !== candidate, 'Choose separate exact baseline and candidate checkouts.');
   assertCheckout(baselineRoot, baseline);
   assertCheckout(REPO_ROOT, candidate);
@@ -96,40 +130,13 @@ export function pairedReadableBuild(baselineRoot: string, baseline: string, cand
   const trial = decodeJSON(privateFile(path.join(folder, 'trial.json'), 64 * 1024), 'Trial receipt');
   const buildAt = instant(trial?.buildAt, 'Trial build clock', undefined, { canonicalInstant: true });
   const [legacy, readable] = ['legacy.json', 'readable.json'].map(file => path.join(folder, file));
-  requireValue(isDigest(trial?.legacySnapshot) && isDigest(trial?.readableSnapshot) &&
+  const verifyTrial = () => requireValue(isDigest(trial?.requestDigest) && isDigest(trial?.legacySnapshot) && isDigest(trial?.readableSnapshot) &&
+    isDeepStrictEqual(trial, decodeJSON(privateFile(path.join(folder, 'trial.json'), 64 * 1024), 'Trial receipt')) &&
     trial.legacySnapshot === hash(privateFile(legacy)) && trial.readableSnapshot === hash(privateFile(readable)),
-  'The trial snapshots no longer match their verified receipt.', 'paired_input_changed');
-  const raw = privateFile(recipeFile, 256 * 1024);
-  const recipe = decodeJSON(raw, 'Paired build recipe') as unknown;
-  object(recipe, ['args'], 'Paired build recipe');
-  const { args } = recipe;
-  requireValue(Array.isArray(args) && args.length <= 200 && args.length % 2 === 0 &&
-    args.every(arg => typeof arg === 'string') &&
-    !args.some((arg, index) => index % 2 === 0 && ['--input', '--output', '--sheet', '--google-people',
-      '--contacts-exported-at'].includes(arg)), 'Use identical saved input arguments without source or output overrides.');
-  const resolvedArgs = args.map((arg: string, i: number) => {
-    if (i % 2 === 0 || literals.has(args[i - 1])) return arg;
-    return path.resolve(path.dirname(recipeFile), arg);
-  });
-  const { flags, options } = contactImportArgs(resolvedArgs, extras, 'Unsupported paired build argument.');
-  const evidence = () => {
-    requireValue(raw.equals(privateFile(recipeFile, 256 * 1024)) &&
-      trial.legacySnapshot === hash(privateFile(legacy)) && trial.readableSnapshot === hash(privateFile(readable)),
-    'The recipe or trial inputs changed during comparison.', 'paired_input_changed');
-    return hashJSON([hash(raw), trial.legacySnapshot, trial.readableSnapshot, resolvedArgs.flatMap((file, i) => {
-      const flag = resolvedArgs[i - 1];
-      if (i % 2 === 0 || literals.has(flag)) return [];
-      const files = flag === '--gmail' ? gmailSnapshotFiles([file]) : flag === '--portrait-fill' ?
-        [CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS].map(name => path.join(file, name)).filter(name => fs.existsSync(name)) :
-        [file];
-      // Photo readers in each build verify the referenced bytes against their manifest or digest-bound filenames.
-      const limit = (flag === '--review-edits' ? 256 : 64) * 1024 * 1024;
-      return files.map(entry => hash(privateFile(entry, limit)));
-    })]);
-  };
-  const inputDigest = evidence();
-  const saved = { ...options, friendshipTagCatalogueFile: flags.get('--friendship-tag-catalogue'),
-    friendshipTagProposalsFile: flags.get('--friendship-tag-proposals') };
+    'The trial snapshots no longer match their verified receipt.', 'paired_input_changed');
+  verifyTrial();
+  const { inputDigest, saved: { reachOutRecordFile, ownerMissesFile, previousCoverageFiles, ...options } } =
+    savedRefreshBuild(configFile);
   function build(root: string, label: string, sheetFile: string) {
     const output = path.join(folder, label);
     fs.mkdirSync(output);
@@ -137,28 +144,31 @@ export function pairedReadableBuild(baselineRoot: string, baseline: string, cand
       { loadWithReviewEdits: typeof loadWithReviewEdits };
     const { prepareContactPreview: prepare } = require(path.join(root, 'src', 'contacts', 'preview', 'contact-csv.ts')) as
       { prepareContactPreview: typeof prepareContactPreview };
-    const { imported, reviewEdits } = load({ ...saved, sheetFile, output }, buildAt);
+    const { imported, reviewEdits } = load({ ...options, sheetFile, output }, buildAt);
     imported.snapshot.importedAt = buildAt;
-    return prepare({ ...imported, reviewEdits }, flags.get('--reach-out-decisions'), buildAt,
-      { ownerMissesFile: flags.get('--owner-misses'),
-        previousCoverageFiles: flags.has('--previous-coverage') ? [flags.get('--previous-coverage')!] : [] });
+    return prepare({ ...imported, reviewEdits }, reachOutRecordFile, buildAt, { ownerMissesFile, previousCoverageFiles });
   }
   const counts = compareReadablePreviews(build(baselineRoot, 'paired-baseline', legacy), build(REPO_ROOT, 'paired-candidate', readable));
-  requireValue(inputDigest === evidence(), 'A saved paired build input changed during comparison.', 'paired_input_changed');
+  verifyTrial();
+  requireValue(inputDigest === savedRefreshBuild(configFile).inputDigest,
+    'A saved paired build input changed during comparison.', 'paired_input_changed');
   assertCheckout(baselineRoot, baseline);
   assertCheckout(REPO_ROOT, candidate);
   publish(receiptFile, { kind: 'heartbeat-readable-paired', status: 'passed', baseline, candidate, inputDigest,
-    legacySnapshot: trial.legacySnapshot, readableSnapshot: trial.readableSnapshot, buildAt, counts });
+    requestDigest: trial.requestDigest, legacySnapshot: trial.legacySnapshot, readableSnapshot: trial.readableSnapshot, buildAt, counts });
   return counts;
 }
 
 if (require.main === module) runCLI(() => {
-  const [root, baseline, candidate, recipe, folder, ...rest] = process.argv.slice(2);
-  requireValue(root && baseline && candidate && recipe && folder && !rest.length,
-    'Usage: contacts:readable-pair <baseline-checkout> <baseline-sha> <candidate-sha> <private-recipe.json> <private-trial-directory>');
-  console.log(JSON.stringify(pairedReadableBuild(root, baseline, candidate, recipe, folder)));
+  const [root, baseline, candidate, config, folder, ...rest] = process.argv.slice(2);
+  requireValue(root && baseline && candidate && config && folder && !rest.length,
+    'Usage: contacts:readable-pair <baseline-checkout> <baseline-sha> <candidate-sha> <private-refresh.json> <private-trial-directory>');
+  console.log(JSON.stringify(pairedReadableBuild(root, baseline, candidate, config, folder)));
   return 0;
 }, error => {
-  console.error(`Paired build stopped (${errorCode(error) ?? 'paired_build_failed'}). No contact details printed.`);
+  const code = errorCode(error) ?? 'paired_build_failed';
+  const hint = code === 'paired_needs_saved_refresh' ? ' Use the actual saved-input refresh config. Stop if it requires protected collection.' :
+    code === 'paired_shared_sheet_input' ? ' Use a separate immutable reviewed Sheet input.' : '';
+  console.error(`Paired build stopped (${code}).${hint} No contact details printed.`);
   return 1;
 });

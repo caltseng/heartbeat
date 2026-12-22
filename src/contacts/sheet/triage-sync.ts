@@ -22,7 +22,7 @@ import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type Helper
 import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
 import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
-import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
+import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
 import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 
@@ -989,6 +989,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     }
     const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
+    if (entry.kind === 'household' && table && !householdUndoPreservesMembership(table, selected.values, plan.cells))
+      return { state: 'conflict', message: 'Undo would change other household memberships. Nothing was undone.' };
     const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
       entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
       created ? { width: selected.width } : undefined);

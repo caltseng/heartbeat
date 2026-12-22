@@ -13,17 +13,22 @@ export const READABLE_COLUMNS = ['Name', ALIASES_COLUMN, 'Phone numbers', 'Email
   'Postal addresses', FRIENDSHIP_TAGS_COLUMN, CHRISTIAN_STATUS_COLUMN, HOUSEHOLD_NAME_COLUMN];
 
 type DetailField = typeof DETAIL_ARRAY_FIELDS[number];
+const LEGACY_COLUMN_PREFIX = 'Legacy column: ';
 const detailHeaders: Record<DetailField, [visible: string, retained?: string]> = {
-  'Name details': [ALIASES_COLUMN, 'Name details'],
+  'Name details': [ALIASES_COLUMN, 'Retained name details'],
   'Phone numbers': ['Phone numbers', 'Phone number details'],
   'Email addresses': ['Email addresses', 'Email address details'],
   'Postal addresses': ['Postal addresses', 'Postal address details'],
   'Source CSV rows': ['Source CSV rows']
 };
-export const readableSheet = (header: readonly unknown[]) => header.includes(ALIASES_COLUMN);
 export const detailColumns = (field: DetailField, readable: boolean) => readable ? detailHeaders[field] : [field];
-export const READABLE_HEADERS = [...new Set([...CONTACT_HEADERS, ALIASES_COLUMN, HOUSEHOLD_NAME_COLUMN,
+export const READABLE_HEADERS = [...new Set([...CONTACT_HEADERS.filter(name => name !== 'Name details'), HOUSEHOLD_NAME_COLUMN,
   ...Object.values(detailHeaders).flatMap(([visible, saved]) => saved ? [visible, saved] : [visible])])];
+export const readableSheet = (header: readonly unknown[]) =>
+  !header.includes('Name details') && READABLE_HEADERS.every(name => header.includes(name));
+const readableOnly = new Set([...READABLE_HEADERS.filter(name => !CONTACT_HEADERS.includes(name)), LEGACY_FAITH_COLUMN]);
+const retainHeader = (name: string) => readableOnly.has(name) || name.startsWith(LEGACY_COLUMN_PREFIX)
+  ? LEGACY_COLUMN_PREFIX + name : name;
 
 export function sheetFaith(cell: unknown, retained: unknown) {
   requireValue(isBlankCell(retained) || retained === 'not_sure', 'Invalid retained Christian status.', 'invalid_sheet');
@@ -153,18 +158,30 @@ export function projectSheetFields(fields: Record<string, unknown>, names: Reado
   if (readable) {
     result[HOUSEHOLD_REVIEW_COLUMN] = readSheetHousehold(fields[HOUSEHOLD_NAME_COLUMN], fields[HOUSEHOLD_REVIEW_COLUMN], names);
     delete result[HOUSEHOLD_NAME_COLUMN];
+    delete result[LEGACY_FAITH_COLUMN];
+    if (Object.hasOwn(result, CHRISTIAN_STATUS_COLUMN))
+      result[CHRISTIAN_STATUS_COLUMN] = sheetFaith(fields[CHRISTIAN_STATUS_COLUMN], fields[LEGACY_FAITH_COLUMN]);
+    const retained = Object.entries(fields).filter(([name]) => name.startsWith(LEGACY_COLUMN_PREFIX));
+    for (const [name] of retained) delete result[name];
+    for (const [name, value] of retained) {
+      const original = name.slice(LEGACY_COLUMN_PREFIX.length);
+      requireValue(retainHeader(original) === name && !Object.hasOwn(result, original),
+        'Invalid retained legacy column.', 'invalid_sheet');
+      result[original] = value;
+    }
   }
   return result;
 }
 
 export function readableContactRows(values: unknown[][], names: ReadonlyMap<string, string>) {
   const [header, ...rows] = values;
-  requireValue(header && !readableSheet(header) && CONTACT_HEADERS.every(name => header.includes(name)) &&
-    header.every((name): name is string => typeof name === 'string'), 'Expected a legacy contact tab.');
-  const legacyHeaders = header.map(String);
+  requireValue(header && CONTACT_HEADERS.every(name => header.includes(name)) &&
+    header.every((name): name is string => typeof name === 'string') &&
+    new Set(header).size === header.length, 'Expected a legacy contact tab with distinct columns.');
+  const legacyHeaders = header.map(retainHeader);
   const visible = READABLE_COLUMNS.filter(name => legacyHeaders.includes(name) || name === ALIASES_COLUMN || name === HOUSEHOLD_NAME_COLUMN);
-  const hidden = [...legacyHeaders.filter(name => !visible.includes(name)),
-    ...Object.values(detailHeaders).flatMap(([name, retained]) => name !== ALIASES_COLUMN && retained ? [retained] : []),
+  const hidden = [...legacyHeaders.filter(name => !visible.includes(name) && name !== 'Name details'),
+    ...Object.values(detailHeaders).flatMap(([, retained]) => retained ? [retained] : []),
     ...(header.includes(CHRISTIAN_STATUS_COLUMN) ? [LEGACY_FAITH_COLUMN] : [])];
   const headers = [...visible, ...hidden];
   requireValue(new Set(headers).size === headers.length && headers.length <= 498, 'Readable contact columns conflict or exceed the Sheet limit.');
@@ -206,12 +223,10 @@ export function contactRowParity(before: unknown[][], after: unknown[][], names:
       if (row.every(isBlankCell)) return null;
       const raw = Object.fromEntries(header.map((name, i) => [String(name), i < row.length ? row[i] : '']));
       const fields = projectSheetFields(raw, names, readable);
-      if (readable) delete fields[LEGACY_FAITH_COLUMN];
       if (header.includes(FRIENDSHIP_TAGS_COLUMN))
         fields[FRIENDSHIP_TAGS_COLUMN] = parseFriendshipTags(raw[FRIENDSHIP_TAGS_COLUMN], readable);
       if (header.includes(CHRISTIAN_STATUS_COLUMN))
-        fields[CHRISTIAN_STATUS_COLUMN] = canonicalFaith(readable ?
-          sheetFaith(raw[CHRISTIAN_STATUS_COLUMN], raw[LEGACY_FAITH_COLUMN]) : raw[CHRISTIAN_STATUS_COLUMN]);
+        fields[CHRISTIAN_STATUS_COLUMN] = canonicalFaith(fields[CHRISTIAN_STATUS_COLUMN]);
       return fields;
     });
   };

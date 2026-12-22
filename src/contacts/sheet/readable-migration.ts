@@ -7,13 +7,14 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { contactRowParity, readableContactRows } from '../model/sheet-readable.ts';
 import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { loadPrivateRefreshConfig } from '../preview/private-refresh-config.ts';
-import { assertCheckout, isRevision } from '../preview/readable-paired-build.ts';
+import { assertCheckout, isRevision, savedRefreshBuild } from '../preview/readable-paired-build.ts';
 import { executeMigrationCli, gridDigest, migrationGrid, MAX_SHEET_BYTES, type Execute, type Grid } from './readable-migration-grid.ts';
 import { loadConfig as loadHelperConfig } from './triage-sync.ts';
 
 type Request = {
   schemaVersion: 1; kind: 'heartbeat-readable-sheet'; spreadsheetId: string; activeTab: string;
   trialTab: string; backupTab: string; snapshotFile: string; helperConfig: string; refreshConfig: string; gwscli: string;
+  baseline: string; candidate: string;
 };
 type Trial = {
   requestDigest: string; legacyId: number; readableId: number; legacyGrid: string; readableGrid: string;
@@ -32,16 +33,17 @@ const tabName = (value: unknown) => {
 function readRequest(file: string) {
   const bytes = privateFile(file, 64 * 1024), request = decodeJSON(bytes, 'Migration request') as unknown;
   object(request, ['schemaVersion', 'kind', 'spreadsheetId', 'activeTab', 'trialTab', 'backupTab', 'snapshotFile', 'helperConfig',
-    'refreshConfig', 'gwscli'], 'Migration request');
-  const { spreadsheetId, snapshotFile, helperConfig, refreshConfig, gwscli } = request;
+    'refreshConfig', 'gwscli', 'baseline', 'candidate'], 'Migration request');
+  const { spreadsheetId, snapshotFile, helperConfig, refreshConfig, gwscli, baseline, candidate } = request;
   const activeTab = tabName(request.activeTab), trialTab = tabName(request.trialTab), backupTab = tabName(request.backupTab);
   requireValue(request.schemaVersion === 1 && request.kind === 'heartbeat-readable-sheet' &&
     typeof spreadsheetId === 'string' && /^[a-zA-Z0-9_-]+$/.test(spreadsheetId) &&
+    isRevision(baseline) && isRevision(candidate) && baseline !== candidate &&
     new Set([activeTab, trialTab, backupTab, HOUSEHOLDS_TAB].map(title => title.toLowerCase())).size === 4 &&
     /\b\d{4}-\d\d-\d\d$/.test(backupTab) &&
     [snapshotFile, helperConfig, refreshConfig].every(file => typeof file === 'string' && path.isAbsolute(file)) &&
     typeof gwscli === 'string' && path.isAbsolute(gwscli) && path.basename(gwscli).toLowerCase() === 'gwscli.exe',
-  'Pin the spreadsheet, three distinct tabs (including a dated backup), the shared snapshot, both consumer configs and official gwscli.');
+  'Pin the approved revisions, spreadsheet, three distinct tabs (including a dated backup), shared snapshot, both consumer configs and official gwscli.');
   return { request: { ...request, spreadsheetId, activeTab, trialTab, backupTab, gwscli, snapshotFile } as Request, digest: hash(bytes) };
 }
 
@@ -163,35 +165,40 @@ export function migrateReadableSheet(action: 'trial' | 'cutover' | 'rollback', r
     return { rows: result.rows, tabsCreated: 1 };
   }
   requireValue(options.confirmPaused, 'Pause helper, refresh and other writers before changing the active tab.');
-  const record = loadTrial(folder, digest), paired = 'paired.json';
+  const record = loadTrial(folder, digest);
   const cut = path.join(folder, 'cutover-intent.json'), rolled = path.join(folder, 'rollback-intent.json');
   const cutDone = path.join(folder, 'cutover.json'), rollbackDone = path.join(folder, 'rollback.json');
   const preCut = active.id === record.legacyId && trial?.id === record.readableId && !backup;
   const postCut = active.id === record.readableId && backup?.id === record.legacyId && !trial;
   requireValue(preCut || postCut, 'Tab titles or stable IDs differ from the approved migration.');
   const checkPaired = () => {
-    const comparison = localJSON(path.join(folder, paired));
-    object(comparison, ['kind', 'status', 'baseline', 'candidate', 'legacySnapshot', 'readableSnapshot', 'buildAt',
+    const comparison = localJSON(path.join(folder, 'paired.json'));
+    object(comparison, ['kind', 'status', 'baseline', 'candidate', 'requestDigest', 'legacySnapshot', 'readableSnapshot', 'buildAt',
       'inputDigest', 'counts'], 'Paired build receipt');
     requireValue(comparison.kind === 'heartbeat-readable-paired' && comparison.status === 'passed' &&
-      isRevision(comparison.baseline) && isRevision(comparison.candidate) &&
-      comparison.baseline !== comparison.candidate && isDigest(comparison.inputDigest) &&
+      comparison.baseline === request.baseline && comparison.candidate === request.candidate &&
+      comparison.requestDigest === digest &&
       comparison.legacySnapshot === record.legacySnapshot && comparison.readableSnapshot === record.readableSnapshot &&
-      comparison.buildAt === record.buildAt, 'The offline paired-build receipt does not cover this trial.');
-    (options.verifyCandidate ?? (head => assertCheckout(REPO_ROOT, head)))(comparison.candidate);
+      comparison.buildAt === record.buildAt, 'The offline paired-build receipt does not match the approved revisions and trial.',
+    'paired_input_changed');
+    requireValue(comparison.inputDigest === savedRefreshBuild(request.refreshConfig).inputDigest &&
+      hash(privateFile(requestFile, 64 * 1024)) === digest && privateFile(request.snapshotFile).equals(pinnedBytes),
+    'The saved refresh inputs, migration request or shared snapshot changed after approval. Reverify before cutover.', 'paired_input_changed');
+    (options.verifyCandidate ?? (head => assertCheckout(REPO_ROOT, head)))(request.candidate);
   };
   const legacyTab = preCut ? active : backup!;
   const readableTab = postCut ? active : trial!;
   if (action === 'cutover') {
     requireValue(!fs.existsSync(rolled) && !fs.existsSync(cutDone), 'This trial already cut over or was rolled back.');
-    checkPaired();
     const [legacy, readable, hh] = grids([legacyTab, readableTab], tabs, record.householdId);
     requireValue(gridDigest(legacy.values) === record.legacyGrid && gridDigest(readable.values) === record.readableGrid &&
       householdDigest(hh) === record.householdGrid,
     'The legacy tab, trial or households were edited. Preserve both tabs, regenerate a fresh trial and re-run the paired check.', 'sheet_input_changed');
-    const { rows, readableBytes } = verify(request, legacy, readable, hh, record.buildAt);
-    requireValue(hash(readableBytes) === record.readableSnapshot, 'The approved trial snapshot changed.');
+    const { rows, legacyBytes, readableBytes } = verify(request, legacy, readable, hh, record.buildAt);
+    requireValue(hash(legacyBytes) === record.legacySnapshot && hash(readableBytes) === record.readableSnapshot,
+      'The approved trial snapshots changed.');
     checkConsumers(request, readable, pinnedBytes);
+    checkPaired();
     if (preCut) {
       requireValue(!fs.existsSync(cut), 'A cutover write was already attempted; inspect the saved intent before doing anything else.',
         'write_unconfirmed');
@@ -246,6 +253,9 @@ if (require.main === module) runCLI(() => {
   const code = errorCode(error) ?? 'migration_failed';
   const guidance = code === 'write_unconfirmed' ? ' Keep writers paused, inspect tab IDs and do not retry an uncertain write.' :
     code === 'sheet_input_changed' ? ' Preserve both tabs. Inspect or regenerate the trial before cutover.' :
+    code === 'paired_shared_sheet_input' ? ' Use a separate immutable reviewed Sheet input.' :
+    code === 'paired_input_changed' || code === 'paired_needs_saved_refresh' ?
+      ' Check the actual saved-input refresh config and rerun the offline pair before cutover.' :
       ' Inspect the private request and migration files locally.';
   console.error(`Readable Sheet migration stopped (${code}).${guidance} No contact details printed.`);
   return 1;

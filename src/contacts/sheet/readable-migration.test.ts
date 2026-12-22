@@ -7,9 +7,12 @@ import { hash } from '../core/lib.ts';
 import { loadWithReviewEdits } from '../preview/review-edits.ts';
 import { prepareContactPreview } from '../preview/contact-csv.ts';
 import { prepareLinkPeople } from '../preview/link-people-data.ts';
-import { compareReadablePreviews } from '../preview/readable-paired-build.ts';
+import { COVERAGE_LEDGER } from '../preview/coverage-ledger.ts';
+import { groupTagData } from '../preview/group-tag-panel.ts';
+import { compareReadablePreviews, savedRefreshBuild } from '../preview/readable-paired-build.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
-import { ALIASES_COLUMN, contactRowParity, HOUSEHOLD_NAME_COLUMN, LEGACY_FAITH_COLUMN, readableContactRows } from '../model/sheet-readable.ts';
+import { ALIASES_COLUMN, contactRowParity, HOUSEHOLD_NAME_COLUMN, LEGACY_FAITH_COLUMN, readableContactRows,
+  readableSheet } from '../model/sheet-readable.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { planContactMethodAdd } from './helper-contact-methods.ts';
 import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
@@ -67,6 +70,20 @@ test('readable contacts preserve every row and decode ordinary hand edits withou
   assert.equal(person.sheet.householdId, 'h-2');
   assert.deepEqual([unchecked, blank].map(contact => [contact.sheet.christianStatusNative, contact.sheet.christianStatusBlank]),
     [[true, false], [false, true]]);
+});
+
+test('legacy custom columns using readable headers or the escape prefix survive migration', () => {
+  const legacy = people(), columns = [ALIASES_COLUMN, HOUSEHOLD_NAME_COLUMN, 'Retained name details',
+    'Phone number details', LEGACY_FAITH_COLUMN, `Legacy column: ${ALIASES_COLUMN}`, 'Legacy column: custom'];
+  legacy[0].push(...columns);
+  legacy[1].push(...columns.map((_, i) => `custom value ${i}`));
+  assert.equal(readableSheet(legacy[0]), false);
+  const converted = readableContactRows(legacy, names);
+  assert.equal(readableSheet(converted[0]), true);
+  assert.equal(contactRowParity(legacy, converted, names), 4);
+  const project = (rows: unknown[][]) => projectPreviewSheet(encode(snapshot(rows)), 'private', now).contacts[0].sheet;
+  assert.deepEqual(project(converted).fields, project(legacy).fields);
+  assert.equal(project(converted).christianStatusNative, true);
 });
 
 test('readable method add keeps structured details and Undo rejects a changed companion cell', () => {
@@ -138,15 +155,18 @@ function harness(t: TestContext) {
   fs.mkdirSync(folder);
   fs.writeFileSync(snapshotFile, encode(snapshot(people())));
   const helperConfig = path.join(dir, 'helper.json'), refreshConfig = path.join(dir, 'refresh.json');
+  const reviewEdits = path.join(dir, 'edits.json'), target = path.join(dir, 'published');
   const triageFile = path.join(dir, 'triage.html');
+  fs.mkdirSync(target);
+  fs.writeFileSync(reviewEdits, encode({ kind: 'heartbeat-edits', entries: {} }));
   fs.writeFileSync(triageFile, '');
   fs.writeFileSync(helperConfig, encode({ schemaVersion: 1, dataClass: 'private', kind: 'triage-sync-config',
     sheetFile: snapshotFile, triageFile, range: 'A1:AD100' }));
   fs.writeFileSync(refreshConfig, encode({ schemaVersion: 1, kind: 'heartbeat-private-refresh', runDirectory: 'run',
-    publishTargets: ['published'], sources: {}, recipe: { args: ['--sheet', snapshotFile] } }));
+    publishTargets: ['published'], sources: {}, recipe: { args: ['--sheet', snapshotFile, '--review-edits', 'edits.json'] } }));
   const file = path.join(dir, 'request.json'), request = { schemaVersion: 1, kind: 'heartbeat-readable-sheet',
     spreadsheetId: 'synthetic-sheet', activeTab: active, trialTab: trial, backupTab: backup, helperConfig, refreshConfig,
-    snapshotFile, gwscli: path.join(dir, 'gwscli.exe') };
+    snapshotFile, gwscli: path.join(dir, 'gwscli.exe'), baseline: 'a'.repeat(40), candidate: 'b'.repeat(40) };
   fs.writeFileSync(file, encode(request));
   const tabs = new Map([['legacy', { properties: { title: active, sheetId: 7, gridProperties: { rowCount: 100, columnCount: 30 } }, values: people() }],
     ['household', { properties: { title: HOUSEHOLDS_TAB, sheetId: 8, gridProperties: { rowCount: 100, columnCount: 26 } }, values: households() }]]);
@@ -196,13 +216,13 @@ function harness(t: TestContext) {
   const run = (action: 'trial' | 'cutover' | 'rollback', confirmPaused = true) =>
     migrateReadableSheet(action, file, folder, { execute, confirmPaused, now: () => now, trialId: () => 55,
       verifyCandidate: head => assert.equal(head, 'b'.repeat(40), 'Expected the tested revision') });
-  const approve = (candidate = 'b'.repeat(40)) => {
-    const { legacySnapshot, readableSnapshot, buildAt } = JSON.parse(fs.readFileSync(path.join(folder, 'trial.json'), 'utf8'));
+  const approve = (revisions: Partial<Pick<typeof request, 'baseline' | 'candidate'>> = {}) => {
+    const { requestDigest, legacySnapshot, readableSnapshot, buildAt } = JSON.parse(fs.readFileSync(path.join(folder, 'trial.json'), 'utf8'));
     fs.writeFileSync(path.join(folder, 'paired.json'), encode({ kind: 'heartbeat-readable-paired', status: 'passed',
-      baseline: 'a'.repeat(40), candidate, legacySnapshot, readableSnapshot, buildAt,
-      inputDigest: 'c'.repeat(64), counts: { contacts: 3 } }));
+      baseline: request.baseline, candidate: request.candidate, ...revisions, requestDigest, legacySnapshot, readableSnapshot, buildAt,
+      inputDigest: savedRefreshBuild(refreshConfig).inputDigest, counts: { contacts: 3 } }));
   };
-  return { run, tabs, writes, approve, folder, snapshotFile, refreshConfig, formula: () => { formula = true; },
+  return { run, tabs, writes, approve, folder, snapshotFile, refreshConfig, target, reviewEdits, formula: () => { formula = true; },
     uncertain: (mutation: UncertainWrite) => { landed = mutation; } };
 }
 
@@ -215,8 +235,6 @@ test('the trial leaves legacy and shared bytes untouched; cutover and rollback s
   assert.ok(h.writes[0].some(request => request.setDataValidation?.rule.condition.type === 'BOOLEAN'));
   assert.ok(h.writes[0].some(request => request.updateDimensionGroup?.dimensionGroup.collapsed === true));
   assert.throws(() => h.run('cutover', false), /Pause/);
-  h.approve('d'.repeat(40));
-  assert.throws(() => h.run('cutover'), /tested revision/);
   h.approve();
   h.tabs.get('legacy')!.values[1][1] = 'Later source edit';
   assert.throws(() => h.run('cutover'), /regenerate/);
@@ -244,6 +262,34 @@ test('the trial leaves legacy and shared bytes untouched; cutover and rollback s
   assert.equal(h.tabs.get('readable')!.values[1][0], 'Later readable edit');
   assert.equal(h.tabs.get('readable')!.properties.title, trial);
   assert.deepEqual(h.tabs.get('legacy')!.values, legacyRows);
+});
+
+test('cutover refuses unapproved revisions and changed refresh inputs before renaming', t => {
+  const h = harness(t);
+  h.run('trial');
+  const edits = fs.readFileSync(h.reviewEdits), writes = h.writes.length;
+  for (const revisions of [{ baseline: 'c'.repeat(40) }, { candidate: 'd'.repeat(40) }]) {
+    h.approve(revisions);
+    assert.throws(() => h.run('cutover'), /approved revisions/);
+  }
+  h.approve();
+  fs.writeFileSync(h.reviewEdits, encode({ kind: 'heartbeat-edits', entries: { 'fixture:choice': 'later-choice' } }));
+  assert.throws(() => h.run('cutover'), /saved refresh inputs/);
+  fs.writeFileSync(h.reviewEdits, edits);
+  fs.writeFileSync(path.join(h.target, COVERAGE_LEDGER), '{}');
+  assert.throws(() => h.run('cutover'), /saved refresh inputs/);
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.tabs.get('legacy')!.properties.title, active);
+});
+
+test('the offline pair does not skip protected collection or let the shared Sheet double as a reviewed input', t => {
+  const h = harness(t);
+  const config = JSON.parse(fs.readFileSync(h.refreshConfig, 'utf8'));
+  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { nativeMetaRequest: 'protected.json' } }));
+  assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_needs_saved_refresh' });
+  config.recipe.args.push('--reviewed-sheet', h.snapshotFile);
+  fs.writeFileSync(h.refreshConfig, encode(config));
+  assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_shared_sheet_input' });
 });
 
 test('a formula blocks the trial before writes, and an uncertain create is not sent again', t => {
@@ -274,16 +320,24 @@ test('paired preview preserves activity and a saved link, but refuses changed se
   const h = harness(t);
   h.run('trial');
   const gmailFile = path.join(h.folder, 'gmail.json'), editFile = path.join(h.folder, 'edits.json');
+  const museFile = path.join(h.folder, 'muse.json');
   const owner = 'owner@example.invalid', peer = 'review-choice@example.invalid';
   fs.writeFileSync(gmailFile, encode({ dataClass: 'private', source: 'email', account: owner, retrievedAt: now, asOf: now,
     coverage: { start: '2026-11-01T00:00:00Z', end: now, completeness: 'partial', basis: 'Synthetic fixture' },
     observations: ['20', '22', '24'].map(day => ({ timestamp: `2026-11-${day}T12:00:00.000Z`, direction: 'sent',
       from: owner, to: [peer], cc: [] })) }));
+  fs.writeFileSync(museFile, encode({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'messenger', retrievedAt: now, requestedPeriod: 'last 14 days', coverage: 'partial', gaps: ['Synthetic gap'],
+    records: ['local-fixture-group', 'stable-fixture-group'].map(reportedChatId => ({
+      chatType: 'group', reportedChatId, groupName: reportedChatId,
+      participants: [{ name: 'Avery Fixture', id: null as string | null }, { name: 'Robin Synthetic', id: null as string | null }],
+      reportedLatestSentAt: now, nativeEvidenceVerified: false
+    })) }));
   const make = (sheet: string, label: string, reviewEditsFile?: string) => {
     const output = path.join(h.folder, label);
     fs.mkdirSync(output);
     const { imported, reviewEdits } = loadWithReviewEdits({
-      sheetFile: path.join(h.folder, `${sheet}.json`), output, gmailFile, reviewEditsFile, timeZone: 'UTC'
+      sheetFile: path.join(h.folder, `${sheet}.json`), output, gmailFile, museFiles: [museFile], reviewEditsFile, timeZone: 'UTC'
     }, now);
     imported.snapshot.importedAt = now;
     return prepareContactPreview({ ...imported, reviewEdits }, undefined, now);
@@ -297,11 +351,17 @@ test('paired preview preserves activity and a saved link, but refuses changed se
     JSON.stringify([{ person: person.key, contact: contact.key, kind: 'confirmed' }]) } }));
   const left = make('legacy', 'legacy-build', editFile), right = make('readable', 'readable-build', editFile);
   assert.equal(right.reviewEdits?.report.applied, 1);
+  const routes = ({ snapshot, graph }: typeof left) => groupTagData(snapshot, graph)!.groups;
+  const fallback = routes(right).find(group => group.key === null), stable = routes(right).find(group => group.key !== null);
+  assert.ok(fallback && stable, 'expect both fallback and stable groups');
+  assert.notEqual(fallback.route, routes(left).find(group => group.id === fallback.id)?.route);
   const counts = compareReadablePreviews(left, right);
   assert.equal(counts.mergedRows, 1);
   assert.equal(counts.confirmedPeople, 1);
   assert.equal(counts.savedReviewChoices, 1);
   assert.ok(counts.dateEntries > 0);
-  right.pageFiles[0][1] += 'unexpected served value';
-  assert.throws(() => compareReadablePreviews(left, right), /served/);
+  for (const [from, to] of [[fallback.route, stable.route], [stable.route, fallback.route]]) {
+    const pageFiles = right.pageFiles.map(([file, html]): [string, string] => [file, html.replaceAll(`"${from}"`, `"${to}"`)]);
+    assert.throws(() => compareReadablePreviews(left, { ...right, pageFiles }), /served/);
+  }
 });

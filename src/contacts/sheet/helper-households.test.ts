@@ -142,9 +142,39 @@ test('a readable household rename and Undo preserve alias labels and IDs without
   assert.equal((await undo()).body.state, 'conflict');
   assert.equal(sheet.writes.length, 1);
   values[2][marker] = 'contact-a';
+  values[3][label] = 'Renamed Fixture';
+  assert.match((await undo()).body.message, /other household memberships/);
+  assert.equal(sheet.writes.length, 1);
+  values[3][label] = '';
+  const definitions = sheet.tabs.get(HOUSEHOLDS_TAB)!.values;
+  definitions.push(['hh-other', 'Fixture One', '']);
+  values[3][label] = 'Fixture One';
+  assert.match((await undo()).body.message, /other household memberships/);
+  assert.equal(sheet.writes.length, 1);
+  values[3][label] = '';
   assert.equal((await undo()).body.state, 'saved');
   check('Fixture One');
   assert.equal(values[2][marker], 'contact-a');
+});
+
+test('Undo does not remove a readable household that a merged row joined by name after the save', async t => {
+  const legacy = contacts();
+  legacy[0].push(MERGED_INTO_COLUMN);
+  legacy[2].push('contact-a');
+  const rows = readableContactRows(legacy, new Map([['hh-one', 'Fixture One']]));
+  const nameColumn = rows[0].indexOf(HOUSEHOLD_NAME_COLUMN);
+  const sheet = fakeSheet({ initialContacts: rows }), port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const saved = await api(port, 'POST', '/v1/households', { kind: 'household-edit',
+    householdId: null, name: 'Added household', members: ['contact-c'] });
+  assert.equal(saved.body.state, 'saved');
+  const [save] = (await api(port, 'GET', '/v1/saves')).body.saves;
+  rows[2][nameColumn] = 'Added household';
+  const undo = () => api(port, 'POST', '/v1/saves/undo', { id: save.id });
+  assert.match((await undo()).body.message, /other household memberships/);
+  assert.equal(sheet.writes.length, 1);
+  rows[2][nameColumn] = 'Fixture One';
+  assert.equal((await undo()).body.state, 'saved');
 });
 
 test('the side panel edits a household through the helper with read-back and Undo, with no script', async t => {

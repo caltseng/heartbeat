@@ -2,7 +2,7 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
   isBlankCell, parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
-import { CONTACT_HEADERS, LEGACY_FAITH_COLUMN, projectSheetFields, READABLE_HEADERS, readableSheet, sheetFaith } from './sheet-readable.ts';
+import { CONTACT_HEADERS, projectSheetFields, READABLE_HEADERS, readableSheet } from './sheet-readable.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import { capturedPhoneKey, emailKey, mailboxKey, phoneResolver, type SavedContact } from '../core/identity.ts';
@@ -64,8 +64,7 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   const required = readable ? READABLE_HEADERS : CONTACT_HEADERS;
   const all: (PreviewContact & { sheet: NonNullable<PreviewContact['sheet']> })[] = records(tabs, selectedTab, required).map(raw => {
     const fields = projectSheetFields(raw, names, readable);
-    const statusCell = readable ? sheetFaith(fields[CHRISTIAN_STATUS_COLUMN], fields[LEGACY_FAITH_COLUMN]) : fields[CHRISTIAN_STATUS_COLUMN];
-    if (readable) delete fields[LEGACY_FAITH_COLUMN];
+    const statusCell = fields[CHRISTIAN_STATUS_COLUMN];
     const christianStatus = parseChristianStatus(statusCell), christianStatusNative = typeof statusCell === 'boolean';
     delete fields[CHRISTIAN_STATUS_COLUMN];
     const friendshipTags = friendshipTagsColumn ? parseFriendshipTags(fields[FRIENDSHIP_TAGS_COLUMN], readable) : [];

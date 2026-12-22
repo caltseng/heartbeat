@@ -8,7 +8,8 @@ Sheet rows, receipts, or input paths into a PR or chat.
 
 Create a request with `schemaVersion: 1`, `kind: "heartbeat-readable-sheet"`,
 `spreadsheetId`, `activeTab` (the current selected title), an unused `trialTab`
-and an unused `backupTab` ending in `YYYY-MM-DD`. Set `gwscli`, `snapshotFile`,
+and an unused `backupTab` ending in `YYYY-MM-DD`. Set `baseline` and `candidate`
+to the approved full baseline and PR-head commit SHAs. Set `gwscli`, `snapshotFile`,
 `helperConfig` and `refreshConfig` to absolute local paths. `snapshotFile`
 must already select that workbook and title. Pin the config actually used by
 the helper and the refresh. Give the helper a bounded `A1` range that covers
@@ -28,30 +29,35 @@ requires the saved-input config through the switch, too.
    merged rows. It refuses to flatten formulas or formatted values. Budget
    four reads and at most 60 writes per trial; the tool refuses oversized grids
    or batches before creation. Keep the two private input copies and receipt.
-2. Create a private `{"args":[...]}` recipe with the same saved build inputs,
-   links, review edits, dates, native inputs and photo bundles used for the
-   dashboard. Use saved artifacts, not commands that collect new data. Omit
-   the Sheet/input/output flags; the pair supplies the two Sheet copies and a
-   common clock. If a legacy review pins old Sheet bytes, pass its exact
-   `--reviewed-sheet` file, not a reconstructed or repinned substitute. Run the
-   pair and require a passing critical-field check (`32a3abf9`). Report only
-   counts and revision IDs. Do not publish either offline build.
+2. Run the pair with the request's `refreshConfig`, the actual saved-input
+   config used for the cutover rebuild. The pair substitutes only its two
+   Sheet copies, the private output directories and a common clock. It pins
+   saved inputs, including `--review-edits`, the published coverage baselines
+   and the Gmail coverage floor. If a legacy review pins old Sheet bytes,
+   keep a separate immutable copy of the exact `--reviewed-sheet` input; do
+   not point it at the shared snapshot that cutover replaces. The pair cannot
+   run protected collection requests. If the rebuild needs one, stop rather
+   than omit those sources. Require a passing critical-field check
+   (`32a3abf9`). Report only counts and revision IDs. Do not publish either
+   offline build.
 3. Before cutover, pause the helper, scheduled or manual refresh, and **all**
    manual edits or sorts. Generate a fresh trial and rerun the pair while
    paused so every intervening edit is included. `cutover` rereads both tabs
    and the households, refuses any change since verification, checks the
-   candidate revision and both consumer configs, and swaps the titles by
-   stable Sheet ID in one request. It keeps the legacy tab as the dated backup.
+   approved baseline and candidate, recomputes the saved-input digest, checks
+   both consumer configs, and swaps the titles by stable Sheet ID in one
+   request. It keeps the legacy tab as the dated backup.
    The unchanged active title keeps contact and review bindings stable. The
    shared snapshot is replaced separately, after verified Sheet readback.
 4. Keep consumers paused until both titles and the shared snapshot are
-   confirmed, then rebuild from that snapshot and reopen the helper. Existing
+   confirmed and the rebuild succeeds with the same config and inputs. Then
+   reopen the helper. Existing
    Sheet references bound to the legacy tab's ID still refer to the backup;
    verify any such references locally rather than editing them automatically.
 
 ```powershell
 npm run contacts:readable-sheet -- trial "<request.json>" "<empty trial directory>"
-npm run contacts:readable-pair -- "<baseline checkout>" "<baseline SHA>" "<PR head SHA>" "<paired recipe.json>" "<trial directory>"
+npm run contacts:readable-pair -- "<baseline checkout>" "<baseline SHA>" "<PR head SHA>" "<same refreshConfig.json>" "<trial directory>"
 npm run contacts:readable-sheet -- cutover "<request.json>" "<trial directory>" --writers-paused
 ```
 
