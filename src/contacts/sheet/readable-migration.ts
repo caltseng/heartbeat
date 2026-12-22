@@ -5,7 +5,7 @@ import { decodeJSON, errorCode, hash, instant, isDigest, manualOutputLocation, o
   publish, publishText, readPrivateFile, requireValue, runCLI, text } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { contactRowParity, readableContactRows } from '../model/sheet-readable.ts';
-import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
+import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, isBlankRow, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { loadPrivateRefreshConfig } from '../preview/private-refresh-config.ts';
 import { assertCheckout, isRevision, savedRefreshBuild } from '../preview/readable-paired-build.ts';
 import { executeMigrationCli, gridDigest, migrationGrid, MAX_SHEET_BYTES, type Execute, type Grid } from './readable-migration-grid.ts';
@@ -58,12 +58,15 @@ const encode = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 const householdDigest = (grid?: Grid) => grid ? gridDigest(grid.values) : null;
 const projected = (grid: Grid): Grid => {
   const faith = grid.values[0].indexOf(CHRISTIAN_STATUS_COLUMN);
-  return { ...grid, values: grid.values.map((row, i) => {
+  const values = grid.values.map((row, i) => {
     const cells = row.map((value, j) => value == null ? '' : i && j === faith ? value :
       typeof value === 'boolean' ? value ? 'TRUE' : 'FALSE' : typeof value === 'number' ? String(value) : value);
     while (cells.at(-1) === '') cells.pop();
     return cells;
-  }) };
+  });
+  // Rows below the contacts that hold only an unchecked box are spare grid, not data.
+  while (values.length > 1 && isBlankRow(values.at(-1)!, faith)) values.pop();
+  return { ...grid, values };
 };
 const workbook = (request: Request, grid: Grid, household: Grid | undefined, at: string) =>
   sheetSnapshot(request, projected(grid), household && projected(household), at);

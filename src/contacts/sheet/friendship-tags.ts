@@ -6,7 +6,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { isGroupTagDrafts } from '../model/group-tag-drafts.ts';
 import { LEGACY_FAITH_COLUMN, readableSheet, sheetFaith } from '../model/sheet-readable.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, isFormattedChristianStatus,
-  isLegacyChristianStatus, isMergedRow, MERGED_INTO_COLUMN, parseChristianStatus, parseFriendshipTags,
+  isBlankRow, isLegacyChristianStatus, isMergedRow, MERGED_INTO_COLUMN, parseChristianStatus, parseFriendshipTags,
   writeSheetTags, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 
@@ -82,7 +82,7 @@ function tagTable(bytes: Buffer): TagTable {
   let extraCells = false;
   values.forEach((cells, index) => {
     if (cells.length > headers.length && cells.slice(headers.length).some(cell => cell !== '' && cell !== null)) extraCells = true;
-    if (index === 0 || isMergedRow(cells, marker) || !cells.some(cell => cell !== '' && cell !== null)) return;
+    if (index === 0 || isMergedRow(cells, marker) || isBlankRow(cells, statusIndex)) return;
     const id = cells[idIndex] as string, name = cells[nameIndex];
     const statusCell = statusIndex < 0 ? '' : cells[statusIndex] ?? '';
     requireValue(isStatusCell(statusCell) || isFormattedChristianStatus(statusCell), 'Invalid christian_status cell.');

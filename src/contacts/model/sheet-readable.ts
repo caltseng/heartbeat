@@ -1,6 +1,6 @@
 import { canonical, CollectionError, parseJSON, requireValue } from '../core/lib.ts';
 import { sheetDetailNames } from './sheet-name-details.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isBlankCell, parseChristianStatus,
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isBlankCell, isBlankRow, parseChristianStatus,
   parseFriendshipTags, writeSheetTags } from './sheet-tables.ts';
 
 export const ALIASES_COLUMN = 'Also known as';
@@ -186,7 +186,7 @@ export function readableContactRows(values: unknown[][], names: ReadonlyMap<stri
   const headers = [...visible, ...hidden];
   requireValue(new Set(headers).size === headers.length && headers.length <= 498, 'Readable contact columns conflict or exceed the Sheet limit.');
   return [headers, ...rows.map((row, i) => {
-    if (row.every(isBlankCell)) return [];
+    if (isBlankRow(row, header.indexOf(CHRISTIAN_STATUS_COLUMN))) return [];
     requireValue(row.length <= header.length, `Contact row ${i + 2} extends beyond its headers.`);
     const raw = Object.fromEntries(legacyHeaders.map((name, column) => [name, column < row.length ? row[column] : '']));
     const fields = projectSheetFields(raw, names, false);
@@ -218,9 +218,9 @@ export function readableContactRows(values: unknown[][], names: ReadonlyMap<stri
 
 export function contactRowParity(before: unknown[][], after: unknown[][], names: ReadonlyMap<string, string>) {
   const project = ([header, ...rows]: unknown[][]) => {
-    const readable = readableSheet(header);
-    return rows.map(row => {
-      if (row.every(isBlankCell)) return null;
+    const readable = readableSheet(header), status = header.indexOf(CHRISTIAN_STATUS_COLUMN);
+    const projectedRows = rows.map(row => {
+      if (isBlankRow(row, status)) return null;
       const raw = Object.fromEntries(header.map((name, i) => [String(name), i < row.length ? row[i] : '']));
       const fields = projectSheetFields(raw, names, readable);
       if (header.includes(FRIENDSHIP_TAGS_COLUMN))
@@ -229,6 +229,9 @@ export function contactRowParity(before: unknown[][], after: unknown[][], names:
         fields[CHRISTIAN_STATUS_COLUMN] = canonicalFaith(fields[CHRISTIAN_STATUS_COLUMN]);
       return fields;
     });
+    // Trailing blank rows are not contacts.
+    while (projectedRows.length && projectedRows.at(-1) === null) projectedRows.pop();
+    return projectedRows;
   };
   const left = project(before), right = project(after);
   requireValue(left.length === right.length && left.every((row, i) => same(row, right[i])),

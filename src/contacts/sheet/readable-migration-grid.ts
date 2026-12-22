@@ -144,7 +144,9 @@ export function migrationGrid(execute: Execute, spreadsheetId: string) {
       ...[[0, faith < 0 ? firstHidden : faith], [faith + 1, faith < 0 ? 0 : firstHidden]]
         .filter(([start, end]) => end > start).map(([start, end]) =>
           format(start, end, { numberFormat: { type: 'TEXT' } }, 'userEnteredFormat.numberFormat')),
-      ...(faith < 0 ? [] : [{ setDataValidation: { range: { ...sheetRange, startColumnIndex: faith, endColumnIndex: faith + 1 },
+      // Checkboxes cover only planned rows: Sheets fills each checkbox cell with FALSE, which would turn spare rows into data.
+      ...(faith < 0 || values.length < 2 ? [] : [{ setDataValidation: { range: { ...sheetRange, endRowIndex: values.length,
+        startColumnIndex: faith, endColumnIndex: faith + 1 },
         rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true } } }])
     ];
     const batches: object[][] = [];

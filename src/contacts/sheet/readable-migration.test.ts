@@ -165,7 +165,8 @@ type GridRequest = {
   addSheet?: { properties: Properties };
   updateCells?: { start: { sheetId: number; rowIndex: number }; rows: { values: { userEnteredValue?: object }[] }[] };
   updateSheetProperties?: { properties: Pick<Properties, 'title' | 'sheetId'> };
-  setDataValidation?: { rule: { condition: { type: string } } };
+  setDataValidation?: { range: { sheetId: number; startRowIndex: number; endRowIndex: number; startColumnIndex: number };
+    rule: { condition: { type: string } } };
   updateDimensionGroup?: { dimensionGroup: { collapsed: boolean } };
 };
 type UncertainWrite = 'add' | 'rename' | 'rename-before';
@@ -190,7 +191,7 @@ function harness(t: TestContext) {
   const tabs = new Map([['legacy', { properties: { title: active, sheetId: 7, gridProperties: { rowCount: 100, columnCount: 30 } }, values: people() }],
     ['household', { properties: { title: HOUSEHOLDS_TAB, sheetId: 8, gridProperties: { rowCount: 100, columnCount: 26 } }, values: households() }]]);
   const writes: GridRequest[][] = [];
-  let formula = false, landed: UncertainWrite | null = null, readFailsAfterWrite = false;
+  let formula = false, landed: UncertainWrite | null = null, readFailsAfterWrite = false, extraCheckboxRows = 0;
   const execute = (args: string[]) => {
     if (args[1] === 'get_spreadsheet') {
       if (readFailsAfterWrite && writes.length) throw Object.assign(new Error('Signed out'), { code: 'gwscli_not_signed_in' });
@@ -227,6 +228,16 @@ function harness(t: TestContext) {
         [...tabs.values()].find(tab => tab.properties.sheetId === sheetId)!.properties.title = title;
       }
     }
+    // Like Sheets, a checkbox rule fills its empty cells with FALSE, here applied once the batch's cells are written.
+    for (const { setDataValidation: rule } of requests) if (rule?.rule.condition.type === 'BOOLEAN') {
+      const tab = [...tabs.values()].find(entry => entry.properties.sheetId === rule.range.sheetId)!;
+      const column = rule.range.startColumnIndex, end = rule.range.endRowIndex + extraCheckboxRows;
+      for (let i = rule.range.startRowIndex; i < end; i++) {
+        const row = tab.values[i] ??= [];
+        while (row.length < column) row.push('');
+        if (row[column] === undefined || row[column] === '') row[column] = false;
+      }
+    }
     if (requests.some(r => landed === 'add' && r.addSheet || landed === 'rename' && r.updateSheetProperties)) {
       landed = null;
       throw Object.assign(new Error('Unconfirmed Sheet write'), { code: 'write_unconfirmed' });
@@ -243,8 +254,18 @@ function harness(t: TestContext) {
       inputDigest: savedRefreshBuild(refreshConfig).inputDigest, counts: { contacts: 3 } }));
   };
   return { run, tabs, writes, approve, folder, snapshotFile, refreshConfig, target, reviewEdits, formula: () => { formula = true; },
-    uncertain: (mutation: UncertainWrite) => { landed = mutation; }, readFailsAfterWrite: () => { readFailsAfterWrite = true; } };
+    uncertain: (mutation: UncertainWrite) => { landed = mutation; }, readFailsAfterWrite: () => { readFailsAfterWrite = true; },
+    extendCheckboxes: (rows: number) => { extraCheckboxRows = rows; } };
 }
+
+test('checkboxes cover only planned rows, and rows holding only an unchecked box read as blank', t => {
+  const h = harness(t);
+  h.extendCheckboxes(5);
+  assert.deepEqual(h.run('trial'), { rows: 4, tabsCreated: 1 });
+  const rule = h.writes[0].find(request => request.setDataValidation)!.setDataValidation!;
+  assert.equal(rule.range.endRowIndex, h.tabs.get('legacy')!.values.length);
+  assert.equal(h.tabs.get('readable')!.values.length, h.tabs.get('legacy')!.values.length + 5);
+});
 
 test('a read failure after this run wrote is an unconfirmed write, not a clean stop', t => {
   const h = harness(t);
