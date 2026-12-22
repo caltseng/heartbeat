@@ -177,8 +177,12 @@ test('saved cards and available imports have actionable steps and honest counts 
   assert.doesNotMatch(visible, /Saved batch|end exclusive|Never imported/);
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
-    const saved = id === 'email' || id === 'text-messages';
-    assert.match(html, saved ? /<summary class="ui-disclosure">How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    if (id === 'text-messages') {
+      assert.match(html, /<summary class="ui-disclosure">Use the browser<\/summary>[^]*?<code>--observations<\/code>/);
+      assert.match(html, /<summary class="ui-disclosure">Use Muse on your device<\/summary>[^]*?<code>--muse [^<]+<\/code>/);
+    } else {
+      assert.match(html, id === 'email' ? /<summary class="ui-disclosure">How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    }
   }
   assert.match(visible, /17 email records/);
   assert.match(visible, /2 usable saves/);

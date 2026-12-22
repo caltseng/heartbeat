@@ -19,6 +19,7 @@ export interface ActivityRow {
   name: string;
   day: string;
   at: string | null;
+  sourceLocalDay?: true;
   platform: Platform;
   direct: boolean;
   group?: boolean;
@@ -43,11 +44,11 @@ export function activityRows({ graph, contacts, zone, observations, buildAt, wha
   const chats = new Map(graph.chats.map(chat => [chat.id, chat]));
   const buckets = new Map<string, ActivityRow>();
   const buildDay = localDate(buildAt, zone), buildInstant = Date.parse(buildAt);
-  function record(chat: GraphChat | undefined, value: string | null) {
+  function record(chat: GraphChat | undefined, value: string | null, museAt?: string) {
     if (!chat) return;
-    const at = isReachOutInstant(value) ? value : null;
-    const day = at ? localDate(at, zone) : isReachOutDay(value) ? value : null;
-    if (!day || day > buildDay || at && Date.parse(at) > buildInstant) return;
+    const at = museAt ?? (isReachOutInstant(value) ? value : null);
+    const day = museAt ? value : at ? localDate(at, zone) : isReachOutDay(value) ? value : null;
+    if (!day || !museAt && day > buildDay || at && Date.parse(at) > buildInstant) return;
     const whatsapp = chat.platform === 'whatsapp';
     const person = chat.kind === 'one-to-one' && !chat.unresolved && !chat.memberDatesUnknown && chat.membersKnown !== false &&
       chat.members.length === 1 ? (whatsapp ? whatsappNodes : nodes).get(chat.members[0]) : undefined;
@@ -58,7 +59,8 @@ export function activityRows({ graph, contacts, zone, observations, buildAt, wha
       ...(contact && (person.sheetContactKey ?? (whatsapp ? whatsappGraph.whatsappContactKeysByNode?.get(person.id) : undefined)) === contact.sourceKey &&
         person.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const,
           ...(person.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) }),
-      day, at, platform: chat.platform, direct: !!person, ...(chat.kind === 'group' && { group: true }) };
+      day, at, ...(museAt && { sourceLocalDay: true as const }), platform: chat.platform, direct: !!person,
+      ...(chat.kind === 'group' && { group: true }) };
     const key = JSON.stringify([id, chat.platform, day.slice(0, 7)]);
     const prior = buckets.get(key);
     if (!prior || latestActivityOrder(row, prior) < 0) buckets.set(key, row);
@@ -66,7 +68,8 @@ export function activityRows({ graph, contacts, zone, observations, buildAt, wha
   for (const source of whatsappGraph === graph ? [graph] : [graph, whatsappGraph]) {
     for (const chat of source.chats) {
       if (whatsappGraph !== graph && (chat.platform === 'whatsapp') !== (source === whatsappGraph)) continue;
-      record(chat, chat.latest);
+      record(chat, chat.latest, chat.latestMuseAt);
+      record(chat, chat.browserListDay ?? null);
       record(chat, source.contactFallbackDays?.get(chat.id) ?? null);
       const futureLatestDay = isReachOutInstant(chat.latest) && Date.parse(chat.latest) > buildInstant ? localDate(chat.latest, zone) : null;
       for (const date of source.activityDatesByChat?.get(chat.id) ?? []) if (date !== futureLatestDay) record(chat, date);
@@ -91,7 +94,7 @@ export function activitySummary(rows: ActivityRow[], zone: string,
   const platforms = [...new Set(rows.map(row => row.platform))].sort((a, b) => PLATFORMS[a].localeCompare(PLATFORMS[b]));
   const entry = (row: ActivityRow) => {
     const photo = row.contactKey ? photoFor?.(row.contactKey) : undefined;
-    const time = row.at ? `<time datetime="${escape(row.at)}" title="${escape(formatInstant(row.at, zone))}">${escape(timeOfDay.format(new Date(row.at)))}</time>` : '';
+    const time = row.at && !row.sourceLocalDay ? `<time datetime="${escape(row.at)}" title="${escape(formatInstant(row.at, zone))}">${escape(timeOfDay.format(new Date(row.at)))}</time>` : '';
     const inner = `<span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${photo ? ` data-photo="${escape(photo)}" data-person-portrait="${escape(row.contactKey)}"` : ''}>${escape(initials(row.name))}</span>
 <span class="activity-copy"><strong title="${escape(row.name)}">${escape(row.name)}</strong><small>${PLATFORMS[row.platform]} · Direct chat${row.nameMatched && !row.exactName ? ' · matched by name' : ''}</small></span>${time}`;
     return `<li class="activity-entry" data-activity-source="${row.platform}"${row.businessTag ? ` data-activity-business="${escape(row.businessTag)}"` : ''}>${row.contactKey ?

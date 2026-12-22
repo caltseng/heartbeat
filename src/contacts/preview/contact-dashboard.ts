@@ -25,7 +25,7 @@ import { ACTIVITY_SCRIPT, dashboardBrand } from './dashboard-assets.ts';
 import { localDate } from '../core/period.ts';
 import { FRESHNESS_SCRIPT, FRESHNESS_STYLE, coverageLedgerSection, displayZone, formatDay, freshnessSummary, importSourceSection, sourceCards } from './source-freshness.ts';
 import type { CoverageLedger } from './coverage-ledger.ts';
-import { dashboardSources, sourceProvenance } from '../model/source-coverage.ts';
+import { dashboardSources, museTextCoverage, sourceProvenance } from '../model/source-coverage.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { indexDirectContacts, prepareReachOut } from './reach-out.ts';
 import { savedGroupDates } from './contact-dates.ts';
@@ -211,7 +211,7 @@ function workspaceActivity(options: DashboardOptions) {
   const business = sheetBusinessChoices(snapshot, graph, selfLinks);
   const reachOut = prepareReachOut({ snapshot, graph, observations, selfLinks, reachOutRecord: options.reachOutRecord,
     directIndex, chartIndex, business, groupDates, buildAt });
-  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, whatsappGraph);
+  const activityByContact = options.triageActivityByContact ?? triageActivity(snapshot, activityGraph, observations, gmail, { whatsappGraph, buildAt });
   const sharedByContact = messagesRosterActivity(graph);
   for (const contact of snapshot.contacts) {
     const activity = activityByContact.get(contact.id);
@@ -224,6 +224,7 @@ function workspaceActivity(options: DashboardOptions) {
     if (!row.direct || !row.contactKey || directActivity[row.contactKey]) continue;
     directActivity[row.contactKey] = { day: row.day, at: row.at, platform: PLATFORMS[row.platform],
       ...(row.nameMatched && { nameMatched: true as const }),
+      ...(row.sourceLocalDay && { sourceLocalDay: true as const }),
       ...(row.at && !ownerZone && { utcFallback: true }) };
   }
   return { graph, buildAt, ownerZone, zone, directIndex, connectionsByContact, activityData, groupDates, business, reachOut, activityByContact,
@@ -341,14 +342,34 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
     return chat?.kind === 'group' && !chat.unresolved ? [`<option value="${escape(id)}">${escape(chat.label)} · ${
       chat.members.length ? 'members listed' : 'unlinked'}</option>`] : [];
   }).join('');
-  const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.flatMap(source => source.gaps),
+  const captureGaps = [...new Set([...(observations?.gaps ?? []), ...muse.filter(source => source.source !== 'text-messages').flatMap(source => source.gaps),
     ...nativeMeta.flatMap(source => source.gaps)])];
-  const museEvidence = muse.flatMap(source => source.records.map((row, index) => {
-    const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
-      `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
-    return `<div class="source-row"><div><strong>${source.source === 'messenger' ? 'Messenger' : 'Instagram'} · ${escape(label)}</strong>
-<small>Latest sent as returned: ${escape(row.reportedLatestSentAt ?? 'Unknown')}</small></div></div>`;
+  const textCoverage = museTextCoverage(muse);
+  const readGap = ({ start, end }: { start: string; end: string }) => escape(start === end ? formatDay(start) :
+    `${formatDay(start)} through ${formatDay(end)}`);
+  const textNote = (note: string) => escape(note.replace(/\b\d{4}-\d\d-\d\d\b/g, day => {
+    const date = new Date(day);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day ? formatDay(day) : day;
   }));
+  const textCoverageNotes = !textCoverage.files.length ? '' : `<h3>Google Messages via Muse</h3>
+<p>Activity is unknown for dates Muse could not read.</p>
+${textCoverage.files.length > 1 ? `<p>Dates not covered by any report: ${textCoverage.sharedReadGaps.length ?
+    textCoverage.sharedReadGaps.map(readGap).join('; ') : 'None confirmed'}.</p>` : ''}
+${textCoverage.files.map((file, index) => `${textCoverage.files.length > 1 ? `<h4>File ${index + 1}</h4>` : ''}
+${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
+<ul class="limits">${file.notes.map(note => `<li>${textNote(note)}</li>`).join('')}</ul>`).join('')}`;
+  const museActivity = (texts: boolean, title: string) => {
+    const museEvidence = muse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
+    const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
+      row.chatName ?? `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
+    const platform = source.source === 'text-messages' ? 'Google Messages' : PLATFORMS[source.source];
+    const reported = row.reportedLatestSentAt;
+    const date = reported ? (texts ? formatDay(reported.slice(0, 10)) : reported) : 'Unknown';
+    return `<div class="source-row"><div><strong>${platform} · ${escape(label)}</strong>
+<small>${texts ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(date)}</small></div></div>`;
+    }));
+    return museEvidence.length ? `<details><summary class="ui-disclosure">${title}</summary>${museEvidence.join('')}</details>` : '';
+  };
   const activity = shell({ page: 'activity', title: 'Activity', style: ACTIVITY_SUMMARY_STYLE, reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ACTIVITY_TIMELINE_SCRIPT, ACTIVITY_SCRIPT],
     data: inspectorDecisions + businessData + `<script id="preview-data" type="application/json">${jsonForHtml({
@@ -369,15 +390,15 @@ ${tagEditor ? FRIENDSHIP_TAGS_STYLE + GROUP_TAG_STYLE : ''}`,
 <p id="empty-chart" class="notice">No dated messages in this selection.</p>
 <div class="directions"><div><strong id="outgoing-count">—</strong><small>Shown as outgoing</small></div><div><strong id="incoming-count">—</strong><small>Shown as incoming</small></div><div><strong id="direction-unknown">—</strong><small>Direction unknown</small></div></div>
 <p id="observation-count" class="muted"></p></section>
-${museEvidence.length ? `<details><summary class="ui-disclosure">Reported Messenger and Instagram activity</summary>
-${museEvidence.join('')}</details>` : ''}` });
+${museActivity(false, 'Reported Messenger and Instagram activity')}
+${museActivity(true, 'Google Messages activity reported by Muse')}` });
 
   const csvNote = snapshot.connector === 'google-contacts-csv-snapshot-v1' && !snapshot.sheet ? { 'google-contacts': '(CSV export time)' } : {};
   const autoJoins = autoJoinSection(options.autoJoins);
   const sourcesPage = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE + (autoJoins.body ? AUTO_JOIN_STYLE : ''), reachActions: reachOut,
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, ...autoJoins.scripts],
     data: businessData + autoJoins.data + `<script id="preview-data" type="application/json">${jsonForHtml({ sources: sources.map(sourceProvenance), namingCoverage: coverage })}</script>`,
-    about: captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : '',
+    about: `${captureGaps.length ? `<ul class="limits">${captureGaps.map(gap => `<li>${escape(gap)}</li>`).join('')}</ul>` : ''}${textCoverageNotes}`,
     body: `${options.coverageLedger ? coverageLedgerSection(options.coverageLedger) : ''}
 ${importSourceSection(sources, snapshot.importedAt, zone, csvNote)}
 ${autoJoins.body}

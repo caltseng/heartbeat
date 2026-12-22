@@ -123,7 +123,8 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       if (group && !id && !excludedKeys.has(key) && activityDay(at)) counts[reason]++;
       return id ? [[id, at] as const] : [];
     }) : chat.groupActivity?.members);
-    const roomDay = chat.memberDatesOnly ? null : activityDay(chat.latest) ?? activityDay(graph.contactFallbackDays?.get(chat.id));
+    const latest = chat.latestMuseAt ? Date.parse(chat.latestMuseAt) <= buildInstant ? chat.latest : null : activityDay(chat.latest);
+    const roomDay = chat.memberDatesOnly ? null : latest ?? activityDay(graph.contactFallbackDays?.get(chat.id));
     for (const id of new Set([...chat.members, ...memberDates.keys()])) {
       const node = nodes.get(id);
       const own = memberDates.get(id);

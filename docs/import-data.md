@@ -23,7 +23,7 @@ Email names, addresses, dates and direct or multi-recipient activity; no photos.
 
 ## Google Messages (texts)
 
-Captured dates, directions, names and phone numbers for direct and group texts; no message photos.
+Dates, names and phone numbers for direct and group texts. Browser saves can also include direction.
 
 1. Open messages.google.com/web in the approved browser panel. If pairing is needed, use Google Messages > account menu > Device pairing on Android.
 2. Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.
@@ -80,6 +80,8 @@ Saved Instagram and Messenger chat names, latest dates and direct or group label
 3. Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --muse "<saved-recency.json>" --output "<fresh-private-dir>"`.
 
 <!-- End of dashboard source cards -->
+
+On your phone, [use Muse instead of the browser](spec/contacts-manual-retrieval.md#google-messages-via-muse).
 
 ## WhatsApp setup
 

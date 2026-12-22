@@ -18,6 +18,7 @@ interface ReachOutObservation {
   day: string;
   at?: string;
   utcFallback?: true;
+  sourceLocalDay?: true;
   snapshot: string | null;
   platform: string;
   nameMatched?: true;
@@ -51,7 +52,7 @@ interface ReachOutData {
   recordScope?: string; savedDecisions?: ReachOutDecisions; trackingScope?: string; trackingUpgrades?: Record<string, string>;
 }
 interface ReachOutDisplay {
-  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true }>;
+  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true; sourceLocalDay?: true }>;
   sharedActivity?: Record<string, { day: string; source: string; nameMatched?: true }>;
   unavailableSources?: string[];
 }
@@ -122,6 +123,8 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
     const peers = thread.participants.filter(person => person.isSelf !== true);
     if (peers.length === 1) bind(graph.textThreadChats?.get(thread.threadUiId), byKey.get(phones(peers[0].phones)?.sourceKey ?? ''));
   }
+  for (const [id, key] of graph.exactContactKeysByChat ?? [])
+    if (chats.get(id)?.includesMuseTexts) bind(id, byKey.get(key));
   for (const chat of whatsappGraph.chats) if (chat.platform === 'whatsapp' && chat.members.length === 1) {
     const key = whatsappGraph.exactContactKeysByChat?.get(chat.id) ??
       whatsappGraph.whatsappContactKeysByNode?.get(chat.members[0]);
@@ -214,9 +217,11 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
       const platform = PLATFORMS[chat.platform];
       const attribution = nameMatchedContacts.get(chatId) === contact.sourceKey ? { nameMatched: true as const } : {};
-      const latest: ReachOutObservation[] = day !== null && (!buildDay || day <= buildDay) &&
-        (dayOnly || Date.parse(chat.latest) <= buildInstant) ?
-        [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
+      const museAt = chat.latestMuseAt;
+      const latest: ReachOutObservation[] = day !== null && (museAt ? Date.parse(museAt) <= buildInstant :
+        (!buildDay || day <= buildDay) && (dayOnly || Date.parse(chat.latest) <= buildInstant)) ?
+        [{ day, ...(museAt ? { at: museAt, sourceLocalDay: true } :
+          dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform, ...attribution }] : [];
       const fallback = graph.contactFallbackDays?.get(chatId);
       if (graph.timeZone && nativeDays?.size) {
@@ -245,7 +250,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
       tags: contact.sheet?.friendshipTags ?? [], filters, businessTag,
-      direct: direct.filter(row => (!buildDay || row.day <= buildDay) && (!row.at || Date.parse(row.at) <= buildInstant)),
+      direct: direct.filter(row => (row.sourceLocalDay || !buildDay || row.day <= buildDay) &&
+        (!row.at || Date.parse(row.at) <= buildInstant)),
       group: groupDates.get(contact.sourceKey),
       samples: [...(samples.get(contact.sourceKey)?.values() ?? [])].map(days => [...days].sort()) });
     groups.set(id, candidate);
@@ -325,7 +331,7 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
 
 function latestReachOut(member: ReachOutMember, today: string, utcToday?: string, now = Infinity): ReachOutObservation | undefined {
   return member.direct.filter(row => isReachOutDay(row.day) && (!row.at || isReachOutInstant(row.at) && Date.parse(row.at) <= now) &&
-    (row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today))
+    (row.sourceLocalDay || (row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today)))
     .sort((a, b) => b.day.localeCompare(a.day) ||
       Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0) ||
       Number(!!a.nameMatched) - Number(!!b.nameMatched))[0];
@@ -333,7 +339,7 @@ function latestReachOut(member: ReachOutMember, today: string, utcToday?: string
 
 function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, today: string, utcToday: string | undefined, now: number) {
   const known = latestReachOut(member, today, utcToday, now), recent = display.directActivity?.[member.id];
-  const latest = recent && recent.day <= (recent.utcFallback ? utcToday : today) &&
+  const latest = recent && (recent.sourceLocalDay || recent.day <= (recent.utcFallback ? utcToday : today)) &&
     (!recent.at || Date.parse(recent.at) <= now) && (!known || recent.day > known.day ||
       recent.day === known.day && recent.at && (!known.at || Date.parse(recent.at) > Date.parse(known.at))) ? recent : known;
   const activity = display.sharedActivity?.[member.id];
@@ -343,7 +349,7 @@ function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, toda
 }
 
 function latestReachOutGroup(member: ReachOutMember, today: string, now = Infinity): ReachOutGroup | undefined {
-  return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today &&
+  return member.group?.filter(row => isReachOutDay(row.day) && (row.sourceLocalDay || row.day <= today) &&
     (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now))
     .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) ||
       (a.size ?? Infinity) - (b.size ?? Infinity))[0];

@@ -259,7 +259,7 @@ body{display:block}main{padding:var(--space-card)}.app-find{display:none}
 .home-grid,.home-tiles{grid-template-columns:minmax(0,1fr)}
 .app-selection .ui-row{min-height:44px}
 .home-panel-heading a{display:inline-flex;align-items:center;min-height:var(--control)}
-details.panel>summary{min-height:var(--control);align-content:center}
+details.panel>summary,[data-workspace-page="activity"] .about-data>details>summary{min-height:var(--control);align-content:center}
 }
 @media(prefers-reduced-motion:reduce){.ui-button,.ui-icon-button,.ui-toggle,.app-find,.app-sidebar nav a{transition:none}.app-sheet[open]{animation:none}}
 `;
