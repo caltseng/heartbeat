@@ -21,7 +21,8 @@ import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsap
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { sheetContactsBy, sheetMemberBindings, sheetModelAliases, sheetModelContacts, type SheetModelAlias } from './preview-sheet.ts';
-import { sheetDetailHandles, sheetDetailNames, sheetNameKeys, socialHandle } from './sheet-name-details.ts';
+import { sheetDetailHandles, sheetDetailNames, sheetNameKeys } from './sheet-name-details.ts';
+import { observedSocialHandles } from '../core/social-handle.ts';
 
 // Shared by the offline browser and reports; never upgrades a calendar day to a timestamp.
 function chatChronology(chats: GraphChat[], timeZone: string | null = null) {
@@ -175,6 +176,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     socialHandleKeys: new Map<string, Set<string>>(),
+    datedSocialHandles: new Set<string>(),
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
     exactNameChats: new Set<string>(),
@@ -415,11 +417,24 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           context.instagramUsernameKeys.set(entryKey, usernames);
         }
         if (platform === 'instagram' || platform === 'messenger' || platform === 'groupme') {
-          const handles = new Set([participant.username, participant.handle].map(socialHandle).filter(Boolean));
+          const handles = observedSocialHandles(participant);
           const keys = context.socialHandleKeys.get(entryKey) ?? new Set<string>();
           for (const handle of handles) keys.add(socialHandleKey(platform, handle));
           if (username) keys.add(`instagram:${username}`);
-          if (keys.size) context.socialHandleKeys.set(entryKey, keys);
+          if (keys.size) {
+            context.socialHandleKeys.set(entryKey, keys);
+            const dated = (at: string | null, snapshot: string | null) => {
+              const day = dayOf(at);
+              return day && snapshot && day <= snapshot;
+            };
+            const rosters = row.museGroupRosters;
+            const facebook = row.facebook;
+            if (!chat.memberDatesUnknown && (kind === 'group' && (rosters || facebook) ?
+              rosters?.some(roster => roster.positions.includes(position) && dated(roster.at, dayOf(roster.retrievedAt))) ||
+              facebook && (facebook.positions.includes(position) && dated(facebook.chat.reportedLatestSentAt, dayOf(facebook.retrievedAt)) ||
+                !rosters?.length && position < facebook.prior.participantCount && dated(facebook.prior.latest, dayOf(facebook.prior.retrievedAt))) :
+              dated(chat.latest, chat.asOf))) context.datedSocialHandles.add(entryKey);
+          }
         }
         if (!key) {
           capture ??= hashJSON([platform, source.retrievedAt, source.records]);
@@ -2362,7 +2377,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
       const [contact] = matches;
       if (matches.size !== 1 || !contact.sourceKey || rejectedContacts.has(contact.sourceKey) ||
         rejectedRoots.get(contact.sourceKey)?.has(root) ||
-        members.some(entry => !context.socialHandleKeys.has(entry.key))) continue;
+        members.some(entry => !entry.member || context.socialHandleKeys.get(entry.key)?.size !== 1) ||
+        !members.some(entry => context.datedSocialHandles.has(entry.key)) ||
+        socialPlatforms.some(platform => [...keys].filter(key => key.startsWith(`${platform}:`)).length > 1)) continue;
       const name = fullNameKey(contact.displayName);
       if (!name || hidden.has(name) || businessKeys.has(name) ||
         [...facts.get(root).names].some(observed => separate.has(observed) || hidden.has(observed) || businessKeys.has(observed))) continue;
@@ -2371,12 +2388,16 @@ function joinUniqueFullNames(context: ConnectionContext) {
       offers.set(contact, list);
     }
     for (const [contact, list] of offers) {
-      const roots = new Set(list.flatMap(offer => [...offer.roots]));
+      const added = new Set(list.flatMap(offer => [...offer.roots]));
+      const anchored = new Set(rootsByContact.get(contact) ?? []);
+      for (const [root, key] of context.sheetAnchors) if (key === contact.sourceKey) anchored.add(find(root));
+      if ([...anchored].some(root => context.reviewedSheetRoots.has(root) || context.sameAsJoined.has(root))) continue;
+      const roots = new Set([...anchored, ...added]);
       const name = list[0].name;
       const names = new Set([...roots].flatMap(root => [...facts.get(root).names]));
       const { guards, unsafe } = evaluate(name, roots, [contact], contact, names);
       if (guards.length || unsafe) continue;
-      joinVariant(roots, roots, contact, list);
+      joinVariant(roots, added, contact, list);
       nameMatches.autoJoined++;
     }
     return { handled, conflicts };

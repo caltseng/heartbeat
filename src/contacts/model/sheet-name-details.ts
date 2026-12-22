@@ -1,10 +1,5 @@
 import { fullNameKey } from '../core/identity.ts';
-
-function socialHandle(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const token = value.trim().replace(/^@/, '');
-  return /^(?=.*[a-z0-9])[a-z0-9._-]+$/i.test(token) ? token.toLowerCase() : null;
-}
+import { socialHandle } from '../core/social-handle.ts';
 
 function sheetDetailHandles(fields: Record<string, unknown> | undefined): Set<string> {
   const details = fields?.['Name details'];
@@ -40,4 +35,4 @@ function sheetNameKeys(contact: { displayName: string | null; sheet?: { fields?:
   return new Set([contact.displayName, ...sheetDetailNames(contact.sheet?.fields)].map(fullNameKey).filter(Boolean));
 }
 
-export { sheetDetailHandles, sheetDetailNames, sheetNameKeys, socialHandle };
+export { sheetDetailHandles, sheetDetailNames, sheetNameKeys };

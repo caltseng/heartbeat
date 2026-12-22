@@ -251,7 +251,9 @@ To link a social account, add the username as a `Name` entry in that contact's
 **Name details**, for example `{"Name":"@fixture.peer_19"}`. Use one handle per
 entry. The `@` and letter case do not matter; punctuation does. This matches
 only a saved Instagram, Messenger, or GroupMe account username or handle, never
-a display name, part of a name, or an account ID. The link appears under
+a display name, part of a name, or an account ID. Accounts without a reviewable
+identity or usable activity, and accounts with conflicting saved handles, stay
+unlinked. The link appears under
 **Joined automatically**, where **Not the same** reverses it. If two rows claim
 the same handle, neither claim applies; **Review links → Merge rows** shows
 the conflict. Remove the handle from the wrong row if the rows are different people.

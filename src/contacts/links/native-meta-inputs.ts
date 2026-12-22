@@ -1,5 +1,6 @@
 import { hashJSON, readPrivateJSON, requireValue } from '../core/lib.ts';
 import { repairMetaName } from '../core/meta-name.ts';
+import { retainSocialHandles, type SocialHandleEvidence } from '../core/social-handle.ts';
 import { groupMePortraitUrl } from '../sources/groupme-export.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
@@ -34,7 +35,7 @@ export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'o
 export type NativeGroupParticipation = { size: number; members: [position: number, at: string][] };
 export type NativeGroupRosterParticipation = { participants: NativeChat['participants']; evidence: NativeGroupParticipation; snapshot: string };
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
-  participants: { name: string | null; id: string | null; username?: string; handle?: string }[]; reportedLatestSentAt: string | null;
+  participants: (SocialHandleEvidence & { name: string | null; id: string | null })[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
   groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[];
   directActivityDays?: string[] };
@@ -399,6 +400,7 @@ function mergeFacebookThread(peer: Peer, chat: NativeChat, positions: number[], 
     if (old.name === null && member.name !== null) match.participants[position] = { ...old, name: member.name };
     return position;
   });
+  match.participants = retainSocialHandles(match.participants, chat.participants);
   match.facebook = { chat, positions, prior, retrievedAt };
   if (isGroup(chat.chatType)) match.groupName ??= chat.threadTitle;
   const days = facebookGraphDays(chat);
@@ -577,6 +579,7 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
           // Retain conflict evidence without changing the original Muse participant slot or review identity.
           match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
         }
+        match.record.participants = retainSocialHandles(match.record.participants, chat.participants);
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
         updateLatest(match, chat.reportedLatestSentAt, input.retrievedAt, byId ? nativeRosterPositions(chat.participants, byId.record.participants) : undefined);
         if (byId) counts.exactChatId++; else counts.participantIds++;

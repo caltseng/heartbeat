@@ -1,5 +1,6 @@
 import type { SavedContact } from '../core/identity.ts';
 import type { NameMatchReason } from '../core/name-variants.ts';
+import type { SocialHandleEvidence } from '../core/social-handle.ts';
 import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
@@ -24,7 +25,7 @@ interface MuseSource {
   avatarPhotos?: ReadonlyMap<string, Photo>;
   legacyTrackingKeys?: ReadonlyMap<string, string>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; chatName?: string | null;
-    participants: { name: string | null; id: string | null; phone?: string | null; username?: string; handle?: string }[];
+    participants: (SocialHandleEvidence & { name: string | null; id: string | null; phone?: string | null })[];
     reportedLatestSentAt: string | null;
     lastActivityAt?: string | null; latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;

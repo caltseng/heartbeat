@@ -5,7 +5,10 @@ import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { comparableName } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
+import { observedSocialHandles } from '../core/social-handle.ts';
 import { readPeopleLinks, readSelfLinks } from '../links/link-files.ts';
+import { deduplicateMuseChats, type MuseRecency } from '../links/messages-observations.ts';
+import { mergeNativeMeta, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { saveOwnerNameRule } from '../links/self-links.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connection-types.ts';
@@ -28,7 +31,8 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   const rows = [
     ['a', 'Robin Grove', [{ Name: '@FiXtUrE.Peer_19' }], [], [], [], [], ''],
     ['b', 'Taylor Fen', [{ Name: 'shared_fixture' }], [], [], [], [], ''],
-    ['c', 'River Dale', [{ Name: '@SHARED_FIXTURE' }], [], [], [], [], '']
+    ['c', 'River Dale', [{ Name: '@SHARED_FIXTURE' }], [], [], [], [], ''],
+    ['d', 'Cedar Vale', [{ Name: 'roster_handle' }], [{ label: 'Home', value: 'cedar@example.invalid' }], [], [], [], '']
   ];
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
@@ -48,14 +52,21 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
       direct('4', 'Contested Account', { instagramUsernameKey: instagramKey('shared_fixture') })
     ] },
     { source: 'messenger', retrievedAt: now, records: [direct('5', 'Other Display', { username: '@FIXTURE.PEER_19' })] },
-    { source: 'groupme', retrievedAt: now, records: [direct('6', 'Third Display', { handle: 'fixture.peer_19' })] }
+    { source: 'groupme', retrievedAt: now, records: [direct('6', 'Third Display', { handle: 'fixture.peer_19' }),
+      { ...direct('7', 'No saved ID'), participants: [{ id: null, name: 'No saved ID', handle: 'fixture.peer_19' }] },
+      { ...direct('8', 'Undated', { handle: 'fixture.peer_19' }), reportedLatestSentAt: null }] },
+    { source: 'messenger', retrievedAt: now, records: [{ chatType: 'group', reportedChatId: '9', reportedLatestSentAt: now,
+      participants: [{ id: '90', name: 'cedar@example.invalid' }, { id: '91', name: 'Other Member', handle: 'roster_handle' }] }] }
   ];
   const build = (peopleLinks?: PeopleLinks) => connectionModel({ observations: null, contacts: snapshot.contacts, muse,
     buildAt: now, timeZone: 'UTC', peopleLinks, collectLinkEvidence: true });
   const graph = build();
   const contact = snapshot.contacts[0].sourceKey;
   assert.deepEqual(graph.nodes.find(node => node.sheetContactKey === contact)?.chats, ['c1', 'c5', 'c6']);
-  for (const chat of ['c2', 'c3', 'c4']) assert.ok(graph.nodes.some(node => node.chats.includes(chat) && !node.sheetContactKey));
+  for (const chat of ['c2', 'c3', 'c4', 'c7', 'c8']) assert.ok(graph.nodes.some(node => node.chats.includes(chat) && !node.sheetContactKey));
+  const withRoster = graph.nodes.filter(node => node.chats.includes('c9'));
+  assert.equal(withRoster.filter(node => node.sheetContactKey === snapshot.contacts[3].sourceKey).length, 1);
+  assert.ok(withRoster.some(node => node.label === 'Other Member' && !node.sheetContactKey));
   const review = prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
     googlePhotos: null, mailboxReviewRefs: new Set(), linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
       sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
@@ -67,6 +78,44 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   const links = path.join(tempFolder(t, 'sheet-handle-separation-'), 'links.json');
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: instagram.key, contact, kind: 'rejected' }], now)));
   assert.deepEqual(build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === contact)?.chats, ['c5', 'c6']);
+});
+
+test('daily import carries forward handles only for retained participant IDs and keeps conflicts', () => {
+  const daily = (day: string, participants: MuseRecency['records'][number]['participants']): MuseRecency => ({
+    source: 'messenger', retrievedAt: `${day}T15:00:00Z`, gaps: [],
+    records: [{ chatType: 'direct', reportedChatId: '100', participants, reportedLatestSentAt: `${day}T12:00:00Z`,
+      nativeEvidenceVerified: false }]
+  });
+  const previous = daily('2026-11-25', [{ id: '1', name: 'Older Name', username: '@Saved_Handle' },
+    { id: '2', name: 'Same Name', username: 'other_account' }, { id: '3', name: 'Third Name', handle: 'older_handle' }]);
+  const current = daily('2026-11-26', [{ id: '1', name: 'New Name' }, { id: '4', name: 'Same Name' },
+    { id: '3', name: 'Third Name', handle: 'newer_handle' }]);
+  const [record] = deduplicateMuseChats([previous, current]).flatMap(source => source.records);
+  assert.equal(record.reportedLatestSentAt, '2026-11-26T12:00:00Z');
+  assert.deepEqual(record.participants.map(member => [...observedSocialHandles(member)].sort()),
+    [['saved_handle'], [], ['newer_handle', 'older_handle']]);
+});
+
+test('native overlap carries handle metadata only on the matching saved participant ID', () => {
+  const muse: MuseRecency = { source: 'instagram', retrievedAt: now, gaps: [], records: [
+    { chatType: 'direct', reportedChatId: '100', participants: [{ id: '1', name: 'Old Name', handle: 'older_handle' }],
+      reportedLatestSentAt: now, nativeEvidenceVerified: false },
+    { chatType: 'direct', reportedChatId: '200', participants: [{ id: null, name: 'Same Name' }],
+      reportedLatestSentAt: now, nativeEvidenceVerified: false }
+  ] };
+  const native: NativeMetaInput = { source: 'instagram', profile: 'instagram-accounts-center-v1',
+    profileStatus: 'canary-passed', runId: 'fixture', accountId: 'fixture', archiveSha256: 'a'.repeat(64),
+    inputDigest: 'b'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: now, retentionBasis: 'fixture',
+    gaps: [], limitations: [], records: [
+      { chatType: 'one_to_one', reportedChatId: '100', reportedLatestSentAt: now,
+        participants: [{ id: '1', name: 'New Name', handle: 'newer_handle' }] },
+      { chatType: 'one_to_one', reportedChatId: '200', reportedLatestSentAt: now,
+        participants: [{ id: '2', name: 'Same Name', handle: 'unverified_slot' }] }
+    ] };
+  const [first, second] = mergeNativeMeta([muse], [native]).graph[0].records;
+  assert.deepEqual([...observedSocialHandles(first.participants[0])].sort(), ['newer_handle', 'older_handle']);
+  assert.equal(observedSocialHandles(second.participants[0]).size, 0);
+  assert.deepEqual(second.nativePeerId, { id: '2', position: 0 });
 });
 
 test('Sheet primary names, saved aliases and previous surnames resolve together without choosing namesakes', t => {
