@@ -181,14 +181,16 @@ function readContactImport(options: ContactImportOptions) {
   const observationFiles = observationsFile === undefined ? [] : typeof observationsFile === 'string' ? [observationsFile] : observationsFile;
   const observations = observationFiles.length === 0 ? null :
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
-  const whatsapp = whatsappFiles.length ? readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file))) : null;
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
   requireValue(museFiles.length <= 12, 'Choose at most twelve Muse snapshots.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
-  const metaMuse = muse.filter(snapshot => snapshot.source !== 'text-messages');
+  const metaMuse = muse.filter(snapshot => snapshot.source === 'messenger' || snapshot.source === 'instagram');
   requireValue(new Set(metaMuse.map(snapshot => snapshot.source)).size === metaMuse.length, 'Duplicate Muse source snapshot.');
   requireValue(new Set(muse.map(snapshot => snapshot.inputDigest)).size === muse.length, 'The same Muse snapshot was supplied more than once.');
+  const whatsappMuse = muse.filter(snapshot => snapshot.source === 'whatsapp');
+  const whatsapp = whatsappFiles.length || whatsappMuse.length ?
+    readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file)), whatsappMuse) : null;
   requireValue(nativeMetaFiles.length <= MAX_NATIVE_META_INPUTS, 'Choose at most one protected native export per profile.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));

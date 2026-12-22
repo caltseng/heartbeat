@@ -118,6 +118,7 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   latestFromMuse?: true;
   // The original instant validates the source-local day in latest against a build cutoff.
   latestMuseAt?: string;
+  groupMemberMuseAt?: Record<string, string>;
   includesMuseTexts?: true;
   // Muse evidence remains dated even when the browser supplies the thread's latest day.
   museTextDate?: string;
