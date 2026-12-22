@@ -2378,12 +2378,11 @@ function joinUniqueFullNames(context: ConnectionContext) {
         const reason: NameMatchReason | null = name === sheetName ? 'sheet-alias' : obviousNameMatch(name, sheetName);
         return reason && (!only || reason === only) ? sheetNames.get(sheetName).map(contact => ({ contact, reason, sheetName })) : [];
       });
-      // Primary Sheet names, then their curated nicknames, outrank other rows' Name details aliases.
+      // A curated nickname of a primary Sheet name outranks other rows' Name details aliases; primary-name ties stay
+      // ambiguous, and every other variant weighs primary names and aliases alike.
       const fromPrimary = [...candidates].filter(sheetName => primaryNames.has(sheetName));
-      const nicknames = directAlias ? matchesFor(fromPrimary, 'nickname') : [];
-      const primaryMatches = directAlias ? [] : matchesFor(fromPrimary);
-      const matches = nicknames.length ? nicknames : directAlias ? matchesFor([name]) :
-        primaryMatches.length ? primaryMatches : matchesFor(candidates);
+      const nicknames = matchesFor(fromPrimary, 'nickname');
+      const matches = nicknames.length ? matchesFor(fromPrimary) : directAlias ? matchesFor([name]) : matchesFor(candidates);
       // Only a unique Sheet candidate is obvious; several plausible contacts stay suggestions.
       if (new Set(matches.map(match => match.contact)).size !== 1) continue;
       // A saved alias is unique on its own; a shared primary name leaves only primary-name observations unresolved.

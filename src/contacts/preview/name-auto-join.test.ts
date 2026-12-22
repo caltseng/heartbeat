@@ -161,6 +161,8 @@ test('a Sheet primary name outranks another row\'s Name details alias, and names
   assert.equal(nickname.chatsOf('g'), 0);
   const variant = build([['f', 'Robert Hale', [], null], ['g', 'Rob Mill', [{ Name: 'Robert Hale' }], null]], null, ['Bob Hale']);
   assert.equal(variant.chatsOf('f'), 1, 'another row\'s alias of a primary name does not make its variants ambiguous');
+  const tie = build([['h', 'Jane Q Doe', [], null], ['i', 'Jane Smith', [{ Name: 'Jane R Doe' }], null]], null, ['Jane Doe']);
+  assert.equal(tie.chatsOf('h') + tie.chatsOf('i'), 0, 'equally loose primary and alias variants stay a suggestion');
 });
 
 function fixture(t: Parameters<typeof tempFolder>[0], extraChats: string[] = []) {
