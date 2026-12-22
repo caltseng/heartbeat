@@ -125,6 +125,7 @@ interface MuseRecency {
   // Protected native exports omit owner-identified participants instead of reporting self IDs.
   selfOmitted?: true;
   nativeEvidence?: MuseNativeEvidence;
+  droppedDirectGroupNames?: number;
   records: {
     chatType: 'group' | 'direct' | 'private' | 'one-to-one' | 'one_to_one' | 'unknown';
     reportedChatId: string | null;
@@ -132,6 +133,7 @@ interface MuseRecency {
     groupName?: string | null;
     participants: { name: string | null; id: string | null; phone?: string | null }[];
     reportedLatestSentAt: string | null;
+    lastActivityAt?: string | null;
     latestSnapshotAt?: string;
     nativeEvidenceVerified: false;
   }[];
@@ -1058,32 +1060,60 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
     nativeEvidence: { schemaVersion: 2, dataClass, kind: 'muse-selected-sourceReply-evidence', source, localCapturedAt, sourceReply } };
 }
 
-function readMuseRecency(file: string, dataClass: string): MuseRecency & { originalBytes: Buffer; inputDigest: string } {
-  const { value, ...input } = readPrivateJSON(file, dataClass);
+export const museSources = ['messenger', 'instagram', 'text-messages'] as const;
+const museInstant = (value: unknown, label: string) => instant(value, label, requireValue, { microseconds: true });
+
+export function compareMuseInstants(a: string, b: string): number {
+  const micros = (value: string) => Number(/\.\d{3}(\d{1,3})(?=Z|[+-])/.exec(value)?.[1].padEnd(3, '0') ?? 0);
+  return Date.parse(a) - Date.parse(b) || micros(a) - micros(b);
+}
+
+export function museContactAt(record: Pick<MuseRecency['records'][number], 'lastActivityAt' | 'reportedLatestSentAt'>) {
+  return record.lastActivityAt ?? record.reportedLatestSentAt;
+}
+
+export function parseMuseRecency(value: unknown, dataClass: string): MuseRecency {
   if (value && typeof value === 'object' && !Array.isArray(value) &&
     (value as Record<string, unknown>).kind === 'muse-selected-sourceReply-evidence') {
-    return { ...validateNativeMuseEvidence(value, dataClass), ...input };
+    return validateNativeMuseEvidence(value, dataClass);
   }
   object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'retrievedAt', 'requestedPeriod', 'records', 'coverage', 'gaps', 'request', 'selfIds'], 'Muse recency');
+  const source = museSources.find(source => source === value.source);
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
-    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram', 'text-messages'].includes(value.source) &&
+    value.kind === 'muse-reported-chat-recency' && source &&
     value.coverage === 'partial', 'Invalid bounded Muse recency snapshot.');
-  const texts = value.source === 'text-messages';
-  text(value.requestedPeriod, 'requested period');
+  const texts = source === 'text-messages';
+  const requestedPeriod = text(value.requestedPeriod, 'requested period');
   if (value.request !== undefined) text(value.request, 'retrieval request');
-  const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
-  const retrievedDay = texts ? value.retrievedAt.slice(0, 10) : undefined;
+  const retrievedAt = museInstant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
+  const retrievedDay = text(value.retrievedAt, 'retrievedAt').slice(0, 10);
   requireValue(rows.length <= (texts ? 1000 : 100), 'Muse snapshot exceeds its approved source budget.');
   const ids = new Set<string>();
   const records: MuseRecency['records'] = [];
+  let droppedDirectGroupNames = 0;
+  const activityTime = (value: unknown, label: string): string | null => {
+    if (value === null) return null;
+    if (texts && typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value)) {
+      requireValue(Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value,
+        'Reported latest date must be a real calendar day.');
+      requireValue(value <= retrievedDay, 'Reported latest date is after Muse retrieval.');
+      return value;
+    }
+    const at = museInstant(value, label);
+    if (texts || label === 'reported last activity timestamp')
+      requireValue(compareMuseInstants(at, retrievedAt) <= 0, 'Reported latest timestamp is after retrieval.');
+    return text(value, label);
+  };
   for (const row of rows) {
-    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified',
+    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'lastActivityAt', 'nativeEvidenceVerified',
       ...(texts ? ['chatName'] : [])], 'chat recency record');
     requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', ...(texts ? [] : ['unknown'])].includes(row.chatType) &&
       (texts ? typeof row.nativeEvidenceVerified === 'boolean' : row.nativeEvidenceVerified === false),
       'Muse results must preserve their unverified native evidence.');
     const chatName = texts && row.chatName !== undefined ? bounded(row.chatName, 'chat name', 200, true) : undefined;
-    if (row.groupName !== undefined && !(texts && row.groupName === null)) {
+    const directNull = row.groupName === null && row.chatType !== 'group' && row.chatType !== 'unknown';
+    if (directNull) droppedDirectGroupNames++;
+    if (row.groupName !== undefined && !directNull) {
       requireValue(row.chatType === 'group', 'Group names are supported only for group chats.');
       validateGroupName(row.groupName);
     }
@@ -1095,17 +1125,9 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
       text(row.reportedChatId, 'reported chat ID');
       requireValue(!ids.has(row.reportedChatId), 'Duplicate reported chat ID.'); ids.add(row.reportedChatId);
     }
-    const latest = row.reportedLatestSentAt;
-    if (texts && typeof latest === 'string' && /^\d{4}-\d\d-\d\d$/.test(latest)) {
-      requireValue(Number.isFinite(Date.parse(latest)) && new Date(latest).toISOString().slice(0, 10) === latest,
-        'Reported latest date must be a real calendar day.');
-      requireValue(latest <= retrievedDay, 'Reported latest date is after Muse retrieval.');
-    } else if (latest !== null) {
-      const at = instant(latest, 'reported latest sent timestamp');
-      if (texts) {
-        requireValue(at <= retrievedAt, 'Reported latest timestamp is after retrieval.');
-      }
-    }
+    const { groupName: rawGroupName, ...saved } = row;
+    const latest = activityTime(saved.reportedLatestSentAt, 'reported latest sent timestamp');
+    const lastActivityAt = saved.lastActivityAt === undefined ? undefined : activityTime(saved.lastActivityAt, 'reported last activity timestamp');
     const members = array(row.participants, 'reported participants');
     requireValue(!texts || members.length <= 100, 'Muse text chat exceeds its participant budget.');
     const participants = members.map(participant => {
@@ -1123,9 +1145,10 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
       requireValue(texts || name !== null || id !== null, 'Participant evidence is missing.');
       return { name: repairMetaName(name), id, ...(phone && { phone }) };
     });
-    const groupName = texts && row.chatType === 'group' ? row.groupName ?? chatName : row.groupName;
-    records.push({ ...row, ...(chatName !== undefined && { chatName: repairMetaName(chatName) }),
-      ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest, participants,
+    const groupName = directNull ? undefined : texts && row.chatType === 'group' ? rawGroupName ?? chatName : rawGroupName;
+    records.push({ ...saved, ...(chatName !== undefined && { chatName: repairMetaName(chatName) }),
+      ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest,
+      ...(lastActivityAt !== undefined && { lastActivityAt }), participants,
       nativeEvidenceVerified: false });
   }
   const gaps = array(value.gaps, 'Muse gaps');
@@ -1134,8 +1157,49 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   gaps.forEach(gap => text(gap, 'Muse gap'));
   const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
   selfIds?.forEach(id => text(id, 'self ID'));
-  return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
-    ...(retrievedDay && { retrievedDay }), ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
+  return { source, retrievedAt, requestedPeriod, droppedDirectGroupNames,
+    retrievedDay, ...(selfIds ? { selfIds } : {}), records, gaps };
+}
+
+function readMuseRecency(file: string, dataClass: string): MuseRecency & { originalBytes: Buffer; inputDigest: string } {
+  const { value, ...input } = readPrivateJSON(file, dataClass);
+  return { ...parseMuseRecency(value, dataClass), ...input };
+}
+
+export function readMuseRecencyFiles(files: readonly string[], dataClass: string) {
+  const unique = new Map<string, ReturnType<typeof readMuseRecency>>();
+  for (const file of files) {
+    const report = readMuseRecency(file, dataClass);
+    if (!unique.has(report.inputDigest)) unique.set(report.inputDigest, report);
+  }
+  return [...unique.values()];
+}
+
+// Keep each winning row in its own report, including the participant order and owner IDs of that capture.
+export function deduplicateMuseChats(sources: readonly MuseRecency[]): MuseRecency[] {
+  const seen = new Map<string, { source: MuseRecency; record: MuseRecency['records'][number] }[]>();
+  const losers = new Set<MuseRecency['records'][number]>();
+  for (const source of sources) {
+    if (source.nativeEvidence) continue;
+    for (const record of source.records) {
+      if (record.reportedChatId === null) continue;
+      const key = JSON.stringify([source.source, record.reportedChatId]);
+      const rows = seen.get(key) ?? [];
+      rows.push({ source, record });
+      seen.set(key, rows);
+    }
+  }
+  for (const rows of seen.values()) {
+    if (rows.length === 1) continue;
+    const date = newestMuseTextDate(rows.map(({ record }) => museContactAt(record)));
+    const candidates = rows.filter(({ record }) => {
+      const at = museContactAt(record);
+      return at === date || !!at && !!date && at.length > 10 && date.length > 10 && compareMuseInstants(at, date) === 0;
+    });
+    const winner = candidates.reduce((a, b) => compareMuseInstants(b.source.retrievedAt, a.source.retrievedAt) > 0 ? b : a);
+    for (const row of rows) if (row !== winner) losers.add(row.record);
+  }
+  return sources.map(source => ({ ...source, records: source.records.filter(row => !losers.has(row)) }));
 }
 
 export function museTextServiceParticipant(participant: { id: string | null; phone?: string }): boolean {
@@ -1151,17 +1215,14 @@ export function museTextActivityDay(at: string | null, cutoff: { day?: string; i
 
 // Reduce precise dates first; mixing a day into the instant ordering would make it order-dependent.
 export function newestMuseTextDate(dates: Iterable<string | null>): string | null {
-  let day: string | null = null, at: string | null = null, instant = -Infinity;
+  let day: string | null = null, at: string | null = null;
   for (const date of dates) {
     if (!date) continue;
     if (date.length === 10) {
       if (!day || date > day) day = date;
     } else {
-      const time = Date.parse(date);
-      if (time > instant || time === instant && at && date > at) {
-        at = date;
-        instant = time;
-      }
+      const difference = at ? compareMuseInstants(date, at) : 1;
+      if (difference > 0 || difference === 0 && date > at) at = date;
     }
   }
   return at && (!day || at.slice(0, 10) >= day) ? at : day;

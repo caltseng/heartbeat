@@ -3,6 +3,7 @@ import { repairMetaName } from '../core/meta-name.ts';
 import { groupMePortraitUrl } from '../sources/groupme-export.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import type { MuseRecency } from './messages-observations.ts';
+import { compareMuseInstants, deduplicateMuseChats, museContactAt } from './messages-observations.ts';
 
 export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
 const PROFILES = { 'instagram-accounts-center-v1': 'instagram', 'messenger-secure-storage-v1': 'messenger',
@@ -201,7 +202,6 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
 
 const isGroup = (chatType: string) => chatType === 'group';
 const sameKind = (a: string, b: string) => isGroup(a) === isGroup(b) && a !== 'unknown' && b !== 'unknown';
-const later = (a: string | null, b: string | null) => a === null ? b : b === null ? a : Date.parse(a) >= Date.parse(b) ? a : b;
 const sorted = (values: string[]) => JSON.stringify([...values].sort());
 
 export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
@@ -212,7 +212,8 @@ export interface NativeOverlap { exactChatId: number; participantIds: number; sa
 export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
   requireValue(native.length <= 3 && new Set(native.map(source => source.source)).size === native.length,
     'Choose at most one native export per platform.', 'native_meta_input_duplicate');
-  const merged: GraphRecency[] = muse.map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
+  const merged: GraphRecency[] = deduplicateMuseChats(muse).map(source =>
+    ({ ...source, records: source.records.map(record => ({ ...record })) }));
   const overlap = new Map<Platform, NativeOverlap>();
   const sources: GraphRecency[] = [];
   for (const input of native) {
@@ -272,9 +273,9 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
           match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
         }
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
-        const latest = later(match.record.reportedLatestSentAt, chat.reportedLatestSentAt);
-        if (latest !== match.record.reportedLatestSentAt) {
-          match.record.reportedLatestSentAt = latest;
+        const reported = museContactAt(match.record), latest = chat.reportedLatestSentAt;
+        if (latest && (!reported || compareMuseInstants(latest, reported) > 0)) {
+          match.record.lastActivityAt = latest;
           match.record.latestSnapshotAt = input.retrievedAt;
         }
         if (byId) counts.exactChatId++; else counts.participantIds++;

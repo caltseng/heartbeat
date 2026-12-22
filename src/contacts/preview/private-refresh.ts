@@ -18,6 +18,7 @@ import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
 import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
+import { captureMuseExports, capturedMuseFiles } from './muse-refresh.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
 const CHECKPOINT = 'private-refresh-step.json';
@@ -235,6 +236,15 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         return directory;
       };
 
+      const { museDirectory } = config;
+      const museFiles = [...(config.recipe.museFiles ?? [])];
+      if (museDirectory) {
+        requireValue(writable.every(directory => !overlap(directory, museDirectory)),
+          'Keep the synced Muse folder separate from refresh output directories.', 'unsafe_refresh_overlap');
+        const capture = await checkpoint('muse', directory => captureMuseExports(museDirectory, directory));
+        museFiles.push(...capturedMuseFiles(capture));
+      }
+
       const sheet = sheetInput ? await checkpoint('sheet', (directory, interrupted) => {
         verifyApproval();
         const baselineDigest = approved[2][1], requestDigest = hash(sheetInput.requestBytes);
@@ -325,14 +335,14 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       }
       // A CSV or People directory alone is outside the gate's covered sources.
       const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
-        config.recipe.gmailFile || config.recipe.museFiles?.length || nativeFiles.length);
+        config.recipe.gmailFile || museFiles.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
       const publishedGmail = targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
       const coverageBaselines = () => targets.map(target => path.join(target, COVERAGE_LEDGER))
         .filter(file => fileHash(file, true) !== null);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
-        importContactCSV({ ...config.recipe, output: directory, nativeMetaFiles: nativeFiles,
+        importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
           previousCoverageFiles: coverageBaselines(),
           ...(publishedGmail !== undefined && config.recipe.gmailPreviousFile === undefined ? { gmailPreviousFile: publishedGmail } : {}),
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });

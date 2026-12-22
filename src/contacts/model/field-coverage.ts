@@ -1,7 +1,7 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
 import { hasNameMojibake } from '../core/meta-name.ts';
-import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, museTextServiceParticipant,
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museContactAt, museTextActivityDay, museTextServiceParticipant,
   newestMuseTextDate, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
@@ -142,7 +142,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
         }
         people.set(key, person);
       }
-      const at = record.reportedLatestSentAt;
+      const at = museContactAt(record);
       const afterBuild = text && at && !museTextActivityDay(at, cutoff);
       note(entry.rows.chatDate, at !== null, chat ? afterBuild ? 'afterBuild' : chat.latest !== null : null);
       note(entry.rows.chatParticipants, others.length > 0, chat ? hasParticipants(chat) : null);
@@ -469,7 +469,8 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   const textDates = new Map<GraphChat, string[]>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const id = recencyCoverageSource(source.source, sourceIndex < input.museCount);
-    source.records.forEach(({ reportedLatestSentAt: at }, recordIndex) => {
+    source.records.forEach((record, recordIndex) => {
+      const at = museContactAt(record);
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
       if (source.source !== 'text-messages') return check(id, chat, at);
       if (!chat || !at || !museTextActivityDay(at, cutoff)) return;

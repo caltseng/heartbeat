@@ -59,8 +59,12 @@ function museTextCoverage(muse: readonly MuseRecency[]) {
 }
 
 const museSourceNames = (sources: readonly MuseRecency[]) => {
-  let textFiles = 0;
-  return sources.map(({ source }) => source !== 'text-messages' || ++textFiles === 1 ? `muse-${source}` : `muse-${source}-${textFiles}`);
+  const counts = new Map<MuseRecency['source'], number>();
+  return sources.map(({ source }) => {
+    const count = (counts.get(source) ?? 0) + 1;
+    counts.set(source, count);
+    return `muse-${source}${count === 1 ? '' : `-${count}`}`;
+  });
 };
 
 // Per-source retrieval freshness shared by every workspace page. It only restates saved provenance: a source's
@@ -76,6 +80,7 @@ interface FreshnessSource {
   usable?: boolean;
   hasFailedSave?: boolean;
   viaMuse?: boolean;
+  museExportDay?: string;
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
@@ -137,6 +142,7 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
       label: source.source === 'text-messages' ? `Google Messages via Muse${multipleTextSaves ? ` (file ${++textFile})` : ''}` :
         source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null, savedCount: { value: source.records.length, unit: 'chat record' },
+      ...(source.retrievedDay && { museExportDay: source.retrievedDay }),
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
     ...nativeMeta.map((source): FreshnessSource => ({ source: `native-meta-${source.source}`, family: source.source,
       label: NATIVE_EXPORT_LABELS[source.source],

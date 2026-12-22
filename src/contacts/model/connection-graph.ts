@@ -3,7 +3,7 @@ import { participantApprovals } from './participant-approvals.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
-import { museTextActivityDay, museTextServiceParticipant, newestMuseTextDate, threadActivityDays } from '../links/messages-observations.ts';
+import { museContactAt, museTextActivityDay, museTextServiceParticipant, newestMuseTextDate, threadActivityDays } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
@@ -322,7 +322,7 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
       const kind = row.chatType === 'group' ? 'group' : row.chatType === 'unknown' ? 'unknown' : 'one-to-one';
       const groupReviewKey = kind === 'group' ? row.nativeLocalGroupKey ??
         (row.reportedChatId && !row.reportedChatId.startsWith('local-') ? hashJSON([platform, row.reportedChatId]) : null) : null;
-      const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: row.reportedLatestSentAt, asOf: sourceDay, members: [],
+      const chat: GraphChat = { id: `c${chats.length + 1}`, platform, kind, latest: museContactAt(row), asOf: sourceDay, members: [],
         ...(groupReviewKey && { groupReviewKey }),
         ...(kind === 'group' && row.groupPhoto && { groupPhoto: row.groupPhoto.file }),
         ...(kind === 'group' && row.participants.length === 0 ? { membersKnown: false as const } : {}),
@@ -840,7 +840,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
         peers.findIndex(other => other.contact === peer.contact) !== position).map(peer => peer.contact));
       const ambiguousDirect = !group && peers.length > 1;
       for (const peer of peers) if (ambiguousDirect || multipleSlots.has(peer.contact)) delete peer.contact;
-      const reported = row.reportedLatestSentAt;
+      const reported = museContactAt(row);
       const sourceDay = reported?.slice(0, 10) ?? null;
       const datedWithOffset = reported && reported.length > 10;
       requireValue(datedWithOffset || !sourceDay || !asOf || sourceDay <= asOf, 'Reported latest date is after Muse retrieval.');
@@ -852,7 +852,8 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const roster = peers.length && (!singleGroupPeer || title) && !ambiguousDirect &&
         phones.every(Boolean) && new Set(phones).size === peers.length && !anonymousSlots ?
         JSON.stringify([group, phones.sort(), ...(singleGroupPeer ? [title] : [])]) : null;
-      return { ref, sourceIndex, group, title, peers, anonymousSlots, roster, date: museTextActivityDay(reported, cutoff) ? reported : null,
+      const stableId = row.lastActivityAt !== undefined ? row.reportedChatId : null;
+      return { ref, sourceIndex, group, title, peers, anonymousSlots, roster, stableId, date: museTextActivityDay(reported, cutoff) ? reported : null,
         observedThrough, chatName: row.chatName };
     });
   });
@@ -916,8 +917,9 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
   const projected = rawRows.flatMap(row => {
     if (consumed.has(row)) return [];
     const bucket = byRoster.get(row.roster ?? '') ?? [row];
-    // Two numbered peers corroborate a rename; repeated rosters on one device are ambiguous.
-    const members = new Set(bucket.map(other => other.sourceIndex)).size === bucket.length ? bucket : [row];
+    // A roster can reconcile older captures with no stable ID, but cannot override distinct daily chat IDs.
+    const stableIds = new Set(bucket.flatMap(other => other.stableId === null ? [] : [other.stableId]));
+    const members = stableIds.size <= 1 && new Set(bucket.map(other => other.sourceIndex)).size === bucket.length ? bucket : [row];
     members.forEach(other => consumed.add(other));
     return [projectRow(members)];
   });
@@ -941,7 +943,8 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       new Set(peers.map(peer => peer.phoneKey)).size === peers.length &&
       peers.every(peer => peer.phoneKey !== null && phones.has(peer.phoneKey)))) continue;
     const members = [...identified.members, ...partials.flatMap(row => row.members)];
-    if (new Set(members.map(row => row.sourceIndex)).size !== members.length) continue;
+    if (new Set(members.map(row => row.sourceIndex)).size !== members.length ||
+      new Set(members.flatMap(row => row.stableId === null ? [] : [row.stableId])).size > 1) continue;
     // Reconcile only reports that independently name the same browser group, without guessing any slot's identity.
     const combined = projectRow(members);
     if (combined.matches.length !== 1 || combined.matches[0].saved.chat !== chat) continue;

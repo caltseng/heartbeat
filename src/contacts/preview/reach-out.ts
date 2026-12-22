@@ -281,7 +281,7 @@ function isReachOutDay(value: unknown): value is string {
 }
 
 function isReachOutInstant(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
     isReachOutDay(value.slice(0, 10)) && Number.isFinite(Date.parse(value));
 }
 

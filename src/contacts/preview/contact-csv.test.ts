@@ -7,7 +7,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { projectGoogleCSV, contactSuggestions } from '../model/contact-data.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
-import { importContactCSV } from './contact-csv.ts';
+import { importContactCSV, prepareContactPreview } from './contact-csv.ts';
+import { loadContactImport } from '../model/contact-import.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { connectionModel } from '../model/connection-graph.ts';
@@ -1759,6 +1760,38 @@ test('Muse text metadata rejects message contents and impossible dates', t => {
     /unsupported fields/);
   assert.throws(() => read({ ...fixture, records: [{ ...record, reportedLatestSentAt: '2026-11-31' }] }), /real calendar day/);
   assert.throws(() => read({ ...fixture, records: [{ ...record, reportedLatestSentAt: '2026-12-09T00:01:00Z' }] }), /after retrieval/);
+  assert.throws(() => read({ ...fixture, records: [{ ...record, lastActivityAt: '2026-12-07T08:03:00.1234567Z' }] }), /ISO timestamp/);
+  assert.throws(() => read({ ...fixture, records: [{ ...record, groupName: 'Fictional group' }] }), /only for group chats/);
+});
+
+test('successive Muse saves keep microsecond-newest contact activity and fall back to sent dates', t => {
+  const folder = tempFolder(t, 'muse-daily-fixture-'), input = path.join(folder, 'contacts.csv');
+  const output = path.join(folder, 'out');
+  fs.mkdirSync(output);
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nFictional Person,+12025550100\nAnother Person,+12025550101\n');
+  const museFiles = Array.from({ length: 14 }, (_, index) => {
+    const file = path.join(folder, `text-${index}.json`);
+    const newest = index === 0;
+    const direct = (id: string | null, phone: string, lastActivityAt: string | null, reportedLatestSentAt: string | null) => ({
+      ...museTextRecord(id, 'direct', reportedLatestSentAt, [{ id: phone }]), lastActivityAt
+    });
+    const report = museTextFixture([
+      direct('1001', '+12025550100', newest ? '2026-01-01T23:59:59.123900-05:00' : '2026-01-02T04:59:59.123100+00:00', null),
+      direct(null, '+12025550101', null, index % 2 ? '2026-01-01' : '2025-12-31'),
+      ...(index === 1 ? [direct('1003', '+12025550100', '2026-01-01T22:00:00-05:00', null)] : [])
+    ], 'private');
+    fs.writeFileSync(file, JSON.stringify({ ...report, retrievedAt: `2026-01-${String(index + 3).padStart(2, '0')}T21:27:00.123456-05:00` }));
+    return file;
+  });
+  const identical = path.join(folder, 'latest.json');
+  fs.copyFileSync(museFiles[0], identical);
+  const options = { input, output, museFiles: [...museFiles, identical], timeZone: 'UTC' };
+  const preview = prepareContactPreview(loadContactImport(options), undefined, '2026-01-17T17:00:00Z');
+  assert.equal(preview.muse.length, 14);
+  assert.equal(preview.graphMuse.flatMap(source => source.records).filter(row => row.reportedChatId !== null).length, 2);
+  assert.deepEqual(preview.graph.chats.map(chat => chat.latest).sort(), ['2026-01-01', '2026-01-01', '2026-01-01']);
+  assert.equal(preview.graph.chats.find(chat => chat.latestMuseAt)?.latestMuseAt, '2026-01-01T23:59:59.123900-05:00');
+  assert.equal(preview.graphMuse[0].records[0].reportedLatestSentAt, null);
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {

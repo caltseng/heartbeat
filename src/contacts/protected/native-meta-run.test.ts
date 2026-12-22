@@ -886,13 +886,21 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
         reportedLatestSentAt: '2026-11-22T00:00:00.000Z' }] };
   const { graph, overlap } = mergeNativeMeta(muse, [native]);
   assert.deepEqual(overlap.get('instagram'), { exactChatId: 1, participantIds: 0, sameNames: 1, shown: 1 });
-  assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(graph[0].records[0].lastActivityAt, '2026-11-20T00:00:00.000Z');
+  assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.equal(graph[0].records[0].latestSnapshotAt, native.retrievedAt);
   assert.equal(graph[0].records[1].latestSnapshotAt, undefined);
   assert.equal(graph[0].records[1].reportedLatestSentAt, '2026-10-02T00:00:00.000Z');
   assert.equal(muse[0].records[0].reportedLatestSentAt, '2026-10-01T00:00:00.000Z');
   assert.deepEqual(graph[1].records.map(row => [row.chatType, row.reportedChatId]), [['one_to_one', 'local-2']]);
   assert.equal(graph[1].selfOmitted, true);
+  const [direct] = muse[0].records;
+  const daily: MuseRecency = { ...muse[0], retrievedAt: '2026-11-25T03:27:00.123456Z',
+    records: [{ ...direct, lastActivityAt: '2026-11-24T20:01:00.123456-05:00' }] };
+  const olderSave: MuseRecency = { ...muse[0], retrievedAt: '2026-12-01T04:27:00Z' };
+  const withOlderSaves = mergeNativeMeta([daily, olderSave], [native]).graph;
+  const kept = withOlderSaves.flatMap(source => source.records).filter(row => row.reportedChatId === direct.reportedChatId);
+  assert.deepEqual(kept, daily.records, 'neither a newer export of older chat activity nor older native activity replaces the daily date');
   const verified: NativeMetaInput = { ...native, records: [{ chatType: 'one_to_one', reportedChatId: 'native-local',
     participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: new Date(millis(2)).toISOString(),
     directEvents: [[millis(2), 'incoming']] }] };
@@ -954,7 +962,8 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
   assert.equal(mergedGroup.groupParticipation, undefined);
   assert.deepEqual(mergedGroup.unmatchedGroupParticipation, { participants: idLessRoster,
     evidence: nativeMessenger.groupParticipation, snapshot: groupInput.retrievedAt });
-  assert.equal(mergedGroup.reportedLatestSentAt, groupAt);
+  assert.equal(mergedGroup.lastActivityAt, groupAt);
+  assert.equal(mergedGroup.reportedLatestSentAt, savedMessenger.reportedLatestSentAt);
   assert.deepEqual(mergedGroup.participants, savedMessenger.participants);
   const model = connectionModel({ observations: null, muse: unresolved.graph });
   assert.deepEqual(model.chats.map(chat => [chat.label, chat.groupPhoto, chat.groupActivity]),

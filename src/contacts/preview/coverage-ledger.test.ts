@@ -73,6 +73,26 @@ test('a falling total does not hide an increase in a group or email date reason'
   assert.equal(after.sources.find(row => row.source === 'gmail')?.ownerMisses.unresolved, 1);
 });
 
+test('Muse freshness uses the latest export offset day and warns strictly after 48 hours', () => {
+  const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', builtAt);
+  const first = '2026-01-18T04:30:00Z', latest = '2026-01-20T04:30:00.123400Z';
+  const sources: LoadedContactImport['sources'] = [
+    { source: 'muse-messenger', family: 'messenger', label: 'Messenger via Muse', viaMuse: true,
+      retrievedAt: first, museExportDay: '2026-01-17', asOf: null,
+      coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic' } }
+  ];
+  sources.push({ ...sources[0], retrievedAt: latest, museExportDay: '2026-01-19' });
+  sources.push({ ...sources[0], retrievedAt: '2026-01-22T00:00:00Z', museExportDay: undefined });
+  const graph = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
+  const ledger = (at: string) => buildCoverageLedger({ snapshot, observations: null, sources, gmail: null, graphMuse: [], selfLinks: null }, graph, at);
+  const row = (at: string) => ledger(at).sources.find(row => row.source === 'messenger');
+  assert.deepEqual(row(latest)?.muse, { date: '2026-01-19', retrievedAt: latest, stale: false });
+  assert.equal(row('2026-01-22T04:30:00.123Z')?.muse?.stale, false);
+  assert.equal(row('2026-01-22T04:30:00.124Z')?.muse?.stale, true);
+  assert.deepEqual(ledger(builtAt).sources.find(row => row.source === 'instagram')?.muse,
+    { date: null, retrievedAt: null, stale: null });
+});
+
 test('native member dates reach the chart even without a roster link; a room date does not replace a member date', () => {
   const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', asOf);
   const model = connectionModel({ contacts: snapshot.contacts, observations: null, buildAt: builtAt, timeZone: 'UTC' });

@@ -23,7 +23,7 @@ interface MuseSource {
   avatarPhotos?: ReadonlyMap<string, Photo>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; chatName?: string | null;
     participants: { name: string | null; id: string | null; phone?: string | null }[]; reportedLatestSentAt: string | null;
-    latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
+    lastActivityAt?: string | null; latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId }[];

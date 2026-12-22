@@ -2,6 +2,7 @@ import path from 'node:path';
 import { comparableName, phoneResolver } from '../core/identity.ts';
 import { object, readPrivateJSON, publish, requireValue } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
+import { compareMuseInstants, museSources } from '../links/messages-observations.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
@@ -12,6 +13,7 @@ import type { ReviewEditsReport } from './review-edits.ts';
 
 export const COVERAGE_LEDGER = 'coverage-ledger.json';
 const DAY = 86_400_000;
+export const MUSE_REFRESH_AFTER = 2 * DAY;
 const sources = {
   messages: ['Google Messages', 'Refresh Google Messages.'],
   messenger: ['Messenger', 'Download the standard Facebook messages export.'],
@@ -30,6 +32,7 @@ export interface CoverageLedger {
   builtAt: string;
   sources: { source: Platform; label: string; asOf: string | null; daysStale: number | null;
     known: number | null; captured: number | null; completeness: 'missing' | 'partial' | 'complete' | 'unknown';
+    muse?: { retrievedAt: string | null; date: string | null; stale: boolean | null };
     nextAction: string | null; ownerMisses: { resolved: number; unresolved: number } }[];
   unusedEvidence: Counts;
 }
@@ -155,7 +158,8 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     ...observations.messages.map(row => row.threadUiId),
     ...observations.threads?.map(row => row.threadUiId) ?? [],
     ...observations.groupThreads?.map(row => row.threadUiId) ?? []
-  ]).size : 0;
+  ]).size : graphMuse.some(row => row.source === 'text-messages')
+    ? graph.chats.filter(chat => chat.platform === 'messages').length : 0;
   const gmailThreads = gmail?.observations.every(row => row.providerThreadId)
     ? new Set(gmail.observations.map(row => row.providerThreadId)).size : null;
   const rows = platforms.map((source): CoverageLedger['sources'][number] => {
@@ -178,7 +182,14 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const known = completeness === 'complete' ? captured : null;
     const ownerMisses = missesBySource.get(source)!;
     const nextAction = completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved ? action : null;
-    return { source, label, asOf, daysStale, known, captured, completeness, nextAction, ownerMisses };
+    const newestMuse = usable.filter(row => row.museExportDay && day(row.retrievedAt))
+      .sort((a, b) => compareMuseInstants(b.retrievedAt!, a.retrievedAt!))[0];
+    const retrievedAt = newestMuse?.retrievedAt ?? null;
+    const muse = museSources.some(platform => platform === family) ? { retrievedAt,
+      date: newestMuse?.museExportDay ?? null,
+      stale: retrievedAt === null ? null :
+        compareMuseInstants(retrievedAt, new Date(buildInstant - MUSE_REFRESH_AFTER).toISOString()) < 0 } : undefined;
+    return { source, label, asOf, daysStale, known, captured, completeness, nextAction, ownerMisses, ...(muse && { muse }) };
   });
   return { schemaVersion: 1, builtAt, sources: rows, unusedEvidence: counts };
 }

@@ -8,6 +8,7 @@ import { connectionsAbout, connectionsPanel, connectionsScript, CONNECTIONS_STYL
 import { connectionAssets, connectionData } from './connection-network.ts';
 import { GRAPHITI_SCRIPT_ID } from '../core/renderer-pin.ts';
 import type { Observations, MuseRecency } from '../links/messages-observations.ts';
+import { deduplicateMuseChats, museContactAt } from '../links/messages-observations.ts';
 import type { NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
@@ -358,15 +359,16 @@ ${textCoverage.files.length > 1 ? `<p>Dates not covered by any report: ${textCov
 ${textCoverage.files.map((file, index) => `${textCoverage.files.length > 1 ? `<h4>File ${index + 1}</h4>` : ''}
 ${file.scanned ? `<p>Reported scan: ${readGap(file.scanned)}.</p>` : ''}
 <ul class="limits">${file.notes.map(note => `<li>${textNote(note)}</li>`).join('')}</ul>`).join('')}`;
+  const reportedMuse = deduplicateMuseChats(muse);
   const museActivity = (texts: boolean, title: string) => {
-    const museEvidence = muse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
+    const museEvidence = reportedMuse.filter(source => (source.source === 'text-messages') === texts).flatMap(source => source.records.map((row, index) => {
     const label = row.chatType === 'group' ? `Group chat · ${groupChatLabel(row.groupName, row.participants.map(p => p.name))}` :
       row.chatName ?? `${row.chatType === 'unknown' ? 'Unknown chat type' : 'One-to-one chat'} ${index + 1}`;
     const platform = source.source === 'text-messages' ? 'Google Messages' : PLATFORMS[source.source];
-    const reported = row.reportedLatestSentAt;
+    const reported = museContactAt(row);
     const date = reported ? (texts ? formatDay(reported.slice(0, 10)) : reported) : 'Unknown';
     return `<div class="source-row"><div><strong>${platform} · ${escape(label)}</strong>
-<small>${texts ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(date)}</small></div></div>`;
+<small>${texts || row.lastActivityAt ? 'Latest contact reported' : 'Latest sent as returned'}: ${escape(date)}</small></div></div>`;
     }));
     return museEvidence.length ? `<details><summary class="ui-disclosure">${title}</summary>${museEvidence.join('')}</details>` : '';
   };

@@ -27,7 +27,7 @@ resume plan without refetching. Brute-force pulls need an explicit owner reason.
 | WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
-| Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
+| Muse | [Daily Drive folder](#daily-muse-from-drive) (`sources.museDirectory`) or individual approved recency files (repeat `--muse`). |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
 Set `cli.spreadsheetFlag: "spreadsheetId"`, pin SHA-256 of exact
@@ -70,6 +70,26 @@ extraction. Maintain authority/retention; approve photos separately.
 Run `npm run contacts:gmail-gwscli` with `--sheet` and `--saved-gmail`
 ([people-only queries](../spec/contacts-sources.md#official-gwscli-metadata-retrieval));
 continue with `--seed-from` into an empty sibling folder. `--gmail` takes their parent.
+
+### Daily Muse from Drive
+
+1. In Google Drive for desktop, make the approved `muse-exports/chat-recency`
+   folder available offline. Set `sources.museDirectory` to its physical local
+   folder path, not a Drive URL or a shortcut.
+   Keep the refresh run and dashboard outputs in separate, non-synced folders
+   outside Git. No additional Drive permissions are needed.
+2. Wait for Drive to finish syncing. Keep the dated copies alongside `latest.json`
+   and the per-source `-latest.json` copies. Keep other saved sources in the recipe.
+3. Set `runDirectory` to a new empty directory for a new refresh. Run
+   `npm run contacts:refresh -- --config "<private refresh.json>"` and approve it.
+   The refresh reads matching files only; it never changes the Drive folder.
+
+The private run's `muse` checkpoint saves the validated original bytes and
+`muse-capture.private.json` with source dates and digests. Identical copies are
+saved once. When resuming the same run, the build reuses that checkpoint instead
+of reading a newer Drive save. **Sources** shows each newest Muse export and
+warns after two days. Start a new refresh to bring in a later save. Keep or
+remove the private run copies according to your approved retention.
 
 ### Gmail from Takeout
 

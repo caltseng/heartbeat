@@ -83,6 +83,22 @@ Saved Instagram and Messenger chat names, latest dates and direct or group label
 
 On your phone, [use Muse instead of the browser](spec/contacts-manual-retrieval.md#google-messages-via-muse).
 
+## Daily Muse exports
+
+1. In Google Drive for desktop, make `muse-exports/chat-recency` available
+   locally. Keep the dated JSON files so older chats are not lost when the
+   latest copies change.
+2. Set `sources.museDirectory` in your [private refresh config](runbooks/private-refresh.md#daily-muse-from-drive)
+   to that folder. Do not edit the JSON exports or add each daily filename to the recipe.
+3. After Drive finishes syncing, use a fresh private run folder and run
+   `npm run contacts:refresh -- --config "<private refresh.json>"`. Approve the
+   run in your terminal, then open **Sources** to see the newest import per source.
+
+Heartbeat reads only the known chat-recency JSON exports from that folder. It
+imports names, participant IDs, chat types and dates, not message content.
+Last contact uses the newest reported activity in either direction, or the
+reported sent date when no activity date was supplied.
+
 ## WhatsApp setup
 
 [Web helper and iPhone export steps](spec/contacts-sources.md#whatsapp-019020).
