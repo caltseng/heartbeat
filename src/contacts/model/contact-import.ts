@@ -403,7 +403,10 @@ function readContactImport(options: ContactImportOptions) {
 
 function reviewedMuseOptions(options: ContactImportOptions, inputs: Pick<ReturnType<typeof readContactImport>, 'reviewedMuse' | 'muse'>): ContactImportOptions {
   const prior = new Map(inputs.reviewedMuse.map((source, i) => [source.source, options.reviewedMuseFiles[i]]));
-  return { ...options, museFiles: inputs.muse.map((source, i) => prior.get(source.source) ?? options.museFiles[i]),
+  // Current files can repeat a snapshot, so each file is matched to its own source rather than to a deduplicated position.
+  const sourceOf = (file: string) => inputs.muse.length === (options.museFiles ?? []).length ?
+    inputs.muse[(options.museFiles ?? []).indexOf(file)].source : readMuseRecency(path.resolve(file), 'private').source;
+  return { ...options, museFiles: (options.museFiles ?? []).map(file => prior.get(sourceOf(file)) ?? file),
     reviewedMuseFiles: undefined };
 }
 

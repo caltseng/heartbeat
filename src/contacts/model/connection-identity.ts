@@ -53,8 +53,10 @@ function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?
 }
 
 function chatReviewNameKey(member: ChartMember) {
-  return 'reportedChatId' in member && member.reportedChatId && member.participantName ?
-    hashJSON([member.source, 'chat-name', member.reportedChatId, member.participantName]) : null;
+  // A capture-scoped Muse slot in a local chat keeps its capture key: local chat IDs can repeat across daily captures.
+  if (!('reportedChatId' in member) || !member.reportedChatId || !member.participantName ||
+    member.captureDigest && member.reportedChatId.startsWith('local-')) return null;
+  return hashJSON([member.source, 'chat-name', member.reportedChatId, member.participantName]);
 }
 
 function legacyChatReviewKey(member: Extract<ChartMember, { reportedChatId: unknown }>, anonymousChat?: string) {

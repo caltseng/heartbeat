@@ -34,6 +34,8 @@ npm run ci
 - Windows CI uses preinstalled Edge (`.github/workflows/ci.yml`).
   `HEARTBEAT_BROWSER` selects the executable; never disable its sandbox.
   Use `runBrowserChecks(t)` for named boolean checks and `finishBrowserCheck(checks)` to finish.
+- CI runs four test files at once, so browser latency budgets may re-measure a missed
+  sample on a fresh page (at most five samples). Keep every budget and log each sample.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - Extend the [publication guard](architecture.md#automated-publication-boundary)
   (`npm run check:private`) and tests for new output locations or artifact names.

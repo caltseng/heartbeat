@@ -1818,10 +1818,14 @@ test('replacing a Muse export preserves historical and stable choices, including
   assert.deepEqual([unchangedEdits.applied, unchangedEdits.stale], [2, []]);
   for (const [name, options] of [
     ['legacy', { reviewEditsFile: legacyJournal, reviewedMuseFiles: [beforeMuse] }],
+    // A repeated current snapshot before an unreplaced source must not shift the retained baseline's files.
+    ['duplicate-current', { reviewEditsFile: legacyJournal, reviewedMuseFiles: [beforeMuse],
+      museFiles: [afterMuse, f.save('messenger-after-copy.json', JSON.parse(fs.readFileSync(afterMuse, 'utf8'))), instagram] }],
     ['stable', { reviewEditsFile: stableJournal }]
   ] as const) {
     const output = f.output(name);
-    importContactCSV({ ...refresh, ...options, reviewedMuseFiles: options.reviewedMuseFiles && [...options.reviewedMuseFiles], output });
+    importContactCSV({ ...refresh, ...options, reviewedMuseFiles: options.reviewedMuseFiles && [...options.reviewedMuseFiles],
+      museFiles: 'museFiles' in options ? [...options.museFiles] : refresh.museFiles, output });
     const { reviewEdits } = importManifest(output);
     assert.deepEqual([reviewEdits.applied, reviewEdits.alreadyApplied, reviewEdits.stale], [2, 0, []]);
     const reviewed = f.review(output);
@@ -2087,6 +2091,72 @@ test('a build applies Review links choices saved in the helper edit store under 
   assert.equal(JSON.parse(fs.readFileSync(path.join(legacyLinked, 'preview', 'people-links.reviewed.json'), 'utf8')).people.length, 1);
 });
 
+// A Muse-only Instagram account (Muse chat ID and Muse-reported profile ID, no native evidence) chosen for a Sheet contact
+// in a Sheet edited since the reviewed Sheet.
+function museOnlyInstagram(t: TestContext, edit: (rows: unknown[][]) => void) {
+  const f = fixture(t);
+  const sheet = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  edit(sheet.tabs[0].values);
+  const museFile = f.save('muse-instagram.json', { ...f.muse, source: 'instagram', records: [{
+    chatType: 'one_to_one', reportedChatId: '73519', reportedLatestSentAt: instant(23), nativeEvidenceVerified: false,
+    participants: [{ id: '17840000000000001', name: 'fixturehandle' }] }] });
+  const options = { ...f.options, sheetFile: f.save('sheet-current.json', sheet), reviewedSheetFile: f.options.sheetFile,
+    museFiles: [...f.options.museFiles, museFile] };
+  const build = (name: string, extra: { peopleLinksFile?: string; reviewEditsFile?: string } = {}) => {
+    const output = f.output(name);
+    importContactCSV({ ...options, ...extra, output });
+    return output;
+  };
+  const review = f.review(build('muse-instagram'));
+  const row = review.rows.find(row => row.label === 'fixturehandle');
+  assert.deepEqual(row?.members.map(member => member.source), ['instagram']);
+  const saveChoice = (contact: string) => {
+    const store = path.join(f.folder, 'heartbeat-edits.jsonl');
+    fs.writeFileSync(store, JSON.stringify({ rev: 1, key: draftKey(review.draftScope),
+      value: JSON.stringify([{ person: row.key, contact, kind: 'confirmed' }]) }) + '\n');
+    return store;
+  };
+  return { f, review, row, build, saveChoice };
+}
+
+test('an owner choice or saved approval group binds a Muse-only Instagram account to a Sheet contact added since review', t => {
+  const { f, review, row, build, saveChoice } = museOnlyInstagram(t, rows => {
+    rows.push(['late', 'Late Fixture', [], [], [], [], [], '']);
+  });
+  const contact = review.contacts.find(contact => contact.name === 'Late Fixture').key;
+  const check = (output: string) => {
+    const node = f.graph(output).nodes.find(node => node.sheetContactKey === contact);
+    assert.ok(node?.confirmed && node.platforms.includes('instagram'), 'the account and its chat are on the chosen contact');
+    assert.equal(f.triage(output).find(entry => entry.id === 'late')?.activity?.day, '2026-11-23');
+    const rebuilt = f.review(output);
+    assert.deepEqual(rebuilt.reviewAttention, []);
+    const linked = rebuilt.rows.find(candidate => candidate.identity.person === row.identity.person);
+    assert.equal(rebuilt.contacts[linked.inferredTarget].key, contact);
+    assert.deepEqual(linkPeopleFile(rebuilt, [{ person: linked.key, contact, kind: 'rejected' }], now).people, [],
+      'Undo still separates the account');
+  };
+  const chosen = build('choice', { reviewEditsFile: saveChoice(contact) });
+  check(chosen);
+  const { reviewEdits } = importManifest(chosen);
+  assert.deepEqual([reviewEdits.applied, reviewEdits.stale], [1, []]);
+  check(build('group', { peopleLinksFile: f.save('approval-group.json',
+    linkPeopleFile(review, [{ person: row.key, contact, kind: 'confirmed' }], now)) }));
+});
+
+test('saved choice counts report a merged choice the build still holds, with its reason', t => {
+  // The chosen contact lost the email it had when the links were reviewed, so the build holds the new link.
+  const { f, review, build, saveChoice } = museOnlyInstagram(t, rows => {
+    rows.find(row => row[0] === 'native')[3] = [];
+  });
+  const contact = review.contacts.find(contact => contact.name === 'Native Fixture').key;
+  const output = build('held', { reviewEditsFile: saveChoice(contact) });
+  assert.equal(f.graph(output).nodes.find(node => node.label === 'fixturehandle')?.sheetContactKey, undefined);
+  const { reviewEdits } = importManifest(output);
+  assert.equal(reviewEdits.applied, 0);
+  assert.deepEqual(reviewEdits.stale.map(({ contact, reason }: { contact: string; reason: string }) => ({ contact, reason })),
+    [{ contact, reason: 'conflict' }]);
+  assert.deepEqual(f.review(output).reviewAttention.map(item => item.reason), ['conflict'], 'the held choice is listed once');
+});
 test('a saved Review links choice replaces an older file entry for the same pair; stale and replaced choices are reported', t => {
   const f = fixture(t), review = f.review(), contact = f.target('same-a');
   const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');

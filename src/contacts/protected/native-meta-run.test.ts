@@ -11,8 +11,8 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
-import { legacyChatReviewKey } from '../model/connection-identity.ts';
-import type { PeopleLinks } from '../model/connection-types.ts';
+import { legacyChatReviewKey, reviewAccountKey } from '../model/connection-identity.ts';
+import type { ChartMember, PeopleLinks } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
 import { stablePeopleReview } from '../model/people-review.ts';
@@ -312,6 +312,15 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; p
   return { root, outputRoot, requestFile, inputs, everything, run: (overrides?: Partial<ProtectionProbes>) =>
     rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW, photoTransport) };
 }
+
+test('daily captures that reuse a local chat ID keep separate review accounts; native local slots keep their name key', () => {
+  const slot = (participantIndex: number, scope: Partial<ChartMember> = {}) => ({ source: 'messenger', reportedChatId: 'local-1',
+    participantName: 'Sam Fixture', participantIndex, ...scope }) as ChartMember;
+  const capture = (captureDigest: string) => slot(0, { captureDigest, snapshotChatIndex: 0 });
+  assert.notEqual(reviewAccountKey(capture('a'.repeat(64))), reviewAccountKey(capture('b'.repeat(64))));
+  assert.equal(reviewAccountKey(capture('a'.repeat(64))), reviewAccountKey(capture('a'.repeat(64))));
+  assert.equal(reviewAccountKey(slot(0)), reviewAccountKey(slot(3)), 'a native local slot follows its unique name');
+});
 
 test('Facebook Messages parts preserve only thread metadata and add group contact without duplicating secure storage or Muse', windows, async t => {
   const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[],

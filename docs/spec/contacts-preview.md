@@ -59,6 +59,8 @@ matches or source reads.
 
 Compare stable Contact IDs, ignoring tags. `--reviewed-sheet` pins baseline
 fingerprint or legacy bytes. Keep supported approvals; drop unsupported links.
+A contact added since the baseline lost no reviewed evidence, so its links and
+rejections stay unless another contact owns the address.
 Never match names; reject newly duplicated reviewed-alias addresses. Data sources
 explains changes; `contact-import.json` records affirmation. Reuse reviews without
 empty Messages bindings. Preserve originals.
@@ -247,6 +249,25 @@ row with no primary-name row joins that row. Two rows with the same primary
 name keep people apart; so do rows sharing only an alias, unless the person
 matches one row by exact email or phone and the other row's saved email or
 phone conflicts with it.
+
+Instagram shows an account without a display name by its username. A username
+takes the one display name saved for the same account: by account ID in another
+thread, by a native one-to-one folder named for that username, or from a group
+titled with two names ("A and B Surname", "A Surname and B Surname" or
+"A Surname and B") whose only other members are two usernames that each fit
+exactly one of the names. A trailing surname belongs to the name it follows; a
+given name alone identifies its member without naming it, unless that member's
+username carries the other surname. Differing display
+names leave the username shown. A username still shown joins exactly one Sheet
+row automatically, under **Joined automatically** with **Not the same**, when it
+spells that row's name or saved alias (first and last name, a nickname or
+3+ letter prefix with the last name, or first initial and last name) or equals
+a saved email's local part. A last name alone never matches. Several matching
+rows, namesake rows or a guard leave it as a **Review links** choice, as does a
+distinctive first name (4+ letters) in the username that no other Sheet row
+has. A Review links choice saved for a username before it took its display name
+still applies to that username's entries after they join the person's other
+entries. Builds report counts only for these usernames.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"

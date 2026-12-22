@@ -53,6 +53,8 @@ and kind match a copy that resolves to exactly one verified identity; the
 verified copy keeps its place in the journal.
 Review uses reported accounts or unique exact names in the same chat.
 **Saved links to check** lists unverifiable choices, including unpinned chat slots.
+A merged choice counts as applied only when the build carries it out; one the
+build holds is listed with its reason.
 
 ### Merging duplicate Sheet rows
 
