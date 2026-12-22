@@ -9,13 +9,15 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { hash, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
+import { hash, jsonForHtml, scriptHash, PNG_SIGNATURE, REPO_ROOT } from '../core/lib.ts';
 import { profileKey } from '../model/connection-identity.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks } from '../links/link-files.ts';
 import { participantApprovalKey, promoteParticipantApprovals } from '../model/participant-approvals.ts';
-import { connectionModel, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
-import { connectionsAbout, connectionsPanel, groupOnly } from './connection-panel.ts';
-import { connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
+import { connectionModel, contactSnapshotGraph, correspondenceHistory, RINGS } from '../model/connection-graph.ts';
+import { connectionsAbout, connectionsPanel, groupOnly, CONNECTIONS_SCRIPT, CONNECTIONS_STYLE } from './connection-panel.ts';
+import { connectionAssets, connectionNetwork, connectionData, sourceIcons } from './connection-network.ts';
+import { CHART_PREFERENCES_SCRIPT } from './chart-preferences.ts';
+import { WORKSPACE_STYLE } from './workspace-style.ts';
 import type { ConnectionModel, GraphChat, GraphNode, MuseSource, PeopleLinks } from '../model/connection-types.ts';
 import { projectGoogleCSV } from '../model/contact-data.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
@@ -322,10 +324,20 @@ test('hiding group chats preserves person recency with and without a source filt
   const instagram: MuseRecency = { ...base, source: 'instagram', records: [
     { ...direct, participants: [{ ...mixed, id: 'ig-casey' }], reportedLatestSentAt: '2026-10-05T12:00:00Z' }
   ] };
-  fs.writeFileSync(dashboard, renderDashboard({
+  const model = contactSnapshotGraph({
     snapshot: projectGoogleCSV(Buffer.from('Name\nFixture\n'), 'synthetic', now), buildAt: now,
-    observations: null, suggestions: [], muse: [messenger, instagram], timeZone: 'UTC'
-  }));
+    observations: null, muse: [messenger, instagram], timeZone: 'UTC'
+  });
+  // Keep the real chart and styles without cold-loading unrelated workspace scripts.
+  const assets = connectionAssets();
+  const style = `${WORKSPACE_STYLE}\n${assets.style}\n${CONNECTIONS_STYLE}`;
+  const scripts = [CHART_PREFERENCES_SCRIPT, assets.script, CONNECTIONS_SCRIPT];
+  fs.writeFileSync(dashboard, `<!doctype html><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${scripts.map(scriptHash).join(' ')}; style-src ${scriptHash(style)}">
+<style>${style}</style><h1 id="graph-heading">Connections</h1>
+${connectionsPanel(model)}${connectionsAbout(model)}
+<script id="connections-data" type="application/json">${jsonForHtml(connectionData(model))}</script>
+${scripts.map(script => `<script>${script}</script>`).join('')}`);
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, pathToFileURL(dashboard).href, 1280, 900);
     const { result, exceptionDetails } = await browser.send('Runtime.evaluate', {
