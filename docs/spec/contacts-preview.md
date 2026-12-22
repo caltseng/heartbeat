@@ -118,31 +118,34 @@ window, roles and paging evidence); roster names/IDs don't bind Meta identities.
 Meta's native sent-time field still requires explicit owner-sent evidence.
 
 [Muse texts](contacts-manual-retrieval.md#google-messages-via-muse) use v1.
-Exact phone outranks name; conflicting identities stay separate. Matched groups
-corroborate known browser members and preserve decisions. Inbound and outbound
-texts count on their reported day, including groups, without cadence or message
+Exact phone outranks name; short codes stay unlinked and conflicting identities
+stay separate. Match complete phone rosters; one number also needs a matching
+title. Matched groups corroborate browser members and preserve decisions.
+Anonymous slots need browser corroboration for exact counts; show conflicting
+reported names. Compare instants, show local dates and retain per-phone gaps on
+Sources. Either direction counts on its reported day, without cadence or message
 counts. Group email counts without creating a chat.
 
 ### Connections presentation parity
 
-Baseline: [spec][before-spec], [panel][before-layout], [browser adoption][adoption], [audited main][main].
+History: [pre-Graphiti spec][before-spec] and [browser adoption][adoption].
 
 **Connections**: one date, **Sources**, search, source counts, **Filters** and shown count.
 Camera controls above chart marks. Follow [shared icon button rules](../design/ui-language.md#components).
 Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo and save approval.
 **Done** finalizes one person; offer **Link to a saved contact** when available.
 
-| ID | Baseline evidence | Required behavior | Status and implementation/test evidence |
-| --- | --- | --- | --- |
-| CP-01 | [Spec][before-spec], [layout][before-layout], [recency tests][before-rings] | Center owner. Day bands count back from the build day: 0, 1–6, 7–13, 14–29, 30+, unknown. Source freshness stays on Sources. | [Unnumbered ring/key labels][adapter]. **Show older contacts** counts older/undated marks; saved, off by default, no rebanding. Search/selection reveal older entries; group focus ignores member recency. |
-| CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
-| CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Named groups are labeled on the plot or in its attached Group names strip when space is tight, with compact counts (`+` minimum, `?` unknown). Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
-| CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Hover and picker labels include names, chat type or source, and “Contacted” dates (or “Contact date unknown”), not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/group-chat/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Person focus highlights straight links to their groups and, when one-to-one lines are enabled, to You. No lines connect map marks to the label key below the chart. Group focus dims nonmembers and connects members. |
-| CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request at any width; filters can refit. Edits and older-contact toggles preserve pan/zoom even if rings disappear. Deselecting clears only the inspector. Links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
-| CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
-| CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
-| CP-09 | [Painted initials][before-layout], [group tests][before-initials] | Without a group portrait, paint title/member initials or `?`, never date-band initials. Keep full accessible labels. | **Implemented:** [adapter initials][initials-adapter], [rendered titled, untitled and unknown marks][initials-test]. Generated titles and member captions exclude the owner. |
+| ID | Required behavior |
+| --- | --- |
+| CP-01 | Center the owner in unnumbered bands counting back from the build day: 0, 1–6, 7–13, 14–29, 30+, unknown. **Show older contacts** counts older/undated marks, is saved and off by default, and doesn't reband. Search and selection reveal older entries; group focus ignores member recency. Source freshness stays on Sources. |
+| CP-02 | Circular portraits/initials; full names on targeting. Group photo or up to four tiles; exclude the owner and prefer non-household members. |
+| CP-03 | Hover/focus/select previews members without moving the camera. Named groups use plot labels or the attached Group names strip, with compact counts (`+` minimum, `?` unknown). Unnamed pills must be at least 24 CSS px across, visible and clear of captions/badges. Zoom around the group or pan into view. Hover, picker and details include unlinked counts; details list members. The ring fits 40 with accessible overflow. |
+| CP-04 | Accessible source icons for people and fan members match legend/details order. Long pickers are searchable. Hover/picker labels use names, chat type or source, and **Contacted** dates (or **Contact date unknown**), not IDs. |
+| CP-05 | Search, source, group-chat, hide and business controls change visibility, not positions. Preserve reviewed identities, photos and provenance. Person focus links to groups and, if enabled, to You with straight lines; never to the label key. Group focus dims nonmembers and connects members. |
+| CP-06 | Explicit Fit works at any width; filters can refit. Edits and older-contact toggles preserve camera even when rings disappear. Deselecting clears only the inspector; links reveal targets. Support pointer, touch and keyboard. |
+| CP-07 | [Reach out](#reach-out-queue) has visible direct actions, relative ages and durable member-scoped decisions. |
+| CP-08 | No renderer cutoff for eligible marks. Group-only people are reachable through groups. SQLite's 120-person direct cohort is an eligibility rule; Activity lists everyone. |
+| CP-09 | Without a portrait, paint group title/member initials or `?`, never date-band initials; preserve full accessible labels. Generated titles and member captions exclude the owner. |
 
 Names ellipsize; tooltips and picker retain full names and counts. For a person
 named “Last, First”, use the given name on the map. Selection clearing is
@@ -164,30 +167,7 @@ searches names, sources, email and phone. Confirm locally; **Not combined**
 explains refusals. Reverse with **Undo** or **Separate again**.
 
 [before-spec]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/docs/spec/contacts-preview.md#chat-recency-groups-and-the-connections-map
-[before-layout]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L20-L57
-[before-roster]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-panel.ts#L259-L273
-[before-initials]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-graph.test.ts#L677-L680
-[before-rings]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-graph.test.ts#L744-L772
-[before-fan]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-graph.test.ts#L496-L563
-[before-filters]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-graph.test.ts#L70-L149
-[before-pan]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/connection-graph.test.ts#L205-L265
-[before-cards]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/reach-out.test.ts#L63-L247
-[before-store]: https://github.com/caltseng/heartbeat/blob/c26ddbead78b081991c6624e2abd814af2c34b91/src/contacts/preview/store-dashboard.ts#L75-L103
 [adoption]: https://github.com/caltseng/heartbeat/commit/fde6dc630f117771b8dfcec9d6216305a5e65f3e
-[main]: https://github.com/caltseng/heartbeat/tree/16d44a11d24cba39f9033cce536021bd7adaa617
-[adapter]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/connection-network.ts#L12-L53
-[panel]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/connection-panel.ts#L185-L247
-[map-tests]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/connection-graph.test.ts#L231-L537
-[filters]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/connection-graph.test.ts#L74-L175
-[identity]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/connection-graph.test.ts#L856-L897
-[captions]: https://github.com/caltseng/graphiti/commit/a2058f96e079aa80d481195ea4f04ff3b66ba90d
-[icons]: https://github.com/caltseng/graphiti/commit/ba1b6f29ff9350f6c7dcf4177c3438c6bb8d9f98
-[ages]: https://github.com/caltseng/heartbeat/commit/e53a7515a5145314ed23d33e2a457f540c8aa148
-[controls]: https://github.com/caltseng/heartbeat/commit/16d44a11d24cba39f9033cce536021bd7adaa617
-[cards]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/preview/reach-out.test.ts#L235-L527
-[cohort]: https://github.com/caltseng/heartbeat/blob/16d44a11d24cba39f9033cce536021bd7adaa617/src/contacts/store/dashboard.test.ts#L359-L382
-[initials-adapter]: https://github.com/caltseng/heartbeat/blob/4ebce3200ec70d04073f04cead612bd269861342/src/contacts/preview/connection-network.ts#L56-L91
-[initials-test]: https://github.com/caltseng/heartbeat/blob/4ebce3200ec70d04073f04cead612bd269861342/src/contacts/preview/connection-graph.test.ts#L868-L900
 
 ### Reviewed Messages group members
 

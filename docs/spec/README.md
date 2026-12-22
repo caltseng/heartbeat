@@ -1,18 +1,8 @@
 # Heartbeat spec index
 
-Every Heartbeat feature, the spec that defines it and its status. Specs hold
-the rules; the [user guide](../guide/README.md) explains how to use the pages
-and the [architecture](../architecture.md) explains how the parts fit.
-
-**Status** means:
-
-- **In use**: runs on the owner's private saved files under the
-  [privacy boundary](../privacy.md).
-- **Synthetic only**: implemented and tested with made-up data; private use
-  needs separate owner approval.
-- **Reference**: shared contracts and models used by the features above.
-
-Implementation never authorizes private source access.
+Contracts and status; see the [user guide](../guide/README.md) for using pages
+and [architecture](../architecture.md) for modules. **In use** covers approved
+routes, not blanket private access ([privacy](../privacy.md)).
 
 ## Features
 
@@ -45,25 +35,9 @@ Product decisions are in [decisions](../decisions.md).
 
 ## Build gates
 
-A build or refresh publishes nothing when a gate fails:
-
-| Gate | Fails when | Spec |
-| --- | --- | --- |
-| Critical-field coverage (`32a3abf9`) | Person names, group names, dates or participants are lost beyond 0.5% between saved records and the pages (`critical_field_dropped`); photos are counted too | [Coverage gate](contacts-sources.md#critical-field-coverage-gate) |
-| Latest activity | A chat or person shows an older date than their newest saved record (`latest_activity_stale`) | [Coverage gate](contacts-sources.md#critical-field-coverage-gate) |
-| Duplicate coverage | The same person appears twice without an explanation (`duplicate-coverage.failed.json`) | [Candidate review](contacts-identity-review.md#separate-offline-preview-candidate-review) |
-
-`npm run check` also runs `check:private`, which blocks private file names and folders
-([privacy](../privacy.md)).
-
-`--exclude-critical-field source:field` waives one field only when the owner
-approves it for that run.
-
-The **gwscli contract snapshot** in `src/contacts/dev/gwscli-contract/` records
-the help and schemas of the owner's `gwscli`. Test fakes refuse any command,
-flag or shape not in it, so code can't rely on behavior `gwscli` lacks. Refresh
-it after `gwscli` updates:
-`node --import tsx scripts/gwscli-contract.ts --gwscli <gwscli.exe>`.
+See the [coverage and latest-activity gates](contacts-sources.md#critical-field-coverage-gate),
+[duplicate review](contacts-identity-review.md#separate-offline-preview-candidate-review)
+and [publication guard](../architecture.md#automated-publication-boundary).
 
 ## CONTACTS IDs
 

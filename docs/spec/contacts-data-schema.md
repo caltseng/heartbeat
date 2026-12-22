@@ -7,10 +7,12 @@
 | Gmail | **Metadata only.** Native v2: message/thread IDs, direction, optional history ID/internal date, labels, selected headers or gwscli addresses. Takeout: possible local message ID and missing thread ID. Legacy: timestamp, direction, addresses, no provider IDs. All retain account/retrieval/coverage evidence. [Validators](../../src/contacts/sources/gmail-metadata.ts). |
 | Google Messages | **Yes, metadata only.** Per observation: conversation/message IDs (possibly capture-local), nullable direction/transport, date/clock labels or inferred days, and gaps. Not exact timestamps or complete history. [Validators](../../src/contacts/links/messages-observations.ts). |
 | Muse (Instagram/Messenger) | **No.** Per chat: references, membership, owner-sent recency, optional last activity, plus capture/account/window/cursor/gap evidence. [Validator](../../src/contacts/links/messages-observations.ts). |
-| Native Instagram/Messenger and WhatsApp | **No real import.** Meta activation is pending; content-bearing downloads remain in external private acquisition storage. No WhatsApp input is recorded; producer compatibility is unverified. |
+| Muse (Google Messages) | **No.** Per chat: reported date/time in either direction (not direction or counts), names, phones and partial coverage. [Validator](../../src/contacts/links/messages-observations.ts). |
+| Instagram/Messenger/GroupMe exports | Protected runs may produce [metadata projections](contacts-sources.md#protected-native-meta-run) for approved profiles. Raw archives are not dashboard inputs. |
+| WhatsApp | **No.** Approved [saved batches](contacts-sources.md#whatsapp-019020) contain chat/member/day metadata, not raw TXT or message rows. |
 
 Heartbeat evidence and previews omit bodies, subjects, snippets and attachments.
-Raw downloads stay outside Heartbeat processing and purge; see the
+Raw originals stay outside preview builds and their purge; see the
 [protected handoff](contacts-sources.md#protected-adoption-handoff) and [privacy](../privacy.md).
 
 ## Saved files and browser state
@@ -59,6 +61,5 @@ SQLite); artifacts pin their inputs or generation.
 ## Open gaps
 
 Original copies and verification profiles accumulate under the preview root;
-which should future cleanup cover? Private reach-out and chart decisions remain
-browser-local; see [decision recovery](https://github.com/caltseng/heartbeat/pull/196)
-and the [hosting plan](../../contacts-hosting-plan.md).
+which should future cleanup cover? See [private refresh recovery](../runbooks/private-refresh.md)
+for the current local procedure.
