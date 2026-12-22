@@ -40,8 +40,10 @@ requires the saved-input config through the switch, too.
    not point it at the shared snapshot that cutover replaces. The pair never
    runs protected collection. For saved native metadata, list the requests
    whose committed runs produced those files in `sources.nativeMetaRuns`;
-   conversion checks old `--native-meta` bytes match their receipts, and
-   retention (not collection authority) must be unexpired. Otherwise stop
+   conversion matches each old `--native-meta` file's bytes to one receipted
+   output and records that selection, in recipe order, as
+   `sources.nativeMetaOutputs`. Other outputs of those runs stay unselected.
+   Retention (not collection authority) must be unexpired. Otherwise stop
    rather than omit those sources. Require a passing critical-field check
    (`32a3abf9`). Report only counts and revision IDs. Do not publish either
    offline build.

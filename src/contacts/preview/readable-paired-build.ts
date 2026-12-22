@@ -104,7 +104,7 @@ export function savedRefreshBuild(configFile: string) {
     'Use the actual saved-input refresh config with --sheet. Do not drop protected sources or run collection to make the pair pass.',
     'paired_needs_saved_refresh');
   // Saved native metadata comes only from committed, receipted protected runs, never from new collection or raw paths.
-  const native = savedNativeRuns(config.nativeMetaRuns), nativeMetaFiles = native.files;
+  const native = savedNativeRuns(config.nativeMetaRuns, config.nativeMetaOutputs), nativeMetaFiles = native.files;
   nativeMetaFiles.forEach(file => readNativeMetaInput(file));
   const previousCoverageFiles = refreshCoverageBaselines(config), gmailPreviousFile = refreshGmailFloor(config);
   // The refresh captures the synced Muse exports at build time; the pair reads the same verified files and pins them.

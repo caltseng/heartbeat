@@ -130,7 +130,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     approved.push([config.sheetRequest!, hash(sheetInput.requestBytes)], [baseline, fileHash(baseline)]);
   }
   if (native) approved.push([config.nativeMetaRequest!, native.requestDigest]);
-  const savedNative = mode === 'refresh' ? savedNativeRuns(config.nativeMetaRuns) : undefined;
+  const savedNative = mode === 'refresh' ? savedNativeRuns(config.nativeMetaRuns, config.nativeMetaOutputs) : undefined;
   for (const run of savedNative?.runs ?? []) {
     requireValue(writable.every(folder => !overlap(folder, run.native.outputRoot)),
       'Keep committed protected runs outside refresh output directories.', 'unsafe_refresh_overlap');
@@ -344,7 +344,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       }
       const savedNativeDigest = savedNative && hashJSON(savedNative.files.map(file => fileHash(file)));
       const verifySavedNative = () => requireValue(!savedNative ||
-        hashJSON(savedNativeRuns(config.nativeMetaRuns).files.map(file => fileHash(file))) === savedNativeDigest,
+        hashJSON(savedNativeRuns(config.nativeMetaRuns, config.nativeMetaOutputs).files.map(file => fileHash(file))) === savedNativeDigest,
       'Committed protected outputs were changed or purged.', 'refresh_native_receipt_mismatch');
       if (savedNative) {
         savedNative.files.forEach(file => readNativeMetaInput(file));

@@ -318,10 +318,13 @@ test('the pair reads saved native metadata only from committed protected runs, a
   const day = 86_400_000, expiresAt = new Date(Date.now() + day).toISOString(), profile = 'groupme-export-v1';
   const retrievedAt = new Date(Date.now() - 2 * day).toISOString();
   const requestFile = path.join(dir, 'native-request.json');
+  // One request, two receipted outputs; the saved recipe selected only the GroupMe projection.
   fs.writeFileSync(requestFile, encode({ schemaVersion: 1, kind: RUN_REQUEST_KIND, dataClass: 'private',
     authorityExpiresAt: new Date(Date.now() - day).toISOString(), outputRoot, retention: { basis: 'Synthetic fixture', expiresAt },
     allowedFields: ALLOWED_FIELDS, inputs: [{ profile, accountId: 'fixture', archive: path.join(dir, 'groupme.zip'),
-      archiveSha256: 'a'.repeat(64), retrievedAt, self: { nativeIds: ['11'], names: [] } }] }));
+      archiveSha256: 'a'.repeat(64), retrievedAt, self: { nativeIds: ['11'], names: [] } },
+    { profile: 'instagram-accounts-center-v1', accountId: 'fixture.ig', archive: path.join(dir, 'instagram.zip'),
+      archiveSha256: 'b'.repeat(64), retrievedAt, self: { nativeIds: [], names: ['Owner'] } }] }));
   const config = JSON.parse(fs.readFileSync(h.refreshConfig, 'utf8'));
   fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { nativeMetaRequest: 'native-request.json' } }));
   assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_needs_saved_refresh' });
@@ -338,9 +341,11 @@ test('the pair reads saved native metadata only from committed protected runs, a
       participants: [{ id: '12', name: 'Fixture Peer' }], reportedLatestSentAt: '2026-11-02T12:00:00.000Z' }] });
   fs.mkdirSync(run);
   fs.writeFileSync(projectionFile, projection);
+  const held = encode({ held: true }), heldFile = path.join(run, 'native-meta-instagram.json');
+  fs.writeFileSync(heldFile, held);
   fs.writeFileSync(path.join(run, 'run-receipt.json'), encode({ schemaVersion: 1, kind: RECEIPT_KIND, dataClass: 'private',
-    status: 'committed', requestDigest: parsed.requestDigest, outputs: [{ file: 'native-meta-groupme.json', sha256: hash(projection) }] }));
-  assert.deepEqual(savedRefreshBuild(h.refreshConfig).saved.nativeMetaFiles, [projectionFile]);
+    status: 'committed', requestDigest: parsed.requestDigest, outputs: [{ file: 'native-meta-groupme.json', sha256: hash(projection) },
+      { file: path.basename(heldFile), sha256: hash(held) }] }));
 
   const legacy = path.join(dir, 'legacy-recipe.json'), template = path.join(dir, 'template.json'), saved = path.join(dir, 'saved-native.json');
   fs.writeFileSync(saved, projection);
@@ -348,6 +353,13 @@ test('the pair reads saved native metadata only from committed protected runs, a
     sources: { nativeMetaRuns: ['native-request.json'] }, recipe: { args: [] } }));
   fs.writeFileSync(legacy, encode([...config.recipe.args, '--native-meta', saved]));
   convertRefreshRecipe(legacy, template, path.join(dir, 'converted.json'));
+  const converted = JSON.parse(fs.readFileSync(path.join(dir, 'converted.json'), 'utf8'));
+  assert.deepEqual(converted.sources.nativeMetaRuns, [requestFile]);
+  assert.deepEqual(converted.sources.nativeMetaOutputs, [projectionFile]);
+  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { nativeMetaRuns: ['native-request.json'], nativeMetaOutputs: [saved] } }));
+  assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'refresh_native_receipt_mismatch' });
+  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: converted.sources }));
+  assert.deepEqual(savedRefreshBuild(h.refreshConfig).saved.nativeMetaFiles, [projectionFile]);
   fs.writeFileSync(saved, encode({ other: true }));
   assert.throws(() => convertRefreshRecipe(legacy, template, path.join(dir, 'mismatch.json')), { code: 'refresh_native_receipt_mismatch' });
   assert.equal(fs.existsSync(path.join(dir, 'mismatch.json')), false);

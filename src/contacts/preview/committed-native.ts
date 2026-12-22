@@ -33,13 +33,23 @@ export function committedNativeRun(native: RunRequest) {
 
 export const hasCommittedNativeRun = (native: RunRequest) => fs.existsSync(committedNativeReceipt(native));
 
-// Saved native metadata: committed outputs of earlier approved runs, reused without collecting again.
-export function savedNativeRuns(requests: readonly string[]) {
+const samePath = (a: string, b: string) => process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+
+// Saved native metadata: committed outputs of earlier approved runs, reused without collecting again. A selection names
+// the receipted outputs the saved recipe used, in its order; other outputs of those runs stay verified but unread.
+export function savedNativeRuns(requests: readonly string[], selected?: readonly string[]) {
   const runs = requests.map(file => {
     const native = readNativeRequest(file, true);
     return { file, native, ...committedNativeRun(native) };
   });
-  return { runs, files: runs.flatMap(run => run.files),
-    pinned: runs.flatMap(run => [run.file, committedNativeReceipt(run.native), ...run.files]),
+  const all = runs.flatMap(run => run.files);
+  const files = selected === undefined ? all : selected.map(file => all.find(output => samePath(output, path.resolve(file))));
+  requireValue(files.every(file => file !== undefined) && new Set(files).size === files.length &&
+    runs.every(run => run.files.some(file => files.includes(file))),
+  'Each selected output must be a distinct receipted output of sources.nativeMetaRuns, and each run must supply one.',
+  'refresh_native_receipt_mismatch');
+  const chosen = files as string[];
+  return { runs, files: chosen,
+    pinned: [...runs.flatMap(run => [run.file, committedNativeReceipt(run.native)]), ...chosen],
     expiresAt: runs.map(run => run.native.retention.expiresAt).sort()[0] as string | undefined };
 }
