@@ -115,6 +115,11 @@ Unexplored routes (not selected, each needing separate review): unofficial
 Google Messages protocol clients, native Android Telephony queries, other
 Instagram/WhatsApp APIs and unsupported messaging platforms.
 
+Saved `muse-reported-chat-recency` v1 reports for Instagram store the username
+in `participants[].name` and the numeric Instagram user ID in
+`participants[].id`. Unknown values are null. Native Instagram exports can
+put a display name in the same field and do not supply username evidence there.
+
 ### Google Messages via Muse
 
 Use the [owner's phone query](../import-data.md#google-messages-via-muse) under

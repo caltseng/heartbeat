@@ -8,6 +8,7 @@ import type { GroupThreadMetadata } from '../model/connection-types.ts';
 import { validateGroupName } from '../model/connection-identity.ts';
 import { capturedPhoneKey, comparableName, normalized } from '../core/identity.ts';
 import { repairMetaName } from '../core/meta-name.ts';
+import { retainSocialHandles, type SocialHandleEvidence } from '../core/social-handle.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
 interface Observation {
@@ -133,7 +134,7 @@ type MuseRecency = ({ source: 'messenger' | 'instagram' | 'text-messages' } | { 
     reportedChatId: string | null;
     chatName?: string | null;
     groupName?: string | null;
-    participants: { name: string | null; id: string | null; phone?: string | null }[];
+    participants: (SocialHandleEvidence & { name: string | null; id: string | null; phone?: string | null })[];
     reportedLatestSentAt: string | null;
     lastActivityAt?: string | null;
     latestSnapshotAt?: string;
@@ -1166,7 +1167,7 @@ export function parseMuseRecency(value: unknown, dataClass: string, originalByte
     const members = array(row.participants, 'reported participants');
     requireValue(!phoneReport || members.length <= 100, 'Muse phone chat exceeds its participant budget.');
     const participants = members.map(participant => {
-      object(participant, ['name', 'id', ...(phoneReport ? ['phone'] : [])], 'reported participant');
+      object(participant, ['name', 'id', ...(phoneReport ? ['phone'] : ['username', 'handle'])], 'reported participant');
       const name = phoneReport ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
       const id = phoneReport ? participant.id ?? null : participant.id;
       if (!phoneReport && name !== null) text(name, 'participant name');
@@ -1177,8 +1178,10 @@ export function parseMuseRecency(value: unknown, dataClass: string, originalByte
       requireValue(!explicitPhone || phoneKey !== null, 'Invalid Muse participant phone.');
       requireValue(!phoneKey || !idPhone || phoneKey === idPhone, 'Muse participant phones disagree.');
       const phone = explicitPhone ?? idPhone;
+      const username = participant.username === undefined ? undefined : bounded(participant.username, 'participant username', 128);
+      const handle = participant.handle === undefined ? undefined : bounded(participant.handle, 'participant handle', 128);
       requireValue(phoneReport || name !== null || id !== null, 'Participant evidence is missing.');
-      return { name: repairMetaName(name), id, ...(phone && { phone }) };
+      return { name: repairMetaName(name), id, ...(phone && { phone }), ...(username && { username }), ...(handle && { handle }) };
     });
     if (whatsapp && row.chatType !== 'group') {
       requireValue(participants.filter(({ id, name, phone }) => !self.has(id) && (name || phone || id)).length <= 1,
@@ -1254,8 +1257,12 @@ export function deduplicateMuseChats<T extends MuseRecency>(sources: readonly T[
     });
     const winner = candidates.reduce((a, b) => compareMuseInstants(b.source.retrievedAt, a.source.retrievedAt) > 0 ? b : a);
     for (const row of rows) if (row !== winner) losers.add(row.record);
-    if (winner.record.chatType !== 'group') return;
     const { record } = winner;
+    const retainHandles = () => {
+      if (winner.source.source === 'messenger' || winner.source.source === 'instagram')
+        record.participants = retainSocialHandles(record.participants, ...rows.filter(row => row !== winner).map(row => row.record.participants));
+    };
+    if (record.chatType !== 'group') { retainHandles(); return; }
     record.participants = [...record.participants];
     const ordered = [winner, ...rows.filter(row => row !== winner)
       .sort((a, b) => compareMuseInstants(b.source.retrievedAt, a.source.retrievedAt))];
@@ -1306,6 +1313,7 @@ export function deduplicateMuseChats<T extends MuseRecency>(sources: readonly T[
       return { at: museContactAt(row), retrievedAt: source.retrievedAt,
         ...(source.retrievedDay && { retrievedDay: source.retrievedDay }), positions };
     });
+    retainHandles();
   }
   for (const bucket of seen.values()) {
     const kinds = new Map<string, typeof bucket>();
