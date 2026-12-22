@@ -1,6 +1,6 @@
 import { hashJSON, readPrivateJSON, requireValue } from '../core/lib.ts';
 import { repairMetaName } from '../core/meta-name.ts';
-import { retainSocialHandles, type SocialHandleEvidence } from '../core/social-handle.ts';
+import { isStableInstagramThreadId, retainSocialHandles, type SocialHandleEvidence } from '../core/social-handle.ts';
 import { groupMePortraitUrl } from '../sources/groupme-export.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
@@ -575,7 +575,8 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
         if (byId && chat.groupName) byId.record.groupName ??= chat.groupName;
         if (input.source === 'instagram' && chat.chatType === 'one_to_one' && match.others.length === 1) {
           if (chat.instagramUsernameKey) match.record.instagramUsernameKey = chat.instagramUsernameKey;
-          (match.record.instagramNativeThreadIds ??= []).push(chat.reportedChatId);
+          if (isStableInstagramThreadId(chat.reportedChatId))
+            (match.record.instagramNativeThreadIds ??= []).push(chat.reportedChatId);
         }
         const nativeId = chat.chatType === 'one_to_one' ? chat.participants[0]?.id : null;
         if (byId && nativeId && match.others.length === 1 && match.others[0].id === null) {

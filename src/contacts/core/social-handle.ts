@@ -1,5 +1,9 @@
 export type SocialHandleEvidence = { username?: string; handle?: string; socialHandles?: readonly string[] };
 
+export function isStableInstagramThreadId(id: string | null | undefined): id is string {
+  return typeof id === 'string' && /^(?:\d+|local-[a-f0-9]{32})$/.test(id);
+}
+
 export function socialHandle(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const token = value.trim().replace(/^@/, '');

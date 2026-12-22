@@ -22,7 +22,7 @@ import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { sheetContactsBy, sheetMemberBindings, sheetModelAliases, sheetModelContacts, type SheetModelAlias } from './preview-sheet.ts';
 import { sheetDetailHandles, sheetDetailNames, sheetNameKeys } from './sheet-name-details.ts';
-import { observedSocialHandles } from '../core/social-handle.ts';
+import { isStableInstagramThreadId, observedSocialHandles } from '../core/social-handle.ts';
 
 // Shared by the offline browser and reports; never upgrades a calendar day to a timestamp.
 function chatChronology(chats: GraphChat[], timeZone: string | null = null) {
@@ -412,7 +412,7 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         const standaloneThread = source.nativeProfile === 'instagram-accounts-center-v1' ? row.reportedChatId : null;
         const nativeThreads = platform === 'instagram' && kind === 'one-to-one' ?
           [...new Set([standaloneThread, ...row.instagramNativeThreadIds ?? []])]
-          .filter(id => id && /^(?:\d+|local-[a-f0-9]{32})$/.test(id)).map(id => `native-dm:${id}`) : [];
+          .filter(isStableInstagramThreadId).map(id => `native-dm:${id}`) : [];
         const stableAccount = reported ?? nativePeer ?? (username && nativeThreads.length === 1 ? nativeThreads[0] : null);
         if (member && stableAccount) context.stableSocialMembers.add(member);
         if (member && context.reviewAccounts) {
