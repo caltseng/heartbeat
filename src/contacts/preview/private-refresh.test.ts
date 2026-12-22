@@ -172,7 +172,7 @@ test('daily Muse refresh pins unchanged exports and recovers a verified interrup
   assert.ok(messages?.muse);
   assert.deepEqual([messages.captured, messages.muse.date, messages.muse.stale], [1, '2026-01-21', true]);
   assert.equal(ledger.sources.find(source => source.source === 'whatsapp')?.captured, 1);
-  assert.match(fs.readFileSync(path.join(f.targets[0], 'sources.html'), 'utf8'), /Newest Muse export:[^]*Stale Muse export/);
+  assert.match(fs.readFileSync(path.join(f.targets[0], 'sources.html'), 'utf8'), /Newest Muse export:[^]*data-muse-retrieved[^>]*><strong>Needs refresh\.<\/strong>/);
 });
 
 test('daily Muse refresh rejects writable destinations inside the synced folder before writing', async t => {

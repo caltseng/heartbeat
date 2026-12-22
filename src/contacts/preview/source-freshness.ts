@@ -59,8 +59,8 @@ export function coverageLedgerSection(ledger: CoverageLedger): string {
     const { resolved, unresolved } = row.ownerMisses;
     const muse = row.muse ? row.muse.retrievedAt && row.muse.date ?
       `<p>Newest Muse export: <time datetime="${escape(row.muse.date)}">${escape(formatDay(row.muse.date))}</time>.</p>
-<p class="source-next" data-muse-retrieved="${escape(row.muse.retrievedAt)}"${row.muse.stale ? '' : ' hidden'}><strong>Stale Muse export.</strong>
-Sync <code>muse-exports/chat-recency</code> from Drive, then run <code>npm run contacts:refresh -- --config "&lt;private refresh.json&gt;"</code>.</p>` :
+<p class="source-next" data-muse-retrieved="${escape(row.muse.retrievedAt)}"${row.muse.stale ? '' : ' hidden'}><strong>Needs refresh.</strong>
+Sync the Muse folder from Drive, then run your private refresh. ${museGuide}</p>` :
       `<p>No dated Muse export saved. ${museGuide}</p>` : '';
     const status = { complete: 'Complete', partial: 'Partial', missing: 'Not saved', unknown: 'Coverage unknown' }[row.completeness];
     return `<li><strong>${escape(row.label)}</strong> <span class="coverage-status">${status}</span>
@@ -178,7 +178,6 @@ function importSourceSection(sources: FreshnessSource[], builtAt: string, timeZo
   const missing = cards.filter(card => !card.evidence.length);
   return `<section class="source-overview" id="data-sources" aria-labelledby="sources-heading">
 <h2 id="sources-heading">Saved sources</h2>
-<p>For daily Muse exports, sync <code>muse-exports/chat-recency</code> from Drive and run your private refresh. <a class="ui-link" href="${GUIDE_URL}#daily-muse-exports">Daily Muse setup</a>.</p>
 ${saved.length ? grid(saved) : `<div class="panel"><p class="ui-empty">${icon('db')}No saved sources yet. Choose a source below to get started.</p></div>`}
 ${missing.length ? `<details class="panel source-more"><summary class="ui-disclosure">Sources you can add</summary>${grid(missing)}</details>` : ''}
 <details class="panel source-more"><summary class="ui-disclosure">Import guide</summary>

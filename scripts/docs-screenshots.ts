@@ -1063,11 +1063,18 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   ];
   const dailySources = [saved[0], ...daily, { ...daily[0], source: 'muse-text-messages-2',
     retrievedAt: stamp(30), museExportDay: stamp(30).slice(0, 10) }];
+  const dailyReport = (source: 'text-messages' | 'messenger', retrievedAt: string, ids: string[]): MuseRecency & GraphRecency => ({
+    source, coverage: 'partial', gaps: [], retrievedAt, records: ids.map((id): MuseRecency['records'][number] => ({
+      chatType: 'direct', reportedChatId: id, groupName: null, nativeEvidenceVerified: false,
+      participants: [{ id: `${source}-${id}`, name: `Daily Fixture ${id}` }],
+      reportedLatestSentAt: null, lastActivityAt: retrievedAt }))
+  });
+  const dailyMuse = [dailyReport('text-messages', stamp(1), ['1', '2']), dailyReport('messenger', stamp(3), ['3', '4', '5'])];
   const dailyOptions: Parameters<typeof workspaceActivity>[0] = {
-    snapshot, sources: dailySources, observations: null, suggestions: [], timeZone: 'UTC'
+    snapshot, sources: dailySources, observations: null, suggestions: [], timeZone: 'UTC', muse: dailyMuse
   };
   const dailyActivity = workspaceActivity(dailyOptions);
-  const dailyLedger = buildCoverageLedger({ snapshot, sources: dailySources, observations: null, gmail: null, graphMuse: [], selfLinks: null },
+  const dailyLedger = buildCoverageLedger({ snapshot, sources: dailySources, observations: null, gmail: null, graphMuse: dailyMuse, selfLinks: null },
     dailyActivity.graph, snapshot.importedAt);
   const dailyPages = renderWorkspace({ ...dailyOptions, coverageLedger: dailyLedger }, dailyActivity);
   const sourcesDaily = save('polish-sources-daily-muse', dailyPages.sources);
@@ -1275,7 +1282,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sourcesDaily, name: 'sources-daily-muse', script: `
       const section=document.getElementById('source-coverage'), warnings=[...section.querySelectorAll('[data-muse-retrieved]')];
       if(warnings.length!==2||!warnings[0].hidden||warnings[1].hidden||
-        !warnings[1].textContent.includes('npm run contacts:refresh')||
+        !warnings[1].textContent.includes('Sync the Muse folder from Drive')||
         !section.textContent.includes('No dated Muse export saved.')||section.scrollWidth>section.clientWidth)
         throw Error('Expected fresh, stale and missing daily export states without overflow');
       ${show('#source-coverage')}` },
