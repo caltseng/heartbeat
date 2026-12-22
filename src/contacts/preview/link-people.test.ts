@@ -2042,6 +2042,13 @@ test('a build applies Review links choices saved in the helper edit store under 
   const rebuilt = importManifest(again).reviewEdits;
   assert.deepEqual([rebuilt.applied, rebuilt.alreadyApplied, rebuilt.stale], [0, 1, []]);
   assert.equal(f.review(again).rows.find(candidate => candidate.identity.person === row.identity.person)?.confirmedMatch, 'review');
+  const legacyLinked = f.output('legacy-key-after-link');
+  importContactCSV({ ...f.options, output: legacyLinked, reviewEditsFile: f.save('legacy-key-after-link.json', { kind: 'heartbeat-edits',
+    entries: { [draftKey('unverifiable')]: JSON.stringify([{ person: row.legacyKey, contact: f.target('older'), kind: 'confirmed' }]) } }) });
+  const legacyEdits = importManifest(legacyLinked).reviewEdits;
+  assert.deepEqual([legacyEdits.applied, legacyEdits.stale.length], [1, 0],
+    'a replayed legacy choice is checked by the identity it linked, even when linking changes its slot group');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(legacyLinked, 'preview', 'people-links.reviewed.json'), 'utf8')).people.length, 1);
 });
 
 test('a saved Review links choice replaces an older file entry for the same pair; stale and replaced choices are reported', t => {

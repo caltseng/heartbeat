@@ -263,7 +263,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, inSavedLinks = 0, setAside = 0;
   let inSavedLinksFile: ReturnType<typeof savedLinkDecisions> | undefined;
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
-  const submitted: SavedChoice[] = [];
+  const submitted: (readonly [SavedChoice, SavedChoice])[] = [];
   for (let round = 0; remaining.length; round++) {
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
     data = graph ? prepareLinkPeople(imported, graph) : null;
@@ -322,7 +322,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
     merged = peopleLinksValue(file, data.dataClass);
     imported = loadContactImport({ ...original, peopleLinksValue: merged });
-    submitted.push(...apply);
+    submitted.push(...apply.map(choice => [choice, candidates.get(choice)] as const));
     remaining = stale.map(item => item.choice);
   }
   if (submitted.length) {
@@ -330,8 +330,10 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     data = prepareLinkPeople(imported, graph);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
     const legacy = legacyChoices(data, false);
-    for (const choice of submitted) {
-      const current = resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy);
+    for (const [choice, sent] of submitted) {
+      // Linking can change a legacy key's slot group, so check the identity the build submitted when it no longer resolves.
+      const again = resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy);
+      const current = again.accounts || again.unresolved ? again : sent;
       if (choiceInEffect(data, current)) applied++;
       else stale.push({ choice, reason: current.unresolved ? 'missing-person' : 'conflict' });
     }
