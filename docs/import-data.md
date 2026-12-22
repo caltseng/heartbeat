@@ -76,7 +76,7 @@ Chat names, people, phone numbers and dates for direct and group chats. No messa
 
 Saved Instagram and Messenger chat names, latest dates and direct or group labels; no photos.
 
-1. Use an existing approved Muse JSON download; new Muse capture is not needed for native exports.
+1. Use an existing approved Muse JSON file if you are not importing from the daily Drive folder.
 2. Keep the JSON in your private import folder.
 3. Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --muse "<saved-recency.json>" --output "<fresh-private-dir>"`.
 
@@ -127,16 +127,23 @@ Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and
 ## Daily Muse exports
 
 1. In Google Drive for desktop, make `muse-exports/chat-recency` available
-   locally. Keep the dated JSON files so older chats are not lost when the
+   offline. Keep the dated JSON files so older chats are not lost when the
    latest copies change.
 2. Set `sources.museDirectory` in your [private refresh config](runbooks/private-refresh.md#daily-muse-from-drive)
-   to that folder. Do not edit the JSON exports or add each daily filename to the recipe.
-3. After Drive finishes syncing, use a fresh private run folder and run
+   to that folder's physical local path, not a Drive URL or shortcut. Do not edit
+   the JSON exports or add each daily filename to the recipe. Keep run and
+   dashboard outputs in non-synced folders outside Git.
+3. After Drive finishes syncing, set `runDirectory` to a new empty folder and run
    `npm run contacts:refresh -- --config "<private refresh.json>"`. Approve the
    run in your terminal, then open **Sources** to see the newest import per source.
 
-Heartbeat reads only the known chat-recency JSON exports from that folder. It
-imports names, participant IDs, chat types and dates, not message content.
+Heartbeat reads only the known chat-recency JSON exports from that folder and
+never changes it. It imports names, participant IDs, chat types and dates, not
+message content. The run's `muse` checkpoint saves each validated original once
+with its date and digest; resuming that run reuses the checkpoint instead of a
+newer Drive save. If capture stopped before the checkpoint was verified, start a
+fresh approved refresh. **Sources** warns when a platform's newest export is more
+than two days old. Keep or remove private run copies per your approved retention.
 Last contact uses the newest reported activity in either direction, or the
 reported sent date when no activity date was supplied.
 When a later export lists fewer people in a group, earlier members keep the

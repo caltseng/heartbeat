@@ -27,7 +27,7 @@ publication. Fix or revert failures; clear entries only after a pass or revert.
 | WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Pin the Instagram Accounts Center ZIP and every Facebook Accounts Center Messages ZIP part in `sources.nativeMetaRequest`. Use a separate profile for optional Messenger encrypted storage. Leave originals intact. |
-| Muse | [Daily Drive folder](#daily-muse-from-drive) (`sources.museDirectory`) or individual approved recency files (repeat `--muse`); keep these separate from native exports. |
+| Muse | [Daily Drive folder](#daily-muse-from-drive) or approved files (repeat `--muse`); keep separate from native exports. |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
 Set `cli.spreadsheetFlag: "spreadsheetId"`, pin SHA-256 of exact
@@ -73,26 +73,8 @@ continue with `--seed-from` into an empty sibling folder. `--gmail` takes their 
 
 ### Daily Muse from Drive
 
-1. In Google Drive for desktop, make the approved `muse-exports/chat-recency`
-   folder available offline. Set `sources.museDirectory` to its physical local
-   folder path, not a Drive URL or a shortcut.
-   Keep the refresh run and dashboard outputs in separate, non-synced folders
-   outside Git. No additional Drive permissions are needed.
-2. Wait for Drive to finish syncing. Keep the dated copies alongside `latest.json`
-   and the per-source `-latest.json` copies. Keep other saved sources in the recipe.
-3. Set `runDirectory` to a new empty directory for a new refresh. Run
-   `npm run contacts:refresh -- --config "<private refresh.json>"` and approve it.
-   The refresh reads matching files only; it never changes the Drive folder.
-
-The private run's `muse` checkpoint saves the validated original bytes and
-`muse-capture.private.json` with source dates and digests. Identical copies are
-saved once. When resuming the same run, the build reuses that checkpoint instead
-of reading a newer Drive save. If capture stopped before the checkpoint was
-verified, reconcile the interrupted run locally and start a fresh approved
-refresh rather than reading new saves into that run. **Sources** shows the newest
-Muse export per platform and warns when it is more than two days old, regardless
-of how many older saves are retained. Start a new refresh to bring in a later save.
-Keep or remove the private run copies according to your approved retention.
+Set `sources.museDirectory` to the synced local folder ([Daily Muse exports](../import-data.md#daily-muse-exports)).
+Resumed runs reuse the `muse` checkpoint; start a fresh refresh for newer saves.
 
 ### Gmail from Takeout
 
