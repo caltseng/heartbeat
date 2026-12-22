@@ -38,8 +38,20 @@ if (shardSetting !== undefined) {
 }
 // Browser regressions run serially within their files and dominate the run. node --test always sorts its
 // files, which left the longest browser file as a serial tail; run() keeps this browser-first order.
-const browser = new Set(discovered.filter(file => /\b(?:browserFixture|browserResult|runBrowserChecks)\(/.test(fs.readFileSync(file, 'utf8'))));
-const files = [...discovered.filter(file => browser.has(file)), ...discovered.filter(file => !browser.has(file))];
+const browser = discovered.filter(file => /\b(?:browserFixture|browserResult|runBrowserChecks)\(/.test(fs.readFileSync(file, 'utf8')));
+if (shard?.total === 3) {
+  const contacts = path.resolve(__dirname, '..', 'src', 'contacts');
+  // Node shards by index modulo shard count. Start each shard with a different long-running file.
+  const first = [
+    path.join(contacts, 'preview', 'link-people.test.ts'),
+    path.join(contacts, 'preview', 'connection-graph.test.ts'),
+    path.join(contacts, 'sheet', 'friendship-tags.test.ts'),
+  ];
+  const order = new Map(first.map((file, index) => [file, index]));
+  browser.sort((a, b) => (order.get(a) ?? first.length) - (order.get(b) ?? first.length));
+}
+const browserFiles = new Set(browser);
+const files = [...browser, ...discovered.filter(file => !browserFiles.has(file))];
 delete process.env.NODE_TEST_CONTEXT;
 let failed = false;
 // Test files inherit this process's execArgv, including --import tsx.
