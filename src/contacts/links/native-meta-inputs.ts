@@ -5,7 +5,7 @@ import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../so
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { PROTECTED_PROFILES } from '../protected/run-request.ts';
 import type { MuseRecency } from './messages-observations.ts';
-import { memberRef, participantKey, reviewAccountKey } from '../model/connection-identity.ts';
+import { legacyChatReviewKey, memberRef, participantKey, reviewAccountKey } from '../model/connection-identity.ts';
 import { participantApprovals } from '../model/participant-approvals.ts';
 import type { PeopleLinks, PhotoLinks, SelfLinks } from '../model/connection-types.ts';
 
@@ -295,7 +295,7 @@ function facebookSlotPins({ photoLinks, selfLinks, peopleLinks }: MergeReview) {
     const slot = memberRef(member);
     return mailboxes.has(slot) || (matching ? !!slots.get(slot)?.has(name) || id === null && approved(chat, index) :
       slots.has(slot) || approved(chat, index)) ||
-      id === null && accounts.has(reviewAccountKey(member, participantKey('messenger', id)));
+      id === null && (accounts.has(reviewAccountKey(member, participantKey('messenger', id))) || accounts.has(legacyChatReviewKey(member)));
   };
 }
 

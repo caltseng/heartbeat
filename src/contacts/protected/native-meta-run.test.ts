@@ -11,6 +11,7 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { legacyChatReviewKey } from '../model/connection-identity.ts';
 import type { ChartMember } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
@@ -441,6 +442,14 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const reviewed = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { photoLinks }).graph;
   assert.equal(reviewed[1].records[0].reportedChatId, group.reportedChatId);
   connectionModel({ muse: reviewed, observations: null, photoLinks, timeZone: 'UTC' });
+  const unnamedSlot = group.participants.findIndex(member => member.id === null && member.name);
+  assert.ok(unnamedSlot >= 0);
+  const v4Rejection = legacyChatReviewKey({ source: 'messenger', reportedChatId: group.reportedChatId,
+    participantIndex: unnamedSlot, participantName: group.participants[unnamedSlot].name });
+  const peopleLinks = { people: [], rejections: [{ person: 'f'.repeat(64), contact: 'sheet-0', accounts: [v4Rejection] }] } as
+    unknown as NonNullable<Parameters<typeof mergeNativeMeta>[2]>['peopleLinks'];
+  assert.equal(mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { peopleLinks }).graph[1].records[0].reportedChatId,
+    group.reportedChatId, 'a saved v4 slot-key rejection still pins its native slot');
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
