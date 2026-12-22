@@ -114,12 +114,12 @@ fields, budget, processor access and private destination before starting
    decision inputs. Gaps mean unknown activity.
 
 ```text
-Look through up to 100 of my Google Messages conversations, newest first, from <start date> to now. Include my conversation with <name> in that limit even if it's older. Skip short-code, bot and business senders.
+Look through my Google Messages conversations, newest first, from <start date> to now, up to 100 conversations. Also include my conversation with <name> even if it's older. Skip short-code, bot and business senders.
 
 Reply with JSON only, no other text, in exactly this shape:
 {"schemaVersion":1,"dataClass":"private","kind":"muse-reported-chat-recency","source":"text-messages","retrievedAt":"<now, like 2026-12-21T10:31:00-08:00>","requestedPeriod":"<start date> to now","coverage":"partial","request":"Owner-run Muse phone query","gaps":["<anything you couldn't read or skipped; always at least one entry>"],"records":[{"chatType":"direct or group","reportedChatId":"<the conversation's stable ID, or null>","groupName":"<the group's name, or null; always null for direct chats>","participants":[{"name":"<contact name or null>","id":"<phone number in international form like +15551234567, or null>"}],"reportedLatestSentAt":"<time of the newest message in that chat in either direction, like 2026-12-21T10:31:00-08:00, or null>","nativeEvidenceVerified":false}]}
 
-Rules: set chatType to "direct" or "group". Use timestamps with seconds and a colon in the offset. Phone numbers are a plus sign and digits only. Exclude me from participants; list every other group member. Use JSON null for unknown values; don't guess. Never include message text, previews, links, photos or attachments.
+Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and a colon in the offset. Write every phone number exactly like +15551234567: a plus sign and digits only, no spaces, dashes or brackets; use null if you can't. Leave me out of participants. List every member of each group. Use null for anything you can't see; don't guess. Never include message text, previews, links, photos or attachments.
 ```
 
 ## WhatsApp setup
