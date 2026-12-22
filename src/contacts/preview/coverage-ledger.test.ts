@@ -97,6 +97,9 @@ test('Muse freshness uses the latest export offset day and warns strictly after 
     asOf: null, coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic' } });
   assert.deepEqual([row(latest)?.asOf, row(latest)?.nextAction], ['2026-01-19', null],
     'an older native save does not date a platform that has a daily export');
+  sources.push({ ...sources[0], retrievedAt: '2026-01-20T08:00:00Z', museExportDay: '2026-01-21' });
+  assert.deepEqual([row('2026-01-20T12:00:00Z')?.asOf, row('2026-01-20T12:00:00Z')?.muse?.date], ['2026-01-21', '2026-01-21'],
+    'a phone-local export day ahead of the UTC build day still dates the platform');
 });
 
 test('the newest route dates a platform, names it, and counts overlapping chats once', () => {

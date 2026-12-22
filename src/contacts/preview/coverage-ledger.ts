@@ -220,7 +220,8 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       const date = row.museExportDay ? row.museExportDay : row.retrievals?.length
         ? usableRetrievalTimes(row).map(day).filter(date => date !== null).sort()[0] ?? null
         : [day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null;
-      return date && date <= buildDate ? [{ date, route: routeWords(row, label) }] : [];
+      // A daily export day is the phone's local day, so it may be ahead of the UTC build day.
+      return date && (row.museExportDay || date <= buildDate) ? [{ date, route: routeWords(row, label) }] : [];
     });
     const newest = routeDates.sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
     const asOf = newest?.date ?? null;
