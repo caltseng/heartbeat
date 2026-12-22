@@ -906,9 +906,14 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     byRoster.set(row.roster, bucket);
   }
   const projectRow = (members: MuseTextRow[]) => {
-    // Project the reconciled daily row first; a legacy copy of its current roster must not drop its historical members.
-    const row = members.find(other => other.historical) ?? members[0];
+    // The first report anchors matching; every corroborated report keeps its numbered members and their dated slots.
+    const [row] = members;
     const { group } = row;
+    const currentSlots = new Set(members.flatMap(other =>
+      other.peers.filter(peer => !other.historical || other.historical.has(peer.slot)).map(peer => peer.slot)));
+    const memberPeers = [...row.peers];
+    for (const other of members) for (const peer of other.peers)
+      if (peer.phoneKey !== null && !memberPeers.some(known => known.phoneKey === peer.phoneKey)) memberPeers.push(peer);
     const titles = [...new Set(members.flatMap(other => other.title ? [other.title] : []))].sort();
     const title = titles[0] ?? null;
     const date = newestMuseTextDate(members.map(other => other.date));
@@ -916,7 +921,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const at = date && date.length > 10 ? date : undefined;
     const observedThrough = members.flatMap(other => other.observedThrough ? [other.observedThrough] : []).sort().at(-1) ?? null;
     const chatName = members.flatMap(other => other.chatName ? [other.chatName] : []).sort()[0];
-    const peers = row.peers.map(peer => {
+    const peers = memberPeers.map(peer => {
       const copies = members.length === 1 ? [peer] : members.flatMap(other => other.peers.filter(p => p.phoneKey === peer.phoneKey));
       const names = [...new Set(copies.flatMap(copy => copy.name ? [copy.name] : []))].sort();
       const ambiguousName = new Set(names.map(fullNameKey).filter(Boolean)).size > 1;
@@ -925,7 +930,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const candidates = browser.flatMap(saved => {
       if (group !== (saved.chat.kind === 'group')) return [];
       const matchesPeer = (peer: typeof peers[number], other: TextPeer) =>
-        (!row.historical || peer.slots.some(slot => row.historical.has(slot))) &&
+        peer.slots.some(slot => currentSlots.has(slot)) &&
         !peer.serviceId && samePeer(peer.ambiguousName ? { ...peer, name: null } : peer, other, group);
       const pairs = new Map<typeof peers[number], TextPeer>();
       for (const peer of peers) {

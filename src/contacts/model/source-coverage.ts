@@ -83,6 +83,8 @@ interface FreshnessSource {
   hasFailedSave?: boolean;
   viaMuse?: boolean;
   museExportDay?: string;
+  // Newest Muse export when the source also combines other saves; the 48-hour refresh rule uses it.
+  museRetrievedAt?: string;
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
@@ -120,6 +122,9 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
   let textFile = 0;
   const latestWhatsAppBatches = new Set([...(whatsapp?.chats.values() ?? [])]
     .map(({ observations }) => observations.at(-1)?.batch));
+  // The newest Drive export is a successful save even when it re-observes nothing or lists no chats.
+  const newestWhatsAppReport = whatsapp?.reports.reduce<typeof whatsapp.reports[number] | undefined>((newest, report) =>
+    !newest || compareMuseInstants(report.retrievedAt, newest.retrievedAt) > 0 ? report : newest, undefined);
   return [
     { source: snapshot.source, family: contactFamily, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
       snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
@@ -140,7 +145,8 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
       retrievals: [...whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt,
         ...(!latestWhatsAppBatches.has(batch) && { superseded: true as const }) })),
       ...whatsapp.reports.map((report, index) => ({ label: `Muse phone file ${index + 1}`, retrievedAt: report.retrievedAt,
-        ...(!latestWhatsAppBatches.has(report) && { superseded: true as const }) }))],
+        ...(report !== newestWhatsAppReport && !latestWhatsAppBatches.has(report) && { superseded: true as const }) }))],
+      ...(newestWhatsAppReport && { museExportDay: newestWhatsAppReport.retrievedDay, museRetrievedAt: newestWhatsAppReport.retrievedAt }),
       savedCount: { value: whatsapp.chats.size, unit: 'chat record' as const }
     }] : []),
     ...muse.flatMap((source, index): FreshnessSource[] => source.source === 'whatsapp' ? [] : [{ source: source.source === 'text-messages' ? museNames[index] : source.source,
@@ -175,7 +181,7 @@ function usableRetrievalTimes(source: FreshnessSource) {
 export function newestMuseExports(sources: readonly FreshnessSource[]) {
   const newest = new Map<FreshnessSource['family'], FreshnessSource & { retrievedAt: string; museExportDay: string }>();
   for (const source of sources) {
-    const { family, museExportDay, retrievedAt } = source;
+    const { family, museExportDay } = source, retrievedAt = source.museRetrievedAt ?? source.retrievedAt;
     if (source.usable === false || !museExportDay || !retrievedAt || !Number.isFinite(Date.parse(retrievedAt))) continue;
     const prior = newest.get(family);
     if (!prior || compareMuseInstants(retrievedAt, prior.retrievedAt) > 0) newest.set(family, { ...source, retrievedAt, museExportDay });

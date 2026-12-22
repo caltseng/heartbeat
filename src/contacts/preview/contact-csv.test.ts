@@ -1496,6 +1496,21 @@ test('anonymous Muse group slots stay uncertain and retained reports reconcile a
     }
     assert.equal(connectionModel({ ...options, observations, muse: [partial, identified, conflicting] }).chats.length, 4);
     assert.equal(connectionModel({ ...options, observations, muse: [overfull] }).chats.length, 2);
+    if (isSelf === false) {
+      // Partial daily saves of one stable thread must not hide a member only the complete report identifies.
+      const daily = (day: string) => {
+        const file = path.join(folder, `daily-${day}.json`);
+        fs.writeFileSync(file, JSON.stringify({ ...museTextFixture([museTextRecord('777', 'group', day, [{ id: phone }, unknown], title)]),
+          retrievedAt: `${day}T23:00:00Z` }));
+        return readMuseRecency(file, 'synthetic');
+      };
+      const saves = mergeNativeMeta([daily('2026-12-07'), daily('2026-12-08')], []).graph;
+      for (const muse of [[identified, ...saves], [...saves, identified]]) {
+        const combined = connectionModel({ ...options, observations, muse }).chats;
+        assert.equal(combined.length, 1);
+        assert.deepEqual(combined[0].members.length, 2);
+      }
+    }
   }
 });
 

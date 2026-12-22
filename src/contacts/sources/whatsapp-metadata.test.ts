@@ -12,6 +12,7 @@ import { readPeopleLinks } from '../links/link-files.ts';
 import { readMuseRecency } from '../links/messages-observations.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
 import { contactImportArgs, loadContactImport } from '../model/contact-import.ts';
+import { dashboardSources, newestMuseExports } from '../model/source-coverage.ts';
 import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
 import { detachedGroupDates, groupMemberCount } from '../preview/connection-network.ts';
 import { importContactCSV } from '../preview/contact-csv.ts';
@@ -522,6 +523,24 @@ test('daily WhatsApp exports date contact by newest activity and fall back to th
   const graph = contactSnapshotGraph({ snapshot: { contacts: [] }, observations: null, whatsapp, timeZone: 'UTC', buildAt });
   assert.deepEqual(Object.fromEntries(graph.nodes.map(node => [node.label, node.lastActivity?.slice(0, 10)])),
     { [ada.name]: '2025-02-11', [lena.name]: '2025-02-07' });
+});
+
+test('the newest daily WhatsApp export drives the refresh check even when it lists no chats', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-empty-');
+  const reports = [['whatsapp-2025-02-08.json', [reportedChat('daily-direct', null, '2025-02-07', [lena])]],
+    ['whatsapp-2025-02-09.json', []]].map(([name, records]) => {
+    const file = path.join(folder, name as string);
+    fs.writeFileSync(file, JSON.stringify({ ...phoneReport(`${(name as string).slice(9, 19)}T07:00:00.000000-05:00`,
+      records as ReturnType<typeof reportedChat>[]), selfIds: [] }));
+    return readMuseRecency(file, 'private');
+  });
+  const whatsapp = readWhatsAppBatches([], reports);
+  const snapshot = { source: 'contacts-csv', contacts: [] as unknown[], exportedAt: null as string | null } as never;
+  const sources = dashboardSources({ snapshot, observations: null, whatsapp, muse: [], photoRounds: [] });
+  const card = sources.find(({ family }) => family === 'whatsapp');
+  assert.deepEqual(card?.retrievals?.map(row => !!row.superseded), [false, false]);
+  const daily = newestMuseExports(sources).get('whatsapp');
+  assert.deepEqual([daily?.museExportDay, daily?.retrievedAt], ['2025-02-09', reports[1].retrievedAt]);
 });
 
 test('WhatsApp does not join differently named groups with the same visible peers', t => {

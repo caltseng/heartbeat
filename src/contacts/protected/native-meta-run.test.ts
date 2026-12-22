@@ -1094,7 +1094,7 @@ test('repeated Muse group saves reconcile name-only members and date native acti
     builtAt: NOW.toISOString(), expiresAt: '2027-06-01T00:00:00.000Z', retentionBasis: 'x', limitations: [], gaps: ['gap'],
     inputDigest: 'b'.repeat(64), records: [{ chatType: 'group', reportedChatId: 'ig-group', participants: [ann, bo],
       reportedLatestSentAt: at(28) }, { chatType: 'group', reportedChatId: 'ig-names',
-      participants: [{ name: 'Cy Fixture', id: null }, { name: 'Di Fixture', id: null }], reportedLatestSentAt: at(27) }] };
+      participants: [{ name: 'Cy Fixture', id: null }, { name: 'Di Fixture', id: 'ig-di' }], reportedLatestSentAt: at(27) }] };
   const named = [{ name: 'Cy Fixture', id: null as string | null }, { name: 'Di Fixture', id: null as string | null }];
   const graph = mergeNativeMeta([save(10, [self, ann, bo]), save(20, [bo, self]),
     save(11, named, 'ig-names'), save(21, [...named].reverse(), 'ig-names')], [native]).graph;
