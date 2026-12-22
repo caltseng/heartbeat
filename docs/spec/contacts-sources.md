@@ -267,9 +267,10 @@ stays synthetic-only.
 **Owner-run Muse:** use the [WhatsApp phone query](../../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt)
 on each approved phone. Muse may read conversations; check that the reply is
 metadata only. Save each original JSON privately and pass each with `--muse`
-alongside earlier `--whatsapp` batches. Match complete phone rosters across
-phones; match a single-peer group only with the same title. An unambiguous
-phone match supported by the roster can also join a Web or iPhone batch.
+alongside earlier `--whatsapp` batches. Direct chats match on the peer's phone.
+Groups need the same title and matching phone rosters, because unseen members may
+be missing. An unambiguous match can also join a Web or iPhone batch with the
+same group title and corroborating members.
 Each roster dates only its own observed members. Muse group dates are shared
 contact, not direct messages or Web member counts. Sources counts merged chats
 under WhatsApp, with separate retrieval times and gaps. Gaps mean unknown activity.

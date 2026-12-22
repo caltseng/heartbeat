@@ -129,14 +129,15 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       const node = nodes.get(id);
       const own = memberDates.get(id);
       const museAt = chat.groupMemberMuseAt?.[id];
-      const expected = own ? museAt ? Date.parse(museAt) <= buildInstant ? own : null : activityDay(own) : roomDay;
+      const memberDay = (date: string) => museAt ? Date.parse(museAt) <= buildInstant ? date : null : activityDay(date);
+      const expected = own ? memberDay(own) : roomDay;
       if (!node) {
         if (group && own && expected && !excludedIds.has(id)) counts[reason]++;
         continue;
       }
       const renderedOwn = chartDates.get(id)?.get(chat.id);
       // A native member date overrides the room date, even when it is beyond the build cutoff.
-      const represented = renderedOwn ? activityDay(renderedOwn) :
+      const represented = renderedOwn ? memberDay(renderedOwn) :
         !chat.unresolved && node.chats.includes(chat.id) ? roomDay : null;
       if (group && expected && represented !== expected)
         counts[reason]++;

@@ -1085,7 +1085,10 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   const whatsapp = value.source === 'whatsapp', phoneReport = texts || whatsapp;
   if (whatsapp) requireUniqueMuseKeys(input.originalBytes);
   text(value.requestedPeriod, 'requested period');
-  if (value.request !== undefined) text(value.request, 'retrieval request');
+  if (value.request !== undefined) {
+    requireValue(!whatsapp, 'Muse WhatsApp metadata contains an unsupported request field.');
+    text(value.request, 'retrieval request');
+  }
   const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
   const retrievedDay = phoneReport ? value.retrievedAt.slice(0, 10) : undefined;
   requireValue(rows.length <= (texts ? 1000 : 100), 'Muse snapshot exceeds its approved source budget.');

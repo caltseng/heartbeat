@@ -132,8 +132,13 @@ function addMuseChats(chats: Map<string, ChatObservations>, reports: readonly (M
   const batches: MuseBatch[] = [];
   const entries = new Map<string, ChatObservation[]>();
   const phones = (row: ChatObservation) => row.chat.participants.filter(person => !person.self);
-  const roster = (row: ChatObservation) => musePhoneRoster(row.chat.kind === 'group', phones(row).map(({ phone }) => phone),
-    comparableName(row.chat.name));
+  const groupTitle = (row: ChatObservation) => row.chat.kind === 'group' ? comparableName(row.chat.name) : null;
+  const roster = (row: ChatObservation) => {
+    const group = row.chat.kind === 'group', title = groupTitle(row);
+    const signature = musePhoneRoster(group, phones(row).map(({ phone }) => phone), title);
+    // A reported roster can omit unseen members even when every listed peer has a phone.
+    return group ? title && signature && JSON.stringify([title, signature]) : signature;
+  };
   for (const report of reports) {
     const batch: MuseBatch = { method: 'muse', retrievedAt: report.retrievedAt,
       retrievedDay: report.retrievedDay ?? report.retrievedAt.slice(0, 10), digest: report.inputDigest, gaps: report.gaps };
@@ -162,7 +167,6 @@ function addMuseChats(chats: Map<string, ChatObservations>, reports: readonly (M
     indexed.set(key, ids);
   };
   // Native chat IDs are owner-assigned within an account. Match reports on corroborated peers, not on those IDs.
-  const groupTitle = (row: ChatObservation) => row.chat.kind === 'group' ? comparableName(row.chat.name) : null;
   const titles = new Map<string, Set<string>>();
   for (const [id, { observations }] of chats) for (const row of observations) {
     index(roster(row), id);
