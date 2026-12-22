@@ -1,13 +1,13 @@
 import path from 'node:path';
-import { comparableName, phoneResolver } from '../core/identity.ts';
+import { comparableName, normalized, phoneResolver } from '../core/identity.ts';
 import { object, readPrivateJSON, publish, requireValue } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
-import { compareMuseInstants, museSources } from '../links/messages-observations.ts';
+import { compareMuseInstants, museSources, stableMuseTextChatId } from '../links/messages-observations.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
 import { sheetModelContacts } from '../model/preview-sheet.ts';
-import { newestMuseExports, usableRetrievalTimes } from '../model/source-coverage.ts';
+import { newestMuseExports, usableRetrievalTimes, type FreshnessSource } from '../model/source-coverage.ts';
 import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
@@ -30,7 +30,7 @@ type Miss = { source: Platform; person: string; chat?: string; date: string };
 export interface CoverageLedger {
   schemaVersion: 1;
   builtAt: string;
-  sources: { source: Platform; label: string; asOf: string | null; daysStale: number | null;
+  sources: { source: Platform; label: string; asOf: string | null; route: string | null; daysStale: number | null;
     known: number | null; captured: number | null; completeness: 'missing' | 'partial' | 'complete' | 'unknown';
     muse?: { retrievedAt: string | null; date: string | null; stale: boolean | null };
     nextAction: string | null; ownerMisses: { resolved: number; unresolved: number } }[];
@@ -60,6 +60,38 @@ function readMisses(file: string | undefined, dataClass: string): Miss[] {
 function day(value: string | null | undefined) {
   const stamp = Date.parse(value ?? '');
   return Number.isFinite(stamp) ? new Date(stamp).toISOString().slice(0, 10) : null;
+}
+
+function routeWords(row: FreshnessSource, label: string) {
+  if (row.viaMuse) return 'via Muse on your phone';
+  if (row.family === 'text-messages') return 'from Google Messages in the browser';
+  if (row.family === 'email') return 'from saved Gmail metadata';
+  return `from your ${label} export`;
+}
+
+type SavedChat = { id: string | null; kind: 'direct' | 'group' | null; phones: string[] };
+function chatKind(kind: string | null | undefined): SavedChat['kind'] {
+  return kind === 'group' ? 'group' : kind && ['direct', 'private', 'one-to-one', 'one_to_one'].includes(kind) ? 'direct' : null;
+}
+
+// Counts one platform's chats across routes: chats sharing a stable chat ID are one chat; otherwise a chat matches
+// another route's chat by kind plus phones, pairing at most one chat from each route.
+export function savedChatCount(routes: readonly (readonly SavedChat[])[]): number {
+  const entries: { routes: Set<number>; ids: Set<string>; roster: string | null }[] = [];
+  routes.forEach((chats, route) => {
+    for (const chat of chats) {
+      const phones = [...new Set(chat.phones.map(phone => normalized('phone', phone) ?? phone.replace(/\D/g, '')).filter(Boolean))].sort();
+      const roster = chat.kind && phones.length ? JSON.stringify([chat.kind, phones]) : null;
+      const match = (chat.id !== null ? entries.find(entry => entry.ids.has(chat.id!)) : undefined) ??
+        (roster ? entries.find(entry => !entry.routes.has(route) && entry.roster === roster) : undefined);
+      if (match) {
+        match.routes.add(route);
+        if (chat.id !== null) match.ids.add(chat.id);
+        match.roster ??= roster;
+      } else entries.push({ routes: new Set([route]), ids: new Set(chat.id === null ? [] : [chat.id]), roster });
+    }
+  });
+  return entries.length;
 }
 
 export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observations' | 'snapshot' | 'gmail' | 'graphMuse' | 'sources' | 'selfLinks'>,
@@ -156,46 +188,62 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
   counts.unappliedReviewDecision = review ? review.stale.length + review.ambiguous.length + review.unreadable : 0;
   counts.unappliedParticipantApproval = (graph.participantApprovals?.photoUnused ?? 0) + (graph.participantApprovals?.selfUnused ?? 0);
 
-  const textThreads = observations ? new Set([
-    ...observations.messages.map(row => row.threadUiId),
-    ...observations.threads?.map(row => row.threadUiId) ?? [],
-    ...observations.groupThreads?.map(row => row.threadUiId) ?? []
-  ]).size : graphMuse.some(row => row.source === 'text-messages')
-    ? graph.chats.filter(chat => chat.platform === 'messages').length : 0;
+  type Thread = NonNullable<NonNullable<typeof observations>['threads']>[number];
+  const browserThreads = new Map<string, Thread | null>();
+  for (const row of [...observations?.messages ?? [], ...observations?.groupThreads ?? []]) browserThreads.set(row.threadUiId, null);
+  for (const row of observations?.threads ?? []) browserThreads.set(row.threadUiId, row);
+  const browserChats = [...browserThreads].map(([threadUiId, thread]): SavedChat => ({
+    id: thread?.idKind === 'local' ? null : threadUiId, kind: chatKind(thread?.kind),
+    phones: (thread?.participants ?? []).filter(participant => participant.isSelf !== true).flatMap(participant => participant.phones) }));
+  const museChats = (platform: string) => graphMuse.filter(row => row.source === platform).flatMap(row => {
+    const self = new Set(row.selfIds);
+    return row.records.map((chat): SavedChat => ({
+      id: platform === 'text-messages' ? stableMuseTextChatId(chat.reportedChatId) : chat.reportedChatId,
+      kind: chatKind(chat.chatType),
+      phones: chat.participants.flatMap(participant => participant.id !== null && self.has(participant.id) || !participant.phone
+        ? [] : [participant.phone]) }));
+  });
+  const textChats = savedChatCount([browserChats, museChats('text-messages')]);
   const gmailThreads = gmail?.observations.every(row => row.providerThreadId)
     ? new Set(gmail.observations.map(row => row.providerThreadId)).size : null;
   const newestMuse = newestMuseExports(input.sources);
+  const buildDate = day(builtAt)!;
   const rows = platforms.map((source): CoverageLedger['sources'][number] => {
     const [label, action] = sources[source];
     const family = source === 'messages' ? 'text-messages' : source === 'gmail' ? 'email' : source;
     const relevant = input.sources.filter(row => row.family === family);
     const usable = relevant.filter(row => row.usable !== false);
     const daily = newestMuse.get(family);
-    // A daily Muse export keeps the platform current, so older saves of that platform do not date it.
-    const otherSaves = daily ? [] : usable;
-    const asOfDates = otherSaves.flatMap(row => row.retrievals?.length
-      ? usableRetrievalTimes(row).map(day)
-      : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
-    if (daily) asOfDates.push(daily.museExportDay);
-    const asOf = asOfDates.length && asOfDates.every(date => date !== null) ? asOfDates.sort()[0] : null;
-    const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(day(builtAt)!) - Date.parse(asOf)) / DAY));
+    // A daily export is dated by its export day. Within one route the oldest still-current batch dates it;
+    // across routes the newest data dates the platform.
+    const routeDates = usable.flatMap(row => {
+      const date = row.museExportDay ? row.museExportDay : row.retrievals?.length
+        ? usableRetrievalTimes(row).map(day).filter(date => date !== null).sort()[0] ?? null
+        : [day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null;
+      // A daily export day is the phone's local day, so it may be ahead of the UTC build day.
+      return date && (row.museExportDay || date <= buildDate) ? [{ date, route: routeWords(row, label) }] : [];
+    });
+    const newest = routeDates.sort((a, b) => b.date.localeCompare(a.date))[0] ?? null;
+    const asOf = newest?.date ?? null;
+    const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(buildDate) - Date.parse(asOf)) / DAY));
     const whatsappChats = source === 'whatsapp' ? usable.find(row => row.source === 'whatsapp')?.savedCount?.value : undefined;
-    const captured = source === 'messages' ? textThreads : source === 'gmail' ? (gmail ? gmailThreads : 0) : whatsappChats ??
-      new Set(graphMuse.filter(row => row.source === source).flatMap((row, index) => row.records.map((chat, position) =>
-        chat.reportedChatId ? `id:${chat.reportedChatId}` : `slot:${index}:${position}`))).size;
+    const captured = source === 'messages' ? textChats : source === 'gmail' ? (gmail ? gmailThreads : 0) : whatsappChats ??
+      savedChatCount([museChats(source)]);
     const completeness = !usable.length ? 'missing' : usable.length !== relevant.length || relevant.some(row => row.hasFailedSave)
       || usable.some(row => row.coverage.completeness === 'partial') ? 'partial'
       : usable.every(row => row.coverage.completeness === 'complete') ? 'complete' : 'unknown';
     const known = completeness === 'complete' ? captured : null;
     const ownerMisses = missesBySource.get(source)!;
-    const nextAction = (!daily || ownerMisses.unresolved) &&
+    const refreshedRecently = !!daily || daysStale !== null && daysStale <= 2;
+    const nextAction = (!refreshedRecently || ownerMisses.unresolved) &&
       (completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved) ? action : null;
     const retrievedAt = daily?.retrievedAt ?? null;
     const muse = museSources.some(platform => platform === family) ? { retrievedAt,
       date: daily?.museExportDay ?? null,
       stale: retrievedAt === null ? null :
         compareMuseInstants(retrievedAt, new Date(buildInstant - MUSE_REFRESH_AFTER).toISOString()) < 0 } : undefined;
-    return { source, label, asOf, daysStale, known, captured, completeness, nextAction, ownerMisses, ...(muse && { muse }) };
+    return { source, label, asOf, route: newest?.route ?? null, daysStale, known, captured, completeness, nextAction, ownerMisses,
+      ...(muse && { muse }) };
   });
   return { schemaVersion: 1, builtAt, sources: rows, unusedEvidence: counts };
 }

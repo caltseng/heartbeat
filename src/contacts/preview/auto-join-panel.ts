@@ -6,7 +6,7 @@ import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 const REASON_LABELS: Record<NameMatchReason, string> = {
   'same-name': 'Same name', 'middle-name': 'Extra middle name or initial', nickname: 'Nickname',
   'first-name-prefix': 'Short first name', 'other-surname': 'Previous or middle surname', 'sheet-alias': 'Saved alias',
-  'sheet-handle': 'Saved handle'
+  'sheet-handle': 'Saved handle', 'instagram-handle': 'Instagram username'
 };
 
 // Sources page section: counts by reason, each automatic join with a one-click Not the same, and Sheet-internal duplicates.

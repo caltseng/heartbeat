@@ -15,7 +15,7 @@ import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connecti
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
-import { businessCheck, classify } from './review-edits.ts';
+import { businessCheck, classify, currentChoice } from './review-edits.ts';
 import { mergeRowsSection } from './auto-join-panel.ts';
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -30,8 +30,8 @@ const chatNames = ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh', 'Er
 test('Sheet handles link exact social accounts, remain reversible, and flag competing claims', t => {
   const rows = [
     ['a', 'Robin Grove', [{ Name: '@FiXtUrE.Peer_19' }], [], [], [], [], ''],
-    ['b', 'Taylor Fen', [{ Name: 'shared_fixture' }], [], [], [], [], ''],
-    ['c', 'River Dale', [{ Name: '@SHARED_FIXTURE' }], [], [], [], [], ''],
+    ['b', 'Taylor Fen', [{ Name: 'taylor.fen' }], [], [], [], [], ''],
+    ['c', 'River Dale', [{ Name: '@TAYLOR.FEN' }], [], [], [], [], ''],
     ['d', 'Cedar Vale', [{ Name: 'roster_handle' }], [{ label: 'Home', value: 'cedar@example.invalid' }], [], [], [], ''],
     ['e', 'Rowan Fox', [{ Name: 'rowan_handle' }], [], [], [], [], ''],
     ['f', 'Elm Brook', [{ Name: 'elm_handle' }], [], [], [], [], '']
@@ -52,7 +52,7 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
         { instagramUsernameKey: instagramKey('fixture.peer_19') }), participants: [{ id: null, name: 'A different display name' }] },
       direct('2', 'Fixture Peer 19'),
       direct('3', 'Only a prefix', { instagramUsernameKey: instagramKey('fixture.peer_190') }),
-      direct('4', 'Contested Account', { instagramUsernameKey: instagramKey('shared_fixture') })
+      direct('4', 'taylor.fen', { instagramUsernameKey: instagramKey('taylor.fen') })
     ] },
     { source: 'messenger', retrievedAt: now, records: [direct('50005', 'Other Display', { username: '@FIXTURE.PEER_19' })] },
     { source: 'groupme', retrievedAt: now, records: [direct('6', 'Third Display', { handle: 'fixture.peer_19' }),
@@ -439,4 +439,121 @@ test('Not the same on a variant join keeps an earlier same-name join to that con
   assert.equal(kept.chats.length, 1);
   assert.ok(apart.nodes.filter(node => node.label === 'Mike Stone').every(node => !node.sheetContactKey));
   assert.deepEqual(build(links).nodes, apart.nodes, 'the rebuild is stable');
+});
+
+test('Instagram usernames take the same account display name and join one Sheet contact by username evidence', () => {
+  const rows: [string, string, unknown[], string | null][] = [
+    ['tess', 'Tessa Rowe', [{ Name: 'Theresa Rowe' }], null], ['vale', 'Vida Lark', [], null],
+    ['mail', 'Ollie Penn', [], 'quietwren+lists@example.invalid'], ['full', 'Mara Quill', [], null],
+    ['twin-a', 'Nico Shore', [], null], ['twin-b', 'Nico Shore', [], null],
+    ['kit-a', 'Pat Hale', [], null], ['kit-b', 'Patrick Hale', [], null], ['solo', 'Reed Frost', [], null],
+    ['mei', 'Mei Fang', [], null], ['binh', 'Binh Tran', [], null], ['cleo-a', 'Cleo Ames', [], null], ['cleo-b', 'Cleo Burns', [], null]
+  ];
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'],
+    ...rows.map(([id, name, details, email]) => [id, name, details, email ? [{ label: 'Home', value: email }] : [], [], [], [], ''])
+    ] }] })), 'synthetic', now);
+  const direct = (chat: string, name: string, id: string | null, extra: Partial<MuseSource['records'][number]> = {}):
+    MuseSource['records'][number] => ({ chatType: 'one_to_one', reportedChatId: chat, participants: [{ name, id }],
+      reportedLatestSentAt: now, ...extra });
+  const muse: MuseSource[] = [{ source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
+    direct('i-tess', 'tess.rowe14', null), direct('i-vida', 'vlark', null), direct('i-mail', 'quiet.wren', null),
+    direct('i-full', 'maraquill', null), direct('i-twin', 'nicoshore', null), direct('i-kit', 'pathale', null),
+    direct('i-surname', 'frost', null),
+    // The same account ID carries its display name in another thread, and a native folder names another account.
+    direct('i-named-a', 'gale.fixture', '7001'), direct('i-named-b', 'Gale Fixture', '7001'),
+    direct('i-folder-a', 'june.fixture', null),
+    direct('i-folder-b', 'June Fixture', null, { instagramUsernameKey: hashJSON(['instagram-dm-username', 'june.fixture']) }),
+    // Two display names for one account stay unresolved.
+    direct('i-split-a', 'hal.fixture', '7002'), direct('i-split-b', 'Hal One', '7002'), direct('i-split-c', 'Hal Two', '7002'),
+    // A group titled with two names names its two username members when each fits exactly one name.
+    { chatType: 'group', reportedChatId: 'i-pair', groupName: 'Mei and Tom Fang', reportedLatestSentAt: now,
+      participants: [{ name: 'meifang', id: null }, { name: 'tfang', id: null }] },
+    { chatType: 'group', reportedChatId: 'i-pair-unclear', groupName: 'Ada and Ana Kerr', reportedLatestSentAt: now,
+      participants: [{ name: 'akerr', id: null }, { name: 'kerr.a', id: null }] },
+    direct('i-given', 'binhphoto', null), direct('i-given-shared', 'cleo.art', null)
+  ] }];
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, buildAt: now, timeZone: 'UTC',
+    collectLinkEvidence: true });
+  const rowOf = (id: string) => snapshot.contacts.find(contact => contact.id === id)?.sourceKey;
+  const nodeOf = (id: string) => graph.nodes.find(node => node.sheetContactKey === rowOf(id));
+  assert.equal(nodeOf('tess')?.chats.length, 1, 'a nickname username joins the row through its saved alias');
+  assert.equal(nodeOf('vale')?.chats.length, 1, 'first initial and last name');
+  assert.equal(nodeOf('mail')?.chats.length, 1, 'the saved email name');
+  assert.equal(nodeOf('full')?.chats.length, 1, 'first and last name');
+  for (const id of ['twin-a', 'twin-b', 'kit-a', 'kit-b', 'solo']) assert.equal(nodeOf(id), undefined, `${id} stays apart`);
+  assert.ok(graph.nodes.some(node => node.label === 'frost' && !node.sheetContactKey), 'a last name alone never joins');
+  assert.equal(graph.nameMatches?.byReason?.['instagram-handle'], 4);
+  const gale = graph.nodes.filter(node => node.label === 'Gale Fixture');
+  assert.equal(gale.length, 1);
+  assert.equal(gale[0].chats.length, 2, 'the username takes the display name saved for the same account ID');
+  assert.equal(graph.nodes.filter(node => node.label === 'June Fixture').length >= 1, true);
+  assert.ok(!graph.nodes.some(node => node.label === 'june.fixture'), 'a native folder username names its account');
+  assert.ok(graph.nodes.some(node => node.label === 'hal.fixture'), 'conflicting display names leave the username shown');
+  assert.equal(nodeOf('mei')?.chats.length, 1, 'a username named by its group title joins by that name');
+  assert.ok(graph.nodes.some(node => node.label === 'Tom Fang' && !node.sheetContactKey));
+  assert.ok(graph.nodes.some(node => node.label === 'akerr') && graph.nodes.some(node => node.label === 'kerr.a'),
+    'usernames that fit both names stay unnamed');
+  for (const id of ['binh', 'cleo-a', 'cleo-b']) assert.equal(nodeOf(id), undefined, 'a first name alone never joins');
+  assert.deepEqual(graph.instagramHandles, { shown: 16, named: 4, joined: 4, suggested: 2, unresolved: 8 });
+  const review = prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+    googlePhotos: null, mailboxReviewRefs: new Set(),
+    linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+  const choicesOf = (label: string) => review.rows.find(row => row.label === label)?.choices
+    .filter(choice => choice.evidence.some(text => text.startsWith('Instagram username')))
+    .map(choice => review.contacts[choice.contact].id).sort();
+  assert.deepEqual(choicesOf('nicoshore'), ['twin-a', 'twin-b'], 'namesakes stay manual Review links choices');
+  assert.deepEqual(choicesOf('pathale'), ['kit-a', 'kit-b']);
+  assert.equal(review.rows.find(row => row.label === 'nicoshore')?.bulkTarget, null);
+  assert.deepEqual(choicesOf('binhphoto'), ['binh'], 'a unique first name in the username is offered for review');
+  assert.equal(review.rows.find(row => row.label === 'binhphoto')?.bulkTarget, null);
+  assert.deepEqual(choicesOf('cleo.art') ?? [], [], 'a first name shared by Sheet contacts is not offered');
+});
+
+test('a carried saved link to an Instagram username still loads after the username gains its display name', () => {
+  const muse = (named: boolean): MuseSource[] => [{ source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
+    { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: 'gale.fixture', id: '7001' }], reportedLatestSentAt: now },
+    ...named ? [{ chatType: 'one_to_one' as const, reportedChatId: 'i-b', participants: [{ name: 'Gale Fixture', id: '7001' }],
+      reportedLatestSentAt: now }] : []
+  ] }];
+  const peopleLinks: PeopleLinks = { people: [{ displayName: 'Gale Fixture', carriedLegacy: true,
+    members: [{ source: 'instagram', reportedChatId: 'i-a', participantIndex: 0, participantName: 'gale.fixture' }] }] };
+  for (const named of [false, true]) {
+    const graph = connectionModel({ observations: null, contacts: [], muse: muse(named), buildAt: now, timeZone: 'UTC', peopleLinks });
+    const person = graph.nodes.find(node => node.confirmed);
+    assert.equal(person?.label, 'Gale Fixture');
+    assert.equal(person?.chats.length, named ? 2 : 1);
+  }
+});
+
+test('a saved link for an Instagram username follows it after it takes its display name and joins its other entries', () => {
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'], ['june', 'June Fixture', [], [], [], [], [], '']] }] })),
+  'synthetic', now);
+  const review = (named: boolean) => {
+    const muse: MuseSource[] = [{ source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
+      { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: 'jfx.photos', id: null }], reportedLatestSentAt: now },
+      ...named ? [{ chatType: 'one_to_one' as const, reportedChatId: 'i-b', participants: [{ name: 'June Fixture', id: null }],
+        reportedLatestSentAt: now, instagramUsernameKey: hashJSON(['instagram-dm-username', 'jfx.photos']) }] : []] }];
+    const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, buildAt: now, timeZone: 'UTC',
+      collectLinkEvidence: true });
+    return prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+      googlePhotos: null, mailboxReviewRefs: new Set(),
+      linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+        sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+  };
+  const before = review(false), username = before.rows.find(row => row.label === 'jfx.photos');
+  assert.equal(username?.inferredTarget, undefined, 'the username alone does not join');
+  const saved = { person: username.key, contact: before.contacts[0].key, kind: 'confirmed' as const, scope: 'older' };
+  const after = review(true), joined = after.rows.find(row => row.inferredTarget === 0);
+  assert.equal(joined?.members.length, 2, 'the named username joins its other entries and the Sheet contact');
+  assert.notEqual(joined.key, username.key);
+  assert.equal(classify(after, saved, []), 'missing-person', 'the saved key alone no longer names a row');
+  assert.equal(currentChoice(after, saved).person, joined.key);
+  assert.equal(classify(after, currentChoice(after, saved), []), 'apply', 'the choice still applies to its own accounts');
 });

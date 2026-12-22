@@ -11,6 +11,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { buildCoverageLedger, COVERAGE_LEDGER, requireUnusedEvidence } from './coverage-ledger.ts';
+import { coverageLedgerSection } from './source-freshness.ts';
 
 const asOf = '2026-01-01T12:00:00Z', builtAt = '2026-01-21T12:00:00Z';
 const csv = 'Name,Phone 1 - Value\nFictional Person,+12025550100\n';
@@ -96,6 +97,63 @@ test('Muse freshness uses the latest export offset day and warns strictly after 
     asOf: null, coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic' } });
   assert.deepEqual([row(latest)?.asOf, row(latest)?.nextAction], ['2026-01-19', null],
     'an older native save does not date a platform that has a daily export');
+  sources.push({ ...sources[0], retrievedAt: '2026-01-20T08:00:00Z', museExportDay: '2026-01-21' });
+  assert.deepEqual([row('2026-01-20T12:00:00Z')?.asOf, row('2026-01-20T12:00:00Z')?.muse?.date], ['2026-01-21', '2026-01-21'],
+    'a phone-local export day ahead of the UTC build day still dates the platform');
+});
+
+test('the newest route dates a platform, names it, and counts overlapping chats once', () => {
+  const snapshot = projectGoogleCSV(Buffer.from(csv), 'synthetic', builtAt);
+  const partial = { start: null as string | null, end: null as string | null, completeness: 'partial' as const, basis: 'Synthetic' };
+  const observations: LoadedContactImport['observations'] = {
+    inputDigest: 'a'.repeat(64), batches: [],
+    period: { preset: 'custom', timeZone: 'UTC', start: asOf, end: asOf, asOf, bounds: '[start,end)', currentDayPartial: false },
+    retrievedAt: asOf, coverage: partial, messages: [], gaps: [], threads: [
+      { threadUiId: 'web-1', idKind: 'provider', kind: 'direct', participants: [{ key: 'a', phones: ['+1 202-555-0100'] }] },
+      { threadUiId: 'web-2', idKind: 'provider', kind: 'group',
+        participants: [{ key: 'a', phones: ['2025550101'] }, { key: 'b', phones: ['2025550102'] }] },
+      { threadUiId: 'web-3', idKind: 'local', kind: 'direct', participants: [{ key: 'a', phones: ['2025550103'] }] }
+    ]
+  };
+  const person = (phone: string | null, id: string | null = null) => ({ name: null as string | null, id, phone });
+  const record = (reportedChatId: string | null, chatType: 'direct' | 'group', participants: ReturnType<typeof person>[]) =>
+    ({ chatType, reportedChatId, participants, reportedLatestSentAt: null as string | null, nativeEvidenceVerified: false as const });
+  const graphMuse: LoadedContactImport['graphMuse'] = [
+    { source: 'text-messages', retrievedAt: '2026-01-20T08:00:00Z', selfIds: ['me'], gaps: [], records: [
+      record('41', 'direct', [person('+12025550100'), person('+12025550199', 'me')]),
+      record('42', 'group', [person('2025550102'), person('2025550101')]),
+      record('43', 'direct', [person('2025550104')])
+    ] },
+    { source: 'text-messages', retrievedAt: '2026-01-19T08:00:00Z', gaps: [], records: [record('43', 'direct', [person('2025550104')])] },
+    { source: 'instagram', retrievedAt: '2026-01-20T08:00:00Z', gaps: [], records: [record('ig-1', 'direct', [person(null)]),
+      record(null, 'direct', [person(null)])] },
+    { source: 'instagram', retrievedAt: '2026-01-02T08:00:00Z', gaps: [], records: [record('ig-1', 'direct', [person(null)])] }
+  ];
+  const sources: LoadedContactImport['sources'] = [
+    ...dashboardSources({ snapshot, observations, muse: [], photoRounds: [] }),
+    { source: 'muse-text-messages', family: 'text-messages', label: 'Google Messages via Muse', viaMuse: true,
+      retrievedAt: '2026-01-20T08:00:00Z', asOf: null, coverage: partial },
+    { source: 'muse-instagram', family: 'instagram', label: 'Instagram via Muse', viaMuse: true,
+      retrievedAt: '2026-01-20T08:00:00Z', asOf: null, coverage: partial },
+    { source: 'native-meta-instagram', family: 'instagram', label: 'Instagram export', retrievedAt: '2026-01-02T08:00:00Z',
+      asOf: null, coverage: partial },
+    { source: 'native-meta-messenger', family: 'messenger', label: 'Messenger export', retrievedAt: '2026-01-02T08:00:00Z',
+      asOf: null, coverage: partial },
+    { source: 'muse-messenger', family: 'messenger', label: 'Messenger via Muse', viaMuse: true,
+      retrievedAt: '2026-01-25T08:00:00Z', asOf: null, coverage: partial }
+  ];
+  const graph = connectionModel({ contacts: snapshot.contacts, observations: null, timeZone: 'UTC' });
+  const ledger = buildCoverageLedger({ snapshot, observations, sources, gmail: null, graphMuse, selfLinks: null }, graph, builtAt);
+  const row = (source: string) => {
+    const found = ledger.sources.find(entry => entry.source === source)!;
+    return [found.asOf, found.route, found.daysStale, found.captured, found.nextAction];
+  };
+  assert.deepEqual(row('messages'), ['2026-01-20', 'via Muse on your phone', 1, 4, null],
+    'the Muse export outranks the older browser batch; chats 41 and 42 match browser threads by phones');
+  assert.deepEqual(row('instagram'), ['2026-01-20', 'via Muse on your phone', 1, 2, null]);
+  assert.deepEqual(row('messenger'), ['2026-01-02', 'from your Messenger export', 19, 0, 'Download the standard Facebook messages export.'],
+    'only the old route dates a platform when the newer save is after the build');
+  assert.match(coverageLedgerSection(ledger), /As of Jan 20, 2026 via Muse on your phone \(1 day old\)/);
 });
 
 test('native member dates reach the chart even without a roster link; a room date does not replace a member date', () => {

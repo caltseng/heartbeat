@@ -1,8 +1,10 @@
 // Obvious same-person name shapes between two `fullNameKey` values. The graph joins only a unique Sheet candidate
 // with no conflicting evidence; anything else stays a Review links suggestion.
-type NameMatchReason = 'same-name' | 'sheet-alias' | 'sheet-handle' | 'middle-name' | 'nickname' | 'first-name-prefix' | 'other-surname';
+type NameMatchReason = 'same-name' | 'sheet-alias' | 'middle-name' | 'nickname' | 'first-name-prefix' | 'other-surname' |
+  'sheet-handle' | 'instagram-handle';
 
-const NAME_MATCH_REASONS: readonly NameMatchReason[] = ['same-name', 'sheet-alias', 'sheet-handle', 'middle-name', 'nickname', 'first-name-prefix', 'other-surname'];
+const NAME_MATCH_REASONS: readonly NameMatchReason[] = ['same-name', 'sheet-alias', 'middle-name', 'nickname', 'first-name-prefix', 'other-surname',
+  'sheet-handle', 'instagram-handle'];
 
 // Curated short forms; each maps to the formal first names it can stand for.
 const NICKNAMES = new Map<string, readonly string[]>([
@@ -65,6 +67,7 @@ function nameMatchReasonText(reason: NameMatchReason, from: string, to: string):
     case 'nickname': return `${from.split(' ')[0]} is a nickname for ${to.split(' ')[0]}, same last name`;
     case 'first-name-prefix': return `${from.split(' ')[0]} is short for ${to.split(' ')[0]}, same last name`;
     case 'other-surname': return 'Same first name; the other last name appears as a middle or previous surname';
+    case 'instagram-handle': return `Instagram username ${from} matches this contact's name or saved email`;
   }
 }
 
