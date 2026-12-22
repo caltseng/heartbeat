@@ -75,7 +75,7 @@ ${row.nextAction ? `<p class="source-next">${escape(row.nextAction)}</p>` : ''}<
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
   const usable = sources.filter(source => source.usable !== false);
   const newest = newestMuseExports(usable);
-  const stamps = [...usable.filter(source => !source.viaMuse || !newest.has(source.family)), ...newest.values()]
+  const stamps = [...usable.filter(source => !newest.has(source.family)), ...newest.values()]
     .flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
     usable.length ? ' · retrieval dates unknown' : '';
@@ -93,20 +93,23 @@ type SourceCard = {
 function sourceCards(sources: FreshnessSource[]): SourceCard[] {
   const family = (source: FreshnessSource) => source.viaMuse && source.family !== 'text-messages' ? 'muse' : source.family;
   const guideNames = new Map(IMPORT_GUIDE.map(guide => [guide.id, guide.name]));
+  // Daily exports date their platform on every card, including native cards for the same platform.
+  const dailyFamilies = newestMuseExports(sources.filter(source => source.usable !== false));
   function card(id: string, label: string, evidence: FreshnessSource[], guide?: SourceCard['guide']): SourceCard {
     const usable = evidence.filter(source => source.usable !== false);
     const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
     const newest = newestMuseExports(usable);
-    const otherStamps = usable.filter(source => !source.viaMuse || !newest.has(source.family)).flatMap(usableRetrievalTimes);
+    const otherStamps = usable.filter(source => !dailyFamilies.has(source.family)).flatMap(usableRetrievalTimes);
     const otherTimes = sortedTimes(otherStamps);
     const daily = [...newest.values()].map(({ family, label, retrievedAt }) => {
       const stamp = Date.parse(retrievedAt);
       return { label: family === 'text-messages' ? 'Google Messages' : guideNames.get(family) ?? label,
         retrievedAt: stamp, expiresAt: stamp + MUSE_REFRESH_AFTER };
     }).sort((a, b) => a.expiresAt - b.expiresAt);
+    const covered = usable.some(source => dailyFamilies.has(source.family));
     return { attention: { id: `source-${id}`, label, failing: evidence.some(source => source.usable === false || source.hasFailedSave),
       oldest: otherTimes[0] ?? null, undated: otherTimes.length !== otherStamps.length, saves: stamps.length,
-      ...(daily.length && { daily }) },
+      ...(daily.length && { daily }), ...(covered && { covered: true as const }) },
     latest: times.at(-1) ?? null, evidence, usable, guide };
   }
   return [...IMPORT_GUIDE.map(guide => card(guide.id, guide.id === 'text-messages' ? 'Google Messages' : guide.name,

@@ -143,7 +143,8 @@ message content. The run's `muse` checkpoint saves each validated original once
 with its date and digest; resuming that run reuses the checkpoint instead of a
 newer Drive save. If capture stopped before the checkpoint was verified, start a
 fresh approved refresh. **Sources** warns when a platform's newest export is more
-than two days old. Keep or remove private run copies per your approved retention.
+than two days old; older saves of that platform no longer age it. Keep or remove
+private run copies per your approved retention.
 Last contact uses the newest reported activity in either direction, or the
 reported sent date when no activity date was supplied.
 When a later export lists fewer people in a group, earlier members keep the

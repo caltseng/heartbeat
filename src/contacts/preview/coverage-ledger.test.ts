@@ -92,6 +92,10 @@ test('Muse freshness uses the latest export offset day and warns strictly after 
   assert.equal(row('2026-01-22T04:30:00.124Z')?.muse?.stale, true);
   assert.deepEqual(ledger(builtAt).sources.find(row => row.source === 'instagram')?.muse,
     { date: null, retrievedAt: null, stale: null });
+  sources.push({ source: 'native-meta-messenger', family: 'messenger', label: 'Messenger export', retrievedAt: '2025-12-01T00:00:00Z',
+    asOf: null, coverage: { start: null, end: null, completeness: 'partial', basis: 'Synthetic' } });
+  assert.deepEqual([row(latest)?.asOf, row(latest)?.nextAction], ['2026-01-19', null],
+    'an older native save does not date a platform that has a daily export');
 });
 
 test('native member dates reach the chart even without a roster link; a room date does not replace a member date', () => {

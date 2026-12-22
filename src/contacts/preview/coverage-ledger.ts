@@ -171,7 +171,8 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     const relevant = input.sources.filter(row => row.family === family);
     const usable = relevant.filter(row => row.usable !== false);
     const daily = newestMuse.get(family);
-    const otherSaves = usable.filter(row => !daily || !row.viaMuse);
+    // A daily Muse export keeps the platform current, so older saves of that platform do not date it.
+    const otherSaves = daily ? [] : usable;
     const asOfDates = otherSaves.flatMap(row => row.retrievals?.length
       ? usableRetrievalTimes(row).map(day)
       : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
@@ -187,8 +188,7 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       : usable.every(row => row.coverage.completeness === 'complete') ? 'complete' : 'unknown';
     const known = completeness === 'complete' ? captured : null;
     const ownerMisses = missesBySource.get(source)!;
-    const nativeOrMissing = !daily || otherSaves.length > 0;
-    const nextAction = (nativeOrMissing || ownerMisses.unresolved) &&
+    const nextAction = (!daily || ownerMisses.unresolved) &&
       (completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved) ? action : null;
     const retrievedAt = daily?.retrievedAt ?? null;
     const muse = museSources.some(platform => platform === family) ? { retrievedAt,

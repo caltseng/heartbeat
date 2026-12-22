@@ -110,7 +110,8 @@ test('daily Muse attention uses the newest save per platform and keeps archive e
   assert.match(recent, /Archived Messenger[^]*Oct 1, 2026/, 'old saves stay in Technical details');
   assert.match(card([archived, current], 'muse', '2026-12-06T18:00:00.001Z'), /data-source-state="stale"/);
   assert.match(card([archived, current, stale]), /data-source-state="stale"[^]*Sync the Muse folder from Drive/);
-  assert.match(card([native, current], 'messenger'), /data-source-state="stale"[^]*Refresh source[^]*Download a messages export/);
+  assert.match(card([native, current], 'messenger'), /data-source-state="recent"[^]*Download a messages export/,
+    'a current daily export keeps an older native save of the same platform from needing a refresh');
 });
 
 const now = '2026-11-26T12:00:00.000Z';

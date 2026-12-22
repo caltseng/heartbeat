@@ -6,6 +6,7 @@ export type SourceAttention = {
   undated: boolean;
   saves: number;
   daily?: { label: string; retrievedAt: number; expiresAt: number }[];
+  covered?: true;
 };
 
 // This also runs in standalone HTML; keep it independent of imported helpers.
@@ -20,7 +21,7 @@ export function sourceCardState(source: SourceAttention, now: number) {
   if (age >= 14) return { kind: 'stale', label: 'Needs refresh',
     title: `${source.label}${source.saves > 1 ? ' has a save ' : ' is '}${age} days old`,
     next: 'Refresh source' } as const;
-  if (source.undated || !Number.isFinite(age) && !source.daily?.length) return { kind: 'unknown', label: 'Save date unknown' } as const;
+  if (source.undated || !Number.isFinite(age) && !source.daily?.length && !source.covered) return { kind: 'unknown', label: 'Save date unknown' } as const;
   if (age < 0 || source.daily?.some(row => now < row.retrievedAt)) return { kind: 'unknown', label: 'Check save date' } as const;
   return { kind: 'recent', label: 'Recently saved' } as const;
 }
