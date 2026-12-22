@@ -32,7 +32,7 @@ export const sheetReadFile = (index: number) =>
   `get-spreadsheet-${index === 0 ? 'schema' : index}.original.json`;
 const SAVED_FIELDS = ['observationsFile', 'museFiles', 'photosFile', 'timeZone', 'photoLinksFile', 'selfLinksFile',
   'gmailFile', 'peopleLinksFile', 'googlePhotosFile', 'gmailNamesFile', 'sheetAliasesFile', 'messagesMemberLinksFile',
-  'messagesIdentitiesFile', 'friendshipTagCatalogueFile', 'friendshipTagProposalsFile'];
+  'messagesIdentitiesFile', 'friendshipTagCatalogueFile', 'friendshipTagProposalsFile', 'reviewEditsFile'];
 
 function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
   const result = spawnSync('gwscli', args, { shell: false, windowsHide: true,

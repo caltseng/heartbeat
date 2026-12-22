@@ -41,6 +41,7 @@
     "contacts:rehearse": "node --import tsx src/contacts/dev/store-rehearsal.ts",
     "contacts:review": "node --import tsx src/contacts/review/identity-review.ts",
     "contacts:whatsapp": "node --import tsx src/contacts/sources/whatsapp.ts",
+    "contacts:whatsapp-days": "node --import tsx src/contacts/sources/whatsapp-metadata.ts",
     "contacts:curate": "node --import tsx src/contacts/review/curated.ts",
     "contacts:audience": "node --import tsx src/contacts/reports/audience.ts",
     "contacts:prayer": "node --import tsx src/contacts/reports/prayer.ts",
@@ -65,6 +66,6 @@
   "dependencies": {
     "@xmldom/xmldom": "0.9.12",
     "better-sqlite3": "12.9.0",
-    "graphiti": "file:vendor/graphiti-a2570358e8bfc2707591fa063460bdd1d5de27e1.tgz"
+    "graphiti": "file:vendor/graphiti-229803eb36a4d039106d6b7745215e7d75b7852c.tgz"
   }
 }

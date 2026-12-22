@@ -6,7 +6,7 @@ import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.t
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
 import { validateGroupName } from '../model/connection-identity.ts';
-import { comparableName, normalized } from '../core/identity.ts';
+import { capturedPhoneKey, comparableName, normalized } from '../core/identity.ts';
 import { repairMetaName } from '../core/meta-name.ts';
 
 // Validation, merging and readers for saved Google Messages observation batches and Muse recency snapshots.
@@ -38,6 +38,7 @@ interface ObservedThread {
   listActivityLabel?: string | null;
   // Calendar day of the conversation list's displayed activity label, resolved against the conversation's observation.
   displayedActivityDay?: string;
+  detailsParticipantCount?: number | null;
   incremental?: true;
   conversationName?: string | null;
   gaps?: string[];
@@ -115,9 +116,10 @@ interface ObservationRunBudget {
 const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
 const MAX_EXPLICIT_BATCHES = 100;
 interface MuseRecency {
-  source: 'messenger' | 'instagram';
+  source: 'messenger' | 'instagram' | 'text-messages';
   retrievedAt: string;
   requestedPeriod?: string;
+  retrievedDay?: string;
   coverage?: 'partial';
   selfIds?: string[];
   // Protected native exports omit owner-identified participants instead of reporting self IDs.
@@ -126,8 +128,9 @@ interface MuseRecency {
   records: {
     chatType: 'group' | 'direct' | 'private' | 'one-to-one' | 'one_to_one' | 'unknown';
     reportedChatId: string | null;
+    chatName?: string | null;
     groupName?: string | null;
-    participants: { name: string | null; id: string | null }[];
+    participants: { name: string | null; id: string | null; phone?: string | null }[];
     reportedLatestSentAt: string | null;
     latestSnapshotAt?: string;
     nativeEvidenceVerified: false;
@@ -379,15 +382,17 @@ function listActivityDay(label: unknown, observedAt: string, timeZone: string): 
 
 // Latest day per conversation: the newest dated observation, or the list label's day when it is newer.
 function threadActivityDays(observations: { messages?: { threadUiId: string; inferredLocalDate: string | null; requestedWindowMembership: string }[];
-  threads?: { threadUiId: string; displayedActivityDay?: string }[] } | null | undefined) {
+  threads?: { threadUiId: string; displayedActivityDay?: string }[] } | null | undefined, latestDay?: string) {
   const days = new Map<string, { day: string; fromList: boolean }>();
   for (const message of observations?.messages ?? []) {
     const day = observedActivityDay(message), current = days.get(message.threadUiId);
-    if (day && (!current || day > current.day)) days.set(message.threadUiId, { day, fromList: false });
+    if (day && (!latestDay || day <= latestDay) && (!current || day > current.day))
+      days.set(message.threadUiId, { day, fromList: false });
   }
   for (const thread of observations?.threads ?? []) {
     const day = thread.displayedActivityDay, current = days.get(thread.threadUiId);
-    if (day && (!current || day > current.day)) days.set(thread.threadUiId, { day, fromList: true });
+    if (day && (!latestDay || day <= latestDay) && (!current || day > current.day))
+      days.set(thread.threadUiId, { day, fromList: true });
   }
   return days;
 }
@@ -397,6 +402,13 @@ function observedActivityDay(row: { inferredLocalDate: string | null; requestedW
     ? row.inferredLocalDate : null;
 }
 
+function bounded(value: unknown, label: string, max: number, nullable = false) {
+  if (nullable && value === null) return null;
+  const result = text(value, label);
+  requireValue(result.length <= max, `${label} must be at most ${max} characters.`);
+  return result;
+}
+
 function validateIncrementalBatch(input: unknown, dataClass: string): Observations {
   provenanceRecord(input, ['schemaVersion', 'dataClass', 'kind', 'runId', 'asOf', 'timeZone', 'batchIndex',
     'retrievedAt', 'sourceRoute', 'selectedScope', 'sourceActionsUsed', 'stop', 'bodyExtraction', 'spamExclusion', 'coverage',
@@ -404,12 +416,6 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
   requireValue(input.schemaVersion === 1 && input.dataClass === 'private' && input.dataClass === dataClass &&
     input.kind === INCREMENTAL_KIND && input.bodyExtraction === false,
   'Invalid incremental Messages batch envelope.');
-  const bounded = (value: unknown, label: string, max: number, nullable = false) => {
-    if (nullable && value === null) return null;
-    const result = text(value, label);
-    requireValue(result.length <= max, `${label} must be at most ${max} characters.`);
-    return result;
-  };
   const opaque = (value: unknown, label: string) => {
     const result = bounded(value, label, 200);
     requireValue(!/[\u0000-\u001f\u007f]/.test(result), `${label} must not contain control characters.`);
@@ -480,7 +486,8 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     const memberNames = thread.memberNames === undefined ? undefined :
       array(thread.memberNames, 'member names').map(name => bounded(name, 'group member name', 200));
     requireValue(!memberNames || memberNames.length <= 100, 'Group member names exceed the bounded source budget.');
-    if (thread.detailsParticipantCount !== undefined) count(thread.detailsParticipantCount, 'detailsParticipantCount');
+    const detailsParticipantCount = thread.detailsParticipantCount === undefined ? undefined :
+      count(thread.detailsParticipantCount, 'detailsParticipantCount');
     for (const field of ['participantMetadataRetrievedAt', 'historyRetrievedAt']) {
       if (thread[field] !== undefined) utc(thread[field], field);
     }
@@ -514,7 +521,8 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
       const displayName = participant.displayName === undefined ? null :
         bounded(participant.displayName, 'participant display name', 200, true);
       const previous = participants.get(index);
-      requireValue(!previous || previous.isSelf === isSelf && previous.selfRoleEvidence === selfRoleEvidence,
+      requireValue(!previous || (previous.isSelf === isSelf || kind === 'group' && previous.isSelf == null && isSelf == null) &&
+        previous.selfRoleEvidence === selfRoleEvidence,
         'Repeated participant rows have conflicting role or provenance evidence.');
       const row = previous ?? { phones: [], isSelf, selfRoleEvidence };
       requireValue(!row.displayName || !displayName || row.displayName === displayName, 'Repeated participant rows have conflicting names.');
@@ -571,6 +579,7 @@ function validateIncrementalBatch(input: unknown, dataClass: string): Observatio
     messages.push(...projected);
     const projectedThread: ObservedThread = { threadUiId, idKind: 'local', kind, incremental: true,
       ...(conversationName ? { conversationName } : {}),
+      ...(kind === 'group' && detailsParticipantCount !== undefined ? { detailsParticipantCount } : {}),
       participants: participants.size === 0 ? null : [...participants].map(([index, participant]) => ({
         key: `participant:${index}`, ...participant
       })),
@@ -780,7 +789,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       `${thread.threadUiId}@batch-${index + 1}`;
   };
   const threads = new Map<string, ObservedThread>(), messages = new Map<string, Observation>();
-  const groups = new Map<string, GroupThreadMetadata>();
+  const groups = new Map<string, GroupThreadMetadata>(), blockedTitles = new Set<string>();
   const conflicted = new Set<string>(), localIds = new Set<string>();
   const threadScope = (batch: SavedObservations, thread: ObservedThread) => JSON.stringify(
     thread.idKind === 'provider' ? ['provider', hash(batch.namespace ?? '')] :
@@ -799,9 +808,13 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
       requireValue(existing.idKind === thread.idKind && existing.kind === thread.kind,
         'A conversation is declared inconsistently across saved batches.');
       if (batch.period.end > existing.observedThrough) existing.observedThrough = batch.period.end;
+      if (thread.detailsParticipantCount !== undefined) {
+        existing.detailsParticipantCount = existing.detailsParticipantCount === undefined ||
+          existing.detailsParticipantCount === thread.detailsParticipantCount ? thread.detailsParticipantCount : null;
+      }
       const signature = (p: NonNullable<ObservedThread['participants']>[number]) => JSON.stringify({
         phones: p.phones.map(phone => normalized('phone', phone) ?? phone).sort(),
-        isSelf: p.isSelf, selfRoleEvidence: p.selfRoleEvidence
+        isSelf: thread.kind === 'group' ? p.isSelf ?? null : p.isSelf, selfRoleEvidence: p.selfRoleEvidence
       });
       const signatures = (rows: ObservedThread['participants']) => rows?.map(signature).sort();
       if (existing.participants === null && thread.participants !== null && !conflicted.has(id)) {
@@ -848,7 +861,10 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
     for (const group of batch.groupThreads ?? []) {
       const id = ids.get(group.threadUiId), existing = groups.get(id);
       if (!existing) groups.set(id, { ...group, threadUiId: id });
-      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) conflicts++;
+      else if (!isDeepStrictEqual(existing, { ...group, threadUiId: id })) {
+        conflicts++;
+        if (group.memberNames?.length || group.groupName !== existing.groupName) blockedTitles.add(id);
+      }
     }
     conflicting += conflicts;
     return { file: single ? 'messages.original.json' : `messages-${index + 1}.original.json`, inputDigest: batch.inputDigest,
@@ -858,6 +874,7 @@ function mergeNamespaceBatches(inputs: SavedObservations[]): MergedObservations 
         rawObservations: batch.sourceProvenance[0].rawObservations } : {}),
       ...(batch.originalBytes ? { originalBytes: batch.originalBytes } : {}) };
   });
+  for (const id of blockedTitles) groups.get(id).titleInferenceBlocked = true;
   const gaps = [...new Set(order.flatMap(batch => batch.gaps))];
   if (conflicting) gaps.push(`${conflicting} repeated observations differed between saved batches; the earliest saved copy was kept.`);
   if (localIds.size) gaps.push(`${localIds.size} conversations use snapshot-local IDs from separate captures and cannot be matched across them; overlap may be counted more than once.`);
@@ -937,7 +954,7 @@ function validateNativeMuseEvidence(value: unknown, dataClass: string): MuseRece
   requireValue(value.schemaVersion === 2 && value.dataClass === dataClass &&
     value.kind === 'muse-selected-sourceReply-evidence' && ['messenger', 'instagram'].includes(sourceValue),
   'Invalid versioned native Muse evidence.');
-  const source = sourceValue as MuseRecency['source'];
+  const source = sourceValue as MuseNativeEvidence['source'];
   const localCapturedAt = text(value.localCapturedAt, 'local capture time');
   const retrievedAt = instant(localCapturedAt, 'local capture time');
   const reply = value.sourceReply;
@@ -1049,43 +1066,105 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
   }
   object(value, ['schemaVersion', 'dataClass', 'kind', 'source', 'retrievedAt', 'requestedPeriod', 'records', 'coverage', 'gaps', 'request', 'selfIds'], 'Muse recency');
   requireValue(value.schemaVersion === 1 && value.dataClass === dataClass &&
-    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram'].includes(value.source) &&
+    value.kind === 'muse-reported-chat-recency' && ['messenger', 'instagram', 'text-messages'].includes(value.source) &&
     value.coverage === 'partial', 'Invalid bounded Muse recency snapshot.');
+  const texts = value.source === 'text-messages';
   text(value.requestedPeriod, 'requested period');
   if (value.request !== undefined) text(value.request, 'retrieval request');
   const retrievedAt = instant(value.retrievedAt, 'retrievedAt'), rows = array(value.records, 'chat recency records');
-  requireValue(rows.length <= 100, 'Muse snapshot exceeds its approved source budget.');
+  const retrievedDay = texts ? value.retrievedAt.slice(0, 10) : undefined;
+  requireValue(rows.length <= (texts ? 1000 : 100), 'Muse snapshot exceeds its approved source budget.');
   const ids = new Set<string>();
   const records: MuseRecency['records'] = [];
   for (const row of rows) {
-    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified'], 'chat recency record');
-    requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', 'unknown'].includes(row.chatType) &&
-      row.nativeEvidenceVerified === false, 'Muse results must preserve their unverified native evidence.');
-    if (row.groupName !== undefined) {
+    object(row, ['chatType', 'reportedChatId', 'groupName', 'participants', 'reportedLatestSentAt', 'nativeEvidenceVerified',
+      ...(texts ? ['chatName'] : [])], 'chat recency record');
+    requireValue(['group', 'direct', 'private', 'one-to-one', 'one_to_one', ...(texts ? [] : ['unknown'])].includes(row.chatType) &&
+      (texts ? typeof row.nativeEvidenceVerified === 'boolean' : row.nativeEvidenceVerified === false),
+      'Muse results must preserve their unverified native evidence.');
+    const chatName = texts && row.chatName !== undefined ? bounded(row.chatName, 'chat name', 200, true) : undefined;
+    if (row.groupName !== undefined && !(texts && row.groupName === null)) {
       requireValue(row.chatType === 'group', 'Group names are supported only for group chats.');
       validateGroupName(row.groupName);
+    }
+    if (texts && row.chatType === 'group' && chatName) {
+      validateGroupName(chatName);
+      requireValue(!row.groupName || row.groupName.trim() === chatName.trim(), 'Muse group names disagree.');
     }
     if (row.reportedChatId !== null) {
       text(row.reportedChatId, 'reported chat ID');
       requireValue(!ids.has(row.reportedChatId), 'Duplicate reported chat ID.'); ids.add(row.reportedChatId);
     }
-    if (row.reportedLatestSentAt !== null) instant(row.reportedLatestSentAt, 'reported latest sent timestamp');
-    const participants = array(row.participants, 'reported participants').map(participant => {
-      object(participant, ['name', 'id'], 'reported participant');
-      if (participant.name !== null) text(participant.name, 'participant name');
-      if (participant.id !== null) text(participant.id, 'participant ID');
-      requireValue(participant.name !== null || participant.id !== null, 'Participant evidence is missing.');
-      return { name: repairMetaName(participant.name), id: participant.id };
+    const latest = row.reportedLatestSentAt;
+    if (texts && typeof latest === 'string' && /^\d{4}-\d\d-\d\d$/.test(latest)) {
+      requireValue(Number.isFinite(Date.parse(latest)) && new Date(latest).toISOString().slice(0, 10) === latest,
+        'Reported latest date must be a real calendar day.');
+      requireValue(latest <= retrievedDay, 'Reported latest date is after Muse retrieval.');
+    } else if (latest !== null) {
+      const at = instant(latest, 'reported latest sent timestamp');
+      if (texts) {
+        requireValue(at <= retrievedAt, 'Reported latest timestamp is after retrieval.');
+      }
+    }
+    const members = array(row.participants, 'reported participants');
+    requireValue(!texts || members.length <= 100, 'Muse text chat exceeds its participant budget.');
+    const participants = members.map(participant => {
+      object(participant, ['name', 'id', ...(texts ? ['phone'] : [])], 'reported participant');
+      const name = texts ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
+      const id = texts ? participant.id ?? null : participant.id;
+      if (!texts && name !== null) text(name, 'participant name');
+      if (id !== null) text(id, 'participant ID');
+      const explicitPhone = texts && participant.phone !== undefined ? bounded(participant.phone, 'participant phone', 40, true) : undefined;
+      const idPhone = texts && id !== null && /^\+[1-9]\d{6,14}$/.test(id) ? capturedPhoneKey(id) : null;
+      const phoneKey = explicitPhone ? capturedPhoneKey(explicitPhone) : null;
+      requireValue(!explicitPhone || phoneKey !== null, 'Invalid Muse participant phone.');
+      requireValue(!phoneKey || !idPhone || phoneKey === idPhone, 'Muse participant phones disagree.');
+      const phone = explicitPhone ?? idPhone;
+      requireValue(texts || name !== null || id !== null, 'Participant evidence is missing.');
+      return { name: repairMetaName(name), id, ...(phone && { phone }) };
     });
-    records.push({ ...row, ...(row.groupName !== undefined && { groupName: repairMetaName(row.groupName) }), participants });
+    const groupName = texts && row.chatType === 'group' ? row.groupName ?? chatName : row.groupName;
+    records.push({ ...row, ...(chatName !== undefined && { chatName: repairMetaName(chatName) }),
+      ...(groupName !== undefined && { groupName: repairMetaName(groupName) }), reportedLatestSentAt: latest, participants,
+      nativeEvidenceVerified: false });
   }
   const gaps = array(value.gaps, 'Muse gaps');
   requireValue(gaps.length > 0, 'Partial Muse snapshots need explicit gaps.');
+  requireValue(!texts || gaps.length <= 1000, 'Muse text snapshot exceeds its coverage note budget.');
   gaps.forEach(gap => text(gap, 'Muse gap'));
   const selfIds = value.selfIds === undefined ? undefined : array(value.selfIds, 'self IDs');
   selfIds?.forEach(id => text(id, 'self ID'));
   return { source: value.source, retrievedAt, requestedPeriod: value.requestedPeriod,
-    ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
+    ...(retrievedDay && { retrievedDay }), ...(selfIds ? { selfIds } : {}), records, gaps, ...input };
+}
+
+export function museTextServiceParticipant(participant: { id: string | null; phone?: string }): boolean {
+  return participant.id !== null && !participant.phone;
+}
+
+// Compare instants at the cutoff without converting their source-local calendar day.
+export function museTextActivityDay(at: string | null, cutoff: { day?: string; instant: number }): string | null {
+  if (!at) return null;
+  const day = at.slice(0, 10);
+  return (at.length === 10 ? !cutoff.day || day <= cutoff.day : Date.parse(at) <= cutoff.instant) ? day : null;
+}
+
+// Reduce precise dates first; mixing a day into the instant ordering would make it order-dependent.
+export function newestMuseTextDate(dates: Iterable<string | null>): string | null {
+  let day: string | null = null, at: string | null = null, instant = -Infinity;
+  for (const date of dates) {
+    if (!date) continue;
+    if (date.length === 10) {
+      if (!day || date > day) day = date;
+    } else {
+      const time = Date.parse(date);
+      if (time > instant || time === instant && at && date > at) {
+        at = date;
+        instant = time;
+      }
+    }
+  }
+  return at && (!day || at.slice(0, 10) >= day) ? at : day;
 }
 
 // A lineage is one source group plus the thread's snapshot scope: snapshot-local IDs from different captures are never

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { TRIAGE_SYNC_KEY, TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { BUSINESS_CONFLICT_MESSAGE } from '../src/contacts/sheet/triage-sync.ts';
-import { fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
+import { fictionalReachOutClock, fictionalReviewVariant, openPage, withBrowser, withFictionalPreview, workspacePages } from './docs-screenshots.ts';
 import { findBrowser } from './fixtures.ts';
 
 const checkCopy = String.raw`(() => {
@@ -32,6 +32,29 @@ const checkCopy = String.raw`(() => {
   return [...problems];
 })()`;
 
+const checkControls = `(() => {
+  const controls = 'button, a[href], input:not([type=hidden]), select, textarea, summary,' +
+    ' [role=button], [role=option], [role=checkbox], [role=switch], [role=tab], [role=combobox], [role=slider]';
+  const shared = '.ui-button, .ui-icon-button, .ui-chip, .ui-toggle, .ui-row,' +
+    ' .ui-input, .ui-select, .ui-check, .ui-file, .ui-disclosure, .ui-link';
+  // Graphiti owns these camera-relative controls and its optional observation/date pickers.
+  // Heartbeat's map toolbar and filters are not exempt.
+  const vendor = '#connections-map :is(button.gn-group-focus, button.gn-member, button.gn-member-page,' +
+    ' .gn-chooser > select, .gn-time > input[type=range])';
+  function missing(root) {
+    return [...root.querySelectorAll(controls)].filter(node => !node.matches(shared + ', ' + vendor))
+      .map(node => node.outerHTML.split('>')[0])
+      .concat(...[...root.querySelectorAll('template')].map(node => missing(node.content)));
+  }
+  return missing(document);
+})()`;
+
+// Data-driven geometry and colors pass through CSS custom properties; Graphiti positions its own chart marks.
+const checkInlineStyles = `[...document.querySelectorAll('[style]')]
+  .filter(node => !node.closest('#connections-map') &&
+    [...node.style].some(property => !property.startsWith('--')))
+  .map(node => node.outerHTML.split('>')[0])`;
+
 const fictionalSheetConflict = `
   localStorage.setItem(${JSON.stringify(TRIAGE_SYNC_KEY)}, 'fictional-copy-test-key');
   window.fetch = async (url, options) => {
@@ -53,8 +76,9 @@ test('workspace copy stays plain across pages and after editing actions', async 
     const linked = fictionalReviewVariant(fs.readFileSync(preview(workspacePages['review-links']), 'utf8'), 'linked');
     fs.writeFileSync(preview(linkedFile), linked.html);
     for (const [name, file] of Object.entries({ ...workspacePages, linked: linkedFile, held: 'review-saved-links.html' })) {
+      const hasReachOut = name === 'home' || name === 'reach-out';
       const { sessionId, targetId } = await openPage(browser, pathToFileURL(preview(file)).href, 1440, 900,
-        { offline: true, init: name === 'tag' ? fictionalSheetConflict : undefined });
+        { offline: true, init: name === 'tag' ? fictionalSheetConflict : hasReachOut ? fictionalReachOutClock : undefined });
       const evaluate = async (expression: string) => {
         const reply = await browser.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, sessionId);
         assert.equal(reply.exceptionDetails, undefined, `${name}: ${JSON.stringify(reply.exceptionDetails)}`);
@@ -64,9 +88,15 @@ test('workspace copy stays plain across pages and after editing actions', async 
         const problems = await evaluate(checkCopy);
         assert.ok(Array.isArray(problems), `${name} did not return copy results`);
         failures.push(...problems.map(text => `${name} (${state}): ${text}`));
+        const controls = await evaluate(checkControls);
+        assert.ok(Array.isArray(controls), `${name} did not return control results`);
+        failures.push(...new Set(controls.map(control => `${name} (${state}) needs a shared control: ${control}`)));
+        const styled = await evaluate(checkInlineStyles);
+        assert.ok(Array.isArray(styled), `${name} did not return inline style results`);
+        failures.push(...new Set(styled.map(node => `${name} (${state}) needs a shared class or custom property: ${node}`)));
       };
       await check('initial');
-      if (name === 'home' || name === 'connections') {
+      if (hasReachOut) {
         assert.equal(await evaluate(`(() => {
           const button = document.querySelector('#reach-out-list [data-reach-out-done]');
           button?.click();
@@ -76,18 +106,7 @@ test('workspace copy stays plain across pages and after editing actions', async 
         await check('reached out');
         await evaluate(`document.getElementById('reach-out-undo').click()`);
         await check('undone');
-        if (name === 'connections') {
-          assert.equal(await evaluate(`(() => {
-            const count = document.getElementById('connection-count');
-            const before = count.textContent;
-            const filter = document.querySelector('[data-platform-filter]:checked');
-            filter?.click();
-            return !!filter && !filter.checked && count.textContent !== before;
-          })()`), true, 'Changing the source filter should redraw the chart');
-          await check('source filter changed');
-          assert.equal(await evaluate(`document.querySelector('#connections-map .gn-status').textContent`), '',
-            'An ordinary chart redraw should not announce a data update');
-        } else {
+        if (name === 'home') {
           const results = await evaluate(`(() => {
             const data = JSON.parse(document.getElementById('reach-out-data').textContent);
             const person = data.candidates.flatMap(({ members }) => members).find(member =>
@@ -124,6 +143,17 @@ test('workspace copy stays plain across pages and after editing actions', async 
             unchanged: true, ineligible: 'This person is no longer eligible.' });
           await check('inspector reach-out feedback');
         }
+      } else if (name === 'connections') {
+        assert.equal(await evaluate(`(() => {
+          const count = document.getElementById('connection-count');
+          const before = count.textContent;
+          const filter = document.querySelector('[data-platform-filter]:checked');
+          filter?.click();
+          return !!filter && !filter.checked && count.textContent !== before;
+        })()`), true, 'Changing the source filter should redraw the chart');
+        await check('source filter changed');
+        assert.equal(await evaluate(`document.querySelector('#connections-map .gn-status').textContent`), '',
+          'An ordinary chart redraw should not announce a data update');
       } else if (name === 'tag') {
         assert.equal(await evaluate(`(async () => {
           const tab = document.getElementById('tag-quick-link');

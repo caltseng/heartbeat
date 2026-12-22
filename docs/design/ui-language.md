@@ -27,6 +27,7 @@ The sidebar lists pages in this order, each with an icon and label:
 | Page | Count | Purpose |
 |---|---|---|
 | Home | none | Reach out, tagging progress, Recently in touch, items needing a look |
+| Reach out | none | Suggestions and exclusions |
 | Connections | none | The connections map |
 | People | everyone shown | Searchable directory |
 | Tag | people still untagged | Quick tag |
@@ -106,13 +107,26 @@ Below 900 px wide:
 
 ## Components
 
+Use the `ui-` classes from `src/contacts/preview/workspace-style.ts` on native
+controls. Use `ui-input` for text, search and multiline fields, `ui-select`
+for selects, `ui-check` for native checkboxes and radio buttons, `ui-file` for
+file pickers, and `ui-disclosure` for text summaries. Use `ui-icon-button` on
+icon-only summaries and `ui-link` on text links.
+
+Tag choices use `ui-chip`, tag queues use `ui-toggle`, and clickable person
+rows use `ui-row`; their page-specific classes are layout or script hooks.
+Use `ui-chip-plain` when a pill already has an icon and `ui-quiet` for
+low-emphasis buttons or disclosures. The shared palette follows the device's
+color scheme. Graphiti owns the chart's camera-relative marks and member
+pickers; Heartbeat's toolbar and filters still use the shared controls.
+
 - **Button:** 36 px high, radius 10, icon then label, never wrapped or truncated.
   Primary is accent fill; secondary is accent-soft. One primary per section.
 - **Icon button:** 34 px square, radius 10, 17 px icon, tooltip and accessible
   name. Use for contact methods, snooze, more, close, edit, zoom and fit.
   "Ghost" icon buttons drop the border for less important actions.
-- **Chip:** 28 px high pill with a colour dot. Inherited tags are dashed and muted.
-  "Edit tags" is an accent-soft chip with the edit icon.
+- **Chip:** 28 px pill with a colour dot. Inherited tags are dashed and muted.
+  Selected tag choices are filled and checkmarked. Long labels wrap. "Edit tags" uses an accent-soft edit icon.
 - **Card:** surface, line border, radius 16, 16 px padding, card shadow. Card
   actions sit at the bottom.
 - **Panel:** a card with an icon title and an optional link on the right.

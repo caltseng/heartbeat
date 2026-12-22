@@ -186,16 +186,15 @@ scope use `gwscli auth login people search_contacts`.
 
 ### Google Messages Web metadata
 
-[Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Saved
-batches import offline in the capture zone. A date label gives the day and
-optional clock; a shown weekday must agree. Year-less `Mon D` or weekday is
-the latest match on or before the observation; a time alone is that day. A list
-label (`N min`, time, weekday, `Mon D[, YYYY]`) resolves likewise against its
-conversation's `observedAt`; a newer list day is the chat's latest activity,
-direction unknown, never a message. Outgoing flags give direction. Phones
-compare as E.164 (10 digits assume `+1`); a unique Sheet match precedes opt-in,
-conflict-free name matches. Group rosters are not direct activity. The private
-handoff counts dated, list-dated, phone-matched, name-matched and unmatched
+[Owner-operated Messages Web](contacts-manual-retrieval.md) is primary. Import
+saved batches offline in the capture zone. Dates may include times; weekdays
+must agree. Year-less dates and weekdays take the latest match through
+`observedAt`; times alone use that day. List labels (`N min`, time, weekday,
+`Mon D[, YYYY]`) resolve against conversation `observedAt`. A newer list day
+sets chat activity, never a message or direction. Outgoing flags set direction.
+Unique Sheet phones (E.164; assume `+1` for ten digits) precede opt-in,
+conflict-free names. See [group linkage](contacts-preview.md#reviewed-messages-group-members).
+Private handoff counts dated, list-dated, phone/name-matched and unmatched
 conversations, flagging missing participants.
 
 ### Optional Android archive
@@ -251,66 +250,66 @@ private Instagram/Messenger archives open only via the
 
 ## WhatsApp (019/020)
 
-Personal iOS Export Chat Without Media TXT, Heartbeat grammar
-`whatsapp-ios-txt-metadata-v1`, [`whatsapp.ts`](../../src/contacts/sources/whatsapp.ts);
-no app version or owner platform is certified. Business APIs lack personal history;
-Web/companion/bridges aren't selected. Without Media still contains content; respect
-disabled export/privacy settings.
+Approve each run's account, chats, fields, dates and private destination. No bridges or unattended readers.
 
-- Exact day-first 24-hour header grammar, validated across the file. Reviewed
-  contiguous line spans cover every record; senders match the full reviewed label
-  without colon or name heuristics. Only message kind emits activity.
-- TXT has no offset: each export or row needs IANA zone evidence; current phone
-  zone or file time isn't historical evidence. DST folds need an explicit offset;
-  gaps, ambiguity or unverified clocks fail the acquisition.
-- Event IDs are `<archive-ref>:record:<ordinal>` before exclusions. Exactly one
-  self; direct is exactly self and peer; group events keep empty recipients.
-- The registry reserves original bytes plus account/archive/scope before
-  publication; replay exact inputs to finish an interrupted run and never clear the
-  reservation. The handoff snapshot pins profile/thread/archive and digests;
-  changed bytes, line endings, ledgers or connectors fail `snapshot_conflict`.
-- Primary-phone exports aren't linked-device or server history; reported export
-  caps are unverified. Coverage is unknown/null-bounded.
+1. Link by QR in the approved WhatsApp Web panel. Save outside Git and agent
+   artifacts. Open Chat info only for already-read chats.
+2. Load [`whatsapp-web.cjs`](../../src/contacts/sources/whatsapp-web.cjs) in the
+   panel. Run `whatsappWeb({mode:'estimate'})` first. Reuse local UUIDs for each
+   account and chat, not titles.
+3. Call `whatsappWeb({mode:'save', account, chatId, alreadyRead:true, privateDownloadVerified:true})`.
+   If capture refuses, supply `reviewed: {name, kind, participants}` with
+   `kind` `direct` or `group` and each participant's `{name, phone, self}`.
+   Use `null` for unavailable names/numbers. Set `explicitDay: 'YYYY-MM-DD'`
+   only for known dates. Don't save incomplete rosters. Live layout checks need separate approval.
 
-### Saved exports in Connections
+**Separately approved iPhone fallback:** Export Chat > Without Media still contains messages.
+Keep the TXT unchanged. Review actual message-start line numbers locally,
+skipping system lines and continuations even when they look like headers.
+Make a private JSON ledger: `schema: "whatsapp-iphone-days-ledger-v1"`, `account`
+UUID, `timeZone` (export's IANA zone), `dateOrder` (`DMY` or `MDY`), lowercase
+`sha256` of the TXT, `chat: {id, name, kind, participants}` and sorted 1-based
+`messageStarts`. Each participant also supplies the exact `sender` label. Include
+one self; direct exports also require the peer. Use full international phone
+numbers or `null`. The reviewed format is bracketed date/time with seconds.
 
-Instagram or GroupMe ZIP → `importNativeMeta` → account-bound SQLite observations/bindings.
-WhatsApp TXT + ledger → `contacts:whatsapp` → `contacts:collect` →
-[`migrateLegacy`](../../src/contacts/store/legacy-migration.ts) on digest-pinned `collection.json`
-→ [thread activity](../../src/contacts/store/whatsapp-chart.ts), never direct correspondence;
-conflicting archive pins are omitted. Both feed `contacts:store-dashboard publish` with
-a selected Sheet v2 directory.
+```powershell
+npm run contacts:whatsapp-days -- --txt "<chat.txt>" --ledger "<private.json>" --output "<existing private folder>"
+```
+
+Exit 2 saves partial metadata. Pass each batch with `--whatsapp`, never the TXT
+or ledger. Web dates and reminder sizes use each member's observed roster; TXT
+group dates cover only observed senders and don't establish size. Details show
+the newest Web count. Name-only rejections hold across plausible repeats in
+the same room. Freshness uses each chat's newest save. Legacy `contacts:whatsapp`
+stays synthetic-only.
 
 ### Protected adoption handoff
 
 The [saved-file preview](contacts-preview.md) (`contacts:csv`, `contacts:refresh`)
-reads native imports only from [protected run](#protected-native-meta-run) outputs.
-Muse is separate. `contacts:retrieve-save` saves a projected ManualRun, not a
-ZIP/TXT conversion or store import. Never relabel native bytes.
+reads native ZIP projections only from [protected runs](#protected-native-meta-run).
+Muse and WhatsApp day batches are separate. `contacts:retrieve-save` saves
+ManualRun metadata, not native conversions. Never relabel native bytes.
 
 | State | Required evidence |
 | --- | --- |
-| Downloaded | Exact local bytes: [Instagram](contacts-manual-retrieval.md#native-meta-exports), not WhatsApp. |
-| Validated | Instagram digest and JSON only, not compatibility, coverage or activity. |
-| Candidate profile | Fixtures only. WhatsApp device/producer unknown, not unsupported or empty. |
-| Approved canary | Reviewed activation (native Meta only) and fresh owner approval for pinned inputs; no owner pass. |
-| Imported | Committed private receipt matching source/account/profile, input and canary; absent for both. |
-| Displayed | Eligible provenance reaches a real chart/filter and Sources entry in the selected dashboard; labels, empty charts and rehearsals don't count. |
+| Downloaded | Exact local archive bytes. |
+| Validated | Format and digest, not compatibility or activity. |
+| Candidate profile | Synthetic fixtures only; unknown is not unsupported or empty. |
+| Approved canary | Fresh owner approval for pinned inputs and a verified pass. |
+| Imported | Committed private receipt matching account, profile, input and canary. |
+| Displayed | Recorded evidence reaches the chart and Sources, not just a label. |
 
 Triage without opening input: `npm run contacts:store-maintenance -- adoption-readiness
 --source whatsapp --input-state not-provided`; use `provided` (optionally `--profile <identifier>`)
-for a reported input. Missing, unidentified, unsupported and candidate differ from the
-**disabled** private operation (exit 2). `--machine`/`--root` assess only the destination;
-archive and approval paths are rejected. Hold source/input decisions in a local
-operational child, not the Captain; never start another export.
+for a reported input. The legacy private store path remains **disabled** (exit 2).
+`--machine`/`--root` assess the destination, not archives or approvals. Keep
+input decisions local; don't start another export.
 
-**Next gate (WhatsApp and store routes):** owner authorization under
-[CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy); personal WhatsApp also
-needs first-source approval and reviewed producer support. Until then
-`private_v2_workflow_disabled` and `private_collection_disabled` stop every route except the
-[protected native Meta run](#protected-native-meta-run), whose pre-access checks set the
-pattern. Store runs must also pin thread, window, ledgers and last-good generation, enforce
-ceilings, follow the rules above and never restore purged evidence
+**Store gate:** owner authorization under [CONTACTS-010](../privacy.md#contacts-010-owner-approved-policy).
+`private_v2_workflow_disabled` and `private_collection_disabled` still protect the store.
+Future runs must pin thread, window, ledgers and last-good generation, enforce
+ceilings and never restore purged evidence
 ([recovery](../architecture.md#synthetic-sqlite-foundation),
 [purge limits](contacts-source-operations.md#sqlite-store-maintenance)).
 

@@ -931,7 +931,7 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   assert.doesNotMatch(TRIAGE_SYNC_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|XMLHttpRequest|https:|sessionStorage/);
   assert.deepEqual([...TRIAGE_SYNC_SCRIPT.matchAll(/https?:\/\/[^'"\s)]+/g)].map(match => match[0]).filter((url, index, all) => all.indexOf(url) === index),
     [TRIAGE_SYNC_ORIGIN], 'the sync script names no other network origin');
-  assert.match(page, /<nav id="app-nav" class="site-nav" aria-label="Workspace pages">[^]*<a href="triage.html#quick-tag" aria-current="page">/);
+  assert.match(page, /<nav id="app-nav" class="site-nav" aria-label="Workspace pages">[^]*<a class="ui-link" href="triage.html#quick-tag" aria-current="page">/);
   assert.doesNotMatch(FRESHNESS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|localStorage|sessionStorage/);
   assert.doesNotMatch(FRIENDSHIP_TAGS_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:|__name/);
   assert.doesNotMatch(DECISION_TRANSFER_SCRIPT, /innerHTML|insertAdjacentHTML|eval\(|fetch\(|XMLHttpRequest|https?:/);
@@ -940,7 +940,7 @@ test('Tag queues stay on triage.html while details use inert tag data and pinned
   const tagSection = connections.match(/<section class="panel" id="friendship-tags">([\s\S]*?)<\/section>/)?.[1];
   assert.match(tagSection ?? '', /<a\b[^>]*\bhref="triage\.html"/);
   for (const view of [dashboard, connections]) {
-    assert.match(view, /<a href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
+    assert.match(view, /<a class="ui-link" href="triage.html#quick-tag"><svg[^]*<\/svg>Tag<span/);
     assert.match(view, /id="connection-tag-editor"/);
     assert.ok(!view.includes('function startQuick(') && page.includes('function startQuick('), 'Quick tag code ships only on the Tag page');
     for (const absent of ['id="friendship-tags-title"', 'id="tag-page"', 'id="tag-contact"', 'id="tag-new"', 'x</b>',
@@ -1006,7 +1006,7 @@ test('confirming a Gmail name match preserves Triage dates and interaction count
   };
   for (const [hasSent, day, days] of [[false, '2026-11-29', 0], [true, '2026-11-22', 1]] as const) {
     const expected = { day, days, group: false, source: 'Gmail', asOf: '2026-12-01' };
-    assert.deepEqual(activity(false, hasSent), { ...expected, nameMatched: true });
+    assert.deepEqual(activity(false, hasSent), { ...expected, nameMatched: true, exactName: true });
     assert.deepEqual(activity(true, hasSent), expected);
   }
 });
@@ -2426,7 +2426,7 @@ test('contacts:csv --friendship-tag-catalogue preserves private bytes and keeps 
   assert.deepEqual(withCatalogue.contacts.map((contact: { sheet: { friendshipTags: string[] } }) => contact.sheet.friendshipTags),
     [['Work'], [], []]);
   const dashboard = fs.readFileSync(preview('with', 'dashboard.html'), 'utf8');
-  assert.ok(dashboard.includes('<a href="triage.html#quick-tag">') && !dashboard.includes('id="tag-page"'),
+  assert.ok(dashboard.includes('<a class="ui-link" href="triage.html#quick-tag">') && !dashboard.includes('id="tag-page"'),
     'the generated dashboard links to triage without embedding its queue');
   assert.match(dashboard, /id="connection-tag-editor"/);
   assert.deepEqual(tagData(fs.readFileSync(preview('with', 'triage.html'), 'utf8')).catalogue, LABELS);
@@ -2692,18 +2692,25 @@ for (const width of [797, 320]) test(`triage removes businesses from work queues
   expanded.contacts[0].displayName = snapshot.contacts[0].displayName;
   expanded.contacts[1].displayName = snapshot.contacts[1].displayName;
   expanded.contacts[2].business = 'label';
-  fs.writeFileSync(dashboard, renderDashboard({ ...options, snapshot: expanded }));
+  const expandedOptions = { ...options, snapshot: expanded };
+  const owner = 'owner@example.invalid';
+  const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
+    coverage: { start: '2026-10-01T00:00:00Z', end: now, completeness: 'partial', basis: 'synthetic' },
+    observations: ['ada@example.invalid', 'b1@example.invalid'].map<GmailSource['observations'][number]>(address => ({
+      timestamp: '2026-10-01T12:00:00Z', direction: 'sent', from: owner, to: [address], cc: []
+    })) };
+  fs.writeFileSync(dashboard, renderWorkspace(expandedOptions).connections);
+  fs.writeFileSync(path.join(folder, 'reach-out.html'), renderWorkspace({ ...expandedOptions, gmail, timeZone: 'UTC' }).reachOut);
   fs.writeFileSync(people, workspace.people);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='border:0;width:${width}px;height:1400px';
 let phase=0;const checks={};
 const triage=${JSON.stringify(pathToFileURL(triage).href)},dashboard=${JSON.stringify(pathToFileURL(dashboard).href)};
 const people=${JSON.stringify(pathToFileURL(people).href)};
-frame.onload=()=>{
+frame.onload=async()=>{
 const doc=frame.contentDocument,win=frame.contentWindow,$=id=>doc.getElementById(id),s=win.localStorage;
 const chartKey='heartbeat.chartEdits.v1',a='contact-a',b='contact-b',c='contact-c';
 const role=(id,name)=>doc.querySelector('[data-contact-id="'+id+'"] [data-role="'+name+'"]');
-const hasPrompt=id=>!!doc.querySelector('[data-reach-out-exclude="'+id+'"]');
 const list=$('business-list');
 if(phase===0){s.clear();phase=1;win.location.reload();return;}
 if(phase===1){
@@ -2795,10 +2802,14 @@ checks.peopleExcludesBusinesses=visibleNames.join() === 'Ben Fixture LLC';
 phase=3;frame.src=dashboard;return;
 }
 if(phase===3){
+const reach=document.createElement('iframe');reach.hidden=true;reach.src=new URL('reach-out.html',dashboard);
+await new Promise(resolve=>{reach.onload=resolve;document.body.append(reach);});
+const hasPrompt=id=>!!reach.contentDocument.querySelector('[data-reach-out-exclude="'+id+'"]');
+const refreshReach=()=>reach.contentWindow.dispatchEvent(new reach.contentWindow.Event('focus'));
 checks.crossPage=!hasPrompt(a)&&hasPrompt(b)&&!!$('connections-empty')&&
 list.textContent.includes('Ada Fixture')&&!list.textContent.includes('Ben Fixture')&&list.textContent.includes('saved contact label');
 const unmark=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Ada Fixture')).querySelector('button');
-unmark.click();
+unmark.click();refreshReach();
 checks.unmarkRestores=hasPrompt(a)&&!list.textContent.includes('Ada Fixture');
 const suggestions=$('probable-business-list');
 checks.probableStillEligible=hasPrompt(b)&&!suggestions.textContent.includes('Ben Fixture')&&
@@ -2808,8 +2819,10 @@ $('confirm-probable-businesses').click();
 const restoreNew=[...list.querySelectorAll('li')].find(li=>li.textContent.includes('Unreviewed Fixture'));
 checks.bulkConfirms=!!restoreNew&&!suggestions.children.length;
 restoreNew?.querySelector('button')?.click();
+refreshReach();
 checks.dismissedStaysOutOfSuggestions=!suggestions.textContent.includes('Unreviewed Fixture')&&
 !suggestions.textContent.includes('Ben Fixture')&&hasPrompt(b);
+reach.remove();
 phase=4;frame.src=triage;return;
 }
 $('tag-queue-done').click();role(a,'reopen').click();$('tag-queue-all').click();

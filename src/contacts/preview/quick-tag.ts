@@ -59,9 +59,9 @@ box-shadow:var(--shadow-card);color:var(--text-2)}
 #quick-tag .tag-choice{min-height:28px;min-width:28px}
 #quick-tag .tag-choice .ui-icon{width:16px;height:16px;flex:none}
 #quick-tag .tag-choice:is([aria-pressed="true"],.suggested)::before{display:none}
-#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]{background:var(--surface);border-color:#9a6537;color:#784216}
-#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]:is(:hover,:active){background:var(--warm-soft);border-color:#784216}
-#quick-tag .tag-choice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]{background:var(--surface);border-color:var(--warm);color:var(--text)}
+#quick-tag :is(.tag-choice,.quick-flag).suggested[aria-pressed="false"]:is(:hover,:active){background:var(--warm-soft);border-color:var(--warm)}
+#quick-tag .tag-choice[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
 #quick-tag .tag-choice[aria-pressed="true"]:is(:hover,:active){background:var(--accent-hover)}
 #quick-tag #quick-household-offer .primary{background:var(--accent-soft);color:var(--accent);border-color:var(--accent-line)}
 #quick-tag #quick-household-offer .primary:hover{border-color:var(--accent)}
@@ -110,11 +110,11 @@ main:has(.review-links-action) #quick-tag{--quick-banner-space:42px}
 
 function quickTagPanel(faith: boolean): string {
   return `<section id="quick-tag" role="tabpanel" aria-labelledby="tag-quick-link" hidden>
-<div class="quick-top"><div class="quick-round"><label for="quick-round">Round</label><select id="quick-round">
+<div class="quick-top"><div class="quick-round"><label for="quick-round">Round</label><select class="ui-select" id="quick-round">
 <option value="easiest" selected>Easiest first</option><option value="recent">Recent people</option><option value="active">Untagged with lots of activity</option>
 ${faith ? '<option value="faith">Christian status</option>' : ''}<option value="random">Random 10</option></select></div>
 <p id="quick-progress" class="muted"></p>
-<div class="quick-tools"><button class="tag-button" type="button" id="quick-stop">Finish round</button>
+<div class="quick-tools"><button class="ui-button tag-button" type="button" id="quick-stop">Finish round</button>
 <details id="quick-help" class="quick-disclosure"><summary class="ui-icon-button" title="Keyboard shortcuts" aria-label="Keyboard shortcuts">?</summary>
 <div class="quick-help-panel"><strong>Keyboard shortcuts</strong>
 <ul>
@@ -135,7 +135,7 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <div id="quick-chat-slot"></div>
 <div class="quick-tag-picker"><p id="quick-tag-line" class="quick-tag-line" tabindex="-1"></p>
 <div class="quick-tag-tools">
-<input id="quick-filter" type="search" autocomplete="off" aria-label="Find a tag" placeholder="Find a tag" aria-controls="quick-chips">
+<input class="ui-input" id="quick-filter" type="search" autocomplete="off" aria-label="Find a tag" placeholder="Find a tag" aria-controls="quick-chips">
 </div>
 <p id="quick-suggestion-status" class="muted" role="status" hidden></p>
 <div id="quick-chips" class="quick-tags" role="group" aria-label="Friendship tags"></div>
@@ -155,18 +155,18 @@ ${faith ? `<button class="ui-icon-button quick-flag" type="button" id="quick-fai
 <div id="quick-recap" class="card" hidden><h2 id="quick-finish" tabindex="-1">Round recap</h2><p id="quick-summary"></p>
 <ul id="quick-changes" aria-label="Tag changes by person"></ul>
 <div class="quick-controls" id="quick-recap-actions">
-<button class="tag-button" type="button" id="quick-restart">Keep going</button>
-${faith ? `<button class="tag-button primary" type="button" id="quick-save" aria-describedby="quick-save-privacy">Prepare Sheet changes</button>
-<button class="tag-button" type="button" id="quick-connect" hidden>Set up Sheet saving</button>
-<a class="quick-links" id="quick-review" href="#tag-sync">Review Sheet changes</a>
-<a class="quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in All tags</a>` : ''}
+<button class="ui-button tag-button" type="button" id="quick-restart">Keep going</button>
+${faith ? `<button class="ui-button ui-primary tag-button primary" type="button" id="quick-save" aria-describedby="quick-save-privacy">Prepare Sheet changes</button>
+<button class="ui-button tag-button" type="button" id="quick-connect" hidden>Set up Sheet saving</button>
+<a class="ui-link quick-links" id="quick-review" href="#tag-sync">Review Sheet changes</a>
+<a class="ui-link quick-links" id="quick-conflicts" href="#tag-queue-drafts" hidden>Review conflicts in All tags</a>` : ''}
 </div>
 ${faith ? '<p id="quick-save-privacy" class="muted">May include private status choices.</p>' : ''}
 </div>
 <div id="quick-notice" class="tag-toast quick-notice" hidden>
 <span id="quick-message" role="status"></span>
-<button id="quick-retry" class="tag-button" type="button" hidden>Retry</button>
-<button id="quick-open" class="tag-button" type="button" hidden>Open</button>
+<button id="quick-retry" class="ui-button tag-button" type="button" hidden>Retry</button>
+<button id="quick-open" class="ui-button tag-button" type="button" hidden>Open</button>
 <button id="quick-dismiss" class="ui-icon-button" type="button" title="Dismiss" aria-label="Dismiss">${icon('x')}</button>
 </div>
 <template id="quick-chip-sparkle">${icon('sparkle')}</template>
@@ -309,17 +309,17 @@ function quickChats(p){
 const named=(p.shared??[]).map(i=>data.sharedChats[i]),more=p.sharedMore??0,count=named.length+more;
 if(!count)return null;
 const details=document.createElement('details'),summary=document.createElement('summary'),list=document.createElement('ul');
-details.className='quick-disclosure';details.id='quick-chats';list.className='muted';
+details.className='quick-disclosure';summary.className='ui-disclosure';details.id='quick-chats';list.className='muted';
 summary.append('In '+count+' group chat'+(count===1?'':'s'),$('quick-chat-icon').content.cloneNode(true));
 const names=named.map(([name,source])=>name+' ('+source+')');
 if(more)names.push(more+(named.length?' more':'')+' group chat'+(more===1?'':'s'));
 items(list,names);details.append(summary,list);return details;}
 function quickActivity(p){
 if(!p.activity)return 'Last contact unknown';
-const {day,asOf,source,group,nameMatched}=p.activity;
+const {day,asOf,source,group,nameMatched,exactName}=p.activity;
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC',
 ...(day.slice(0,4)!==asOf.slice(0,4)&&{year:'numeric'})}).format(new Date(day));
-return (group?'Contacted in a group':nameMatched?'Possible contact':'Contacted')+' '+date+' on '+source;}
+return (group?'Contacted in a group':nameMatched&&!exactName?'Possible contact':'Contacted')+' '+date+' on '+source;}
 const repeatTags=()=>lastCompletion&&lastCompletion.id!==shown&&done(lastCompletion.id)&&reviewRevision(lastCompletion.id)===lastCompletion.revision?
 explicit(lastCompletion.id):[];
 const preparedPeople=new Map();

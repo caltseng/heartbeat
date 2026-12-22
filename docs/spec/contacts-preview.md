@@ -110,18 +110,18 @@ and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundar
 
 ## Chat recency, groups and the connections map
 
-[`--muse`](../../src/contacts/links/messages-observations.ts) supplies unverified
-Messenger/Instagram chat recency and group titles, not per-message history.
-Group email counts toward last contact without becoming a group chat on the map.
-The [owner exception](../privacy.md#bounded-processor-access-exception)
-permits filtering exposed content, never saving it.
+[`--muse`](../../src/contacts/links/messages-observations.ts) adds unverified chat
+recency, not message history. Reject extras and preserve original files and
+manifest kind/version. Meta accepts `muse-reported-chat-recency` v1 or
+`muse-selected-sourceReply-evidence` v2 (operation/account/self/chat IDs, times,
+window, roles and paging evidence); roster names/IDs don't bind Meta identities.
+Meta's native sent-time field still requires explicit owner-sent evidence.
 
-Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
-V2 pins operation/account/self IDs, native/reported chat IDs, snapshot/observation/capture
-times, exact window, nullable roles, sent/activity times and cursor/read/remaining evidence.
-Reject extras; preserve `muse-<source>.original.json` and manifest kind/version.
-Only explicit owner-sent times feed recency. Roster names/IDs aren't automatic bindings or nodes.
-One-to-one text requires one observed peer whose numbers resolve to one contact, without name joins.
+[Muse texts](contacts-manual-retrieval.md#google-messages-via-muse) use v1.
+Exact phone outranks name; conflicting identities stay separate. Matched groups
+corroborate known browser members and preserve decisions. Inbound and outbound
+texts count on their reported day, including groups, without cadence or message
+counts. Group email counts without creating a chat.
 
 ### Connections presentation parity
 
@@ -138,7 +138,7 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 | CP-02 | [Marks][before-layout], [fan][before-fan] | Circular portraits/initials; full names on targeting. | [Map tests][map-tests]. Group photo or four tiles at most; exclude owner, prefer non-household members. |
 | CP-03 | [Counts][before-roster], [interaction][before-fan] | Hover/focus/select previews members without moving the camera. | [Map tests][map-tests]. Named groups are labeled on the plot or in its attached Group names strip when space is tight, with compact counts (`+` minimum, `?` unknown). Unnamed pills need ≥24 CSS px across, in view, clear of captions/badges. Zoom around group or pan into view. Hover/picker/details include unlinked counts. Details list members; ring fits 40 with accessible overflow. |
 | CP-04 | [Glyphs][before-layout] | Accessible source icons for people and fan members, ordered like legend/details. Long pickers are searchable. | [Map tests][map-tests]. Hover and picker labels include names, chat type or source, and “Contacted” dates (or “Contact date unknown”), not IDs. |
-| CP-05 | [Filters][before-filters] | Search/source/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Person focus highlights straight links to their groups and, when one-to-one lines are enabled, to You. No lines connect map marks to the label key below the chart. Group focus dims nonmembers and connects members. |
+| CP-05 | [Filters][before-filters] | Search/source/group-chat/hide/business change visibility, not positions. Preserve reviewed identities, photos and provenance. | [Panel][panel], [filters][filters], [identity][identity]. Person focus highlights straight links to their groups and, when one-to-one lines are enabled, to You. No lines connect map marks to the label key below the chart. Group focus dims nonmembers and connects members. |
 | CP-06 | [Pan][before-pan], [filters][before-filters] | Fit on request at any width; filters can refit. Edits and older-contact toggles preserve pan/zoom even if rings disappear. Deselecting clears only the inspector. Links reveal their targets. | [Pointer, touch and keyboard][map-tests], [saved filters][filters], [offline/hash-CSP][identity]. |
 | CP-07 | [Queue tests][before-cards] | [Visible actions and durable, member-scoped decisions](#reach-out-queue). | **Owner-approved improvement:** [relative ages][ages], [direct controls][controls] (`8753df9df80a4fc68a275e0566f24a2b`), [tests][cards]. |
 | CP-08 | [SQLite baseline][before-store] | No renderer cutoff for eligible marks; reach group-only people through groups. | **Eligibility, not regression:** [SQLite's 120-person direct cohort][cohort] predates adoption; Activity lists everyone. |
@@ -149,14 +149,11 @@ named “Last, First”, use the given name on the map. Selection clearing is
 announced without a visible status. Focus names sit above the plot.
 Details name the chat or channel and match the map date. Unknown age doesn't hide dates.
 
-**Last contacted** is the latest saved correspondence with each person across
-one-to-one chats, every shared group chat on every platform, and group emails.
-Undated chats don't establish a contact date.
-
-Home, People, Connections and Reach out share this date. **Recently in touch**
-ranks up to five saved people. Prefer member dates, then the latest chat date.
-Rings count back from build day in the configured time zone. Snapshots show
-source freshness; contact dates stop at build time. **Activity** remains one-to-one history.
+**Last contacted** uses dated one-to-one chats, shared chats across platforms,
+and group email. Prefer member dates, then chat dates, through build time.
+Home, People, Connections and Reach out agree. **Recently in touch** ranks five
+saved people. Rings use the build day and configured zone. Snapshots show
+source freshness. **Activity** remains one-to-one.
 
 Home, Connections, People and Tag share a wide aside or narrow sheet. People
 show portrait, last contact, actions, tags and chats; groups show shared activity,
@@ -194,11 +191,18 @@ explains refusals. Reverse with **Undo** or **Separate again**.
 
 ### Reviewed Messages group members
 
-All numbers must resolve to one saved contact no other participant matches.
-Reviewed bindings pin a Sheet Contact ID to slot evidence; stale or conflicting pins fail.
-Guarded full-name joins prefer observed matches over saved-name fallbacks.
-Hide owner roster aliases and numbers; retain verified non-owner Details namesakes.
-Coverage checks slots. Shared dates count toward last contacted, not as direct activity.
+All captured numbers per slot must match one unclaimed Sheet contact, even
+without directory verification or a known self-role. Exclude owner numbers
+and aliases. Name-only Details slots need a known non-owner role.
+Guarded joins prefer captured names. Unresolved slots have private reasons.
+Reviewed pins require matching slot evidence and Sheet IDs; conflicts fail.
+
+Use comma-separated titles only when all labels have phone, Sheet or owner
+evidence, no roster or conflicting capture, and any saved count agrees.
+Leave namesakes unlinked; partial counts show `N+`. Not the same rejects only
+the title name slot in the displayed chat.
+Title links prove neither captured-slot coverage nor past membership.
+The chat date counts as shared contact.
 
 [Binding shape](../../src/contacts/links/messages-member-links.ts).
 
@@ -213,32 +217,24 @@ npm run contacts:messages-members -- --candidates "<preview>\messages-member-can
 
 ### Reviewed Messages direct identities
 
-A private Details-name sidecar (`--messages-identities`) may name a direct
-participant shown without a number. It must match the supplied runs and captured
-slots. A Details name never titles, dates or links anything automatically; only a
-genuinely direct conversation yields a candidate, bound with
-`contacts:messages-members`. Owner slots, groups, changed evidence or a
-contradicting exact number fail; exact numbers still link first.
+A private Details-name sidecar (`--messages-identities`) must match the run and
+numberless direct slot. Details names never title, date or automatically link
+chats. Bind with `contacts:messages-members`. Reject owner slots, groups, changed
+evidence or conflicting exact phones; exact numbers take precedence.
 
 Sidecar shape: [`messages-participant-identities.ts`](../../src/contacts/links/messages-participant-identities.ts).
 
 ## Profile photos and owner links
 
 Portrait priority: exact Google account, GroupMe member, then Facebook account
-or confirmed pairing. Names, households and group photos don't assign portraits.
-An obvious identity join retains portraits already tied to a joined source
-account, unless the joined accounts have different portraits. The private
-`contact-import.json` manifest reports person and portrait counts by activity ring.
-A Gmail name match can add mail to an existing person without replacing their
-source-backed portrait, including one tied to the same verified contact.
-The new mailbox cannot supply a portrait, but can still make a Google photo
-match ambiguous. A name rule that adds Gmail does not make unobserved saved
-email aliases eligible for a portrait.
-The build counts shared files or bytes and uses initials unless one pairing is
-confirmed. **Wrong photo** follows the portrait account across rebuilds and
-contact links, including the **Linked** section in Review links. **Undo** restores
-it through the helper. Originals stay unchanged.
-Windows builds add 96 and 192 px JPEG thumbnails.
+or approved pairing. Names, households and group photos don't assign portraits.
+Joins preserve account portraits unless they disagree. Gmail name matches add
+mail, not portraits or eligibility for unobserved aliases, and can make Google
+photo matches ambiguous. Shared files or bytes yield initials unless one pairing
+is approved. **Wrong photo** follows the portrait account across rebuilds and
+contact links; **Undo** restores it. Originals stay unchanged. Windows builds
+add 96 and 192 px JPEG thumbnails. `contact-import.json` counts people and
+portraits by activity ring.
 
 For `--photos`, use an exact Facebook ID or confirm ID-less Muse pairings:
 
@@ -247,35 +243,38 @@ npm run contacts:photo-links -- --muse "<muse.private.json>" --photos "<profile-
 npm run contacts:photo-links -- --candidates "<dir>\photo-link-candidates.json" --approve "1,3" --output "<new photo-links.private.json>"
 ```
 
-Pairing drift fails; later rounds preserve approvals. `contacts:self-links`
-hides approved owner slots or exact owner-name matches.
+Within each source chat, approvals follow reported ID or unique exact name, not
+position. An approved portrait can bridge unambiguous account aliases across
+chats. Unmatched approvals remain saved; see **Review links**. Conflicts fail
+the build. When a unique match gains an ID, reuse the derived
+`photo-links*.stable.json` or `self-links.stable.json` on refresh to survive
+renames. `contacts:self-links` also supports exact owner-name rules.
 See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-profile-pictures).
 
 ## People across chats and sources
 
-[Cross-source checks](contacts-identity-review.md#separate-offline-preview-candidate-review)
-join unique full names or [obvious variants](../../AGENTS.md#owner-rules) unless
-blocked; **Joined automatically** offers **Not the same**.
-`contacts:people-links` suggests same-name slots without IDs and shared contact addresses:
+[Every build](contacts-identity-review.md#separate-offline-preview-candidate-review)
+compares label-free names, obvious variants, Sheet Name details and normalized
+addresses across saved sources. Joined people use Sheet names without changing
+explicit chat titles. **Joined automatically** offers **Not the same**;
+**Merge rows** lists possible Sheet duplicates by Contact ID. A name shared
+with another Sheet row keeps people apart, except a row that has the name only
+as an alias when the person matches one row by exact email or phone and that
+alias row's saved email or phone conflicts with it.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```
 
-Save a rule:
+Save or remove (`--not-same`) a rule:
 
 ```powershell
 npm run contacts:self-links -- --update "<owner name rule.json>" --hide "<A;B>" --show "<C>" --same-as "<Other=Person;x@example.com=Person>" --not-same "<Other>" --output "<new self-links.private.json>"
 ```
 
-Name rules and exported confirmations link across sources unless email, phone
-or rejections conflict. Chats and dates follow; groups stay shared.
-Confirmed links leave the queue and counts. Under **Linked**, **Unlink** marks a
-link pending. Download reviewed links and rebuild to apply it; **Undo unlink** cancels.
-Remove rules with `--not-same`.
-Exact links survive. No chaining, owner names or separated names.
-See [`link-files.ts`](../../src/contacts/links/link-files.ts) and
-[`link-confirmation.ts`](../../src/contacts/links/link-confirmation.ts).
+Rules and confirmations preserve exact links and shared groups. Conflicts,
+owner names, chaining and separations block links. **Unlink** queues removal;
+**Undo unlink** cancels before rebuilding.
 
 ## Businesses
 
@@ -291,32 +290,30 @@ without writing business status. Restoration verifies writes before retrying.
 
 ## Reach-out queue
 
-Up to five: cadence (four direct days over three weeks per snapshot, median
-≤30 days, elapsed ≥2× median and ≥14 days), reconnect (older direct chats or
-tags), directory (saved method, no contact date within 30 days; ID/week rotation).
-Skip self, hidden, business, excluded and paused people. Group correspondence
-counts toward contact recency without changing direct cadence counts. Household
-suggestions and actions include only eligible people. Directory-only follows
-graph refreshes; decisions preserve position.
+Home (up to three cards) starts with a due regular, then a long-lost tie.
+**See all** opens **Reach out**: up to 18 ranked suggestions across both kinds.
+**Show more** appends batches without moving existing cards.
 
-A newer group date delays reminders by 14 days (up to
-six members), seven (7–12), or zero (13+); this doesn't change snoozes.
+Cadence: four distinct direct days over ≥3 weeks within two years, median ≤90
+days. Due: ≥2× median and ≥14 days. Long-lost: ≥365 days. Direct chats, small
+groups, tags, and households outrank large-group-only ties, used as fallback.
+Other suggestions need ≥30 days since saved contact; a tag or method alone
+doesn't qualify. Undated contacts stay in People.
+Skip self, hidden, business, excluded and paused people. Show eligible household
+members only; shared methods require everyone. Partial legacy households use individual cards.
 
-Show [last contacted](#chat-recency-groups-and-the-connections-map), not a direct
-date that is older than group correspondence. One method row per member;
-shared methods require everyone.
-**Reached out** pauses one month; Snooze offers 1 week, 1 month or 3 months. Both
-default to all shown members. **More** offers member selection (preserved on
-refresh), reversible exclusions, business marking, **Contact dates** (member
-dates, sources, missing imports) and **Details**. Announce and focus replacements;
-Undo restores focus. Respect reduced motion.
+Cards show cadence and [last contact](#chat-recency-groups-and-the-connections-map)
+without match details. Groups count toward recency, not cadence, delaying suggestions
+14 days (≤6 members), seven (7–12), zero (13+).
+**Reached out** pauses one month; **Snooze** offers one week, one month or three months.
+**More** scopes household actions, excludes, marks businesses, and shows details.
+Cross-fade replacements in place; focus the first action without scrolling.
+Collapse only trailing vacancies. Undo restores slot and focus. Announce changes
+and respect reduced motion.
 
-The helper autosaves owner choices, including Undo and Return to queue.
-Home and Connections share save status; private copies outside the helper are read-only.
-
-Standalone synthetic previews: **Sources → Reach-out backup → Download backup**.
-Keep backups outside Git; restore with `contacts:csv --reach-out-decisions <file>`.
-Download again after Undo or Return to queue.
+The helper autosaves choices with shared status; other private copies are read-only.
+Synthetic backups: **Sources → Reach-out backup → Download backup**; restore via
+`contacts:csv --reach-out-decisions <file>`. Keep backups outside Git.
 
 ### Reach-out Details and business triage
 

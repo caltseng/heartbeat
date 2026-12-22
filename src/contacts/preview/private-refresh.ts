@@ -16,6 +16,7 @@ import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
 import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
+import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
 import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
@@ -327,9 +328,12 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         config.recipe.gmailFile || config.recipe.museFiles?.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
       const publishedGmail = targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
+      const coverageBaselines = () => targets.map(target => path.join(target, COVERAGE_LEDGER))
+        .filter(file => fileHash(file, true) !== null);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
         importContactCSV({ ...config.recipe, output: directory, nativeMetaFiles: nativeFiles,
+          previousCoverageFiles: coverageBaselines(),
           ...(publishedGmail !== undefined && config.recipe.gmailPreviousFile === undefined ? { gmailPreviousFile: publishedGmail } : {}),
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
@@ -338,6 +342,8 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const preview = path.join(build, 'preview');
       step = 'coverage';
       coveragePassed(preview, expectCoverageSources);
+      requireUnusedEvidence(readUnusedEvidence(path.join(preview, COVERAGE_LEDGER), 'private'),
+        coverageBaselines().map(file => readUnusedEvidence(file, 'private')));
       const verified = treeHashes(preview), files = publishableFiles(verified), buildDigest = hashJSON(verified);
       step = 'browser';
       verifyRefreshRenderer(preview, files, connectionAssets());
@@ -359,13 +365,16 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       publishRefreshTargets({ ...publication, beforeWrite: () => {
         requireValue(!native || Date.now() < Date.parse(native.retention.expiresAt),
           'Protected retention expired; no further target will be updated.', 'protected_retention_expired');
+        requireUnusedEvidence(readUnusedEvidence(path.join(preview, COVERAGE_LEDGER), 'private'),
+          coverageBaselines().map(file => readUnusedEvidence(file, 'private')));
       } }, { build: preview, assets: files });
       state.status = 'published';
       save();
     } catch (error) {
       if (mode === 'refresh' && !['rolling-back', 'rolled-back'].includes(state.status)) state.status = 'failed';
       const code = errorCode(error) ?? 'refresh_step_failed';
-      const coverageFailure = ['critical_field_dropped', 'unexplained_duplicate_people', 'gmail_coverage_dropped'].includes(code);
+      const coverageFailure = ['critical_field_dropped', 'unexplained_duplicate_people', 'gmail_coverage_dropped',
+        'unused_evidence_increased'].includes(code);
       if (coverageFailure) step = 'coverage';
       state.failure = { step, code };
       save();

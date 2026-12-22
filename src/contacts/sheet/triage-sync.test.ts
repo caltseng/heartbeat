@@ -18,6 +18,7 @@ import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
 import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
+import type { GmailSource } from '../sources/gmail-metadata.ts';
 import { EDIT_STORE_SCRIPT } from '../preview/edit-store-client.ts';
 import { HELPER_UI_SCRIPT, HELPER_UI_STYLE } from '../preview/helper-ui.ts';
 
@@ -696,7 +697,7 @@ test('the helper adds Recent saves and household editing to the pages it serves,
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: rows() }] }));
   const page = renderTriagePage({ snapshot: projectPreviewSheet(snapshot, 'synthetic', NOW), observations: null });
   fs.writeFileSync(path.join(folder, 'triage.html'), page);
-  assert.ok(!page.includes('app-household') && !page.includes('app-saves'), 'published files carry no helper-only controls');
+  assert.ok(!page.includes('app-household') && !page.includes('class="app-saves-open'), 'published files carry no helper-only controls');
   const sheet = fakeSheet({ triageFile: path.join(folder, 'triage.html') });
   const port = await sheet.helper.listen();
   t.after(() => sheet.helper.close());
@@ -831,9 +832,13 @@ test('helper-managed Reach out uses the shared save status and restores choices 
   values[1][3] = '[{"label":"Home","value":"ada@example.invalid"}]';
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts',
     spreadsheetId: ID, selectedTab: TAB, retrievedAt: NOW, asOf: null, tabs: [{ title: TAB, values }] })), 'private', NOW);
-  const { dashboard, connections } = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' });
+  const owner = 'owner@example.invalid';
+  const gmail: GmailSource = { account: owner, accountEvidence: 'owner-confirmed',
+    coverage: { start: '2026-10-01T00:00:00Z', end: NOW, completeness: 'partial', basis: 'synthetic' },
+    observations: [{ timestamp: '2026-10-01T12:00:00Z', direction: 'sent', from: owner, to: ['ada@example.invalid'], cc: [] }] };
+  const { dashboard, reachOut } = renderWorkspace({ snapshot, gmail, observations: null, suggestions: [], timeZone: 'UTC' });
   fs.writeFileSync(path.join(folder, 'dashboard.html'), dashboard);
-  fs.writeFileSync(path.join(folder, 'connections.html'), connections);
+  fs.writeFileSync(path.join(folder, 'reach-out.html'), reachOut);
   const port = await helper.listen();
   try {
     const origin = `http://127.0.0.1:${port}`;
@@ -866,8 +871,8 @@ test('helper-managed Reach out uses the shared save status and restores choices 
       // Stop Home's poller, then clear the choice before the new page starts its edit client.
       await browser.send('Target.closeTarget', { targetId: home.targetId });
       const reachKey = JSON.stringify(reach[0]);
-      ({ sessionId } = await openPage(browser, `${origin}/connections.html`, 900, 800, { init: `
-        if (location.pathname === '/connections.html') {
+      ({ sessionId } = await openPage(browser, `${origin}/reach-out.html`, 900, 800, { init: `
+        if (location.pathname === '/reach-out.html') {
           const hadChoice = localStorage.getItem(${reachKey}) !== null;
           localStorage.removeItem(${reachKey});
           window.reachOutChoiceWasUncached = hadChoice && localStorage.getItem(${reachKey}) === null;

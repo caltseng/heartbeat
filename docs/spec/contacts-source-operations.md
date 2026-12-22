@@ -2,22 +2,17 @@
 
 ## Delivered boundary
 
-`contacts:operate` runs `status`, `refresh`, `resync`, `retain`, `delete` and
-`recover` on [synthetic v1 handoffs](contacts-sources.md), never providers.
-Declare unavailable sources; don't substitute empty successes. Private requests
-fail before resolving the store. Curated files stay opaque and untouched.
+`contacts:operate` runs on [synthetic v1 handoffs](contacts-sources.md), never
+providers. Follow [shared source rules](contacts-technical-spec.md#source-workflow).
+Private requests fail before store resolution; curated files remain untouched.
 
 ## Request and local layout
 
-Keep the operation request **outside** the store, in ignored synthetic storage or
-a synthetic temporary directory. Never commit generated requests, IDs or outputs.
-Request shape: [`operations.ts`](../../src/contacts/review/operations.ts); runnable
-examples: [`operations.test.ts`](../../src/contacts/review/operations.test.ts).
-
-Paths resolve relative to the operation request's directory; the example store
-is relative to that directory, not implicitly the checkout. Use Windows path
-separators when invoking commands. `now` is an explicit synthetic clock, not a
-trusted private retention verifier. A managed store's clock cannot move backwards.
+Keep requests **outside** the store and out of Git, with outputs and IDs.
+Paths are relative to the request; use Windows separators on Windows.
+The synthetic `now` clock cannot go backwards and doesn't verify private retention.
+See [`operations.ts`](../../src/contacts/review/operations.ts) and
+[`operations.test.ts`](../../src/contacts/review/operations.test.ts).
 
 ```text
 <store>\
@@ -30,20 +25,15 @@ trusted private retention verifier. A managed store's clock cannot move backward
   curated.json                optional opaque legacy curated file; preserved
 ```
 
-Create the initial synthetic store using `contacts:collect`. For managed purges,
-place every cached input/config/export/adapter artifact inside `cache`, and
-derived outputs inside `derived`. Existing demo inputs at the store root must be
-relocated and their synthetic request paths updated before a purge; unclassified
-root entries fail preflight. There is no recursive removal, arbitrary external
-path deletion, automatic backup or trash copy. External original inputs are
-**not** erased or certified by this command; do not describe a managed-store
-purge as machine-wide deletion.
+Create the store with `contacts:collect`. Move demo inputs into `cache` and
+update request paths before purge: unclassified root entries fail preflight.
+No recursive removal, external deletion, backup or trash copy; a store purge
+says nothing about external originals.
 
-The landed CONTACTS-022 mapping is a separate curated overlay. Keep its output
-under `curated` or in a separate sibling directory, not `cache`/`derived`. Purge
-does not rewrite its canonical IDs, note references or review audit; current
-collection digests naturally become stale. Source-key/audit retention in curated
-overlays still needs its own real-data policy enforcement before private use.
+Keep [CONTACTS-022 mappings](contacts-identity-review.md) under `curated` or a
+sibling, never in `cache`/`derived`. Purge stales collection bindings without
+rewriting IDs, note references or audits. Private overlays need their own
+source-key/audit retention controls.
 
 ## Refresh, stale coverage and resync
 
@@ -72,12 +62,9 @@ Gmail's terminal partial history remains partial. Disconnection is an explicit
 or evidence of zero activity. Reconnect only with separate authorization; no
 account/browser/credential route is installed here.
 
-Exit 0 means the requested local operation completed (or sources are current
-within their declared scope), 2 stale/partial/failed source coverage, 1 fatal
-failure. A successful purge or recovery does **not** mean sources are collected;
-status stays stale until an explicit fresh bounded import. `status` never renews
-retrieval age or creates work, and a bare old manifest is not a current
-freshness certificate.
+Use [shared exits](contacts-technical-spec.md#local-execution-and-interpretation):
+exit 2 includes stale coverage. A purge or recovery doesn't collect sources;
+only a fresh bounded import renews evidence, never `status` or an old manifest.
 
 ## Retention and explicit deletion
 
@@ -116,12 +103,10 @@ refill, rather than maintaining an indefinite deletion-ID list.
 
 ## Interrupted operation recovery
 
-Purge first atomically commits the empty metadata snapshot plus a pending
-exact-file inventory, then deletes those files, then atomically clears the
-inventory. Import/refresh is blocked while pending. A hard interruption can leave
-old artifacts awaiting removal; **do not claim deletion complete**. Run `recover`
-to idempotently finish, then inspect `status`. A failed unlink remains visible and
-retryable, never success-shaped. No pre-purge snapshot is restored.
+Purge atomically saves empty metadata and a pending exact-file inventory, unlinks
+those files, then atomically clears the inventory. Pending entries block imports.
+After interruption or unlink failure, run `recover` and verify `status` before
+claiming deletion. Recovery never restores the old snapshot.
 
 After an interrupted collector, `recover` removes only its exact lock after
 verifying that its recorded PID no longer exists. A live, malformed or

@@ -28,16 +28,24 @@ import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRI
   TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
 import { prepareContactPreview } from '../src/contacts/preview/contact-csv.ts';
-import { withHelperUI } from '../src/contacts/preview/helper-ui.ts';
+import { withFaithData, withHelperUI } from '../src/contacts/preview/helper-ui.ts';
 import { exactLinkBatch, linkReviewItems, packLinkPeopleData, pendingLinkSuggestions, rejectionMatches, unpackLinkPeopleData,
   type AutoJoinSummary, type LinkChoice, type LinkPeopleData } from '../src/contacts/preview/link-people-data.ts';
 import { nameMatchReasonText } from '../src/contacts/core/name-variants.ts';
 import { renderStoreDashboard } from '../src/contacts/preview/store-dashboard.ts';
+import type { DashboardProjection } from '../src/contacts/store/dashboard-summary.ts';
 import { findBrowser, stopWindowsProfileProcesses } from './fixtures.ts';
 
 // The CLI reads owner handoffs, so the fixture uses the private class; every value is invented.
 const DATA_CLASS = 'private';
 const RETRIEVED = '2026-12-01T18:00:00.000Z';
+const fixtureClock = (instant: string) => `{
+  const NativeDate = Date;
+  Date = class extends NativeDate {
+    constructor(...args) { super(...(args.length ? args : [${JSON.stringify(instant)}])); }
+  };
+}`;
+export const fictionalReachOutClock = fixtureClock('2026-12-31T18:00:00.000Z');
 const PERIOD = { start: '2026-11-01T00:00:00Z', end: '2026-12-01T00:00:00Z' };
 const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
   'Source CSV rows', 'Household (review)', 'friendship_tags'];
@@ -263,7 +271,7 @@ type Shot = OpenPageOptions & { page: string; width: number; height: number; scr
   afterCapture?: (browser: Browser, sessionId: string) => Promise<void> };
 
 export const workspacePages = {
-  home: 'dashboard.html', connections: 'connections.html', people: 'people.html',
+  home: 'dashboard.html', 'reach-out': 'reach-out.html', connections: 'connections.html', people: 'people.html',
   activity: 'activity.html', tag: 'triage.html', 'review-links': 'link-people.html', sources: 'sources.html'
 } as const;
 
@@ -1046,6 +1054,35 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
+  const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
+  const groupPhones = ['+12025550101', '+12025550102'];
+  const textReport = (groupName: string, gap: string, reportedName: string): MuseRecency => ({
+    source: 'text-messages', coverage: 'partial', gaps: [`No messages were returned for ${gap} on this device`],
+    retrievedAt: textBuildAt, records: [{
+      chatType: 'group', reportedChatId: null, groupName,
+      participants: groupPhones.map<MuseRecency['records'][number]['participants'][number]>((phone, index) =>
+        ({ id: phone, phone, name: index === 0 ? reportedName : null })), nativeEvidenceVerified: false, reportedLatestSentAt: '2026-12-07'
+    }]
+  });
+  const phoneOne = textReport('Fixture Book Club', '2026-12-03 through 2026-12-05', 'Bea Fixture');
+  phoneOne.records.push({ chatType: 'direct', reportedChatId: null, chatName: 'Ada Fixture',
+    participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
+    reportedLatestSentAt: '2026-12-08T00:15:00+02:00' });
+  const textPages = renderWorkspace({
+    snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,${groupPhones[0]}\nCy Fixture,${groupPhones[1]}\n`),
+      DATA_CLASS, textBuildAt),
+    observations: null, suggestions: [], timeZone: 'UTC', buildAt: textBuildAt,
+    muse: [phoneOne, textReport('Fixture Reading and Discussion Group', '2026-12-05 through 2026-12-06', 'Beatrice Example')]
+  });
+  const textPeople = save('polish-people-muse-text', textPages.people);
+  const textSources = save('polish-sources-muse-text', textPages.sources);
+  const textActivity = save('polish-activity-muse-text', textPages.activity);
+  const textConnections = save('polish-connections-muse-text', textPages.connections);
+  const textReachOut = save('polish-reach-out-muse-text', textPages.reachOut);
+  const sourcesWhatsApp = save('polish-sources-whatsapp', pages([...saved, {
+    source: 'whatsapp', family: 'whatsapp', label: 'WhatsApp', retrievedAt: stamp(1), asOf: null, coverage,
+    savedCount: { value: 2, unit: 'chat record' }
+  }]).sources);
   const recovery = save('save-recovery-legacy-copy', pages([]).sources);
   const review = preview('link-people.html'), html = fs.readFileSync(review, 'utf8');
   const baseline = unpackLinkPeopleData(JSON.parse(html.match(reviewData)[2]));
@@ -1105,10 +1142,16 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       ['Priya S. Natarajan', 'Priya Natarajan', 'middle-name']] as const).map(([label, name, reason], index) => ({
       person: `example-auto-${index}`, contact: `example-contact-${index}`, label, contactName: name, reason,
       text: nameMatchReasonText(reason, label, name) })),
-    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'] as [string, string], reason: 'middle-name',
-      text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') }] };
+    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'], rowIds: ['c-amara', 'c-amara-2'], reason: 'middle-name', obvious: true,
+      text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') },
+    { names: ['Rowan Chen', 'Rowan Chen'], rowIds: ['c-rowan-1', 'c-rowan-2'], reason: 'same-name', obvious: false, text: 'Same name' }] };
   const sourcesAutoJoin = save('polish-sources-auto-join',
-    renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC', autoJoins }).sources);
+    renderWorkspace({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC',
+      autoJoins, remainingIdentityPairs: autoJoins.duplicates.length }).sources);
+  const mergeRowsActivity = workspaceActivity({ snapshot, sources: saved, observations: null, suggestions: [], timeZone: 'UTC' });
+  const reviewMergeRows = save('polish-review-merge-rows',
+    renderLinkPeoplePage({ snapshot, sources: saved, data: null, chrome: mergeRowsActivity.chrome,
+      businessData: '', reachActions: mergeRowsActivity.reachOut, sheetDuplicates: autoJoins.duplicates }));
   const reviewVariant = (kind: 'unlinked' | 'linked' | 'rejected') => {
     const fixture = fictionalReviewVariant(html, kind);
     return { page: save(`polish-review-${kind}`, fixture.html), rowId: fixture.rowId };
@@ -1137,10 +1180,15 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     document.dispatchEvent(new Event('heartbeat-chart-identities'));
     const hidden=document.getElementById('link-hidden-drafts');
     if(hidden.hidden||!hidden.textContent.startsWith('1 choice hidden'))throw Error("Missing hidden choice notice");`;
-  const js = (body: string) => `(()=>{${body}})()`;
+  const js = (body: string) => `(async()=>{${body}})()`;
   const select = (selector: string) => `document.querySelector(${json(selector)})`;
   const click = (selector: string) => `${select(selector)}.click();`;
   const show = (selector: string) => `${select(selector)}.scrollIntoView({block:'start'});`;
+  // Follow the fragment on a page tall enough to scroll, then prove the heading lands below the sticky header.
+  const clearsHeader = (selector: string) => `const target=${select(selector)},spacer=document.createElement('div');
+    spacer.style.height='200vh';document.querySelector('main').append(spacer);location.hash='';location.hash=target.id;
+    const gap=target.getBoundingClientRect().top-document.querySelector('.app-sidebar').getBoundingClientRect().bottom;
+    spacer.remove();if(innerWidth<900&&gap<0)throw Error('Sticky header covers '+target.id);${show(selector)}`;
   const group = (id: string) => `location.hash='member='+encodeURIComponent(${id});
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     if(document.getElementById('link-group-scope').hidden)throw Error("Missing group scope");`;
@@ -1194,6 +1242,78 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
     { page: sources, name: 'sources-unknown-date', script: show('#source-muse') +
       `if(document.querySelector('#source-muse [data-source-state]').dataset.sourceState!=='unknown')throw Error("Missing unknown date");` },
     { page: sources, name: 'sources-refresh-steps', script: click('#source-text-messages details:first-child summary') + show('#source-text-messages') },
+    { page: sources, name: 'sources-muse-text-steps', script: `
+      const card=document.getElementById('source-text-messages');
+      const guide=[...card.querySelectorAll('summary')].find(row=>row.textContent==='Use Muse on your device');
+      if(!guide?.parentElement.textContent.includes('--muse'))throw Error('Missing Muse text import steps');
+      guide.click();
+      guide.scrollIntoView({block:'center'});` },
+    { page: textSources, name: 'sources-muse-text-coverage', script: `
+      const about=document.querySelector('.about-data');
+      about.open=true;
+      if(!about.textContent.includes('Activity is unknown for dates Muse could not read.') ||
+        !about.textContent.includes('Dates not covered by any report: Dec 5, 2026.') ||
+        !about.textContent.includes('No messages were returned for Dec 3, 2026 through Dec 5, 2026') ||
+        [...about.querySelectorAll('h4')].map(row=>row.textContent).join(',')!=='File 1,File 2')
+        throw Error('Expected the shared gap and one note per file');
+      about.scrollIntoView({block:'center'});` },
+    { page: textPeople, name: 'people-muse-text-date',
+      init: `Date = class extends Date { constructor(value = ${json(textBuildAt)}) { super(value); } };`,
+      script: `const date = document.querySelector('[data-name="Ada Fixture"] [data-contact-day]');
+      if (date?.dateTime !== '2026-12-08' || date?.textContent !== 'Dec 8, 2026')
+        throw Error('People must show the reported text date even before that day starts locally');` },
+    { page: textPeople, name: 'people-muse-text-duplicates', script: show('.people-duplicates') },
+    { page: textActivity, name: 'activity-muse-text-disclosure', script: `
+      const about=document.querySelector('.about-data');
+      const label=[...about.querySelectorAll('details > summary')]
+        .find(row=>row.textContent==='Google Messages activity reported by Muse');
+      about.open=true;
+      label.click();
+      if(!label.parentElement.open||!label.parentElement.textContent.includes('Latest contact reported: Dec 8, 2026')||
+        label.parentElement.textContent.includes('T00:15:00'))
+        throw Error('Expected the source-local day without a timestamp in the Muse activity disclosure');
+      label.scrollIntoView({block:'center'});` },
+    { page: textConnections, name: 'connections-muse-text-other-title', script: `
+      const model=JSON.parse(document.getElementById('connections-data').textContent);
+      const id=model.nodes.find(row=>row.label==='Bea Fixture').id;
+      location.hash='connection='+encodeURIComponent(id);
+      const alias=await new Promise((resolve,reject)=>{
+        let frames=0;
+        const find=()=>{
+          const row=document.querySelector('#connection-detail .connection-chat-alias');
+          if(row?.checkVisibility())resolve(row);
+          else if(++frames===60)reject(Error('Expected visible alternate text group title'));
+          else requestAnimationFrame(find);
+        };
+        requestAnimationFrame(find);
+      });
+      if(!alias.textContent.startsWith('Also called Fixture')||alias.scrollWidth>alias.clientWidth)
+        throw Error('Expected an unclipped alternate title');
+      const names=alias.nextElementSibling;
+      if(names?.textContent!=='Names reported by Muse: Bea Fixture, Beatrice Example'||names.scrollWidth>names.clientWidth)
+        throw Error('Expected both unclipped names reported by the phones');
+      const heading=document.getElementById('connection-name'),summary=document.getElementById('connection-summary');
+      const focusStyle=getComputedStyle(heading);
+      if(!heading.matches(':focus-visible') || summary.getBoundingClientRect().top-heading.getBoundingClientRect().bottom
+        <=parseFloat(focusStyle.outlineWidth)+parseFloat(focusStyle.outlineOffset))
+        throw Error('Expected the heading focus outline to clear the contact summary');
+      alias.scrollIntoView({block:'center'});` },
+    { page: textReachOut, name: 'reach-out-muse-text-day', init: fixtureClock('2027-01-15T18:00:00.000Z'), script: `
+      const rows=()=>[...document.querySelectorAll('#reach-out-list .reach-out-item')];
+      let row=rows().find(item=>item.querySelector('.reach-out-card-title').textContent.includes('Ada Fixture'));
+      if(!row){
+        document.getElementById('reach-out-show-more').click();
+        row=rows().find(item=>item.querySelector('.reach-out-card-title').textContent.includes('Ada Fixture'));
+      }
+      if(!row?.querySelector('.reach-out-age')?.textContent.includes('Last contacted Dec 8, 2026'))
+        throw Error('Expected the day in the contact summary across years');
+      const label=row.querySelector('summary[aria-label^="Contact dates and why"]');
+      label.click();
+      if(!label.parentElement.textContent.includes('Dec 8')||
+        /12:15|AM|PM/.test(label.parentElement.textContent))throw Error('Expected a day without a time');
+      label.scrollIntoView({block:'center'});` },
+    { page: sourcesWhatsApp, name: 'sources-whatsapp', script: click('#source-whatsapp details:first-child summary') +
+      `${select('#source-whatsapp')}.scrollIntoView({block:'center'});` },
     { page: sourcesEmpty, name: 'sources-empty-and-import', script: click('.source-more summary') +
       `if(document.querySelector('.app-sheet-status').textContent.includes('Using saved Sheet'))throw Error("Empty page has a saved Sheet");` },
     { page: sourcesStore, name: 'sources-mixed-imports', script: click('#source-messenger details:last-child summary') + show('#source-messenger') +
@@ -1285,9 +1405,13 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!document.getElementById('link-auto').textContent.includes('Separation draft saved'))throw Error("Missing separation draft");
       ${show('#link-auto')}` },
     { page: sourcesAutoJoin, name: 'sources-auto-join', script: `const section=document.getElementById('joined-automatically');
-      if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.textContent.includes('Possible duplicates in your Sheet'))
+      if(!section||section.querySelectorAll('[data-auto-reject]').length!==3||!section.querySelector('a[href="link-people.html#merge-rows"]'))
         throw Error("Missing Joined automatically section");
-      ${show('#joined-automatically')}` },
+      ${clearsHeader('#joined-automatically')}` },
+    { page: reviewMergeRows, name: 'review-merge-rows', script: `const rows=document.getElementById('merge-rows');
+      if(!rows||!rows.textContent.includes('Likely duplicate:')||!rows.textContent.includes('Needs review:'))
+        throw Error("Missing duplicate review states");
+      ${clearsHeader('#merge-rows')}` },
     { page: reviewLoading, name: 'review-loading', script: 'if(!document.querySelector("#link-rows .link-loading"))throw Error("Missing loading state");' },
     { page: review, name: 'review-read-error', init: `const get=Storage.prototype.getItem;
       Storage.prototype.getItem=function(key){if(key.startsWith('heartbeat.linkPeople.v1:'))return '{';return get.call(this,key);};`,
@@ -1311,8 +1435,11 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(document.documentElement.scrollWidth>innerWidth)throw Error("Page overflows");
       if(innerWidth===390)for(const control of document.querySelectorAll(
         'main :is(button,input,summary),.link-row a.ui-button,.link-row footer a,.source-guide-link,#app-nav a,.app-brand-row :is(button,a),#app-mobile-details button')){
-        const box=control.getBoundingClientRect();
-        if(box.width&&(box.width<44||box.height<44))throw Error("Small touch target: "+(control.id||control.textContent));
+        if(!control.checkVisibility({visibilityProperty:true}))continue;
+        const target=control.matches('input[type=checkbox],input[type=radio]') ? control.labels?.[0] ?? control : control;
+        const box=target.getBoundingClientRect();
+        if(box.width&&(box.width<44||box.height<44))
+          throw Error("Small touch target ("+box.width+"x"+box.height+"): "+target.outerHTML.slice(0,240));
       }`),
     clips: [{ file: `${name}-${width}x${height}.png` }],
     checkControls: name === 'review-comparison' && width === 1440
@@ -1327,7 +1454,13 @@ async function captureHelper(output: string) {
   if (!maya) throw new Error('Missing fictional photo owner');
   const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   const photo = { key: 'synthetic', file: 'portrait.png', bytes, digest: hash(bytes) };
-  const graph = connectionModel({ observations: null, contacts: snapshot.contacts });
+  const owner = { name: 'Example Owner', id: '100001' };
+  const graph = connectionModel({ observations: null, contacts: snapshot.contacts, timeZone: 'UTC',
+    muse: [{ source: 'instagram', retrievedAt: RETRIEVED, selfIds: [owner.id],
+      records: PEOPLE.filter(([, , email, , household]) => email && !household).slice(0, 4).map(([, , email], i) => ({
+        chatType: 'one_to_one', reportedChatId: String(300000 + i), reportedLatestSentAt: '2022-10-13T18:00:00Z',
+        participants: [owner, { name: email, id: String(200000 + i) }]
+      })) }] });
   graph.linkedPhotos.push(photo);
   graph.contactPhotos = new Map([[maya.sourceKey, photo.file]]);
   graph.contactPortraitKeys = new Map([[maya.sourceKey, 'synthetic-portrait-account']]);
@@ -1498,7 +1631,8 @@ async function captureHelper(output: string) {
         button.click();`);
     const reachOutShot = (width: number, height: number, confirmation = false) =>
       shot('dashboard.html', confirmation ? 'reach-out-confirmation' : 'reach-out', width, height, `
-        const done=await wait('#reach-out-list [data-reach-out-done]');
+        const done=await wait(${json(confirmation ? '#reach-out-list .reach-out-item:last-child [data-reach-out-done]' :
+          '#reach-out-list [data-reach-out-done]')});
         const label=await wait('#workspace-save-label');
         done.click();
         const panel=$('.reach-out-panel'),message=$('#reach-out-status');
@@ -1509,7 +1643,7 @@ async function captureHelper(output: string) {
         await Promise.allSettled(panel.getAnimations({subtree:true}).map(animation=>animation.finished));
         const narrow=matchMedia('(max-width: 899px)').matches;
         const sidebar=$('.app-sidebar');
-        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus')" : 'heading'};
+        const frame=${confirmation ? "await wait('#reach-out-list [data-reach-out-id]:focus-within')" : 'heading'};
         if(narrow)window.scrollBy({top:frame.getBoundingClientRect().top-sidebar.getBoundingClientRect().bottom-12,behavior:'instant'});
         const visible=(node,top=0)=>{
           const rect=node.getBoundingClientRect();
@@ -1862,6 +1996,30 @@ function syntheticSharedContact(month = '11') {
     observations: null, suggestions: [], timeZone: 'UTC' });
 }
 
+function syntheticCuratedReachOut() {
+  const workbookId = 'example-curated-reach-out';
+  const people = ['Brook', 'Hill'].flatMap(last => PEOPLE.slice(0, 12).map<DashboardProjection['people'][number]>(([id, name]) => ({
+    id: `${id}-${last}`, name: `${name.split(' ')[0]} ${last}`, isSelf: 0, householdId: null, interval: null
+  })));
+  return renderStoreDashboard('synthetic', {
+    workbookId, builtAt: RETRIEVED, sourceDigest: workbookId, peopleTab: 'Contacts',
+    window: resolvePeriod({ ...PERIOD, asOf: PERIOD.end, timeZone: 'UTC', preset: 'custom' }),
+    people, households: [], tags: [], direct: [], sources: [], catalogue: [], history: null,
+    methods: people.map<DashboardProjection['methods'][number]>(({ id }) => ({ id, personId: id, householdId: null, kind: 'email',
+      raw: `${id}@example.invalid`, normalized: `${id}@example.invalid`, label: 'Home' })),
+    reachOutDirect: people.map(({ id }, index) => {
+      const contactDays = index < 12 ? ['2026-09-05', '2026-09-12', '2026-09-19', '2026-09-26'] : ['2022-05-10'];
+      const day = contactDays.at(-1);
+      return { personId: id, platform: 'messenger', accountId: 'example-account', importId: 'example-history',
+        days: contactDays.length, contactDays, lastDay: day, latestDay: day, medianGap: index < 12 ? 7 : null,
+        latestObservedAt: RETRIEVED, observedAt: RETRIEVED, coverage: 'partial' };
+    }),
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [],
+      heads: [], legacyHeads: [], priorTargets: 0, orphans: 0,
+      chart: { hide: [], show: [], business: [], person: [], combine: [], lines: { direct: true, text: true, group: false } } }
+  });
+}
+
 export async function main() {
   const args = process.argv.slice(2);
   const workspacePolish = args[0] === '--workspace-polish';
@@ -1919,7 +2077,10 @@ export async function main() {
       fs.writeFileSync(preview('shared-contact-home.html'), shared.dashboard);
       fs.writeFileSync(preview('shared-contact-people.html'), shared.people);
       fs.writeFileSync(preview('shared-contact-connections.html'), shared.connections);
-      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').connections);
+      fs.writeFileSync(preview('shared-contact-reach-out.html'), syntheticSharedContact('10').reachOut);
+      const curated = syntheticCuratedReachOut();
+      fs.writeFileSync(preview('curated-reach-out.html'), curated['reach-out.html']);
+      fs.writeFileSync(preview('curated-reach-out-home.html'), curated['dashboard.html']);
       const interact = (action: string) => `(async () => {
         const $ = selector => document.querySelector(selector);
         const click = element => {
@@ -1955,9 +2116,9 @@ export async function main() {
         }
       `);
       const homePerson = inspect(`click(pick('#home-recent .ui-row', 'Maya Rivera'));`);
-      const hasSharedDate = (selector: string, month = 'Nov') => `{
+      const hasSharedDate = (selector: string, month = 'Nov', prefix = 'Contacted') => `{
         const lines = [...document.querySelectorAll(${json(selector)})].map(line => line.textContent);
-        if (lines.length !== 1 || lines[0] !== ${json(`Contacted ${month} 13 in Riverside Book Club`)}) {
+        if (lines.length !== 1 || lines[0] !== ${json(`${prefix} ${month} 13 in Riverside Book Club`)}) {
           throw new Error('Latest shared contact did not render: ' + lines.join(' / '));
         }
       }`;
@@ -1984,7 +2145,7 @@ export async function main() {
       const sharedReachOut = interact(`
         await window.heartbeatConnectionsReady;
         const card = $('#reach-out-list .reach-out-item');
-        ${hasSharedDate('#reach-out-list .reach-out-age', 'Oct')}
+        ${hasSharedDate('#reach-out-list .reach-out-age', 'Oct', 'Last contacted')}
         card.scrollIntoView({ block: 'center', behavior: 'instant' });
         const lines = [...card.querySelectorAll('.reach-out-age')];
         if (lines.some(line => line.scrollWidth > line.clientWidth + 1 || !line.checkVisibility()) ||
@@ -2173,11 +2334,52 @@ export async function main() {
           throw new Error('Expected a visible count pill on the zoomed unnamed group');
         }
       `);
+      const syncGroupChatsOff = `
+        const toggle = $('#group-chat-filter');
+        const key = 'heartbeat.showGroupChats.v1';
+        addEventListener('pagehide', () => localStorage.removeItem(key));
+        localStorage.setItem(key, 'false');
+        dispatchEvent(new StorageEvent('storage', { key, newValue: 'false', storageArea: localStorage }));
+        const groups = JSON.parse($('#connections-data').textContent).groups;
+        const drawnGroups = () => [...document.querySelectorAll('[data-network-node]')]
+          .filter(node => groups.some(group => group.id === node.dataset.networkNode));
+        for (let i = 0; i < 4; i++) await nextFrame();
+        await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})));
+        if (toggle.getAttribute('aria-pressed') !== 'false' || drawnGroups().length ||
+          document.documentElement.scrollWidth > innerWidth) {
+          throw new Error('Group chats did not hide after syncing the setting');
+        }
+      `;
+      const groupChatsOff = interact(syncGroupChatsOff);
+      const groupChatLink = inspect(`${syncGroupChatsOff}
+        const group = groups.find(group => group.label === 'Riverside Trail Club');
+        const changed = new Promise(resolve => addEventListener('hashchange', resolve, { once: true }));
+        location.hash = 'connection=' + encodeURIComponent(group.id);
+        await changed;
+        if (toggle.getAttribute('aria-pressed') !== 'false' || drawnGroups().length !== 1 ||
+          drawnGroups()[0].dataset.networkNode !== group.id || $('#connection-name').textContent !== group.label) {
+          throw new Error('Link did not reveal just the selected group');
+        }
+      `, true);
       const shots: Shot[] = [[1440, 900], [390, 844]].flatMap(([width, height]) => {
         const shot = (page: string, name: string, script?: string): Shot => ({
           page: preview(page + '.html'), width, height, script, clips: [{ file: `${name}-${width}x${height}.png` }]
         });
         return [
+          { ...shot('curated-reach-out-home', 'curated-reach-out-home', `
+            if (document.querySelectorAll('.reach-out-item').length !== 3 || document.getElementById('home-reach-all').hidden)
+              throw new Error('Expected three Reach out cards and a See all link');
+          `), init: fictionalReachOutClock },
+          ...[false, true].map(bottom => ({
+            ...shot('curated-reach-out', bottom ? 'curated-reach-out-more' : 'curated-reach-out', interact(`
+              const control = $('#reach-out-show-more');
+              const cards = document.querySelectorAll('.reach-out-item');
+              if (cards.length !== 18 || !control?.checkVisibility() || document.documentElement.scrollWidth > innerWidth)
+                throw new Error('Expected 18 suggestions and a visible Show more control with no overflow');
+              ${bottom ? "control.scrollIntoView({ block: 'center', behavior: 'instant' });" : ''}
+            `)),
+            init: fictionalReachOutClock
+          })),
           ...(workspacePolish ? [
             shot('dashboard', 'home'),
             shot('shared-contact-home', 'shared-contact-inspector', sharedInspector),
@@ -2199,6 +2401,8 @@ export async function main() {
           shot('connections-empty', 'connections-empty', `if (!document.querySelector('#connections-empty') ||
             document.querySelector('#connections-map')) throw new Error('Expected the empty Connections page')`),
           shot('connections', 'connections-filters', `${checkConnections};document.querySelector('.graph-filters').open=true`),
+          shot('connections', 'connections-group-chats-off', `${checkConnections};${groupChatsOff}`),
+          shot('connections', 'connections-group-link', `${checkConnections};${groupChatLink}`),
           shot('connections', 'connections-person', `${checkConnections};${inspect(chartPerson)}`),
           shot('connections', 'connections-edit-tags', `${checkConnections};${inspect(chartPerson, false, true)}`),
           shot('connections', 'connections-group', `${checkConnections};${chartGroup}`),
@@ -2211,6 +2415,39 @@ export async function main() {
             shot('triage', 'tag-group-details', tagGroup)
           ] : [])
         ];
+      });
+      const faithPeople = preview('people-with-faith.html');
+      fs.writeFileSync(faithPeople, withFaithData(fs.readFileSync(preview('people.html'), 'utf8'),
+        { spreadsheetId: 'example-sheet', selectedTab: 'Contacts', column: true, contacts: {} }));
+      shots.push(...[[1113, 900], [390, 844], [1440, 900]].flatMap(([width, height]) =>
+        [false, true].map(edit => ({
+          page: preview('people.html'), width, height,
+          clips: [{ file: `people-person-${edit ? 'edit-tags' : 'panel'}-${width}x${height}.png` }],
+          script: interact(`
+            click(pick('.contact-select', 'Maya Rivera'));
+            const panel = $(innerWidth >= 1360 ? '.app-side' : '#app-mobile-details[open]');
+            if (!panel) throw new Error('Person panel did not open');
+            await Promise.all(panel.getAnimations().map(animation => animation.finished));
+            if (${edit}) {
+              click(panel.querySelector('#connection-edit-tags'));
+              const editor = panel.querySelector('#connection-tag-editor');
+              if (editor.hidden || !editor.querySelector('.tag-choice')) throw new Error('Tag editor did not open');
+              editor.scrollIntoView({ block: 'center', inline: 'start' });
+            }
+            panel.scrollLeft = 0;
+          `)
+        }))));
+      shots.push({
+        page: faithPeople, width: 390, height: 844, clips: [{ file: 'people-person-faith-390x844.png' }],
+        script: interact(`
+          click(pick('.contact-select', 'Maya Rivera'));
+          const panel = $('#app-mobile-details[open]');
+          await Promise.all(panel.getAnimations().map(animation => animation.finished));
+          click(panel.querySelector('#connection-edit-tags'));
+          const faith = panel.querySelector('#connection-tag-faith-row');
+          if (faith.hidden) throw new Error('Fictional Christian checkbox did not render');
+          faith.scrollIntoView({ block: 'center' });
+        `)
       });
       shots.push(...[[1440, 900], [390, 844]].map(([width, height]) => ({
         page: connections, width, height, clips: [{ file: `selected-group-${width}x${height}.png` }],
@@ -2249,6 +2486,68 @@ export async function main() {
       })));
       if (workspacePolish) {
         shots.push(...tagPolishShots(preview('triage.html')), ...quickTagStateShots(path.dirname(connections)));
+      }
+      for (const [width, height] of [[1440, 900], [390, 844]]) {
+        for (const state of ['menu', 'recent-saves']) {
+          shots.push({ page: preview('people.html'), width, height, offline: true,
+            clips: [{ file: `person-business-${state}-${width}x${height}.png` }],
+            script: `(async () => {
+              const person=[...document.querySelectorAll('.contact-select')].find(row=>row.textContent.includes('Amara Okafor'));
+              person.click();
+              const trigger=document.querySelector('[aria-label="More actions for Amara Okafor"]');
+              trigger.click();
+              const action=[...trigger.parentElement.querySelectorAll('button')].find(button=>button.textContent==='Mark as business');
+              if (!action?.checkVisibility()) throw new Error('The business action is not visible');
+              const done=[...trigger.closest('.app-person-actions').querySelectorAll('button')]
+                .find(button=>button.textContent==='Mark reached out');
+              if (!done?.checkVisibility()) throw new Error('Mark reached out is not visible');
+              const menu=trigger.parentElement.querySelector('.app-person-menu-options').getBoundingClientRect();
+              const primary=done.getBoundingClientRect();
+              if (menu.bottom>primary.top && menu.top<primary.bottom && menu.right>primary.left && menu.left<primary.right)
+                throw new Error('The business menu overlaps Mark reached out');
+              ${state === 'recent-saves' ? `action.click();
+              await Promise.resolve();
+              const saves=document.querySelector('[data-business-saves]');
+              const bounds=saves.getBoundingClientRect();
+              if (!saves.contains(document.elementFromPoint(bounds.right-3,bounds.top+bounds.height/2)))
+                throw new Error('Recent saves button is clipped');
+              saves.click();
+              if (!document.querySelector('#app-saves[open] [aria-label="Undo: Amara Okafor marked as business"]')?.checkVisibility())
+                throw new Error('The business Undo is not visible');` : ''}
+              if (document.documentElement.scrollWidth > innerWidth) throw new Error('Person actions overflow the viewport');
+            })()`,
+            ...(state === 'recent-saves' ? { afterCapture: async (browser, sessionId) => {
+              const result = await browser.send('Runtime.evaluate', {
+                expression: `document.querySelector('#app-saves [aria-label="Undo: Amara Okafor marked as business"]').click()`
+              }, sessionId);
+              if (result.exceptionDetails) throw new Error('Could not reset the fictional business choice after capture');
+            } } : { afterCapture: async (browser, sessionId) => {
+              const point = await browser.send('Runtime.evaluate', {
+                returnByValue: true, expression: `(() => {
+                  const done=document.querySelector('[aria-label="Mark reached out to Amara Okafor"]');
+                  done.addEventListener('click',event=>{
+                    event.stopImmediatePropagation();done.dataset.pointerClick=String(event.isTrusted);
+                  },{capture:true,once:true});
+                  done.scrollIntoView({block:'nearest'});
+                  const rect=done.getBoundingClientRect();
+                  return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+                })()`
+              }, sessionId);
+              const coords = point.result?.value;
+              if (point.exceptionDetails || !coords || typeof coords !== 'object' ||
+                  !('x' in coords) || typeof coords.x !== 'number' ||
+                  !('y' in coords) || typeof coords.y !== 'number')
+                throw new Error('Could not locate Mark reached out for the pointer check');
+              const { x, y } = coords;
+              for (const type of ['mousePressed', 'mouseReleased'])
+                await browser.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }, sessionId);
+              const click = await browser.send('Runtime.evaluate', {
+                returnByValue: true,
+                expression: `document.querySelector('[aria-label="Mark reached out to Amara Okafor"]').dataset.pointerClick`
+              }, sessionId);
+              if (click.result?.value !== 'true') throw new Error('The open business menu swallowed the Mark reached out click');
+            } }) });
+        }
       }
       await capture(shots, output);
       if (workspacePolish) await capture(peopleActivityShots(preview), output);
@@ -2373,11 +2672,21 @@ export async function main() {
         if (!document.querySelector('.link-row [data-confirm]')) throw new Error('Review links has no fictional suggestion');
         ${find('Chidi Okafor')}`),
       readme('sources.html', 'sources.png', find('Elena Petrova')),
+      ...(args.includes('--output') ? [[1440, 900], [390, 844]].map(([width, height]): Shot => ({
+        page: preview('sources.html'), width, height, offline: true, clips: [{ file: `source-coverage-${width}x${height}.png` }],
+        script: `(() => {
+          const section = document.querySelector('#source-coverage');
+          if (!section || section.querySelectorAll('li').length !== 6 || document.documentElement.scrollWidth > innerWidth)
+            throw new Error('The source coverage ledger is missing rows or overflows.');
+          section.scrollIntoView();
+        })()`
+      })) : []),
       readme('dashboard.html', 'home-narrow.png', '', [390, 844]),
       ...copyReview
     ], output);
   }, !polish);
   if (includeReview) { await captureReview(); await captureContactInfo(); await captureHelper(output); }
 }
+
 
 if (require.main === module) main().catch(error => { process.stderr.write(`${error.stack ?? error}\n`); process.exitCode = 1; });

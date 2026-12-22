@@ -8,20 +8,23 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
 import type { Observations } from '../links/messages-observations.ts';
-import { savedGroupDates, type GroupContactDate } from './contact-dates.ts';
+import { contactDateLines, savedGroupDates, type GroupContactDate } from './contact-dates.ts';
 import { trackingMemberKeys, trackingScope, trackingUpgrades } from './tracking-choice.ts';
+
+const formatReachOutDate = contactDateLines;
 
 interface ReachOutFilter { tag: string; hidden?: boolean; business?: GraphNode['business'] | null }
 interface ReachOutObservation {
   day: string;
   at?: string;
   utcFallback?: true;
+  sourceLocalDay?: true;
   snapshot: string | null;
   platform: string;
   nameMatched?: true;
   coverage?: 'partial' | 'unknown';
 }
-export type ReachOutGroup = GroupContactDate & { size: number; at: string | null; snapshot: string | null };
+export type ReachOutGroup = GroupContactDate & { size: number | null; at: string | null; snapshot: string | null };
 interface ReachOutMember {
   id: string;
   exclusionId?: string;
@@ -39,7 +42,6 @@ interface ReachOutMember {
   group?: ReachOutGroup[];
   samples?: string[][];
   desiredMonths?: number | null;
-  cadence?: { days: number; medianGap: number; platform: string } | null;
 }
 interface ReachOutCandidate {
   id: string; label?: string | null; members: ReachOutMember[];
@@ -50,7 +52,7 @@ interface ReachOutData {
   recordScope?: string; savedDecisions?: ReachOutDecisions; trackingScope?: string; trackingUpgrades?: Record<string, string>;
 }
 interface ReachOutDisplay {
-  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true }>;
+  directActivity?: Record<string, { day: string; at: string | null; platform: string; utcFallback?: true; nameMatched?: true; sourceLocalDay?: true }>;
   sharedActivity?: Record<string, { day: string; source: string; nameMatched?: true }>;
   unavailableSources?: string[];
 }
@@ -58,8 +60,9 @@ interface ReachOutDecision { kind: 'snoozed' | 'reached-out'; on: string; until:
 type ReachOutDecisions = Record<string, ReachOutDecision>;
 interface ChartExclusions { hide?: string[]; show?: string[]; business?: string[]; person?: string[]; activeBusinessTags?: ReadonlySet<string> }
 interface ReachOutRow {
-  id: string; label: string; members: ReachOutMember[]; category: 'regular' | 'reconnect' | 'directory';
+  id: string; label: string; members: ReachOutMember[]; category: 'regular' | 'reconnect';
   reason: string; evidence: string;
+  longLost?: boolean;
   review?: Record<string, string>;
   household?: ReachOutCandidate['household'];
 }
@@ -83,7 +86,8 @@ function contactMethods(addresses: (PreviewContact['addresses'][number] & { labe
   return [...methods.values()];
 }
 
-function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null) {
+function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, observations: Observations | null,
+  whatsappGraph = graph) {
   const contactFor = contactLookup(snapshot.contacts, snapshot.sheet ? mailboxKey : emailKey);
   const phones = phoneResolver(snapshot.contacts);
   const byKey = new Map(snapshot.contacts.map(contact => [contact.sourceKey, contact]));
@@ -119,9 +123,21 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
     const peers = thread.participants.filter(person => person.isSelf !== true);
     if (peers.length === 1) bind(graph.textThreadChats?.get(thread.threadUiId), byKey.get(phones(peers[0].phones)?.sourceKey ?? ''));
   }
+  for (const [id, key] of graph.exactContactKeysByChat ?? [])
+    if (chats.get(id)?.includesMuseTexts) bind(id, byKey.get(key));
+  for (const chat of whatsappGraph.chats) if (chat.platform === 'whatsapp' && chat.members.length === 1) {
+    const key = whatsappGraph.exactContactKeysByChat?.get(chat.id) ??
+      whatsappGraph.whatsappContactKeysByNode?.get(chat.members[0]);
+    bind(chat.id, byKey.get(key));
+  }
   const activityContactsByChat = new Map(contactsByChat), activityNodesByContact = new Map(nodesByContact);
   for (const [id, key] of graph.exactContactKeysByChat ?? [])
     bind(id, byKey.get(key), activityContactsByChat, activityNodesByContact);
+  for (const node of graph.nodes) {
+    if (!node.chats.some(id => chats.get(id)?.platform === 'whatsapp')) continue;
+    const key = graph.whatsappContactKeysByNode?.get(node.id) ?? graph.groupContactKeys?.get(node.id);
+    if (byKey.has(key)) activityNodesByContact.set(key, [...new Set([...(activityNodesByContact.get(key) ?? []), node])]);
+  }
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
@@ -142,7 +158,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   // Navigation and panel actions address rendered chart nodes, which may differ in a legacy directory.
   const { chats: chartChats, nodesByContact, activityContactsByChat, activityNodesByContact } = chartIndex ?? activity;
   const nameMatchedContacts = new Map(graph.nodes.flatMap(node =>
-    (node.nameMatchedChats ?? []).map(chatId => [chatId, node.sheetContactKey] as const)));
+    (node.nameMatchedChats ?? []).map(chatId =>
+      [chatId, node.sheetContactKey ?? (chartChats.get(chatId)?.platform === 'whatsapp' ?
+        graph.whatsappContactKeysByNode?.get(node.id) : undefined)] as const)));
   const samples = new Map<string, Map<string, Set<string>>>(), lineageOf = observations ? messageLineage(observations) : null;
   for (const message of observations?.messages ?? []) {
     const chatId = graph.textThreadChats?.get(message.threadUiId), contact = contactsByChat.get(chatId);
@@ -160,7 +178,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   const groups = new Map<string, ReachOutCandidate>();
   for (const contact of snapshot.contacts) {
     const name = comparableName(contact.displayName);
-    if (!contact.displayName || ownerContacts.has(contact.sourceKey) || name === selfLinks?.ownerName ||
+    if (!contact.displayName || ownerContacts.has(contact.sourceKey) || graph.ownerContactKeys?.has(contact.sourceKey) || name === selfLinks?.ownerName ||
       contact.addresses.some(address => address.type === 'email' && ownerAddresses.has(contactEmailKey(address.value)))) continue;
     const nodes = nodesByContact.get(contact.sourceKey) ?? [];
     const connection = nodes.length === 1 && nodes[0];
@@ -193,19 +211,27 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       const dayOnly = isReachOutDay(chat.latest);
       const day = dayOnly ? chat.latest :
         isReachOutInstant(chat.latest) ? localDate(chat.latest, graph.timeZone ?? 'UTC') : null;
-      const nativeDays = chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
+      const nativeDays = chat.platform === 'whatsapp' ? graph.activityDatesByChat?.get(chatId) :
+        chat.platform === 'instagram' || chat.platform === 'messenger' || chat.platform === 'groupme' ?
         (graph.timeZone ? graph.activityDatesByChat : graph.nativeUtcDaysByChat)?.get(chatId) : undefined;
       const snapshot = nativeDays?.size ? graph.latestSnapshotDays?.get(chatId) ?? chat.asOf : chat.asOf;
       const platform = PLATFORMS[chat.platform];
       const attribution = nameMatchedContacts.get(chatId) === contact.sourceKey ? { nameMatched: true as const } : {};
-      const latest: ReachOutObservation[] = day !== null && (!buildDay || day <= buildDay) &&
-        (dayOnly || Date.parse(chat.latest) <= buildInstant) ?
-        [{ day, ...(dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
+      const museAt = chat.latestMuseAt;
+      const latest: ReachOutObservation[] = day !== null && (museAt ? Date.parse(museAt) <= buildInstant :
+        (!buildDay || day <= buildDay) && (dayOnly || Date.parse(chat.latest) <= buildInstant)) ?
+        [{ day, ...(museAt ? { at: museAt, sourceLocalDay: true } :
+          dayOnly ? {} : { at: chat.latest, ...(!graph.timeZone && { utcFallback: true as const }) }),
           snapshot, platform, ...attribution }] : [];
       const fallback = graph.contactFallbackDays?.get(chatId);
+      if (graph.timeZone && nativeDays?.size) {
+        const lineages = samples.get(contact.sourceKey) ?? new Map<string, Set<string>>();
+        lineages.set(chatId, new Set(nativeDays));
+        samples.set(contact.sourceKey, lineages);
+      }
       const historyDays = nativeDays ?? (fallback ? [fallback] : []);
       return [...latest, ...[...historyDays].filter(date => !latest.length || date !== day)
-        .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && { utcFallback: true as const }) }))];
+        .map(day => ({ day, snapshot, platform, ...attribution, ...(!graph.timeZone && chat.platform !== 'whatsapp' && { utcFallback: true as const }) }))];
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
       const facts = graph.linkEvidence?.get(node.id);
@@ -225,7 +251,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
       tags: contact.sheet?.friendshipTags ?? [], filters, businessTag,
-      direct: direct.filter(row => (!buildDay || row.day <= buildDay) && (!row.at || Date.parse(row.at) <= buildInstant)),
+      direct: direct.filter(row => (row.sourceLocalDay || !buildDay || row.day <= buildDay) &&
+        (!row.at || Date.parse(row.at) <= buildInstant)),
       group: groupDates.get(contact.sourceKey),
       samples: [...(samples.get(contact.sourceKey)?.values() ?? [])].map(days => [...days].sort()) });
     groups.set(id, candidate);
@@ -305,7 +332,7 @@ function visibleReachOutMembers(candidate: ReachOutCandidate, exclusions: ChartE
 
 function latestReachOut(member: ReachOutMember, today: string, utcToday?: string, now = Infinity): ReachOutObservation | undefined {
   return member.direct.filter(row => isReachOutDay(row.day) && (!row.at || isReachOutInstant(row.at) && Date.parse(row.at) <= now) &&
-    (row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today))
+    (row.sourceLocalDay || (row.utcFallback ? !!utcToday && row.day <= utcToday : row.day <= today)))
     .sort((a, b) => b.day.localeCompare(a.day) ||
       Number(!!b.at) - Number(!!a.at) || (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0) ||
       Number(!!a.nameMatched) - Number(!!b.nameMatched))[0];
@@ -313,7 +340,7 @@ function latestReachOut(member: ReachOutMember, today: string, utcToday?: string
 
 function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, today: string, utcToday: string | undefined, now: number) {
   const known = latestReachOut(member, today, utcToday, now), recent = display.directActivity?.[member.id];
-  const latest = recent && recent.day <= (recent.utcFallback ? utcToday : today) &&
+  const latest = recent && (recent.sourceLocalDay || recent.day <= (recent.utcFallback ? utcToday : today)) &&
     (!recent.at || Date.parse(recent.at) <= now) && (!known || recent.day > known.day ||
       recent.day === known.day && recent.at && (!known.at || Date.parse(recent.at) > Date.parse(known.at))) ? recent : known;
   const activity = display.sharedActivity?.[member.id];
@@ -323,20 +350,22 @@ function reachOutActivity(member: ReachOutMember, display: ReachOutDisplay, toda
 }
 
 function latestReachOutGroup(member: ReachOutMember, today: string, now = Infinity): ReachOutGroup | undefined {
-  return member.group?.filter(row => isReachOutDay(row.day) && row.day <= today &&
+  return member.group?.filter(row => isReachOutDay(row.day) && (row.sourceLocalDay || row.day <= today) &&
     (row.at === null || isReachOutInstant(row.at) && Date.parse(row.at) <= now))
-    .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || a.size - b.size)[0];
+    .sort((a, b) => b.day.localeCompare(a.day) || (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) ||
+      (a.size ?? Infinity) - (b.size ?? Infinity))[0];
 }
 
-function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number) {
-  const direct = latestReachOut(member, today, undefined, viewedAt);
+function reachOutRecency(member: ReachOutMember, today: string, viewedAt?: number, utcToday?: string) {
+  const direct = latestReachOut(member, today, utcToday, viewedAt);
   const group = latestReachOutGroup(member, today, viewedAt);
   const useGroup = group && (!direct || group.day > direct.day ||
     group.day === direct.day && direct.at && group.at && Date.parse(group.at) > Date.parse(direct.at));
-  const latest = useGroup ? { ...group, platform: group.source, group: true } : direct && { ...direct, group: false };
+  const latest = useGroup ? { ...group, platform: group.source, group: true as const } : direct && { ...direct, group: false as const };
   if (!latest) return;
   // Keep the actual date for display; smaller groups postpone reminders by up to two weeks.
-  const delay = useGroup ? group.size <= 6 ? 14 : group.size <= 12 ? 7 : 0 : 0;
+  const size = useGroup ? group.size ?? Infinity : Infinity;
+  const delay = size <= 6 ? 14 : size <= 12 ? 7 : 0;
   const sortAt = Date.parse(latest.day) + delay * 86400000;
   return { latest, sortAt, gap: (Date.parse(today) - sortAt) / 86400000 };
 }
@@ -366,6 +395,32 @@ function reachOutBlockedMethods(data: ReachOutData, excluded?: ReadonlySet<strin
   return blockedMethods;
 }
 
+function reachOutRhythm(member: ReachOutMember, today: string): number | undefined {
+  const cutoff = Date.parse(today) - 730 * 86400000;
+  return (member.samples ?? []).flatMap(sample => {
+    const days = [...new Set(sample)].filter(day => isReachOutDay(day) && day <= today && Date.parse(day) >= cutoff).sort();
+    if (days.length < 4 || Date.parse(days.at(-1)) - Date.parse(days[0]) < 21 * 86400000) return [];
+    const gaps = days.slice(1).map((day, i) => (Date.parse(day) - Date.parse(days[i])) / 86400000).sort((a, b) => a - b);
+    const median = (gaps[Math.floor((gaps.length - 1) / 2)] + gaps[Math.floor(gaps.length / 2)]) / 2;
+    return median <= 90 ? [{ median, count: days.length, last: days.at(-1) }] : [];
+  }).sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))[0]?.median;
+}
+
+function reachOutTie(member: ReachOutMember, household: boolean, today: string, viewedAt?: number, utcToday?: string) {
+  const direct = latestReachOut(member, today, utcToday, viewedAt);
+  const small = latestReachOutGroup({ ...member, group: member.group?.filter(row => (row.size ?? Infinity) <= 12) }, today, viewedAt);
+  return (direct ? 4 : 0) + (small ? (small.size ?? Infinity) <= 6 ? 3 : 2 : 0) +
+    (member.tags.length ? 2 : 0) + (household ? 2 : 0);
+}
+
+function reachOutReason(median: number): string {
+  const weeks = median / 7;
+  const useWeeks = Number.isInteger(weeks);
+  const count = useWeeks ? weeks : Math.round(median);
+  const unit = useWeeks ? 'week' : 'day';
+  return `Usually every ${count === 1 ? unit : `${count} ${unit}s`}`;
+}
+
 // `today` is injected in the selected zone. These are review prompts, never a claim of covered inactivity.
 function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: string,
   exclusions: ChartExclusions = {}, options: number | {
@@ -375,30 +430,8 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   const { paused, excluded, viewedAt } = typeof options === 'number' ? {} : options;
   const utcToday = data.timeZone ? undefined : viewedAt === undefined ? today : new Date(viewedAt).toISOString().slice(0, 10);
   const blockedMethods = reachOutBlockedMethods(data, excluded);
-  const regular: (ReachOutRow & { last: number })[] = [], reconnect: (ReachOutRow & { last: number })[] = [];
-  const directory: (ReachOutRow & { rank: number })[] = [];
-  const week = Math.floor(Date.parse(today) / 604800000);
-  const fallback = {
-    // UTC-only recency can suppress a suggestion without establishing a local calendar gap.
-    recentUtcContact(member: ReachOutMember) {
-      if (!utcToday) return false;
-      const direct = latestReachOut(member, today, utcToday, viewedAt);
-      return !!direct?.utcFallback && Date.parse(utcToday) - Date.parse(direct.day) < 30 * 86400000;
-    },
-    add(candidate: ReachOutCandidate, members: ReachOutMember[], household?: ReachOutRow['household']) {
-      if (!(members.some(member => member.methods.length) || household?.methods.length) || members.some(member => {
-        const recent = reachOutRecency(member, today, viewedAt);
-        return recent && recent.gap < 30 || fallback.recentUtcContact(member);
-      })) return;
-      let rank = 2166136261;
-      for (const ch of `${candidate.id}:${week}`) rank = Math.imul(rank ^ ch.charCodeAt(0), 16777619);
-      rank = Math.imul(rank ^ (rank >>> 16), 2246822507);
-      directory.push({ id: candidate.id, members, household, rank: rank >>> 0, category: 'directory',
-        label: candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & '),
-        reason: 'No recent contact found in saved sources.',
-        evidence: 'A saved contact method is available. Newer contact may not be in the saved history.' });
-    }
-  };
+  type Ranked = ReachOutRow & { last: number; tie: number; overdue: number; weak: boolean };
+  const regular: Ranked[] = [], reconnect: Ranked[] = [];
   const candidates = data.candidates.flatMap<ReachOutCandidate>(candidate => {
     if (decisions[candidate.id]?.until > today) return [];
     if (data.storeBacked) return [candidate];
@@ -414,84 +447,77 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
       .filter(member => !excluded?.has(reachOutExclusionId(member, data.storeBacked)) && !paused?.has(member.id))
       .map(member => blockedMethods.size ? { ...member, methods: safeReachOutMethods(member.methods, blockedMethods) } : member);
     if (!members.length) continue;
-    if (data.storeBacked) {
-      const review = new Map<string, string>();
-      const eligible = members.flatMap(member => {
-        const recent = reachOutRecency(member, today, viewedAt);
-        const gap = recent?.gap ?? null;
-        const cadence = member.cadence;
-        const usual = !!cadence && cadence.medianGap <= 30 && gap !== null && gap >= Math.max(14, cadence.medianGap * 2);
-        const state = fallback.recentUtcContact(member) ? 'Not suggested' : usual ? 'Usual-contact review' :
-          (gap !== null ? gap >= 30 : member.tags.length > 0) ? 'Reconnect idea' : 'Not suggested';
-        review.set(member.id, state);
-        if (state === 'Not suggested') return [];
-        return [{ member, latest: recent?.latest, usual, last: recent?.sortAt ?? Infinity }];
-      }).sort((a, b) => Number(b.usual) - Number(a.usual) || a.last - b.last || a.member.id.localeCompare(b.member.id));
-      const best = eligible[0];
-      const household = candidate.household;
-      const eligibleMembers = best ? members.filter(member => review.get(member.id) !== 'Not suggested') : members;
-      const narrowed = household && household.membership.length !== eligibleMembers.length;
+    const evidenceByMember = members.map(member => {
+      const direct = utcToday ? latestReachOut(member, today, utcToday, viewedAt) : undefined;
+      const utc = direct?.utcFallback ? direct : undefined;
+      return { member, recent: reachOutRecency(member, today, viewedAt), utc,
+        utcGap: utc && utcToday ? (Date.parse(utcToday) - Date.parse(utc.day)) / 86400000 : Infinity };
+    });
+    // UTC-only dates can rule out a suggestion but do not establish a local cadence.
+    const householdGap = !data.storeBacked ? Math.min(...evidenceByMember.map(({ recent, utcGap }) =>
+      utcGap < 30 ? 0 : recent?.gap ?? Infinity)) : Infinity;
+    const review = new Map<string, string>();
+    const eligible = evidenceByMember.flatMap(({ member, recent, utc, utcGap }) => {
+      const saved = recent?.latest ?? utc;
+      const median = reachOutRhythm(member, today);
+      const gap = Math.min(recent?.gap ?? utcGap, householdGap);
+      const usual = !!recent && median !== undefined && gap >= Math.max(14, median * 2);
+      const suggested = saved && utcGap >= 30 && (usual || gap >= 30);
+      review.set(member.id, !suggested ? 'Not suggested' : usual ? 'Usual-contact review' : 'Reconnect idea');
+      if (!suggested) return [];
+      const tie = reachOutTie(member, !!(candidate.household || member.legacyPersonId), today, viewedAt, utcToday);
+      const longLost = !!recent && gap >= 365;
+      const weak = !!recent?.latest.group && !tie;
+      return [{ member, usual, median, tie, longLost, weak,
+        last: recent?.sortAt ?? Date.parse(saved.day), overdue: usual ? gap / median : 0 }];
+    }).sort((a, b) => Number(b.usual) - Number(a.usual) || Number(a.weak) - Number(b.weak) ||
+      Number(b.longLost) - Number(a.longLost) || b.tie - a.tie || b.overdue - a.overdue ||
+      a.last - b.last || a.member.id.localeCompare(b.member.id));
+    const best = eligible[0], household = candidate.household;
+    if (!best) continue;
+    const suggestedIds = new Set(eligible.filter(row => row.weak === best.weak).map(row => row.member.id));
+    const eligibleMembers = evidenceByMember.filter(({ member, recent, utc }) =>
+      data.storeBacked ? suggestedIds.has(member.id) : recent || utc).map(({ member }) => member);
+    // Legacy decisions can pause a person or the entire household, not a subset of it.
+    const scopes = !data.storeBacked && eligibleMembers.length > 1 && eligibleMembers.length < candidate.members.length ?
+      eligible.map(ranked => ({ ranked, members: [ranked.member] })) : [{ ranked: best, members: eligibleMembers }];
+    for (const { ranked, members } of scopes) {
+      const id = !data.storeBacked && members.length === 1 && candidate.members.length > 1 ?
+        members[0].legacyPersonId ?? candidate.id : candidate.id;
+      const narrowed = household && household.membership.length !== members.length;
       const scopedHousehold = household && { ...household, methods: narrowed ? [] : safeReachOutMethods(household.methods, blockedMethods) };
-      if (!best) { fallback.add(candidate, members, scopedHousehold); continue; }
-      const label = candidate.label && !narrowed && eligibleMembers.length === candidate.members.length ?
-        candidate.label : eligibleMembers.map(member => member.name).join(' & ');
-      const cadence = best.member.cadence;
-      const reason = best.usual && cadence ? `${best.member.name}: Usually every ${cadence.medianGap} days on ${cadence.platform}.` :
-        best.latest ? 'It has been a while.' : 'Suggested from your tags.';
-      const evidence = best.latest ?
-        `Last contacted ${best.member.name}: ${best.latest.day}.` :
-        'No known contact date.';
-      (best.usual ? regular : reconnect).push({ id: candidate.id, label, members: eligibleMembers, household: scopedHousehold,
-        category: best.usual ? 'regular' : 'reconnect', reason, evidence, last: best.last, review: Object.fromEntries(review) });
-      continue;
+      const label = candidate.label && !narrowed && members.length === candidate.members.length ?
+        candidate.label : members.map(member => member.name).join(' & ');
+      const latest = members.flatMap(member => {
+        const recent = reachOutRecency(member, today, viewedAt, utcToday);
+        return recent ? [recent.latest] : [];
+      }).sort((a, b) => b.day.localeCompare(a.day) ||
+        (a.at && b.at ? Date.parse(b.at) - Date.parse(a.at) : 0))[0];
+      const evidence = !latest || latest.group === false && latest.utcFallback ? 'Local contact date unknown' :
+        formatReachOutDate(latest.group ? null : { ...latest, source: latest.platform }, latest.group ? latest : null, today, true)[0];
+      (ranked.usual ? regular : reconnect).push({ id, label, members, household: scopedHousehold,
+        category: ranked.usual ? 'regular' : 'reconnect', longLost: !ranked.usual && ranked.longLost,
+        reason: ranked.usual ? reachOutReason(ranked.median) : '', evidence, last: ranked.last, tie: ranked.tie,
+        overdue: ranked.overdue, weak: ranked.weak, ...(data.storeBacked && { review: Object.fromEntries(review) }) });
     }
-    if (members.some(fallback.recentUtcContact)) continue;
-    const recent = members.flatMap(member => {
-      const activity = reachOutRecency(member, today, viewedAt);
-      return activity ? [{ ...activity, name: member.name }] : [];
-    }).sort((a, b) => b.sortAt - a.sortAt)[0];
-    const last = recent?.latest.day ?? null, gap = recent?.gap ?? null;
-    const samples = members.flatMap(member => (member.samples ?? []).map(days => ({
-      name: member.name, days: days.filter(day => day <= today && (last === null || day <= last))
-    }))).filter(sample => sample.days.length >= 4 &&
-      (Date.parse(sample.days.at(-1)) - Date.parse(sample.days[0])) / 86400000 >= 21)
-      .sort((a, b) => b.days.length - a.days.length || a.name.localeCompare(b.name));
-    const sample = samples[0];
-    const intervals = sample?.days.slice(1).map((day, index) =>
-      (Date.parse(day) - Date.parse(sample.days[index])) / 86400000).sort((a, b) => a - b);
-    const median = intervals?.length ?
-      (intervals[Math.floor((intervals.length - 1) / 2)] + intervals[Math.floor(intervals.length / 2)]) / 2 : null;
-    const usual = median !== null && median <= 30 && gap !== null && gap >= Math.max(14, median * 2);
-    const tags = [...new Set(members.flatMap(member => member.tags))];
-    if (!usual && (gap !== null ? gap < 30 : !tags.length)) { fallback.add(candidate, members); continue; }
-    const label = candidate.label && members.length === candidate.members.length ? candidate.label : members.map(member => member.name).join(' & ');
-    const reason = usual ? `${sample.name}: Usually every ${median} days by text.` :
-      tags.length ? `Shared tags: ${tags.join(', ')}.` : 'It has been a while.';
-    const evidence = recent ?
-      `Last contacted ${recent.name}: ${recent.latest.day}.` :
-      members.some(member => member.direct.some(row => row.utcFallback)) ?
-        'Local date unknown.' :
-        'No known contact date.';
-    const row = { id: candidate.id, label, members, category: usual ? 'regular' as const : 'reconnect' as const,
-      reason, evidence, last: recent?.sortAt ?? Infinity };
-    (usual ? regular : reconnect).push(row);
   }
-  for (const rows of [regular, reconnect]) rows.sort((a, b) => a.last - b.last || a.id.localeCompare(b.id));
-  // Tag-only unknowns rotate weekly by stable ID, not alphabetically or by an invented relationship score.
-  const dated = reconnect.filter(row => Number.isFinite(row.last)), unknown = reconnect.filter(row => !Number.isFinite(row.last));
-  const offset = unknown.length ? Math.floor(Date.parse(today) / 604800000) % unknown.length : 0;
-  const occasional = [...dated, ...unknown.slice(offset), ...unknown.slice(0, offset)];
-  const result: ReachOutRow[] = [];
+  const order = {
+    byTie(a: Ranked, b: Ranked) { return b.tie - a.tie || a.last - b.last || a.id.localeCompare(b.id); }
+  };
+  regular.sort((a, b) => b.overdue - a.overdue || order.byTie(a, b));
+  reconnect.sort((a, b) => Number(b.longLost) - Number(a.longLost) || order.byTie(a, b));
+  const preferred = reconnect.filter(row => !row.weak);
+  const occasional = preferred.length ? preferred : reconnect;
+  const result: Ranked[] = [];
   for (let index = 0; result.length < limit && (index < regular.length || index < occasional.length); index++) {
     if (regular[index]) result.push(regular[index]);
     if (occasional[index] && result.length < limit) result.push(occasional[index]);
   }
-  directory.sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id));
-  for (const { rank: _rank, ...row } of directory.slice(0, Math.max(0, limit - result.length))) result.push(row);
-  return result;
+  return result.map(({ last: _last, tie: _tie, overdue: _overdue, weak: _weak, ...row }) => row);
 }
 
 export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
-  latestReachOutGroup, reachOutRecency, isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
+  latestReachOutGroup, reachOutRecency, reachOutRhythm, reachOutTie, reachOutReason,
+  isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
 export { contactMethods };
 export type { ReachOutData, ReachOutDisplay, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };

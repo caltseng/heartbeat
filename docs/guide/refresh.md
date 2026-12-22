@@ -30,7 +30,7 @@ For a quick build from saved files, call the builder directly:
 npm run contacts:csv -- --sheet "<saved Sheet file>" --observations "<messages metadata>" --gmail "<gmail metadata>" --output "<new empty private folder>"
 ```
 
-Add the files that keep your earlier choices: `--people-links`,
+Add the files that keep your earlier choices: `--people-links`, `--review-edits` (the helper's `heartbeat-edits.jsonl`),
 `--reach-out-decisions`, `--self-links`, `--photos` with `--photo-links` and the tag list
 (`--friendship-tag-catalogue`). The [Sheet helper](save-to-sheet.md) keeps tags and other page changes.
 

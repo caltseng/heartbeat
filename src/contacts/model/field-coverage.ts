@@ -1,16 +1,19 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
 import { hasNameMojibake } from '../core/meta-name.ts';
-import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, observedActivityDay, type Observations } from '../links/messages-observations.ts';
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, museTextServiceParticipant,
+  newestMuseTextDate, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
-import { gmailPeople, memberChatLatest, messagesOwner, messagesPersonName, messagesRosterKey } from './connection-identity.ts';
+import { maxDay, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
+import { gmailPeople, memberChatLatest, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
+import { sheetModelAliases, sheetModelContacts } from './preview-sheet.ts';
 import { MERGED_INTO_COLUMN, resolveSheetAliases } from './sheet-tables.ts';
 
 // Critical-field coverage gate. Every source reports, from its raw input and again from the chart data, how many people
@@ -23,18 +26,19 @@ type CoverageField = typeof FIELDS[number];
 const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
 const FIELD_LABELS: Record<CoverageField, string> = { personName: 'person name', groupName: 'group chat name',
   chatDate: 'chat date', chatParticipants: 'chat participants', personPhoto: 'person photo' };
-const SOURCES = ['groupme', 'instagram', 'messenger', 'facebook-accounts-center', 'muse-instagram', 'muse-messenger',
-  'google-messages', 'gmail', 'sheet'] as const;
+const SOURCES = ['groupme', 'instagram', 'messenger', 'facebook-accounts-center', 'muse-instagram', 'muse-messenger', 'muse-text-messages',
+  'google-messages', 'gmail', 'whatsapp', 'sheet'] as const;
 type CoverageSource = typeof SOURCES[number];
 const SOURCE_LABELS: Record<CoverageSource, string> = { groupme: 'GroupMe', instagram: 'Instagram', messenger: 'Messenger',
   'facebook-accounts-center': 'Messenger via Facebook Accounts Center',
-  'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse', 'google-messages': 'Google Messages',
-  gmail: 'Gmail', sheet: 'Selected Sheet' };
+  'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse',
+  'muse-text-messages': 'Google Messages via Muse', 'google-messages': 'Google Messages',
+  gmail: 'Gmail', whatsapp: 'WhatsApp', sheet: 'Selected Sheet' };
 // Lost items allowed per critical field: half a percent of the raw items carrying it, rounded down, so small sources allow none.
 const TOLERANCE = 0.005;
 
 interface Count { total: number; present: number }
-interface FieldCount { raw: Count; chart: Count; lost: number; critical: boolean; status: 'passed' | 'failed' | 'excluded' | 'reported' }
+interface FieldCount extends Tally { critical: boolean; status: 'passed' | 'failed' | 'excluded' | 'reported' }
 interface SourceFieldCoverage { source: CoverageSource; label: string; card: string; fields: Record<CoverageField, FieldCount> }
 interface FieldCoverageReport {
   schemaVersion: 1;
@@ -56,6 +60,7 @@ interface FieldCoverageInput {
   snapshot: Pick<ContactSnapshot, 'source' | 'contacts' | 'sheet'> & Partial<Pick<ContactSnapshot, 'importedAt'>>;
   bytes?: Buffer;
   observations: Observations | null;
+  whatsapp?: WhatsAppInput | null;
   graphMuse: readonly GraphRecency[];
   museCount: number;
   gmail: GmailSource | null;
@@ -65,62 +70,104 @@ interface FieldCoverageInput {
   nicknameSuggestions?: number;
 }
 
-type Tally = { raw: Count; chart: Count; lost: number };
+type Tally = { raw: Count; chart: Count; lost: number; excludedAfterBuild?: number };
 const tally = (): Tally => ({ raw: { total: 0, present: 0 }, chart: { total: 0, present: 0 }, lost: 0 });
 type Tallies = Record<CoverageField, Tally>;
 const tallies = () => Object.fromEntries(FIELDS.map(field => [field, tally()])) as Tallies;
 const named = (name: string | null | undefined) => displayNaming(name) === 'named';
+const recencyCoverageSource = (source: GraphRecency['source'], viaMuse: boolean): CoverageSource =>
+  source === 'text-messages' ? 'muse-text-messages' : viaMuse && source !== 'groupme' ? `muse-${source}` : source;
 
 // One item's journey: whether the raw input carried the field, whether the chart shows it, and whether the chart has the item.
-function note(row: Tally, raw: boolean, chart: boolean | null) {
+function note(row: Tally, raw: boolean, chart: boolean | 'afterBuild' | null) {
   row.raw.total++;
   if (raw) row.raw.present++;
   if (chart !== null) {
     row.chart.total++;
-    if (chart) row.chart.present++;
+    if (chart === true) row.chart.present++;
   }
-  if (raw && !chart) row.lost++;
+  if (chart === 'afterBuild') row.excludedAfterBuild = (row.excludedAfterBuild ?? 0) + 1;
+  else if (raw && !chart) row.lost++;
+}
+
+function whatsappCoverage(input: WhatsAppInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
+  const rows = tallies(), trace = model.fieldTrace;
+  const asOf = localDate(model.buildAt, model.timeZone ?? 'UTC');
+  for (const [id, { kind, observations }] of input.chats) {
+    const chat = chats.get(trace?.chats.get(`whatsapp|${id}`));
+    const datesByMember = new Map(chat?.groupActivity?.members);
+    const peers = observations.flatMap(({ chat, batch }, round) => chat.participants.flatMap((person, index) => {
+      const slot = `whatsapp|${id}|${round}|${index}`;
+      const day = maxDay((batch.method === 'web' ? chat.days : person.days).filter(date => date <= asOf));
+      return trace?.self.has(slot) ? [] : [{ person, node: nodes.get(trace?.nodes.get(slot)), day }];
+    }));
+    for (const { person, node } of peers) note(rows.personName, named(person.name), node ? node.naming === 'named' : null);
+    note(rows.chatParticipants, peers.length > 0, chat ? peers.every(({ node }) => node && chat.members.includes(node.id)) && !!chat.members.length : null);
+    note(rows.chatDate, observations.some(({ chat }) => chat.days.length > 0), chat ? chat.latest !== null : null);
+    if (kind === 'group') {
+      note(rows.groupName, true, chat ? chat.label === observations.at(-1).chat.name : null);
+      for (const { node, day } of peers) if (day) note(rows.chatDate, true,
+        !chat || !node ? null : (datesByMember.get(node.id) ?? '') >= day);
+    }
+  }
+  return rows;
 }
 
 function chatCoverageSource(source: GraphRecency, muse: boolean): CoverageSource {
   if (source.nativeProfile === FACEBOOK_ACCOUNTS_CENTER_PROFILE) return 'facebook-accounts-center';
-  return muse && source.source !== 'groupme' ? `muse-${source.source}` : source.source;
+  return recencyCoverageSource(source.source, muse);
 }
 
 function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const trace = model.fieldTrace;
-  type PersonFacts = { name: boolean; photo: boolean; nodes: Set<string> };
-  const bySource = new Map<CoverageSource, { card: string; rows: Tallies; people: Map<string, PersonFacts> }>();
+  const cutoff = { day: model.ringDay, instant: model.buildAt ? Date.parse(model.buildAt) : Infinity };
+  type PersonFacts = { name: boolean; photo: boolean; textNameShown: boolean; nodes: Set<string> };
+  const bySource = new Map<CoverageSource, { card: string; rows: Tallies }>();
   const entryFor = (id: CoverageSource, card: string) => {
-    const entry = bySource.get(id) ?? { card, rows: tallies(), people: new Map<string, PersonFacts>() };
+    const entry = bySource.get(id) ?? { card, rows: tallies() };
     bySource.set(id, entry);
     return entry;
   };
+  const notePeople = (rows: Tallies, people: Map<string, PersonFacts>) => {
+    for (const person of people.values()) {
+      const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
+      note(rows.personName, person.name, shown.length ? person.textNameShown || shown.some(node => node.naming === 'named') : null);
+      note(rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
+    }
+  };
+  // Facebook Accounts Center people are counted once across the sources that carry its threads.
+  const facebookPeople = new Map<string, PersonFacts>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const muse = sourceIndex < input.museCount;
     const id = chatCoverageSource(source, muse);
+    const text = source.source === 'text-messages';
     const card = source.nativeProfile ? nativeProjectionName(source.nativeProfile).slice(0, -'.json'.length) :
-      muse ? source.source : `native-meta-${source.source}`;
+      text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`;
     const entry = entryFor(id, card);
+    const people = id === 'facebook-accounts-center' ? facebookPeople : new Map<string, PersonFacts>();
     source.records.forEach((record, recordIndex) => {
       const ref = `muse|${sourceIndex}|${recordIndex}`;
       const chat = chats.get(trace?.chats.get(ref) ?? '');
-      const noteRoster = (participants: typeof record.participants, people: Map<string, PersonFacts>, positions?: number[]) => {
+      const noteRoster = (participants: typeof record.participants, into: Map<string, PersonFacts>, positions?: number[]) => {
         let others = 0, carried = 0;
         participants.forEach((participant, position) => {
           const slot = `${ref}|${positions?.[position] ?? position}`;
-          if (trace?.self.has(slot)) return;
+          if (trace?.self.has(slot) || text && !(participant.name || participant.id || participant.phone)) return;
           others++;
           const key = participant.id ? `id|${participant.id}` : slot;
-          const person = people.get(key) ?? { name: false, photo: false, nodes: new Set<string>() };
-          person.name ||= named(participant.name);
+          const person = into.get(key) ?? { name: false, photo: false, textNameShown: false, nodes: new Set<string>() };
+          person.name ||= text ? messagesPersonName(participant.name) : named(participant.name);
           person.photo ||= !!participant.id && !positions && !!source.avatarPhotos?.has(participant.id);
           const node = trace?.nodes.get(slot);
           if (node) {
             person.nodes.add(node);
             if (chat?.members.includes(node)) carried++;
+            // A reported label can be shown without using it to identify a person.
+            person.textNameShown ||= text && messagesPersonName(participant.name) &&
+              (chat?.reportedTextNames?.some(([id, name]) => id === node && name === participant.name) === true ||
+                museTextServiceParticipant(participant) && nodes.get(node)?.label === participant.name);
           }
-          people.set(key, person);
+          into.set(key, person);
         });
         return { others, carried };
       };
@@ -128,26 +175,26 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
       if (facebook) {
         const raw = facebook.chat;
         const meta = entryFor('facebook-accounts-center', nativeProjectionName(FACEBOOK_ACCOUNTS_CENTER_PROFILE).slice(0, -'.json'.length));
-        const { others, carried } = noteRoster(raw.participants, meta.people, facebook.positions);
+        const { others, carried } = noteRoster(raw.participants, facebookPeople, facebook.positions);
         note(meta.rows.chatDate, raw.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
         note(meta.rows.chatParticipants, others > 0, chat ? others > 0 && carried === others : null);
         if (raw.chatType === 'group')
           note(meta.rows.groupName, !!raw.threadTitle?.trim(), chat ? chat.label === raw.threadTitle?.trim() : null);
       }
       if (id === 'facebook-accounts-center' && facebook) return;
-      const { others } = noteRoster(record.participants.slice(0, facebook?.prior?.participantCount), entry.people);
-      note(entry.rows.chatDate, record.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
+      const { others } = noteRoster(record.participants.slice(0, facebook?.prior?.participantCount), people);
+      const at = record.reportedLatestSentAt;
+      const afterBuild = text && at && !museTextActivityDay(at, cutoff);
+      note(entry.rows.chatDate, at !== null, chat ? afterBuild ? 'afterBuild' : chat.latest !== null : null);
       note(entry.rows.chatParticipants, others > 0, chat ? hasParticipants(chat) : null);
-      if (record.chatType === 'group') note(entry.rows.groupName, !!record.groupName?.trim(), chat ? chat.label === record.groupName?.trim() : null);
+      const title = record.groupName?.trim();
+      if (record.chatType === 'group')
+        note(entry.rows.groupName, !!title, chat ? chat.label === title || chat.otherGroupNames?.includes(title) === true : null);
     });
+    if (people !== facebookPeople) notePeople(entry.rows, people);
   });
-  for (const { people, rows } of bySource.values()) {
-    for (const person of people.values()) {
-      const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
-      note(rows.personName, person.name, shown.length ? shown.some(node => node.naming === 'named') : null);
-      note(rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
-    }
-  }
+  const facebookEntry = bySource.get('facebook-accounts-center');
+  if (facebookEntry) notePeople(facebookEntry.rows, facebookPeople);
   return [...bySource].map(([source, { card, rows }]) => ({ source, card, rows }));
 }
 
@@ -164,17 +211,33 @@ const PLACEHOLDER = /^Text conversation \d+$/;
 
 interface RawRosterName { slot: string; name: unknown }
 interface RawDetailName extends RawRosterName { signature: string; name: string | null | undefined; isSelf: unknown; phones: string[] }
+type DetailSlot = Omit<RawDetailName, 'signature'>;
 interface RawThread { scope: string; id: string; dated: boolean; latest: string | null; participants: boolean; groupName: string | null; names: Set<string>;
-  groupRoster?: RawRosterName[]; details?: RawDetailName[]; groupSlots?: string[];
+  groupRoster?: RawRosterName[]; details?: RawDetailName[]; groupSlots?: string[]; recoveredSlots?: string[];
   directNames: Set<string>; directRefused: boolean; signatures: Set<string>; roster: boolean }
 
-function groupNameSlots(roster: readonly RawRosterName[], details: readonly Pick<RawDetailName, 'slot' | 'name' | 'isSelf' | 'phones'>[],
-  owner: ReturnType<typeof messagesOwner>) {
-  const isOwner = (row: Pick<RawDetailName, 'name' | 'isSelf' | 'phones'>) => owner.slot({ ...row, displayName: row.name });
+const ownerDetail = (owner: ReturnType<typeof messagesOwner>, row: DetailSlot) => owner.slot({ ...row, displayName: row.name });
+
+function recoveredGroupSlots(details: readonly DetailSlot[], owner: ReturnType<typeof messagesOwner>) {
+  const slots = details.flatMap(row => {
+    if (ownerDetail(owner, row)) return [];
+    const contact = owner.resolvePhone(row.phones);
+    return contact?.sheet ? [{ row, contact }] : [];
+  });
+  const counts = new Map<string, number>();
+  for (const { contact } of slots) counts.set(contact.sourceKey, (counts.get(contact.sourceKey) ?? 0) + 1);
+  return new Set(slots.filter(({ row, contact }) => !messagesGroupPeer(row.isSelf, true) && counts.get(contact.sourceKey) === 1)
+    .map(({ row }) => row.slot));
+}
+
+function groupNameSlots(roster: readonly RawRosterName[], details: readonly DetailSlot[],
+  owner: ReturnType<typeof messagesOwner>, recovered: ReadonlySet<string>, incremental: boolean) {
+  const isOwner = (row: DetailSlot) => ownerDetail(owner, row);
   const ownerNames = new Set([owner.name, ...details.filter(isOwner).map(row => comparableName(row.name))]);
   return [
     ...roster.filter(row => messagesPersonName(row.name) && !ownerNames.has(comparableName(row.name))),
-    ...details.filter(row => messagesPersonName(row.name) && row.isSelf !== null && !isOwner(row))
+    ...details.filter(row => messagesPersonName(row.name) &&
+      (messagesGroupPeer(row.isSelf, incremental) || recovered.has(row.slot)) && !isOwner(row))
   ].map(row => row.slot);
 }
 
@@ -186,7 +249,7 @@ function rawMessageDay(label: unknown, observedAt: unknown, timeZone: string) {
 
 // Reads saved incremental batches straight from their original bytes, so a drop in validation is also caught. Only
 // participants and names the projection may use count: non-owner group names and a direct participant or conversation name when they agree.
-function rawIncrementalThreads(observations: Observations, owner: ReturnType<typeof messagesOwner>) {
+function rawIncrementalThreads(observations: Observations, owner: ReturnType<typeof messagesOwner>, latestDay?: string) {
   const threads = new Map<string, RawThread>();
   const safe = (name: unknown): name is string => displaySafe(name) && comparableName(name) !== owner.name;
   const text = (value: unknown) => nonEmpty(value) ? (value as string).trim() : undefined;
@@ -211,7 +274,8 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
         byIndex.set(row?.participantIndex, entry);
       }
       const rows = [...byIndex.values()];
-      const others = rows.filter(row => row.isSelf !== null && !owner.slot({ ...row, displayName: row.name }));
+      const others = rows.filter(row => (conversation.kind === 'group' ? messagesGroupPeer(row.isSelf, true) : row.isSelf !== null) &&
+        !owner.slot({ ...row, displayName: row.name }));
       // The merge's own participant signature: normalized numbers, role and role evidence.
       const details: RawDetailName[] = [...byIndex].map(([index, row]) => ({
         slot: `participant:${index}`, name: row.name, isSelf: row.isSelf, phones: row.phones,
@@ -247,7 +311,7 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
         if (typeof conversation.observedAt === 'string')
           days.push(listActivityDay(conversation.displayedActivityLabel, conversation.observedAt, value.timeZone));
       } catch { /* A malformed observation time carries no date. */ }
-      for (const day of days) if (day && day > (thread.latest ?? '')) thread.latest = day;
+      for (const day of days) if (day && (!latestDay || day <= latestDay) && day > (thread.latest ?? '')) thread.latest = day;
       thread.dated ||= days.some(day => day !== null);
       if (conversation.kind === 'group' && nonEmpty(conversation.groupName)) thread.groupName ??= conversation.groupName.trim();
       threads.set(id, thread);
@@ -259,8 +323,10 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
     thread.participants ||= thread.roster && thread.signatures.size <= 1;
     const details = thread.signatures.size <= 1 ? thread.details ?? [] : [];
     if (thread.groupRoster) {
-      thread.groupSlots = groupNameSlots(thread.groupRoster, details, owner);
-      thread.participants ||= thread.groupSlots.length > 0;
+      const recovered = recoveredGroupSlots(details, owner);
+      thread.recoveredSlots = [...recovered];
+      thread.groupSlots = groupNameSlots(thread.groupRoster, details, owner, recovered, true);
+      thread.participants ||= thread.groupSlots.length > 0 || recovered.size > 0;
     }
     const [name] = thread.directNames;
     if (!thread.directRefused && thread.signatures.size <= 1 && thread.directNames.size === 1 && name) thread.names.add(name);
@@ -268,10 +334,22 @@ function rawIncrementalThreads(observations: Observations, owner: ReturnType<typ
   return threads;
 }
 
+function coverageMessagesOwner(input: FieldCoverageInput) {
+  const contacts = sheetModelContacts(input.snapshot);
+  const mergedOwner = sheetAliasOwner(contacts, sheetModelAliases(input.snapshot, contacts)?.values(), input.selfLinks?.ownerName);
+  return messagesOwner(contacts, input.selfLinks, input.observations.threads, undefined, mergedOwner);
+}
+
 function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const observations = input.observations, rows = tallies();
-  const owner = messagesOwner(input.snapshot.contacts, input.selfLinks, observations.threads);
+  const owner = coverageMessagesOwner(input);
   const chatOf = (thread: string) => chats.get(model.textThreadChats?.get(thread) ?? '');
+  const rosterNode = (chat: GraphChat, scope: string | undefined, thread: string, slot: string) => {
+    const ref = model.messagesRoster?.get(messagesRosterKey(scope, thread, slot));
+    return ref?.chatId === chat.id && chat.members.includes(ref.nodeId) ? nodes.get(ref.nodeId) : undefined;
+  };
+  const preservesParticipants = (chat: GraphChat, scope: string | undefined, thread: string, recovered: Iterable<string>) =>
+    hasParticipants(chat) && [...recovered].every(slot => rosterNode(chat, scope, thread, slot));
   // Names are compared per conversation, so names another conversation shows never cover a drop here. An unlinked direct
   // conversation shows its accepted name as the chat title.
   const noteNames = (raw: ReadonlySet<string>, chat: GraphChat | undefined) => {
@@ -288,12 +366,10 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
   const noteRoster = (chat: GraphChat | undefined, scope: string | undefined, thread: string, slots: readonly string[]) => {
     const used = new Set<string>();
     for (const slot of slots) {
-      const ref = model.messagesRoster?.get(messagesRosterKey(scope, thread, slot));
-      const node = ref && nodes.get(ref.nodeId);
+      const node = chat && rosterNode(chat, scope, thread, slot);
       // Corroborating slots from the two lists may share a person; two slots on one list cannot.
-      const member = `${slot.split(':', 1)[0]}:${ref?.nodeId}`;
-      const shown = chat && ref?.chatId === chat.id && chat.members.includes(ref.nodeId) &&
-        node?.naming === 'named' && !PLACEHOLDER.test(node.label) && !used.has(member);
+      const member = `${slot.split(':', 1)[0]}:${node?.id}`;
+      const shown = node?.naming === 'named' && !PLACEHOLDER.test(node.label) && !used.has(member);
       if (shown) used.add(member);
       note(rows.personName, true, chat ? !!shown : null);
     }
@@ -306,7 +382,7 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     if (thread) covered.add(thread);
     const chat = thread === undefined ? undefined : chatOf(thread);
     note(rows.chatDate, raw.dated, chat ? chat.latest !== null : null);
-    note(rows.chatParticipants, raw.participants, chat ? hasParticipants(chat) : null);
+    note(rows.chatParticipants, raw.participants, chat ? preservesParticipants(chat, raw.scope, raw.id, raw.recoveredSlots ?? []) : null);
     if (raw.groupName !== null) note(rows.groupName, true, chat ? chat.label === raw.groupName : null);
     if (raw.groupSlots) noteRoster(chat, raw.scope, raw.id, raw.groupSlots);
     else noteNames(raw.names, chat);
@@ -320,13 +396,15 @@ function messagesCoverage(input: FieldCoverageInput, model: ConnectionModel, nod
     const chat = chatOf(thread), group = groups.get(thread), evidence = byThread.get(thread);
     const details = evidence?.kind === 'group' ? (evidence.participants ?? []).map((row, index) =>
       ({ slot: row.key ?? `participant:${index}`, name: row.displayName, isSelf: row.isSelf, phones: row.phones })) : [];
+    const recovered = evidence?.incremental ? recoveredGroupSlots(details, owner) : new Set<string>();
     const slots = group ? groupNameSlots((group.memberNames ?? []).map((name, index) => ({ slot: `member-name:${index}`, name })),
-      details, owner) : [];
-    const participants = slots.length > 0 ||
-      !!evidence?.participants?.some(row => row.isSelf !== null && !owner.slot(row) && row.phones.length);
+      details, owner, recovered, !!evidence?.incremental) : [];
+    const participants = slots.length > 0 || recovered.size > 0 ||
+      !!evidence?.participants?.some(row => (group ? messagesGroupPeer(row.isSelf, evidence.incremental) : row.isSelf !== null) &&
+        !owner.slot(row) && row.phones.length);
     note(rows.chatDate, observations.messages.some(message => message.threadUiId === thread && message.inferredLocalDate !== null),
       chat ? chat.latest !== null : null);
-    note(rows.chatParticipants, participants, chat ? hasParticipants(chat) : null);
+    note(rows.chatParticipants, participants, chat ? preservesParticipants(chat, evidence?.scope, evidence?.sourceThreadUiId ?? thread, recovered) : null);
     if (group?.groupName?.trim()) note(rows.groupName, true, chat ? chat.label === group.groupName.trim() : null);
     if (group) noteRoster(chat, evidence?.scope, evidence?.sourceThreadUiId ?? thread, slots);
   }
@@ -401,6 +479,7 @@ function olderThan(shown: string | null, evidence: string | null | undefined, zo
 function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>,
   chats: Map<string, GraphChat>): LatestActivityConsistency {
   const zone = model.timeZone ?? null, trace = model.fieldTrace;
+  const cutoff = { day: model.ringDay, instant: model.buildAt ? Date.parse(model.buildAt) : Infinity };
   const stale = new Map<CoverageSource, number>();
   let checked = 0;
   const check = (source: CoverageSource, chat: GraphChat | undefined, evidence: string | null | undefined) => {
@@ -414,8 +493,8 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     const merged = new Map((observations.threads ?? []).map(thread =>
       [`${thread.scope}|${thread.sourceThreadUiId ?? thread.threadUiId}`, thread.threadUiId]));
     const covered = new Set<string>(), legacy = new Map<string, string>();
-    const owner = messagesOwner(input.snapshot.contacts, input.selfLinks, observations.threads);
-    for (const raw of rawIncrementalThreads(observations, owner).values()) {
+    const owner = coverageMessagesOwner(input);
+    for (const raw of rawIncrementalThreads(observations, owner, cutoff.day).values()) {
       const thread = merged.get(`${raw.scope}|${raw.id}`);
       if (thread === undefined) continue;
       covered.add(thread);
@@ -423,28 +502,46 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     }
     for (const message of observations.messages) {
       const day = covered.has(message.threadUiId) ? null : observedActivityDay(message);
-      if (day && day > (legacy.get(message.threadUiId) ?? '')) legacy.set(message.threadUiId, day);
+      if (day && (!cutoff.day || day <= cutoff.day) && day > (legacy.get(message.threadUiId) ?? '')) legacy.set(message.threadUiId, day);
     }
     for (const [thread, day] of legacy) check('google-messages', chatOf(thread), day);
   }
+  const textDates = new Map<GraphChat, string[]>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const id = chatCoverageSource(source, sourceIndex < input.museCount);
     source.records.forEach((record, recordIndex) => {
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
       if (record.facebook) check('facebook-accounts-center', chat, record.facebook.chat.reportedLatestSentAt);
-      if (!record.facebook || id !== 'facebook-accounts-center')
-        check(id, chat, record.facebook?.prior ? record.facebook.prior.latest : record.reportedLatestSentAt);
+      if (record.facebook && id === 'facebook-accounts-center') return;
+      const at = record.facebook?.prior ? record.facebook.prior.latest : record.reportedLatestSentAt;
+      if (source.source !== 'text-messages') return check(id, chat, at);
+      if (!chat || !at || !museTextActivityDay(at, cutoff)) return;
+      const dates = textDates.get(chat) ?? [];
+      dates.push(at);
+      textDates.set(chat, dates);
     });
   });
+  for (const [chat, dates] of textDates) {
+    // Losing instants may report a later local day; audit the winning evidence before comparing with the browser day.
+    const expected = newestMuseTextDate(dates);
+    checked += dates.length;
+    if (chat.museTextDate !== expected || olderThan(chat.latest, expected?.slice(0, 10), zone))
+      stale.set('muse-text-messages', (stale.get('muse-text-messages') ?? 0) + 1);
+  }
   if (input.gmail) {
     const owners = [...(input.selfLinks?.ownerAddresses ?? []), ...(model.gmailDirect?.owner ?? [])];
     for (const thread of gmailPeople(input.gmail, owners).threads)
       check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
   }
+  for (const [id, { observations }] of input.whatsapp?.chats ?? [])
+    check('whatsapp', chats.get(trace?.chats.get(`whatsapp|${id}`)), maxDay(observations.flatMap(({ chat }) => chat.days)));
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
-      .map(chat => activityDay(memberChatLatest(chat, node.id), zone)).filter(Boolean).sort().at(-1);
+      .map(chat => chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
+        model.ringDay && chat.latest > model.ringDay) ? null :
+        activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.sharedGroupActivity ? memberChatLatest(chat, node.id) : chat.latest, zone))
+      .filter(Boolean).sort().at(-1);
     if (!newest) continue;
     people++;
     if (!node.lastActivity || node.lastActivity < newest) stalePeople++;
@@ -463,11 +560,12 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
   if (input.observations) rows.push({ source: 'google-messages', card: 'text-messages', rows: messagesCoverage(input, model, nodes, chats) });
   rows.push(...museCoverage(input, model, nodes, chats));
   if (input.gmail) rows.push({ source: 'gmail', card: 'email', rows: gmailCoverage(input, model, nodes, chats) });
+  if (input.whatsapp) rows.push({ source: 'whatsapp', card: 'whatsapp', rows: whatsappCoverage(input.whatsapp, model, nodes, chats) });
   const excluded = new Set(exclusions.map(row => `${row.source}|${row.field}`));
   const sources = rows.map(({ source, card, rows: counts }): SourceFieldCoverage => ({ source, label: SOURCE_LABELS[source], card,
     fields: Object.fromEntries(FIELDS.map(field => {
       const row = counts[field], critical = CRITICAL.includes(field);
-      const allowed = Math.floor(row.raw.present * TOLERANCE);
+      const allowed = Math.floor((row.raw.present - (row.excludedAfterBuild ?? 0)) * TOLERANCE);
       const status = !critical ? 'reported' : excluded.has(`${source}|${field}`) ? 'excluded' : row.lost > allowed ? 'failed' : 'passed';
       return [field, { ...row, critical, status }];
     })) as Record<CoverageField, FieldCount> }));

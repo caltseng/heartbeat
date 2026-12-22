@@ -15,10 +15,10 @@ export const MAX_NATIVE_META_INPUT_EVENTS = 2_000_000;
 const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified', 'conflicting_thread_metadata', 'missing_shards',
   'timestamp_unknown', 'self_unidentified', 'other_json_unread', 'group_members_omitted']);
 
-type Platform = MuseRecency['source'] | 'groupme';
+type Platform = typeof PROFILES[keyof typeof PROFILES];
 export type NativePeerId = { position: number; id: string };
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
-export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Platform;
+export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: MuseRecency['source'] | Platform;
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;

@@ -80,6 +80,7 @@ export function connectionCombobox(input: HTMLInputElement, choose: (id: string)
       results = [...best, ...partial].slice(0, 16);
       list.replaceChildren(...results.map((option, index) => {
         const row = document.createElement('li');
+        row.className = 'ui-row';
         row.role = 'option';
         row.id = `${list.id}-${index}`;
         row.dataset.choice = option.id;
@@ -155,7 +156,7 @@ export function connectionCombobox(input: HTMLInputElement, choose: (id: string)
 
 export function connectionPicker(id: string, label: string) {
   return `<div class="connection-picker"><label for="${id}">${label}</label>
-<input id="${id}" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
+<input class="ui-input" id="${id}" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false"
  aria-controls="${id}-options" autocomplete="off" spellcheck="false">
 <ul id="${id}-options" role="listbox" aria-label="${label}" hidden></ul><p class="muted" role="status" hidden></p></div>`;
 }
@@ -164,8 +165,8 @@ export const CONNECTION_PICKER_STYLE = `.connection-picker{position:relative;min
 .connection-picker label{display:block;margin-bottom:3px}
 .connection-picker input{width:100%;min-width:0;min-height:44px}
 .connection-picker ul,.connection-picker p{position:absolute;z-index:3;inset-inline:0;top:100%;padding:4px;margin:2px 0 0;
-max-height:15rem;overflow:auto;list-style:none;border:1px solid #dcd5c9;border-radius:8px;background:#fffdf9}
+max-height:15rem;overflow:auto;list-style:none;border:1px solid var(--line);border-radius:var(--radius-input);background:var(--surface)}
 .connection-picker li{padding:5px 8px;border-radius:4px;cursor:pointer;overflow-wrap:anywhere}
-.connection-picker li:hover,.connection-picker li[aria-selected=true]{background:#eee8df}
+.connection-picker li:hover,.connection-picker li[aria-selected=true]{background:var(--sunken)}
 .connection-picker li small{display:block;color:var(--muted)}
-.connection-picker mark{color:inherit;background:#f4daa1}`;
+.connection-picker mark{color:inherit;background:var(--warm-soft)}`;

@@ -115,7 +115,7 @@ li.textContent=error||'Dismissed suggestions could not be read. Reload to try ag
 for(const {tag,confidence,reason} of rows){
 const li=document.createElement('li'),b=document.createElement('button');
 li.textContent=tag+' — '+reason+(confidence<ACCEPT_CONFIDENCE?' (choose separately)':'');
-b.type='button';b.className='tag-button';b.textContent='Dismiss';
+b.type='button';b.className='ui-button tag-button';b.textContent='Dismiss';
 b.setAttribute('aria-label','Dismiss '+tag+' suggestion');
 b.addEventListener('click',()=>{
 try{const dismissed=dismissedTags(id);dismissed.add(tagKey(tag));

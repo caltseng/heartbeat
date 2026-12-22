@@ -71,6 +71,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
   const f = fixture(t);
   for (const name of ['contacts.csv', 'contacts.original.csv', 'contacts.json', 'people.json', 'contact-import.json',
     'contacts.original.json', 'candidate-links.json', 'people-link-candidates.json', 'people-links.json', 'people-links.original.json',
+    'people-links.reviewed.json', 'review-edits.json',
     'gmail-names.json', 'gmail-names.original.json', 'gmail-takeout-metadata.json', 'gmail-takeout-metadata.12345678-abcd.tmp',
     'All mail Including Spam and Trash.mbox', 'wrapped.json', 'wrapped.md', 'wrapped.md.12345678-abcd.tmp',
     'recurring-state.json', 'recurring-run-12345678-1234-4234-8234-123456789abc.json', 'recurring-config.json', 'recurring.lock',
@@ -83,6 +84,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'private-refresh.json', 'private-refresh-receipt.json', 'private-refresh-recovery.json', 'private-refresh-step.json',
     'private-refresh-generation.json', '.heartbeat-refresh.lock', 'link-people.html',
     'duplicate-coverage.failed.json', 'duplicate-coverage.failed.12345678-abcd.tmp',
+    'owner-misses.json', 'coverage-ledger.json', 'coverage-ledger.12345678-abcd.tmp',
     'heartbeat.sqlite3', 'heartbeat.sqlite3-wal', 'heartbeat.sqlite3-shm', 'heartbeat.sqlite3-journal',
     'prior.db-wal', 'heartbeat-backup-1.sqlite3', 'messenger-export.ZIP', 'heartbeat-original-pinned.json', 'heartbeat-export-pinned.json',
     'heartbeat-export-pinned.12345678-abcd.tmp', 'heartbeat-decision-recovery-1.json', 'heartbeat-dashboard-1.html',
@@ -90,6 +92,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'refresh-request.original.json', 'get-values-schema.original.json', 'get-values-1.original.json', 'get-values-2.original.json',
     'get-spreadsheet-schema.original.json', 'get-spreadsheet-1.original.json', 'get-spreadsheet-2.original.json',
     'messages.original.json', 'messages-2.original.json', 'muse-messenger.original.json', 'muse-instagram.original.json',
+    'muse-text-messages.original.json', 'muse-text-messages-2.original.json',
     'dashboard.html', 'dashboard.html.12345678-abcd.tmp', 'connections.html', 'connections.html.12345678-abcd.tmp',
     'link-people.html.12345678-abcd.tmp', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'source.private.json',
     'profile-photos.json', `profile-photo-${'a'.repeat(64)}.png`, `profile-photo-${'a'.repeat(64)}.96.jpg`,

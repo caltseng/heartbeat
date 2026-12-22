@@ -1,8 +1,8 @@
 // Obvious same-person name shapes between two `fullNameKey` values. The graph joins only a unique Sheet candidate
 // with no conflicting evidence; anything else stays a Review links suggestion.
-type NameMatchReason = 'same-name' | 'middle-name' | 'nickname' | 'first-name-prefix' | 'other-surname';
+type NameMatchReason = 'same-name' | 'sheet-alias' | 'middle-name' | 'nickname' | 'first-name-prefix' | 'other-surname';
 
-const NAME_MATCH_REASONS: readonly NameMatchReason[] = ['same-name', 'middle-name', 'nickname', 'first-name-prefix', 'other-surname'];
+const NAME_MATCH_REASONS: readonly NameMatchReason[] = ['same-name', 'sheet-alias', 'middle-name', 'nickname', 'first-name-prefix', 'other-surname'];
 
 // Curated short forms; each maps to the formal first names it can stand for.
 const NICKNAMES = new Map<string, readonly string[]>([
@@ -57,6 +57,7 @@ function obviousNameMatch(chat: string | null, sheet: string | null): NameMatchR
 
 // Plain words for each reason, shown on Review links and Sources.
 function nameMatchReasonText(reason: NameMatchReason, from: string, to: string): string {
+  if (reason === 'sheet-alias') return 'Matches a name saved on the Sheet contact';
   switch (reason) {
     case 'same-name': return 'Same name, ignoring case, accents, punctuation and emoji';
     case 'middle-name': return 'Same first and last name; one adds a middle name or initial';

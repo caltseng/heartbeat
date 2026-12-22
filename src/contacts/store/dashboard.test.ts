@@ -224,7 +224,7 @@ test('historical tab decisions need a reviewed exact snapshot and keep their ori
   assert.deepEqual(stillUnresolved.entries[currentReach], [snooze.replace('04-01', '05-01'), anotherValue]);
 });
 
-function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false) {
+function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false, year = 2026) {
   writeInteractionStore(t.location, tx => {
     addScope(tx, 'account-scope', 'account');
     tx.prepare(`INSERT INTO source_accounts VALUES('account','account-scope','messenger','synthetic')`).run();
@@ -239,9 +239,9 @@ function syntheticDirect(t: ReturnType<typeof fixture>, olderMonth = false) {
         'partial','{}','[]','{}',?,?,?)`).run(id, id, hash(id), time, retention.retentionBasis, retention.expiresAt, tx.metadata.generation + 1);
       for (let i = 1; i <= count + (index ? 2 : 1); i++) {
         const alternate = index === 1 && i === count + 1;
-        const key = `${id}/${i}`, date = alternate ? '2026-03-29T18:01:07.000Z' :
-          olderMonth && index === 0 && i === 1 ? '2026-02-28T12:00:00.000Z' :
-          `2026-03-${String(index ? Math.min(29, i + 19) : i).padStart(2, '0')}T${i > count ? '23' : '12'}:00:00.000Z`;
+        const key = `${id}/${i}`, date = alternate ? `${year}-03-29T18:01:07.000Z` :
+          olderMonth && index === 0 && i === 1 ? `${year}-02-28T12:00:00.000Z` :
+          `${year}-03-${String(index ? Math.min(29, i + 19) : i).padStart(2, '0')}T${i > count ? '23' : '12'}:00:00.000Z`;
         const kind = i > count && !alternate ? 'group' : 'direct';
         tx.prepare(`INSERT INTO observations(id,scope_id,account_id,import_id,shard_key,record_key,revision_key,record_type,
           sender_id,provenance_ref,classification,direction,time_precision,occurred_at)
@@ -276,7 +276,7 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(html, /data-workspace-page="home"[^]*id="home-greeting"/);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   const [household] = queue.candidates;
-  assert.equal(reachOutQueue(queue, {}, '2026-04-08')[0].review.a, 'Not suggested');
+  assert.deepEqual(reachOutQueue(queue, {}, '2026-04-08'), []);
   assert.equal(reachOutQueue({ ...queue, candidates: [{ ...household, members: household.members.map(member => member.id === 'a'
     ? { ...member, direct: [{ ...member.direct[0], day: '2026-03-24' }] } : member) }] }, {}, '2026-04-08')[0].review.a,
   'Usual-contact review');
@@ -287,10 +287,41 @@ test('static publication reads a bounded direct summary, not overlapping or grou
   assert.match(activity, /<td>Mar 29, 2026<\/td>/);
   assert.doesNotMatch(activity, /snapshot-1|part\/|occurred_at|2026-03-25/);
   assert.equal(readInteractionStore(f.location, tx => tx.prepare(`SELECT relative_path FROM private_artifacts
-    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 7);
+    WHERE kind='dashboard' AND disposition='retained' AND scope_id=?`).all(published.generation)).length, 8);
   const denied = { ...retention, dataClass: 'private', get root(): string { throw new Error('opened private path'); }, input: 'private.json' };
   assert.throws(() => importDecisionTransfer(denied), { code: 'private_v2_workflow_disabled' });
   assert.throws(() => publishStoreDashboard(denied, window, retention), { code: 'private_v2_workflow_disabled' });
+});
+
+test('Reach out uses cadence outside the selected dashboard period', t => {
+  const f = fixture(t);
+  syntheticDirect(f);
+  const end = '2026-03-31T00:00:00.000Z';
+  const period = { ...window, start: time, end, asOf: end };
+  const published = publishStoreDashboard(f.location, period, retention);
+  const projection = readDashboardProjection(f.location, published.generation);
+  assert.deepEqual(projection.direct, []);
+  const queue: ReachOutData = pageData(fs.readFileSync(published.entry, 'utf8'), 'reach-out-data');
+  const [row] = reachOutQueue(queue, {}, '2026-04-20');
+  assert.equal(row.reason, 'Usually every day');
+  assert.equal(row.evidence, 'Last contacted Mar 29 on Messenger');
+  const historical = publishStoreDashboard(f.location, {
+    ...window, start: '2026-02-01T00:00:00.000Z', end: window.start, asOf: end
+  }, retention);
+  assert.deepEqual(readDashboardProjection(f.location, historical.generation).direct, []);
+  const historicalQueue: ReachOutData = pageData(fs.readFileSync(historical.entry, 'utf8'), 'reach-out-data');
+  assert.deepEqual(reachOutQueue(historicalQueue, {}, '2026-04-20'), reachOutQueue(queue, {}, '2026-04-20'));
+});
+
+test('Reach out keeps older retained contact dates without treating them as cadence', t => {
+  const f = fixture(t);
+  syntheticDirect(f, false, 2022);
+  const published = publishStoreDashboard(f.location, window, retention);
+  const queue: ReachOutData = pageData(fs.readFileSync(published.entry, 'utf8'), 'reach-out-data');
+  const [row] = reachOutQueue(queue, {}, '2026-04-20');
+  assert.equal(row.category, 'reconnect');
+  assert.equal(row.longLost, true);
+  assert.equal(row.evidence, 'Last contacted Mar 2022 on Messenger');
 });
 
 test('a Facebook Accounts Center archive reaches the published Messenger filter and badge', async t => {
@@ -317,7 +348,7 @@ test('a Facebook Accounts Center archive reaches the published Messenger filter 
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const model: ReturnType<typeof connectionData> = pageData(html, 'connections-data');
   assert.deepEqual(model.nodes.find(row => row.editKey === dashboardChartKey('a'))?.platforms, ['messenger']);
-  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="chip">[^<]*<svg[^>]*><use href="#badge-messenger"/);
+  assert.match(html, /data-platform-filter value="messenger" aria-label="Messenger" checked><span class="ui-chip ui-chip-plain">[^<]*<svg[^>]*><use href="#badge-messenger"/);
   assert.doesNotMatch(html, /data-platform-filter value="instagram"/);
   assert.match(fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8'),
     /Facebook Accounts Center candidate export/);
@@ -397,17 +428,17 @@ test('exported WhatsApp and native Instagram stay distinct through the published
   assert.equal(model.chats.filter(chat => chat.platform === 'whatsapp').every(chat =>
     chat.kind !== 'one-to-one' && chat.members.length === 0), true);
   for (const [platform, label] of [['instagram', 'Instagram'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger']]) {
-    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="chip"><svg[^>]*><use href="#badge-${platform}"`));
+    assert.match(html, new RegExp(`data-platform-filter value="${platform}" aria-label="${label}" checked><span class="ui-chip ui-chip-plain"><svg[^>]*><use href="#badge-${platform}"`));
   }
   const sources = fs.readFileSync(path.join(folder, 'sources.html'), 'utf8');
   const activity = fs.readFileSync(path.join(folder, 'activity.html'), 'utf8');
   const sheetCard = sources.match(/<article[^>]* id="source-google-sheets"[^]*?<\/article>/)[0];
   assert.match(sheetCard, new RegExp(`Last refresh <time datetime="${time}">`));
-  assert.match(sheetCard, /<summary>How to refresh<\/summary>[^]*?<ol class="import-steps">/);
-  assert.match(sheetCard, /<summary>Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
+  assert.match(sheetCard, /<summary class="ui-disclosure">How to refresh<\/summary>[^]*?<ol class="import-steps">/);
+  assert.match(sheetCard, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<strong>Unknown<\/strong> coverage/);
   assert.match(sources, /Instagram native exports/);
   assert.match(sources, /WhatsApp saved exports/);
-  assert.match(activity, /<summary>WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
+  assert.match(activity, /<summary class="ui-disclosure">WhatsApp activity<\/summary><p>People unknown · Partial history<\/p>/);
   assert.doesNotMatch(html + activity + sources, new RegExp(marker));
   const runChecks = runBrowserChecks(t);
   runChecks?.(path.join(folder, 'export-filter-browser.html'), `
@@ -510,7 +541,7 @@ test('reviewed GroupMe participation reaches the dashboard but not direct cadenc
   const html = fs.readFileSync(path.join(path.dirname(published.entry), 'connections.html'), 'utf8');
   const sources = fs.readFileSync(path.join(path.dirname(published.entry), 'sources.html'), 'utf8');
   const people = fs.readFileSync(path.join(path.dirname(published.entry), 'people.html'), 'utf8');
-  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="chip"><svg[^>]*><use href="#badge-groupme"/);
+  assert.match(html, /data-platform-filter value="groupme" aria-label="GroupMe" checked><span class="ui-chip ui-chip-plain"><svg[^>]*><use href="#badge-groupme"/);
   assert.match(sources, /GroupMe native exports/);
   assert.match(people, /Contacted Mar 28(?:, 2026)? in a GroupMe group/);
   assert.doesNotMatch(people, /not one-to-one|Last one-to-one/);
@@ -534,10 +565,14 @@ test('a realistic SQLite cohort keeps the reviewed 120-person chart order and bo
   const expected = [...direct].sort((a, b) => b.latestDay.localeCompare(a.latestDay) || a.personId.localeCompare(b.personId))
     .slice(0, 120).map(row => dashboardChartKey(row.personId));
   assert.deepEqual(graph.nodes.map(row => row.editKey), expected);
-  assert.equal(pageData(html, 'reach-out-data').candidates.length, people.length);
+  const reach = pages['reach-out.html'];
+  assert.equal(pageData(reach, 'reach-out-data').candidates.length, people.length);
+  assert.match(reach, /<ul id="reach-out-list" class="reach-out-list"><\/ul>/);
+  assert.doesNotMatch(html, /<ul id="reach-out-list"/);
   assert.equal((pages['activity.html'].match(/<th scope="row">/g) ?? []).length, people.length);
   const bytes = Buffer.byteLength(html);
   assert.ok(bytes < 512 * 1024, `Initial Connections HTML is ${bytes} bytes`);
+  assert.ok(Buffer.byteLength(reach) < 512 * 1024, `Initial Reach out HTML is ${Buffer.byteLength(reach)} bytes`);
   t.diagnostic(`Connections HTML: ${bytes} bytes, 120 chart peers from ${people.length} reviewed direct records`);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
@@ -680,6 +715,8 @@ test('preview exclusion and Restore transfer by exact person ID without interfer
   assert.equal(clean.status.textContent, '');
   assert.equal(clean.bridge.get(pause.target).value, snooze);
   const queue: ReachOutData = pageData(html, 'reach-out-data');
+  for (const { members } of queue.candidates) for (const member of members)
+    member.direct = [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }];
   assert.equal(reachOutQueue(queue, {}, date)[0].household.methods.length, 1);
   const [row] = reachOutQueue(queue, {}, date, {}, { excluded: flags(clean.bridge) });
   assert.equal(row.label, 'Synthetic B');
@@ -715,7 +752,8 @@ test('a failed browser write cannot pause a household member; only matching rege
   assert.match(browser({ ...base, operations: [unequal], heads: [unequal] }, storage).status.textContent, /Some choices conflict/);
   const data: ReachOutData = { namespace: workbookId, timeZone: 'UTC', storeBacked: true,
     candidates: [{ id: 'home', label: 'Household', members: ['a', 'b'].map((id): ReachOutMember => ({
-      id, name: id, samples: [], filters: [], methods: [], direct: [], tags: ['Fixture tag'] })) }] };
+      id, name: id, samples: [], filters: [], methods: [],
+      direct: [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }], tags: ['Fixture tag'] })) }] };
   const [row] = reachOutQueue(data, {}, '2026-03-02', {}, { paused: new Set(target[3]) });
   assert.deepEqual(row.review, { b: 'Reconnect idea' });
   assert.deepEqual(row.members.map(member => member.id), ['b']);
@@ -746,27 +784,37 @@ test('pending and acknowledged line changes preserve late reviewed Hide and Busi
     assert.deepEqual(pageData(fs.readFileSync(path.join(folder, page), 'utf8'), 'decision-transfer-data').acknowledgements.chart, expected);
   const regenerated = browser(acknowledgements, storage);
   assert.equal(regenerated.status.textContent, '');
-  const queue: ReachOutData = pageData(html, 'reach-out-data');
-  assert.equal(reachOutQueue(queue, {}, '2026-03-30').length, 1);
-  assert.equal(reachOutQueue(queue, {}, '2026-03-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
+  const reachPage = fs.readFileSync(path.join(folder, 'reach-out.html'), 'utf8');
+  const queue: ReachOutData = pageData(reachPage, 'reach-out-data');
+  assert.equal(reachOutQueue(queue, {}, '2026-04-30').length, 1);
+  assert.equal(reachOutQueue(queue, {}, '2026-04-30', JSON.parse(regenerated.bridge.get(target).value)).length, 0);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const file = path.join(f.location.root, 'acknowledgement.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-04-30T12:00:00Z']));}};`;
   fs.writeFileSync(file, html.replace(FRESHNESS_SCRIPT, clock + FRESHNESS_SCRIPT)
     .replace(scriptHash(FRESHNESS_SCRIPT), scriptHash(clock + FRESHNESS_SCRIPT)));
+  const reachFile = path.join(f.location.root, 'acknowledgement-reach-out.html');
+  fs.writeFileSync(reachFile, reachPage.replace(FRESHNESS_SCRIPT, clock + FRESHNESS_SCRIPT)
+    .replace(scriptHash(FRESHNESS_SCRIPT), scriptHash(clock + FRESHNESS_SCRIPT)));
   runChecks(path.join(f.location.root, 'acknowledgement-browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:1280px;height:900px;border:0';
+const reachFrame=document.createElement('iframe');
+const reachReady=new Promise(resolve=>{reachFrame.onload=resolve;});
+reachFrame.src=${JSON.stringify(pathToFileURL(reachFile).href)};document.body.append(reachFrame);
 frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
-await win.heartbeatConnectionsReady;
-const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>doc.getElementById('reach-out-list').children.length;
+await Promise.all([win.heartbeatConnectionsReady,reachReady]);
+const reachDoc=reachFrame.contentDocument, reachWin=reachFrame.contentWindow;
+const sync=()=>reachWin.dispatchEvent(new reachWin.Event('focus'));
+const mark=()=>doc.querySelector('[data-network-node].gn-peer'),rows=()=>reachDoc.querySelectorAll('#reach-out-list .reach-out-item').length;
 const line=doc.querySelector('[data-line-filter][value="direct"]');
 const status=doc.getElementById('decision-transfer-status');
 const initial=!mark()&&!line.checked&&rows()===0&&!status;
 const show=doc.querySelector('#hidden-list button');show.click();
 queueMicrotask(()=>{
+sync();
 const shown=!!mark()&&!doc.querySelector('[data-network-edge]')&&rows()===1;
-const methods=[...doc.querySelectorAll('.reach-out-methods a')];
+const methods=[...reachDoc.querySelectorAll('.reach-out-methods a')];
 const labels=methods.length===1&&methods[0].matches('[data-reach-out-method]')&&methods[0].getAttribute('aria-label')==='Email Synthetic A'&&
 methods[0].getAttribute('href')==='mailto:a@example.invalid';
 const pending=!status&&!!win.heartbeatDecisions.get(['chart']).id;
@@ -774,7 +822,7 @@ const saved=win.heartbeatDecisions.get(['chart']).id;
 mark().dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
 const selectionOnly=win.heartbeatDecisions.get(['chart']).id===saved;
 doc.getElementById('connection-hide').click();
-queueMicrotask(()=>finishBrowserCheck({initial,shown,labels,pending,selectionOnly,hiddenAgain:!mark()&&rows()===0}));
+queueMicrotask(()=>{sync();finishBrowserCheck({initial,shown,labels,pending,selectionOnly,hiddenAgain:!mark()&&rows()===0});});
 });
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
@@ -802,22 +850,24 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
   assert.equal(browser(acceptedLegacy, legacy).status.textContent, '');
   const queue: ReachOutData = pageData(html, 'reach-out-data');
   queue.candidates[0].members = queue.candidates[0].members.filter(member => member.id === 'a');
+  queue.candidates[0].members[0].direct = [{ day: '2026-01-15', platform: 'Messenger', snapshot: null }];
   const { bridge } = browser(acknowledgements, new Map());
   function suggestions(now: string) {
     class Element {
       children: Element[] = [];
       dataset = {};
       textContent = '';
-      classList = { contains: () => false };
+      classList = { contains: () => false, add() {}, remove() {}, toggle() {} };
       setAttribute() {}
       addEventListener() {}
       replaceChildren() { this.children = []; }
       append(...children: Element[]) { this.children.push(...children); }
+      insertBefore(child: Element, next: Element) { this.children.splice(this.children.indexOf(next), 0, child); }
       prepend(...children: Element[]) { this.children.unshift(...children); }
     }
     const nodes = new Map<string, Element>([['reach-out-data',
       Object.assign(new Element(), { textContent: JSON.stringify(queue), closest: () => new Element() })]]);
-    class Clock extends Date { constructor() { super(now); } }
+    class Clock extends Date { constructor(value: string | number = now) { super(value); } }
     vm.runInNewContext(CHART_PREFERENCES_SCRIPT + STORE_REACH_OUT_SCRIPT, { Date: Clock, Option: Element, location: { hash: '' },
       window: { heartbeatDecisions: bridge, matchMedia: () => ({ matches: true }), addEventListener() {} },
       document: { querySelector: (): null => null, addEventListener() {}, createElement: () => new Element(),
@@ -827,7 +877,7 @@ test('acknowledged Snooze keeps its original expiry zone and Undo cannot substit
           if (!nodes.has(id)) nodes.set(id, new Element());
           return nodes.get(id);
         } } });
-    return nodes.get('reach-out-list').children.length;
+    return nodes.get('reach-out-list').children.filter(child => 'reachOutId' in child.dataset).length;
   }
   assert.equal(suggestions('2026-04-01T04:00:00.000Z'), 0);
   assert.equal(suggestions('2026-04-01T11:00:00.000Z'), 1);

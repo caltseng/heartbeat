@@ -45,26 +45,26 @@ boundary needs fresh approval. This exception does not make the operation
 metadata-only, create provider capability, authorize content in saved outputs
 or a schedule. Without direct approval of the exact proposal, don't use it.
 
-Inspect actual tool behavior, including Muse; a name or narrative answer proves
-no selectable fields, stable record evidence or completeness. If the client
-cannot preserve the approved field/processing/output boundary, stop that route
-before source reads. This revision authorizes no account or real run.
+Verify tool behavior before reading; names and narrative don't prove selectable
+fields, stable evidence or completeness. Stop if the client can't honor the
+approved boundary. This policy grants no account or run approval.
 
-**Owner-operated browser exception:** a separately approved Google Messages Web
-trial may render incidental bodies/previews while only selected metadata is
-saved. Use only its approved browser route; canvas approval doesn't transfer to
-another interface. No body/snippet analysis, page snapshots, network/app-state
-dumps, content exports, content-bearing API reads or private imports. The owner
-controls sign-in/pairing and may delegate bounded navigation. If the owner
-accepts read-marker changes, unread state isn't a blocker; otherwise don't open
-unread threads automatically. No sending, deletion or other source mutation;
-never extract cookies/tokens or pair as the agent. Inspect selected metadata
-nodes only; preserve unknown IDs, direction, transport, dates and history as
-gaps. Other sources/UIs need separate approval.
+**Owner-operated browser exception:** separately approved Google Messages and
+[WhatsApp Web](spec/contacts-sources.md#whatsapp-019020) runs may render incidental
+content. Read only approved metadata nodes. No page snapshots, content-bearing
+API reads, body/snippet analysis, network/app-state dumps, credential extraction,
+or source changes. The owner controls pairing and may authorize bounded navigation.
+WhatsApp must leave unread chats untouched; Google Messages needs explicit approval
+for any read-marker change. Preserve gaps. Approval doesn't transfer between interfaces.
 
-This exception ends at the private local handoff. It does NOT lift private guards
-in importers, converters, aggregation or rendering, whose future controls below
-do not gate this skill. Development, tests and review stay synthetic/account-free.
+**Owner-run phone route:** with separate per-run approval, the owner can
+[use Muse on their phone](spec/contacts-manual-retrieval.md#google-messages-via-muse)
+to read Google Messages conversations. Save only approved chat names, kind,
+group membership, participant names/numbers and dates, never bodies or attachments.
+
+These routes end at private handoff and grant no import authority.
+The separate WhatsApp day-batch preview accepts only separately approved saved
+metadata, not TXT or media. Tests and review remain synthetic.
 
 ### Approved local contacts and dashboard design
 
@@ -179,10 +179,10 @@ reports and [owner edits](spec/contacts-identity-review.md#owner-edits) are priv
 Christian status is special-category data; never infer it. Only owner choices,
 including configured tag defaults for blank status, can draft it in private
 Sheet triage. Review defaults and backfill before approving sync; preserve explicit choices.
-Keep it only in the private Sheet, local snapshot, triage drafts and explicit
-private Sheet handoff; exclude it from other views, decision transfers, ordinary
-exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify
-the `false` checkbox value, then remove older local copies or drafts no longer needed.
+Keep it only in the private Sheet, local snapshot, triage drafts, helper-served
+tag panels and explicit private Sheet handoff; exclude it from built pages, other views,
+decision transfers, ordinary exports and shared outputs. Uncheck to leave a contact unmarked, apply and verify
+the `false` checkbox value, then remove unneeded older local copies or drafts.
 
 The [SQLite readiness matrix](spec/contacts-source-operations.md#sqlite-store-maintenance)
 is read-only and never enables a private importer; its access and backup/sync

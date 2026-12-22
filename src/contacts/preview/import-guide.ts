@@ -6,6 +6,7 @@ type ImportGuide = {
   contribution: string;
   gap: string;
   steps: readonly string[];
+  museSteps?: readonly string[];
 };
 
 const protectedCheck = 'Check with `npm run contacts:native-meta-run -- --request "<approved-run.json>" --check`.';
@@ -43,13 +44,18 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   },
   {
     id: 'text-messages', name: 'Google Messages (texts)',
-    contribution: 'Captured dates, directions, names and phone numbers for direct and group texts; no message photos.',
+    contribution: 'Dates, names and phone numbers for direct and group texts. Browser saves can also include direction.',
     gap: 'Uncaptured chats, dates, names and numbers are not included.',
     steps: [
       'Open messages.google.com/web in the approved browser panel. If pairing is needed, use Google Messages > account menu > Device pairing on Android.',
       'Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.',
       'Save each metadata JSON batch in your private import folder; keep all batches and omit message bodies and attachments.',
       'Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --observations "<batch.json>" --output "<fresh-private-dir>"`; repeat `--observations` for additional batches.'
+    ],
+    museSteps: [
+      'Approve the date range and fields for this run. Ask Muse on your device for Google Messages SMS and RCS chat names, direct or group type, participant names and numbers, and the latest dates. Exclude message text and attachments.',
+      'Save the JSON privately as `muse-reported-chat-recency` with source `text-messages`.',
+      'Save each phone report separately. Add `--muse "<texts.json>"` for each file. Keep any saved browser batches.'
     ]
   },
   {
@@ -85,12 +91,13 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
   },
   {
     id: 'whatsapp', name: 'WhatsApp',
-    contribution: 'Chat names, dates and direct or group labels; no photos in the text export.',
-    gap: 'Only selected chat exports are included; older messages may be missing.',
+    contribution: 'Chat names, people, phone numbers and dates for direct and group chats. No messages or media are imported.',
+    gap: 'Only saved chats, people and dates are included.',
     steps: [
-      'On the primary iPhone, open each chat > tap its name > Export Chat > Without Media.',
-      'Save each TXT in your private import folder. The export still contains message text.',
-      'For synthetic files only, prepare the import with `npm run contacts:whatsapp -- --txt "<chat.txt>" --manifest "<reviewed-ledger.json>" --output "<handoff.json>"`; private import is not enabled.'
+      'Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.',
+      'Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.',
+      'Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.',
+      'If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.'
     ]
   },
   {
