@@ -198,8 +198,6 @@ function readContactImport(options: ContactImportOptions) {
   requireValue(new Set(muse.map(snapshot => snapshot.inputDigest)).size === muse.length, 'The same Muse snapshot was supplied more than once.');
   requireValue(reviewedMuseFiles.length <= 2, 'Choose at most one reviewed snapshot per Muse source.');
   const reviewedMuse = reviewedMuseFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
-  requireValue(reviewedMuse.every(snapshot => snapshot.source === 'messenger' || snapshot.source === 'instagram'),
-    'A reviewed Muse snapshot must be a Messenger or Instagram export.');
   const reviewedSources = new Set(reviewedMuse.map(snapshot => snapshot.source));
   requireValue(reviewedSources.size === reviewedMuse.length &&
     reviewedMuse.every(snapshot => muse.filter(current => current.source === snapshot.source).length === 1),
