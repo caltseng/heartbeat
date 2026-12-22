@@ -600,7 +600,9 @@ visiblePeople=current.filter(person=>!blocked(person.business)&&!merged?.has(per
 const taggable=visiblePeople.filter(person=>person.taggable);
 const untagged=new Map(taggable.filter(person=>!person.tags.length).map(person=>[person.key,person]));
 const left=untagged.size, tagged=taggable.length-left;
-for(const [key,value] of [['people',visiblePeople.length],['triage',left]]){
+let showNumbers=false;try{showNumbers=localStorage.getItem(NUMBERS_KEY)==='true';}catch{}
+const shownPeople=showNumbers?visiblePeople.length:visiblePeople.filter(person=>!rawPhoneLabel(person.name)).length;
+for(const [key,value] of [['people',shownPeople],['triage',left]]){
 const count=$('[data-nav-count="'+key+'"]');count.textContent=value||'';reveal(count,!!value);}
 const progress=$('#home-tag-progress');
 if(progress){

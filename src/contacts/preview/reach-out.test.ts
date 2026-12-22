@@ -343,7 +343,7 @@ document.body.append(frame);
 (async()=>{
 const checks={};
 let doc=await load(${url('dashboard.html')});
-checks.homeHidden=JSON.stringify(home(doc))==='["named Fixture"]';
+checks.homeHidden=JSON.stringify(home(doc))==='["named Fixture"]'&&doc.querySelector('[data-nav-count="people"]').textContent==='1';
 doc=await load(${url('people.html')});
 const toggle=doc.getElementById('contact-numbers');
 checks.peopleHidden=JSON.stringify(shown(doc))==='["named Fixture"]'&&toggle.getAttribute('aria-pressed')==='false'&&
@@ -354,7 +354,7 @@ checks.peopleShown=shown(doc).length===2&&toggle.getAttribute('aria-pressed')===
 doc=await load(${url('people.html')});
 checks.peopleRemembered=doc.getElementById('contact-numbers').getAttribute('aria-pressed')==='true'&&shown(doc).length===2;
 doc=await load(${url('dashboard.html')});
-checks.homeShown=home(doc).length===2;
+checks.homeShown=home(doc).length===2&&doc.querySelector('[data-nav-count="people"]').textContent==='2';
 frame.contentWindow.localStorage.removeItem('heartbeat.showUnsavedNumbers.v1');
 finishBrowserCheck(checks);
 })();`);
