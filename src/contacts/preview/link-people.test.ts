@@ -1811,15 +1811,24 @@ test('replacing a Muse export preserves historical and stable choices, including
   importContactCSV({ ...refresh, reviewEditsFile: mixedJournal, reviewedMuseFiles: [beforeMuse], output: mixed });
   assert.equal(importManifest(mixed).reviewEdits.ambiguous.length, 1);
   assert.deepEqual([f.review(mixed).people.length, f.review(mixed).activeRejections.length], [0, 1]);
-  const repeated = f.output('repeated-across-scopes');
-  importContactCSV({ ...refresh, reviewedMuseFiles: [beforeMuse], output: repeated,
-    reviewEditsFile: f.save('repeated-edits.json', { kind: 'heartbeat-edits', entries: {
-      [draftKey('unknown-history')]: JSON.stringify(legacyDecisions),
-      [draftKey(legacyScope)]: JSON.stringify(legacyDecisions)
-    } }) });
-  const repeatedEdits = importManifest(repeated).reviewEdits;
-  assert.deepEqual([repeatedEdits.choices, repeatedEdits.applied, repeatedEdits.stale.length], [2, 2, 0],
-    'an unverifiable copy of a verified choice is that same choice, not a second stale one');
+  const repeatedRun = (name: string, entries: [string, typeof decisions][]) => {
+    const output = f.output(name);
+    importContactCSV({ ...refresh, reviewedMuseFiles: [beforeMuse], output, reviewEditsFile: f.save(`${name}.json`,
+      { kind: 'heartbeat-edits', entries: Object.fromEntries(entries.map(([scope, choices]) => [draftKey(scope), JSON.stringify(choices)])) }) });
+    return { edits: importManifest(output).reviewEdits, review: f.review(output) };
+  };
+  for (const [name, entries] of [
+    ['unverifiable-first', [['unknown-history', legacyDecisions], [legacyScope, legacyDecisions]]],
+    ['unverifiable-last', [[legacyScope, legacyDecisions], ['unknown-history', legacyDecisions]]]
+  ] as const) {
+    const { edits } = repeatedRun(name, entries.map(([scope, choices]) => [scope, [...choices]]));
+    assert.deepEqual([edits.choices, edits.applied, edits.stale.length], [2, 2, 0],
+      `${name}: an unverifiable copy of a verified choice is a duplicate, not a second stale one`);
+  }
+  const overridden = repeatedRun('unverifiable-after-newer-rejection', [[legacyScope, [legacyDecisions[0]]],
+    ['newest', [{ ...decisions[0], kind: 'rejected' }]], ['unknown-history', [legacyDecisions[0]]]]);
+  assert.deepEqual([overridden.edits.ambiguous.length, overridden.review.people.length, overridden.review.activeRejections.length],
+    [1, 0, 1], 'an unverifiable duplicate never outranks a newer verified decision');
 
   const ambiguousOutput = f.output('ambiguous-roster');
   const ambiguousMuse = f.save('ambiguous-roster.json', { ...f.muse, records: [

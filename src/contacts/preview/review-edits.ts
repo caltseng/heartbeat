@@ -216,20 +216,19 @@ function savedLinkDecisions(data: LinkPeopleData, legacyRejectionKeys: ReadonlyM
   };
 }
 
-// The same saved choice can sit in several draft scopes. A copy from a scope this build cannot verify is that same choice
-// when another copy with the identical legacy key, contact and kind resolves to exactly one verified identity.
-function sameAsVerifiedCopy(candidates: Map<SavedChoice, SavedChoice>) {
+// The same saved choice can sit in several draft scopes. A copy from a scope this build cannot verify is a duplicate of
+// a copy with the identical legacy key, contact and kind that resolves to exactly one verified identity; the verified
+// copy keeps its own place in the journal and is the one replayed.
+function verifiedDuplicates(candidates: ReadonlyMap<SavedChoice, SavedChoice>) {
   const raw = (choice: SavedChoice) => JSON.stringify([choice.kind, choice.person, choice.contact]);
-  const verified = new Map<string, SavedChoice | null>();
+  const verified = new Map<string, string | null>();
   for (const [choice, candidate] of candidates) {
     if (encodedAccounts(choice.person) || !candidate.accounts) continue;
     const key = raw(choice), known = verified.get(key);
-    verified.set(key, known === undefined || known?.person === candidate.person ? candidate : null);
+    verified.set(key, known === undefined || known === candidate.person ? candidate.person : null);
   }
-  for (const [choice, candidate] of candidates) {
-    const twin = verified.get(raw(choice));
-    if (twin && !candidate.accounts && !candidate.unresolved) candidates.set(choice, twin);
-  }
+  return new Set([...candidates].filter(([choice, candidate]) =>
+    !candidate.accounts && !candidate.unresolved && !!verified.get(raw(choice))).map(([choice]) => choice));
 }
 
 function labelFor(data: LinkPeopleData | null, choice: SavedChoice) {
@@ -278,9 +277,9 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
       resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
     if (round === 0) {
-      sameAsVerifiedCopy(candidates);
+      const duplicates = verifiedDuplicates(candidates);
       inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys, resolve);
-      ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
+      ({ choices: remaining, ambiguous } = newestChoices(resolved.saved.filter(choice => !duplicates.has(choice)), candidates));
       choiceCount = remaining.length;
       const isBusiness = businessCheck(imported, graph, read.chart), current = data;
       const eligible = remaining.filter(choice => {
