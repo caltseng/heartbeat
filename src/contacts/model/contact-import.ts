@@ -444,10 +444,12 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
   const before = contactSnapshotGraph({ ...evidence, peopleLinks: null });
   const after = contactSnapshotGraph(evidence);
   const links = { ...supplied, people: baseline.peopleLinks.people };
+  const legacyRejectionKeys = new Map<string, string>();
   const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs,
-    baseline.peopleLinks.rejections));
+    { activeRejections: baseline.peopleLinks.rejections, legacyRejectionKeys }));
   const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
-  return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
+  return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed,
+    legacyRejectionKeys: new Map([...legacyRejectionKeys, ...imported.legacyRejectionKeys]) };
 }
 
 function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
@@ -475,6 +477,7 @@ function loadReviewedContactImport(options: ContactImportOptions) {
   const reviewAttention: ReviewAttention[] = [];
   let savedPeople: PeopleLinks['people'] | undefined;
   let savedRejections: PeopleLinks['rejections'];
+  const legacyRejectionKeys = new Map<string, string>();
   let baseline: typeof imported | undefined;
   if (receipt && (migratingPeople || receipt.needsAttention.some(item => item.kind !== 'Legacy alias'))) {
     baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,
@@ -548,13 +551,14 @@ function loadReviewedContactImport(options: ContactImportOptions) {
         peopleLinks: originalPeopleLinks, mailboxReviewRefs: new Set(originalPeopleLinks.mailboxReviewRefs) };
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
       const after = contactSnapshotGraph(options, { onMailboxConflict: () => {} });
-      const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs, peopleLinks.rejections);
+      const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs,
+        { activeRejections: peopleLinks.rejections, legacyRejectionKeys });
       imported.migratedPeopleLinks = packedPeopleReview(migrated).packed;
       savedPeople = migrated.people;
       savedRejections = migrated.rejections;
     }
   }
-  return { ...imported, mailboxReviewRefs, savedPeople, savedRejections, reviewAttention,
+  return { ...imported, mailboxReviewRefs, savedPeople, savedRejections, reviewAttention, legacyRejectionKeys,
     sourceGroups: withoutReview ? reviewSourceGroups(withoutReview) : undefined };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;

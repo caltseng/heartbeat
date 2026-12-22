@@ -1851,7 +1851,7 @@ test('replacing a Muse export preserves historical and stable choices, including
   const heldHistory = f.output('held-links-with-unverifiable-history');
   const { reviewEvidenceDigest: _digest, ...legacyInputs } = inputs;
   importContactCSV({ ...refresh, output: heldHistory, reviewedMuseFiles: [beforeMuse],
-    peopleLinksFile: f.save('held-history-links.json', { ...unpinned, schemaVersion: 2, inputs: legacyInputs,
+    peopleLinksFile: f.save('held-history-links-first.json', { ...unpinned, schemaVersion: 2, inputs: legacyInputs,
       people: stableLinks.people.map(({ identity, ...person }) => person) }),
     reviewEditsFile: journal('held-history.json', legacyDecisions, 'unknown-history') });
   const { reviewEdits: heldEdits } = importManifest(heldHistory);
@@ -1874,6 +1874,26 @@ test('replacing a Muse export preserves historical and stable choices, including
     peopleLinksFile: legacyLinks });
   assert.equal(noHistory.unresolvedPeopleLinks, 1);
   assert.equal(f.review(reusedSlot).people.length, 0);
+  const heldLinks = f.save('held-history-links.json', { ...unpinned, schemaVersion: 2, inputs: legacyInputs,
+    people: stableLinks.people.map(({ identity, ...person }) => person) });
+  const reusedRejectionMuse = f.save('reused-rejection-slot.json', { ...f.muse, records: [
+    chat('rejected-chat', [other, slot('Replacement Member', '41009')], 21),
+    chat('paired-chat', [other, slot(paired.name, '41001')], 22)
+  ] });
+  const verifiedReuse = f.output('verified-history-on-reused-slot');
+  importContactCSV({ ...refresh, output: verifiedReuse, museFiles: [reusedRejectionMuse, instagram],
+    reviewedMuseFiles: [beforeMuse], reviewEditsFile: legacyJournal, peopleLinksFile: f.save('reused-pinned.json', pinnedLinks) });
+  const reuseEdits = importManifest(verifiedReuse).reviewEdits;
+  assert.deepEqual([reuseEdits.inSavedLinks, reuseEdits.stale.some((choice: { kind: string }) => choice.kind === 'rejected')],
+    [0, true], 'a choice with verified identity evidence is never excused by a raw slot key in the saved links');
+  const anchorless = JSON.parse(fs.readFileSync(f.options.sheetFile, 'utf8'));
+  anchorless.tabs[0].values = anchorless.tabs[0].values.filter((row: unknown[]) => row[0] !== 'older');
+  const droppedAnchor = f.output('held-history-without-anchor');
+  importContactCSV({ ...refresh, output: droppedAnchor, reviewedMuseFiles: [beforeMuse], peopleLinksFile: heldLinks,
+    sheetFile: f.save('anchorless-sheet.json', anchorless), reviewedSheetFile: f.options.sheetFile,
+    reviewEditsFile: journal('dropped-anchor-history.json', legacyDecisions, 'unknown-history') });
+  assert.deepEqual([importManifest(droppedAnchor).reviewEdits.inSavedLinks, importManifest(droppedAnchor).reviewEdits.stale.length],
+    [0, 2], 'a saved link dropped before this build cannot hold an unverifiable choice');
   for (const [name, file] of [['stable-links', stableLinks], ['pinned-links', pinnedLinks]] as const) {
     const output = f.output(name), peopleLinksFile = f.save(`${name}.json`, file);
     const result = importContactCSV({ ...refresh, peopleLinksFile, reviewedMuseFiles: [beforeMuse], output });
@@ -1963,7 +1983,7 @@ test('pinned v3 groups sharing provider accounts coalesce before v4 validation',
   const imported = loadContactImport({ ...f.options, museFiles: [prior], output: f.output('migration-only') });
   const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, buildAt: now, collectLinkEvidence: true });
   const links = readPeopleLinks(pinned, 'private');
-  const migrated = migrateReviewLinks(links, graph, graph, new Set(), links.rejections);
+  const migrated = migrateReviewLinks(links, graph, graph, new Set(), { activeRejections: links.rejections });
   assert.equal(validatePeopleLinks(migrated, 'private').people.length, 1);
 });
 

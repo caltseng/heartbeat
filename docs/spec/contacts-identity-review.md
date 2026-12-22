@@ -45,9 +45,9 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 When replacing a Muse export, pass the old file as `--reviewed-muse` to recover
 older slot choices. Their scope must match current or retained inputs, including
 whether the draft predates the links file.
-An unverifiable older choice that the supplied links already hold under the same
-legacy key and contact counts as kept by those links, not as an unused decision;
-it is never replayed, and the saved link reports its own state.
+An older choice with no verified identity counts as kept by the supplied links
+when they reach this build holding that decision under the same legacy key and
+contact; it is never replayed, and the saved link reports its own state.
 Review uses reported accounts or unique exact names in the same chat.
 **Saved links to check** lists unverifiable choices, including unpinned chat slots.
 

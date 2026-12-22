@@ -193,22 +193,23 @@ function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: Retur
   return { ...choice, person, accounts: identity.accounts };
 }
 
-// An older journal choice whose scope cannot be verified is still the owner's saved decision when the provided links
-// already hold that exact decision under the same legacy key; the saved link reports its own state, so the choice is
-// neither replayed nor reported again.
-function savedLinkDecisions(links: LoadedContactImport['originalPeopleLinks'] | undefined) {
-  const saved: [Kind, string, string][] = [];
-  for (const person of links?.people ?? []) {
+// An older journal choice that carries no verified identity is still the owner's saved decision when the supplied links,
+// as they reach this build, hold that exact decision under the same legacy key. That saved link reports its own state
+// (in effect, held or dropped with attention), so the choice is neither replayed nor reported a second time.
+function savedLinkDecisions(data: LinkPeopleData, legacyRejectionKeys: ReadonlyMap<string, string>) {
+  const contact = (key: string) => data.contactAliases[key] ?? key;
+  const saved = new Set<string>();
+  for (const person of data.savedPeople) {
     const refs = person.members.filter(member => member.source !== 'google-contacts').map(memberRef);
     for (const member of person.members) if (member.source === 'google-contacts' && refs.length)
-      saved.push(['confirmed', memberGroupKey(refs), member.sourceKey]);
+      saved.add(JSON.stringify(['confirmed', memberGroupKey(refs), contact(member.sourceKey)]));
   }
-  for (const rejection of links?.rejections ?? []) saved.push(['rejected', rejection.person, rejection.contact]);
-  return (data: LinkPeopleData, choice: SavedChoice) => {
-    if (encodedAccounts(choice.person)) return false;
-    const contact = (key: string) => data.contactAliases[key] ?? key;
-    return saved.some(([kind, person, key]) => kind === choice.kind && person === choice.person &&
-      contact(key) === contact(choice.contact));
+  for (const rejection of data.rejections) saved.add(JSON.stringify(['rejected', rejection.person, contact(rejection.contact)]));
+  return (choice: SavedChoice, candidate: SavedChoice) => {
+    if (encodedAccounts(choice.person) || candidate.accounts || candidate.unresolved) return false;
+    const persons = choice.kind === 'rejected' && legacyRejectionKeys.has(choice.person) ?
+      [choice.person, legacyRejectionKeys.get(choice.person)] : [choice.person];
+    return persons.some(person => saved.has(JSON.stringify([choice.kind, person, contact(choice.contact)])));
   };
 }
 
@@ -242,7 +243,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   }
   let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
   let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, inSavedLinks = 0, setAside = 0;
-  const inSavedLinksFile = savedLinkDecisions(inputPeopleLinks);
+  let inSavedLinksFile: ReturnType<typeof savedLinkDecisions> | undefined;
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
   const submitted: SavedChoice[] = [];
   for (let round = 0; remaining.length; round++) {
@@ -258,6 +259,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
       resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
     if (round === 0) {
+      inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys);
       ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
       choiceCount = remaining.length;
       const isBusiness = businessCheck(imported, graph, read.chart), current = data;
@@ -275,7 +277,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
       const outcome = classify(data, candidates.get(choice), apply.map(other => candidates.get(other)));
       if (outcome === 'applied') alreadyApplied++;
       else if (outcome === 'apply') apply.push(choice);
-      else if (inSavedLinksFile(data, choice)) inSavedLinks++;
+      else if (inSavedLinksFile?.(choice, candidates.get(choice))) inSavedLinks++;
       else stale.push({ choice, reason: outcome });
     }
     if (!apply.length || round === MAX_ROUNDS - 1) {
