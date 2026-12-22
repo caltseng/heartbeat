@@ -10,6 +10,7 @@ import { connectionCombobox, connectionPicker, CONNECTION_PICKER_STYLE } from '.
 import { GROUP_TAG_CHART_SOURCE, groupTagEditor } from './group-tag-panel.ts';
 import { avatarTone, icon, selectionPanel } from './workspace-ui.ts';
 import { connectionTagEditor } from './connection-tag-editor.ts';
+import { rawPhoneLabel, SHOW_NUMBERS_KEY } from './reach-out.ts';
 
 const BADGES = `<g id="badge-messenger"><circle r="8" fill="#0a7cff" stroke="#fffdf9" stroke-width="2"/><path d="M-4.6 2.3L-1.2-1.9L1 .4L4.6-2.3L1.2 1.9L-1-.4Z" fill="#fff"/></g>
 <g id="badge-instagram"><circle r="8" fill="#d62976" stroke="#fffdf9" stroke-width="2"/><rect x="-3.8" y="-3.8" width="7.6" height="7.6" rx="2.2" fill="none" stroke="#fff" stroke-width="1.3"/><circle r="1.7" fill="none" stroke="#fff" stroke-width="1.3"/></g>
@@ -43,6 +44,7 @@ const groupPortrait=${groupPortrait.toString()};
 const profileBadge=${profileBadge.toString()};
 const avatarTone=${avatarTone.toString()};
 const groupOnly=${groupOnly.toString()};
+const rawPhoneLabel=${rawPhoneLabel.toString()};
 const connectionCombobox=${connectionCombobox.toString()};
 const chatChronology=${chatChronology.toString()};
 const memberChatActivity=${memberChatActivity.toString()};
@@ -530,6 +532,19 @@ focusId=null;olderEnabled=showOlder.checked;
 try{localStorage.setItem(OLDER_KEY,String(olderEnabled));}
 catch(e){note.textContent='Older contacts setting not saved.';}
 filter();});
+// People known only by a phone number stay off the chart until the owner shows them; groups keep their counts.
+const showNumbers=document.getElementById('unsaved-filter'),NUMBERS_KEY=${JSON.stringify(SHOW_NUMBERS_KEY)};
+let numbersEnabled=false;
+function readNumbers(){
+try{numbersEnabled=localStorage.getItem(NUMBERS_KEY)==='true';}
+catch(e){note.textContent='Could not read the unsaved numbers setting.';}
+showNumbers.checked=numbersEnabled;}
+readNumbers();
+showNumbers.addEventListener('change',()=>{
+focusId=null;numbersEnabled=showNumbers.checked;
+try{localStorage.setItem(NUMBERS_KEY,String(numbersEnabled));}
+catch(e){note.textContent='Unsaved numbers setting not saved.';}
+filter();});
 // Hiding group chats draws their members as people at their usual rings instead.
 const showGroups=document.getElementById('group-chat-filter'),GROUPS_KEY='heartbeat.showGroupChats.v1';
 let groupsEnabled=true;
@@ -566,8 +581,10 @@ preferences.renderBusinessList(firms.map(n=>{const item=document.createElement('
 item.append(n.label+' ');const reason=document.createElement('small');reason.textContent=state.basis;item.append(reason);
 const b=document.createElement('button');b.type='button';b.className='ui-chip ui-chip-plain';b.textContent='Not a business';b.addEventListener('click',()=>changeChartBusiness(n,false));
 item.append(b);return {label:n.label,item};}),edits,chartedTags);preferences.renderProbable(edits);}
-const eligible=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n))&&
+const shownPerson=n=>!absorbed.has(n.id)&&!hiddenNow(n)&&(showBiz.checked||!bizNow(n))&&
  !(n.sheetContactKey&&window.heartbeatSheetMerged?.keys.has(n.sheetContactKey));
+const numberOnly=n=>!n.groupChat&&!n.isOwner&&rawPhoneLabel(n.label);
+const eligible=n=>shownPerson(n)&&(numbersEnabled||!numberOnly(n));
 const groupMembers=chat=>chat.members.map(id=>byId.get(id)).filter(n=>n&&eligible(n));
 // Graphiti accepts data images, not file-relative URLs. Add only our published local assets to its existing marks.
 function localPortrait(id){const uri=photos.get(byId.get(id)?.photo);return uri?.startsWith('photos/')?uri:null;}
@@ -636,7 +653,7 @@ if(reveal||!wasDrawn||group)graph.revealSelection();return true;}
 olderNote.hidden=false;olderNote.textContent='This entry is not available with the current chart filters.';
 }
 function filter(navigate=false){const on=new Set(checks.filter(c=>c.checked).map(c=>c.value));selectedSources=on.size===checks.length?null:on;
-const term=search.value.trim().toLocaleLowerCase();let total=0,olderCount=0,olderShown=false;
+const term=search.value.trim().toLocaleLowerCase();let total=0,olderCount=0,olderShown=false,numberCount=0;
 const focused=document.activeElement,wasInDetail=detail.contains(focused);
 const visible=[],rosters=new Map(),memberMatches=[],searchable=new Map(),sourceCounts=new Map();
 focusGroups=new Map();
@@ -645,7 +662,10 @@ for(const n of byId.values()){const gone=absorbed.has(n.id);
 const chat=n.groupChat?chats.get(n.groupChat):null,members=chat?groupMembers(chat):[];
 const matchingMembers=chat&&term?members.filter(matchesName):[];
 const groupOnlyPerson=!chat&&groupOnly(n,chats);
-const groupDrawable=chat&&(chat.membersKnown===false||members.length>0||!!n.photo);
+if(!chat&&!gone&&numberOnly(n)&&shownPerson(n))numberCount++;
+// Hidden numbers are left out of a group's drawing, not the group itself.
+const groupDrawable=chat&&(chat.membersKnown===false||members.length>0||!!n.photo||
+  !numbersEnabled&&chat.members.some(id=>{const m=byId.get(id);return m&&shownPerson(m);}));
 const drawable=chat?groupDrawable&&(groupsEnabled||n.id===focusId):!gone&&(!groupOnlyPerson||!groupsEnabled);
 const matches=!term||matchesName(n)||matchingMembers.length>0;
 const matchesSource=n.platforms.some(p=>on.has(p))&&(!selectedSources||n.groupChat||
@@ -756,6 +776,7 @@ if(wasInDetail&&(!focused.isConnected||focused.closest('[hidden]'))){
 const replacement=focused.dataset.member&&[...document.querySelectorAll('#connection-members button')].find(b=>b.dataset.member===focused.dataset.member);
 (detail.hidden?search:replacement||name).focus({preventScroll:true});}
 document.getElementById('older-count').textContent=String(olderCount);
+document.getElementById('unsaved-count').textContent=String(numberCount);
 olderNote.hidden=olderEnabled||!olderShown;
 olderNote.textContent=term?'Older results are shown for this search.':'An older entry is shown because you selected it.';
 document.getElementById('connection-count').textContent=visible.length+' of '+total+' shown';
@@ -878,17 +899,19 @@ if(link&&link.hash===location.hash){event.preventDefault();followLink();}
 });
 // History can restore the checkbox after the script has read the saved choice.
 window.addEventListener('pageshow',event=>{
-const beforeOlder=olderEnabled,beforeGroups=groupsEnabled;
-if(event.persisted)readOlder();
-else showOlder.checked=olderEnabled;
+const beforeOlder=olderEnabled,beforeGroups=groupsEnabled,beforeNumbers=numbersEnabled;
+if(event.persisted){readOlder();readNumbers();}
+else{showOlder.checked=olderEnabled;showNumbers.checked=numbersEnabled;}
 readGroups();
-if(beforeOlder!==olderEnabled||beforeGroups!==groupsEnabled)filter();
+if(beforeOlder!==olderEnabled||beforeGroups!==groupsEnabled||beforeNumbers!==numbersEnabled)filter();
 });
 window.addEventListener('storage',event=>{
 const readOlderSetting=event.key===null||event.key===OLDER_KEY,readGroupSetting=event.key===null||event.key===GROUPS_KEY;
+const readNumberSetting=event.key===null||event.key===NUMBERS_KEY;
 if(readOlderSetting)readOlder();
 if(readGroupSetting)readGroups();
-if(readOlderSetting||readGroupSetting)filter();
+if(readNumberSetting)readNumbers();
+if(readOlderSetting||readGroupSetting||readNumberSetting)filter();
 if(event.key===null||(!model.storeBacked?event.key===KEY:event.key.startsWith('heartbeat.decisionOps.v2:')))refreshChartEdits();});}
 catch(error){message.textContent='The connections chart could not open. People, Activity and Sources remain available.';throw error;}
 document.addEventListener('heartbeat-portraits',()=>{syncPortraits();filter();});
@@ -1072,8 +1095,9 @@ function connectionsPanel(model: ConnectionModel, storeBacked = false, reviewLin
 ${platforms.map(p => `<label class="graph-platform" title="${PLATFORMS[p]}"><input class="ui-check" type="checkbox" data-platform-filter value="${p}" aria-label="${PLATFORMS[p]}" checked><span class="ui-chip ui-chip-plain">${badge(p)}<span>0</span></span></label>`).join('')}</div>
 ${model.groups.length ? `<button type="button" class="ui-toggle" id="group-chat-filter" aria-pressed="true" title="Show group chats on the chart">${icon('users')}Group chats</button>` : ''}
 <details class="graph-filters"><summary class="ui-button">${icon('filter')}Filters</summary><div class="graph-filters-menu">
-<label><input class="ui-check" type="checkbox" id="older-filter">Show older contacts (<span id="older-count">0</span>)</label>
-<label title="Businesses are left out unless this is on"><input class="ui-check" type="checkbox" id="business-filter">Show businesses (<span id="business-count">0</span>)</label>
+<label><input class="ui-check" type="checkbox" id="older-filter"><span>Show older contacts (<span id="older-count">0</span>)</span></label>
+<label title="Businesses are left out unless this is on"><input class="ui-check" type="checkbox" id="business-filter"><span>Show businesses (<span id="business-count">0</span>)</span></label>
+<label title="People known only by a phone number are left out unless this is on"><input class="ui-check" type="checkbox" id="unsaved-filter"><span>Show unsaved numbers (<span id="unsaved-count">0</span>)</span></label>
 <label><input class="ui-check" type="checkbox" data-line-filter value="direct" checked>Show lines for one-to-one chats</label>
 </div></details>
 <small id="connection-count" aria-live="polite"></small></div>

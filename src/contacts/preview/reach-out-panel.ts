@@ -5,7 +5,7 @@ import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/d
 import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   latestReachOutGroup, reachOutRecency, reachOutRhythm, reachOutTie, reachOutReason,
-  isReachOutDay, isReachOutInstant, isReachOutDecision, snoozeUntil } from './reach-out.ts';
+  isReachOutDay, isReachOutInstant, isReachOutDecision, snoozeUntil, rawPhoneLabel, SHOW_NUMBERS_KEY } from './reach-out.ts';
 import type { ReachOutData, ReachOutDisplay } from './reach-out.ts';
 import { contactDateLines } from './contact-dates.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
@@ -67,6 +67,7 @@ const reachOutExclusionId=${reachOutExclusionId.toString()};
 const readTrackingChoices=${readTrackingChoices.toString()};
 const reachOutBlockedMethods=${reachOutBlockedMethods.toString()};
 const visibleReachOutMembers=${visibleReachOutMembers.toString()},reachOutQueue=${reachOutQueue.toString()},snoozeUntil=${snoozeUntil.toString()};
+const rawPhoneLabel=${rawPhoneLabel.toString()},NUMBERS_KEY=${JSON.stringify(SHOW_NUMBERS_KEY)};
 const zone=data.timeZone||Intl.DateTimeFormat().resolvedOptions().timeZone;
 const day=(inZone=zone,date=new Date())=>{const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:inZone,year:'numeric',month:'2-digit',day:'2-digit'})
 .formatToParts(date).map(p=>[p.type,p.value]));return parts.year+'-'+parts.month+'-'+parts.day;};
@@ -115,6 +116,7 @@ next[key]=v[key].filter(x=>typeof x==='string');}
 next.activeBusinessTags=new Set(people.flatMap(member=>member.filters.filter(filter=>
 preferences.businessState(v,filter.tag,filter.business).active).map(filter=>filter.tag)));}
 catch(e){exclusionsReadable=false;status('Reach-out suggestions are unavailable.');}
+try{next.hideNumbers=localStorage.getItem(NUMBERS_KEY)!=='true';}catch(e){next.hideNumbers=true;}
 const nextSignature=JSON.stringify([exclusionsReadable,next,[...(next.activeBusinessTags??[])]]),changed=signature!==nextSignature;
 exclusions=next;signature=nextSignature;return changed;}
 function store(id,value,report=status){try{if(value||Object.hasOwn(embedded,id))localStorage.setItem(data.namespace+id,value?JSON.stringify(value):returned);
@@ -770,7 +772,7 @@ refresh();
 document.addEventListener('heartbeat-chart-identities',()=>{if(readExclusions())render();});
 window.addEventListener('storage',event=>{if(transfer||event.key===null||event.key.startsWith(data.namespace)||
 event.key.startsWith('heartbeat.decisionOps.v2:')||data.trackingScope&&event.key.startsWith(data.trackingScope))refresh();
-else if(event.key==='heartbeat.chartEdits.v1'&&readExclusions())render();});
+else if((event.key==='heartbeat.chartEdits.v1'||event.key===NUMBERS_KEY)&&readExclusions())render();});
 window.addEventListener('focus',refresh);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 })();`;

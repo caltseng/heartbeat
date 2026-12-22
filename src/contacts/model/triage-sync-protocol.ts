@@ -19,12 +19,13 @@ export const TRIAGE_SYNC_COMMAND = 'npm run contacts:triage-sync -- --config "<p
 
 // Owner edits live in the helper's private edit store; pages keep browser storage only as a cache of it.
 // Every `heartbeat.` key is an owner edit except this browser's own helper key, Sheet-sync pause, edit-store markers and
-// view preferences (dismissed chart notes, showing older contacts), which stay per browser and work in read-only copies.
+// view preferences (dismissed chart notes, showing older contacts or unsaved numbers), which stay per browser and work
+// in read-only copies.
 export const EDIT_STORE_PATH = '/v1/edits';
 export const EDIT_STORE_IMPORT_PATH = '/v1/edits/import';
 export const EDIT_STORE_IMPORT_VERSION = 2;
 export const EDIT_STORE_LOCAL_PREFIXES: readonly string[] = ['heartbeat.triageSync.', 'heartbeat.editStore.',
-  'heartbeat.dismissedNotes.', 'heartbeat.showOlderContacts.'];
+  'heartbeat.dismissedNotes.', 'heartbeat.showOlderContacts.', 'heartbeat.showUnsavedNumbers.'];
 export const EDIT_STORE_MAX_VALUE_BYTES = 1024 * 1024;
 export const EDIT_STORE_MAX_BYTES = 32 * 1024 * 1024;
 export const EDIT_STORE_MAX_KEYS = 50000;

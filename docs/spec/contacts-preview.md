@@ -146,6 +146,7 @@ Show empty/inherited **Tags**, suggestions, shortcuts, household drafts, Undo an
 | CP-07 | [Reach out](#reach-out-queue) has visible direct actions, relative ages and durable member-scoped decisions. |
 | CP-08 | No renderer cutoff for eligible marks. Group-only people are reachable through groups. SQLite's 120-person direct cohort is an eligibility rule; Activity lists everyone. |
 | CP-09 | Without a portrait, paint group title/member initials or `?`, never date-band initials; preserve full accessible labels. Generated titles and member captions exclude the owner. |
+| CP-10 | A person whose label is only a phone number stays out of the chart, search, group member lists, Reach out, People and Home's **Recently in touch** until **Show unsaved numbers (N)** is on. N counts them; the choice is saved per browser, off by default and shared by those pages. Group member counts and group marks are unchanged, and a saved name ends the rule. |
 
 Names ellipsize; tooltips and picker retain full names and counts. For a person
 named “Last, First”, use the given name on the map. Selection clearing is

@@ -13,6 +13,7 @@ import { dashboardBrand } from './dashboard-assets.ts';
 import { SHEET_TAG_CACHE_SOURCE } from './sheet-tag-cache.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
 import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
+import { rawPhoneLabel, SHOW_NUMBERS_KEY } from './reach-out.ts';
 
 const ICONS = {
   home: '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -293,6 +294,7 @@ if(narrow.matches&&location.hash)addEventListener('load',()=>{
  target?.scrollIntoView();},{once:true});
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const contactDateLines=${contactDateLines.toString()};
+const rawPhoneLabel=${rawPhoneLabel.toString()},NUMBERS_KEY=${JSON.stringify(SHOW_NUMBERS_KEY)};
 const today=new Intl.DateTimeFormat('en-US',{year:'numeric',timeZone:data.timeZone||'UTC'}).format(new Date());
 const packedConnections=!!$('#connections-bundle'), connectionsReady=window.heartbeatConnectionsReady;
 const detail=cache.querySelector('.app-selection'), groups=new Map(data.groups.map(group=>[group.id,group]));
@@ -558,7 +560,8 @@ const group=groups.get(id)??groupsByRoute.get(id);if(readable&&group){showSelect
 window.heartbeatCloseWorkspacePerson=()=>{if(inspector===detail)closeSelection();};
 function drawHome(){
 const list=$('#home-recent');
-if(list){const people=new Map(visiblePeople.map(person=>[person.key,person]));
+if(list){let numbers=false;try{numbers=localStorage.getItem(NUMBERS_KEY)==='true';}catch{}
+const people=new Map(visiblePeople.filter(person=>numbers||!rawPhoneLabel(person.name)).map(person=>[person.key,person]));
 const shown=recent.filter(([key])=>people.has(key)).slice(0,5);
 if(JSON.stringify(shown)===list.dataset.shown)return;
 list.dataset.shown=JSON.stringify(shown);
