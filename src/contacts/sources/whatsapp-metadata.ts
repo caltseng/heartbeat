@@ -192,13 +192,14 @@ function addMuseChats(chats: Map<string, ChatObservations>, reports: readonly (M
       rows.map(row => ({ signature: row.chat.id, rows: [row] })));
   const claims = new Map<string, number>();
   const matches = pending.map(({ signature, rows }) => {
-    const exact = indexed.get(signature);
-    const candidates = exact ?? new Set(rows.flatMap(row => {
+    const candidates = new Set(indexed.get(signature));
+    for (const row of rows) {
       const title = groupTitle(row);
-      if (!title) return [];
-      return [...titles.get(title) ?? []].filter(id => chats.get(id)?.observations.some(saved =>
-        groupTitle(saved) === title && shareGroup(row, saved)));
-    }));
+      if (!title) continue;
+      for (const id of titles.get(title) ?? []) {
+        if (chats.get(id)?.observations.some(saved => groupTitle(saved) === title && shareGroup(row, saved))) candidates.add(id);
+      }
+    }
     if (candidates.size !== 1) return null;
     const id = [...candidates][0];
     claims.set(id, (claims.get(id) ?? 0) + 1);

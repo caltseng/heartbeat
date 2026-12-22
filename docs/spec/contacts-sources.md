@@ -270,7 +270,8 @@ metadata only. Save each original JSON privately and pass each with `--muse`
 alongside earlier `--whatsapp` batches. Direct chats match on the peer's phone.
 Groups need the same title and matching phone rosters, because unseen members may
 be missing. An unambiguous match can also join a Web or iPhone batch with the
-same group title and corroborating members.
+same group title and corroborating members. If more than one saved group could
+match, keep the Muse report separate.
 Each roster dates only its own observed members. Muse group dates are shared
 contact, not direct messages or Web member counts. Sources counts merged chats
 under WhatsApp, with separate retrieval times and gaps. Gaps mean unknown activity.

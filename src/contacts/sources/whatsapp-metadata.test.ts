@@ -527,6 +527,21 @@ test('WhatsApp does not join differently named groups with the same visible peer
     [['Fixture group'], ['Reading group'], ['Weekend group']]);
 });
 
+test('An exact visible roster does not override a second plausible WhatsApp group', t => {
+  const folder = tempFolder(t, 'muse-whatsapp-same-title-');
+  const web = path.join(folder, 'web.json'), phone = path.join(folder, 'phone.json');
+  const peers = [ada, lena];
+  fs.writeFileSync(web, JSON.stringify(webBatch('2025-02-03', [
+    chat(group, 'group', '2025-02-03', peers),
+    chat('00000000-0000-4000-8000-000000000004', 'group', '2025-02-03', [...peers, { ...will, phone: sharedPhone }])
+  ])));
+  fs.writeFileSync(phone, JSON.stringify(phoneReport(buildAt,
+    [reportedChat('device-group', 'Fixture group', '2025-02-05', peers)], 'Other group members were not visible.')));
+  const { chats } = readWhatsAppBatches([web], [readMuseRecency(phone, 'private')]);
+  assert.deepEqual([...chats.values()].map(entry => entry.observations.map(({ batch }) => batch.method)),
+    [['web'], ['web'], ['muse']]);
+});
+
 test('WhatsApp keeps ambiguous phone rosters separate and rejects content even under overwritten keys', t => {
   const folder = tempFolder(t, 'muse-whatsapp-metadata-');
   const write = (name: string, data: string) => {
