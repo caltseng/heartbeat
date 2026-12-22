@@ -5,6 +5,7 @@ import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profile
 import { PROTECTED_PROFILES } from '../protected/run-request.ts';
 import type { MuseRecency } from './messages-observations.ts';
 import { memberRef, participantKey, reviewAccountKey } from '../model/connection-identity.ts';
+import { participantApprovals } from '../model/participant-approvals.ts';
 import type { PeopleLinks, PhotoLinks, SelfLinks } from '../model/connection-types.ts';
 
 export const NATIVE_META_INPUT_KIND = 'heartbeat-native-meta-dashboard-input';
@@ -268,13 +269,15 @@ function facebookSlotPins({ photoLinks, selfLinks, peopleLinks }: MergeReview) {
   for (const rejection of peopleLinks?.rejections ?? []) {
     for (const key of rejection.accounts ?? []) accounts.add(key);
   }
+  const photos = participantApprovals(photoLinks ?? null, 'messenger'), selves = participantApprovals(selfLinks ?? null, 'messenger');
+  const approved = (chat: Parameters<PreserveSlot>[0], index: number) =>
+    photos(chat.reportedChatId, chat.participants).has(index) || selves(chat.reportedChatId, chat.participants).has(index);
   return (chat: Parameters<PreserveSlot>[0], index: number, matching = false): boolean => {
     const { id, name } = chat.participants[index];
     const member = { source: 'messenger' as const, reportedChatId: chat.reportedChatId ?? null, participantIndex: index, participantName: name };
     const slot = memberRef(member);
-    return mailboxes.has(slot) || (matching ?
-      !!slots.get(slot)?.has(name) || id === null && (photoLinks?.get(slot)?.name === name || selfLinks?.get(slot) === name) :
-      slots.has(slot) || !!photoLinks?.has(slot) || !!selfLinks?.has(slot)) ||
+    return mailboxes.has(slot) || (matching ? !!slots.get(slot)?.has(name) || id === null && approved(chat, index) :
+      slots.has(slot) || approved(chat, index)) ||
       id === null && accounts.has(reviewAccountKey(member, participantKey('messenger', id)));
   };
 }

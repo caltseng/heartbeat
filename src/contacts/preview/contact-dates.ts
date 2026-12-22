@@ -82,7 +82,8 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
         if (day > asOfDay || !dayOnly && Date.parse(member.at) > asOfInstant) continue;
         if (member.at <= (latestByKey.get(key)?.at ?? '')) continue;
         latestByKey.set(key, { day, at: dayOnly ? null : member.at, snapshot: member.snapshot, size: shared.members.length + 1, ...where,
-          ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
+          ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+          ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
       }
       for (const [key, row] of latestByKey) add(key, row);
       continue;

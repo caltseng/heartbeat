@@ -13,6 +13,7 @@ import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../l
 import { connectionModel } from '../model/connection-graph.ts';
 import type { ChartMember } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
+import { participantApprovalKey } from '../model/participant-approvals.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { activityRows } from '../preview/activity-summary.ts';
 import { connectionData } from '../preview/connection-network.ts';
@@ -434,7 +435,9 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
     assert.equal(contested.graph[0].records[0].reportedLatestSentAt, at(17));
   }
 
-  const photoLinks = new Map([[`messenger|${group.reportedChatId}|0`, { name: group.participants[0].name, key: 'id:221' }]]);
+  const approvalKey = (chat: string | null) => participantApprovalKey('messenger', chat ?? '', group.participants[0].name ?? '', 0,
+    group.participants[0].id ?? undefined);
+  const photoLinks = new Map([[approvalKey(group.reportedChatId), { name: group.participants[0].name, key: 'id:221' }]]);
   const reviewed = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { photoLinks }).graph;
   assert.equal(reviewed[1].records[0].reportedChatId, group.reportedChatId);
   connectionModel({ muse: reviewed, observations: null, photoLinks, timeZone: 'UTC' });
@@ -442,7 +445,7 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
   const collision = { ...exact, participants: group.participants };
-  const collisionLinks = new Map([['messenger|1000|0', { name: group.participants[0].name, key: 'id:221' }]]);
+  const collisionLinks = new Map([[approvalKey('1000'), { name: group.participants[0].name, key: 'id:221' }]]);
   const differentPeer = { ...museGroup, reportedChatId: '1000',
     participants: [{ name: 'Different Person', id: '2003' }, ...group.participants.slice(1)] };
   const distinct = mergeNativeMeta([{ ...muse, records: [differentPeer] }], [{ ...facebook, records: [collision] }],
