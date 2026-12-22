@@ -13,15 +13,16 @@ type Kind = 'direct' | 'text' | 'group' | 'unknown';
 interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
-  source: 'messenger' | 'instagram' | 'groupme';
+  source: 'messenger' | 'instagram' | 'groupme' | 'text-messages';
   inputDigest?: string;
   retrievedAt?: string;
+  retrievedDay?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
   avatarPhotos?: ReadonlyMap<string, Photo>;
-  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null;
-    participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
+  records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; chatName?: string | null;
+    participants: { name: string | null; id: string | null; phone?: string | null }[]; reportedLatestSentAt: string | null;
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
@@ -103,10 +104,20 @@ interface GroupActivity { size: number | null; snapshot: string | null; members:
 // with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
 interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'group' | 'unknown' | 'text' | 'shared-email'; label: string; latest: string | null; asOf: string | null; members: string[];
   groupReviewKey?: string;
+  otherGroupNames?: string[];
   groupActivity?: GroupActivity;
   memberDatesOnly?: true;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;
+  // The list day can still appear in Activity when Muse supplies a newer day.
+  browserListDay?: string;
+  latestFromMuse?: true;
+  // The original instant validates the source-local day in latest against a build cutoff.
+  latestMuseAt?: string;
+  includesMuseTexts?: true;
+  // Muse evidence remains dated even when the browser supplies the thread's latest day.
+  museTextDate?: string;
+  reportedTextNames?: [memberId: string, name: string][];
   membersKnown?: false; initials?: string; unresolved?: true; unattributed?: true;
   memberDatesUnknown?: true; unlinkedMembers?: number | null; groupPhoto?: string }
 type MessagesGroupLinkGap = 'phone-not-in-directory' | 'ambiguous-phone' | 'namesake' | 'name-kept-separate' | 'duplicate-participant';

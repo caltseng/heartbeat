@@ -182,13 +182,13 @@ if(shared)label.append(text('span',sharedActivityLabel+': '),
 observedTime(shared.day,formatDay(shared.day)),text('span',' via '+shared.source));
 else label.append(text('span',noActivity));
 return label;}
-const sameDayUnknown=!!latest.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
-const hasTime=!!latest.at&&!sameDayUnknown, timeZone=data.timeZone||'UTC';
+const sameDayUnknown=!latest.sourceLocalDay&&!!latest.at&&member.direct.some(other=>other.day===latest.day&&!other.at);
+const hasTime=!latest.sourceLocalDay&&!!latest.at&&!sameDayUnknown, timeZone=data.timeZone||'UTC';
 const date=hasTime?formatInstant(latest.at,timeZone,true):formatDay(latest.day);
 label.append(observedTime(hasTime?latest.at:latest.day,date));
 if(sameDayUnknown)label.append(text('span',' (time order unknown; timed observation: '),
 observedTime(latest.at,formatInstant(latest.at,timeZone,true)),text('span',')'));
-else if(!hasTime)label.append(text('span',' (day only)'));
+else if(!hasTime&&!latest.sourceLocalDay)label.append(text('span',' (day only)'));
 label.append(text('span',' via '+latest.platform));
 return label;}
 function methodGroup(parent,label,methods,{shared=false,showLabel=true,workspaceIcons=compact}={}){

@@ -92,6 +92,7 @@ test('reserved private handoffs fail outside ignored storage', t => {
     'refresh-request.original.json', 'get-values-schema.original.json', 'get-values-1.original.json', 'get-values-2.original.json',
     'get-spreadsheet-schema.original.json', 'get-spreadsheet-1.original.json', 'get-spreadsheet-2.original.json',
     'messages.original.json', 'messages-2.original.json', 'muse-messenger.original.json', 'muse-instagram.original.json',
+    'muse-text-messages.original.json', 'muse-text-messages-2.original.json',
     'dashboard.html', 'dashboard.html.12345678-abcd.tmp', 'connections.html', 'connections.html.12345678-abcd.tmp',
     'link-people.html.12345678-abcd.tmp', 'people.html', 'activity.html', 'sources.html', 'triage.html', 'source.private.json',
     'profile-photos.json', `profile-photo-${'a'.repeat(64)}.png`, `profile-photo-${'a'.repeat(64)}.96.jpg`,

@@ -2,7 +2,7 @@ import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 
-export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true }
+export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true; sourceLocalDay?: true }
 export interface GroupContactDate extends ContactDate { groupName?: string | null; email?: true }
 
 // One line naming the newest contact in any chat, group or email. Serialized into page scripts, so it stays self-contained.
@@ -13,7 +13,7 @@ export function contactDateLines(direct: ContactDate | undefined | null, group: 
   const row: GroupContactDate | undefined | null = groupIsNewer ? group : direct ?? group;
   if (!row) return [];
   const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short',
-    ...(!(plain && row.day.slice(0, 4) !== today.slice(0, 4)) && { day: 'numeric' }),
+    ...((!plain || row.sourceLocalDay || row.day.slice(0, 4) === today.slice(0, 4)) && { day: 'numeric' }),
     ...(row.day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) }).format(new Date(row.day));
   const where = !groupIsNewer && direct ? `on ${row.source}` : row.groupName ? `in ${row.groupName}` :
     row.email ? 'in a group email' : `in ${/^[aeiou]/i.test(row.source) ? 'an' : 'a'} ${row.source} group`;
@@ -75,13 +75,15 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
     if (at === null || !Number.isFinite(Date.parse(at))) continue;
     const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
     const day = dayOnly ? at : localDate(at, zone);
-    if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
+    const museAt = chat.latestMuseAt;
+    if (museAt ? Date.parse(museAt) > asOfInstant : day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
     const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
     for (const identity of new Set(chat.members)) {
       const { node, key } = contactKey(identity, whatsapp);
       if (!key || dated.has(key)) continue;
       dated.add(key);
-      add(key, { day, at: dayOnly ? null : at, snapshot: chat.asOf, size, ...where,
+      add(key, { day, at: museAt ?? (dayOnly ? null : at), snapshot: chat.asOf, size, ...where,
+        ...(museAt && { sourceLocalDay: true as const }),
         ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
         ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
     }

@@ -17,6 +17,7 @@ function selfLinkCandidates(museFile: string, ownerName: string, output: string,
   const target = comparable(ownerName);
   requireValue(target !== null, 'Supply your own display name.');
   const muse = readMuseRecency(path.resolve(museFile), dataClass);
+  requireValue(muse.source !== 'text-messages', 'Self links apply to Messenger and Instagram participants only.');
   const candidates: Record<string, unknown>[] = [];
   let withoutChatId = 0;
   muse.records.forEach((record, chatIndex) => record.participants.forEach((participant, participantIndex) => {

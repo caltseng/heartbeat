@@ -225,6 +225,21 @@ test('WhatsApp Web batches and iPhone activity update a Sheet couple without lea
   const coverage = buildCoverageLedger(imported, graph, buildAt);
   assert.equal(coverage.sources.find(row => row.source === 'whatsapp').captured, 2);
   assert.equal(coverage.unusedEvidence.groupMemberDate, 0);
+
+  const savedTexts = save('muse-text.json', {
+    schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency', source: 'text-messages',
+    retrievedAt: buildAt, requestedPeriod: '2025-02-01 to 2025-02-12', coverage: 'partial',
+    gaps: ['Only one conversation was returned'], records: [{ chatType: 'direct', groupName: null, reportedChatId: null,
+      participants: [{ id: adaPhone, name: null }], reportedLatestSentAt: '2025-02-11T22:15:00-05:00',
+      nativeEvidenceVerified: false }]
+  });
+  const mixed = loadContactImport({ ...options, museFiles: [savedTexts] });
+  const mixedActivity = workspaceActivity({ ...mixed, graph: graphFor(mixed.peopleLinks, mixed), buildAt, suggestions: [] });
+  const tagActivity = (key: string) => mixedActivity.activityByContact.get(mixed.snapshot.contacts.find(row => row.sourceKey === key).id);
+  assert.equal(tagActivity(adaKey)?.day, '2025-02-11');
+  assert.equal(tagActivity(willKey)?.day, '2025-02-09');
+  assert.equal(mixedActivity.groupDates.get(adaKey)?.[0].day, '2025-02-07');
+
   assert.ok(!graph.nodes.some(row => row.label === 'Same Fixture' && row.sheetContactKey));
   const review = prepareLinkPeople(imported, graph);
   const inferred = review.rows.find(row => row.label === 'William Alder');

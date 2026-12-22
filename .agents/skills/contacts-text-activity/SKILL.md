@@ -8,7 +8,8 @@ description: Prepare SMS/MMS/RCS/iMessage metadata with explicit protocol, archi
 Required: [shared operating rules and source workflow](../../../docs/spec/contacts-technical-spec.md#shared-operating-rules),
 [CONTACTS-015/016 format and converter contract](../../../docs/spec/contacts-sources.md#text-messages-015016).
 
-For an owner-invoked Google Messages browser retrieval, follow
+For an owner-approved [Google Messages Muse run](../../../docs/spec/contacts-manual-retrieval.md#google-messages-via-muse),
+save only reported chat recency and participant metadata. For a browser retrieval, follow
 [`contacts-retrieve`](../contacts-retrieve/SKILL.md) and its
 [group-name rule](../../../docs/spec/contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals),
 not this synthetic converter.

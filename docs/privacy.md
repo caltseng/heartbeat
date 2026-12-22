@@ -45,10 +45,9 @@ boundary needs fresh approval. This exception does not make the operation
 metadata-only, create provider capability, authorize content in saved outputs
 or a schedule. Without direct approval of the exact proposal, don't use it.
 
-Inspect actual tool behavior, including Muse; a name or narrative answer proves
-no selectable fields, stable record evidence or completeness. If the client
-cannot preserve the approved field/processing/output boundary, stop that route
-before source reads. This revision authorizes no account or real run.
+Verify tool behavior before reading; names and narrative don't prove selectable
+fields, stable evidence or completeness. Stop if the client can't honor the
+approved boundary. This policy grants no account or run approval.
 
 **Owner-operated browser exception:** separately approved Google Messages and
 [WhatsApp Web](spec/contacts-sources.md#whatsapp-019020) runs may render incidental
@@ -58,7 +57,12 @@ or source changes. The owner controls pairing and may authorize bounded navigati
 WhatsApp must leave unread chats untouched; Google Messages needs explicit approval
 for any read-marker change. Preserve gaps. Approval doesn't transfer between interfaces.
 
-The exception ends at the private local handoff. It grants no import authority.
+**Owner-run phone route:** with separate per-run approval, the owner can
+[use Muse on their phone](spec/contacts-manual-retrieval.md#google-messages-via-muse)
+to read Google Messages conversations. Save only approved chat names, kind,
+group membership, participant names/numbers and dates, never bodies or attachments.
+
+These routes end at private handoff and grant no import authority.
 The separate WhatsApp day-batch preview accepts only separately approved saved
 metadata, not TXT or media. Tests and review remain synthetic.
 

@@ -110,18 +110,18 @@ and [privacy boundary](../privacy.md#separate-saved-google-photo-display-boundar
 
 ## Chat recency, groups and the connections map
 
-[`--muse`](../../src/contacts/links/messages-observations.ts) supplies unverified
-Messenger/Instagram chat recency and group titles, not per-message history.
-Group email counts toward last contact without becoming a group chat on the map.
-The [owner exception](../privacy.md#bounded-processor-access-exception)
-permits filtering exposed content, never saving it.
+[`--muse`](../../src/contacts/links/messages-observations.ts) adds unverified chat
+recency, not message history. Reject extras and preserve original files and
+manifest kind/version. Meta accepts `muse-reported-chat-recency` v1 or
+`muse-selected-sourceReply-evidence` v2 (operation/account/self/chat IDs, times,
+window, roles and paging evidence); roster names/IDs don't bind Meta identities.
+Meta's native sent-time field still requires explicit owner-sent evidence.
 
-Accept `muse-reported-chat-recency` v1 or `muse-selected-sourceReply-evidence` v2.
-V2 pins operation/account/self IDs, native/reported chat IDs, snapshot/observation/capture
-times, exact window, nullable roles, sent/activity times and cursor/read/remaining evidence.
-Reject extras; preserve `muse-<source>.original.json` and manifest kind/version.
-Only explicit owner-sent times feed recency. Roster names/IDs aren't automatic bindings or nodes.
-One-to-one text requires one observed peer whose numbers resolve to one contact, without name joins.
+[Muse texts](contacts-manual-retrieval.md#google-messages-via-muse) use v1.
+Exact phone outranks name; conflicting identities stay separate. Matched groups
+corroborate known browser members and preserve decisions. Inbound and outbound
+texts count on their reported day, including groups, without cadence or message
+counts. Group email counts without creating a chat.
 
 ### Connections presentation parity
 

@@ -16,8 +16,8 @@ import { contactDateLines, type GroupContactDate } from './contact-dates.ts';
 
 // "Last contacted 3 weeks ago" reads as "3 weeks ago" in a column headed Last contact.
 // Takes reachOutAge output; it is serialized into the page, so it must not call imports.
-function shortAge(age: string): string {
-  if (!age.startsWith('Last contacted ')) return 'Date unknown';
+function shortAge(age: string, fallback = 'Date unknown'): string {
+  if (!age.startsWith('Last contacted ')) return fallback;
   const short = age.slice('Last contacted '.length);
   return short[0].toLocaleUpperCase() + short.slice(1);
 }
@@ -73,13 +73,18 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     `<label class="people-select" for="${id}"><span class="ui-sr">${label}</span><select class="ui-select" id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
       .map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('')}</select></label>`;
   const tagOptions = rows.flatMap(row => row.tags);
-  const lastContact = (row: typeof rows[number]) => row.group ?
-    contactDateLines(row.latest && { ...row.latest, source: PLATFORMS[row.latest.platform] }, row.group, today)
-      .map(line => `<span class="contact-date-line" title="${escape(line)}">${escape(line)}</span>`).join('') : row.latest ?
-    `<time data-contact-day="${row.latest.day}" datetime="${escape(row.latest.at ?? row.latest.day)}" title="${escape(row.latest.at ?
-      formatInstant(row.latest.at, zone) : formatDay(row.latest.day))}">${escape(shortAge(reachOutAge(row.latest.day, today)))}</time> · ${PLATFORMS[row.latest.platform]}` :
-    row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
+  const lastContact = (row: typeof rows[number]) => {
+    if (row.group) return contactDateLines(row.latest && { ...row.latest, source: PLATFORMS[row.latest.platform] }, row.group, today)
+      .map(line => `<span class="contact-date-line" title="${escape(line)}">${escape(line)}</span>`).join('');
+    if (row.latest) {
+      const { at, day, platform, sourceLocalDay } = row.latest;
+      const date = at && !sourceLocalDay ? formatInstant(at, zone) : formatDay(day);
+      return `<time data-contact-day="${day}"${sourceLocalDay ? ' data-source-local-day' : ''} datetime="${escape(sourceLocalDay ? day : at ?? day)}" title="${escape(date)}">${
+        escape(shortAge(reachOutAge(day, today), sourceLocalDay ? date : undefined))}</time> · ${PLATFORMS[platform]}`;
+    }
+    return row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
       escape(isReachOutDay(row.shared.day) ? shortAge(reachOutAge(row.shared.day, today)) : 'Date unknown')}</span></span>` : '<span>No saved date</span>';
+  };
   const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
 <button type="button" class="ui-row contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
 <span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}" data-person-portrait="${escape(row.contact.sourceKey)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
@@ -117,7 +122,8 @@ const workspace=list.closest('.people-workspace'),parts=Object.fromEntries(new I
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
 const shortAge=${shortAge.toString()};
 const rows=[...list.children].map(el=>{
-for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(reachOutAge(date.dataset.contactDay,today));
+for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(reachOutAge(date.dataset.contactDay,today),
+date.hasAttribute('data-source-local-day')?date.title:undefined);
 for(const date of el.querySelectorAll('[data-shared-day]'))if(isReachOutDay(date.dataset.sharedDay))date.textContent=shortAge(reachOutAge(date.dataset.sharedDay,today));
 const badge=el.querySelector('[data-photo]');
 if(badge){const image=document.createElement('img');image.alt='';image.addEventListener('error',()=>image.remove(),{once:true});image.src=badge.dataset.photo;badge.append(image);}
@@ -212,6 +218,7 @@ color:var(--muted);font-size:var(--text-small);max-width:100%;overflow:hidden;te
 row-gap:var(--space-1);padding:var(--space-3);min-height:64px}
 .contact-select .ui-avatar{grid-area:avatar;align-self:start}.contact-copy{grid-area:copy}.contact-chips{grid-area:chips}.contact-chips:empty{display:none}
 .contact-meta{grid-area:last;display:block;min-width:0}.contact-last{text-align:left;font-size:var(--text-small)}.contact-sources{display:none}
+.people-duplicates summary{min-height:44px;align-content:center}
 .contact-methods{display:block}
 }
 @media(prefers-reduced-motion:reduce){.contact-select{transition:none}}`;
