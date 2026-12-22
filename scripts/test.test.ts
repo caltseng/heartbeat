@@ -56,3 +56,34 @@ test('explicit shards run disjoint files and reject an empty shard', t => {
   assert.equal(empty.status, 1);
   assert.match(empty.stderr, /Invalid --shard/);
 });
+
+test('three shards start with different long-running browser files and still cover every file', t => {
+  const directory = tempFolder(t, 'heartbeat runner balance ');
+  const runner = path.join(directory, 'scripts', 'test.ts');
+  fs.mkdirSync(path.dirname(runner));
+  fs.copyFileSync(path.join(__dirname, 'test.ts'), runner);
+  const contacts = path.join(directory, 'src', 'contacts');
+  const browserMarker = 'browserFixture';
+  for (const [area, name] of [
+    ['links', 'messages-members'],
+    ['preview', 'connection-graph'],
+    ['preview', 'link-people'],
+    ['preview', 'reach-out'],
+    ['sheet', 'friendship-tags'],
+  ]) {
+    const file = path.join(contacts, area, `${name}.test.ts`);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, `// ${browserMarker}()
+      require('node:test').test('runs ${name}', () => {});`);
+  }
+  for (const [shard, expected] of [
+    ['1', ['link-people', 'messages-members']],
+    ['2', ['connection-graph', 'reach-out']],
+    ['3', ['friendship-tags']],
+  ] as const) {
+    const result = tsx([runner, contacts, `--shard=${shard}/3`]);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr + result.stdout);
+    assert.deepEqual([...result.stdout.matchAll(/^ok \d+ - runs ([\w-]+)$/gm)].map(match => match[1]), expected);
+  }
+});
