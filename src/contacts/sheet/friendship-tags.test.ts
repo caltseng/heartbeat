@@ -1055,8 +1055,29 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
           await browser.send('Input.dispatchMouseEvent', { type, ...before.point, button: 'left', clickCount: 1 }, sessionId);
         }
       };
+      const press = async (key: 's' | 'z' | 'Enter') => {
+        const code = key === 'Enter' ? key : `Key${key.toUpperCase()}`;
+        const windowsVirtualKeyCode = key === 'Enter' ? 13 : key.toUpperCase().charCodeAt(0);
+        const event = { key, code, windowsVirtualKeyCode };
+        await browser.send('Input.dispatchKeyEvent', key === 'Enter' ?
+          { ...event, type: 'keyDown', text: '\r' } : { ...event, type: 'rawKeyDown' }, sessionId);
+        await browser.send('Input.dispatchKeyEvent', { ...event, type: 'keyUp' }, sessionId);
+      };
+      // DOM clicks do not renew Chromium's recent-input window; earlier shifts remain in the cumulative sample.
+      const activate = async (selector: string) => {
+        assert.equal(await evaluate(`(()=>{
+          const button=document.querySelector(${JSON.stringify(selector)});
+          button.focus({preventScroll:true});
+          return document.activeElement===button;
+        })()`), true, `${selector} must receive focus`);
+        await press('Enter');
+      };
+      const retrySave = async () => {
+        await evaluate('Storage.prototype.setItem=writeStorage;');
+        await activate('#quick-retry');
+      };
       const sample = () => evaluate<{ boxes: number[]; scroll: number; name: string; focus: string; notice: string; visible: boolean;
-        motion: boolean; cls: number; statusText: string[] }>(`(async()=>{
+        motion: boolean; cls: number; statusText: string[]; shiftDetails: unknown }>(`(async()=>{
         await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
         const $=id=>document.getElementById(id);
         const walker=document.createTreeWalker($('quick-tag'),NodeFilter.SHOW_TEXT),statusText=[];
@@ -1066,15 +1087,19 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
           if(element.closest('[role="status"],[aria-live]')||
             !element.closest('.quick-person,.quick-recognition,.quick-card-body,#quick-progress'))statusText.push(text);
         }
+        shifts.push(...measureShifts.takeRecords());
+        const unexpected=shifts.filter(entry=>!entry.hadRecentInput);
         return {boxes:quickGeometry(),scroll:scrollY,name:$('quick-name').textContent,focus:document.activeElement.id,
           notice:$('quick-message').textContent,visible:!$('quick-notice').hidden,motion:!!document.querySelector('.quick-exit'),statusText,
-          cls:[...shifts,...measureShifts.takeRecords()].filter(entry=>!entry.hadRecentInput).reduce((sum,entry)=>sum+entry.value,0)};
+          cls:unexpected.reduce((sum,entry)=>sum+entry.value,0),
+          shiftDetails:unexpected.map(({value,startTime,lastInputTime,sources})=>({value,startTime,lastInputTime,
+            sources:sources.map(({node})=>node?.id || node?.className)}))};
       })()`);
       const stable = (after: Awaited<ReturnType<typeof sample>>) => {
         assert.ok(after.boxes.every((edge, i) => Math.abs(edge - before.boxes[i]) <= 1),
           `${width}px geometry: ${before.boxes} -> ${after.boxes}`);
         assert.equal(after.scroll, before.scroll);
-        assert.equal(after.cls, 0);
+        assert.equal(after.cls, 0, `${width}px ${after.name}: ${JSON.stringify(after.shiftDetails)}`);
       };
       let previous = await sample();
       for (let i = 0; i < 10; i++) {
@@ -1106,61 +1131,58 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       })()`), true);
       assert.equal(await evaluate(`['quick-retry','quick-open'].every(id=>!document.getElementById(id).hidden) &&
         getComputedStyle(document.getElementById('quick-notice')).position==='fixed'`), true);
-      await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
+      await retrySave();
       const retried = await sample();
       stable(retried);
       assert.notEqual(retried.name, failed.name);
       assert.equal(retried.visible, false);
       assert.equal(await evaluate(`document.getElementById('tag-quick-save-status').hidden&&
         document.querySelector('[data-tag-sheet-mode]').checkVisibility()`), true);
-      const failEdit = () => evaluate(`(()=>{
-        const chip=document.querySelector('#quick-chips [aria-pressed="false"]');
-        window.clickedQuickTag=chip.dataset.quickTag;
-        Storage.prototype.setItem=function(key,value){
-          if(key.startsWith('heartbeat.friendshipTagDraft.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
-          return writeStorage.call(this,key,value);
-        };
-        chip.click();
-        return document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]').getAttribute('aria-pressed');
-      })()`);
       const editedChip = () => evaluate(`document.querySelector('#quick-chips [data-quick-tag="'+clickedQuickTag+'"]')
         .getAttribute('aria-pressed')`);
+      const failEdit = async () => {
+        const selector = '#quick-chips [aria-pressed="false"]';
+        await evaluate(`window.clickedQuickTag=document.querySelector(${JSON.stringify(selector)}).dataset.quickTag;
+          Storage.prototype.setItem=function(key,value){
+            if(key.startsWith('heartbeat.friendshipTagDraft.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
+            return writeStorage.call(this,key,value);
+          };`);
+        await activate(selector);
+        return editedChip();
+      };
       assert.equal(await failEdit(), 'true');
       const failedEdit = await sample();
       stable(failedEdit);
       assert.ok(failedEdit.visible && failedEdit.notice.includes(failedEdit.name));
-      await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
+      await retrySave();
       stable(await sample());
       assert.equal(await evaluate(`document.getElementById('quick-notice').hidden`), true);
-      await evaluate(`document.getElementById('quick-undo').click();`);
+      await activate('#quick-undo');
       assert.equal(await editedChip(), 'false');
       assert.equal(await failEdit(), 'true');
       await evaluate(`Storage.prototype.setItem=writeStorage;`);
       await clickDone();
       stable(await sample());
-      await evaluate(`document.getElementById('quick-undo').click();`);
+      await activate('#quick-undo');
       assert.equal(await editedChip(), 'true');
-      await evaluate(`document.getElementById('quick-undo').click();`);
+      await activate('#quick-undo');
       assert.equal(await editedChip(), 'false');
       assert.equal(await failEdit(), 'true');
-      await evaluate(`document.getElementById('quick-skip').click();`);
+      await activate('#quick-skip');
       const skipped = await sample();
       stable(skipped);
       assert.notEqual(skipped.name, failedEdit.name);
       assert.ok(skipped.visible && skipped.notice.includes(failedEdit.name));
-      await evaluate(`Storage.prototype.setItem=writeStorage;document.getElementById('quick-retry').click();`);
+      await retrySave();
       assert.equal((await sample()).visible, false);
-      await evaluate(`document.getElementById('quick-undo').click();document.getElementById('quick-undo').click();`);
+      await activate('#quick-undo');
+      await activate('#quick-undo');
       const beforeShortcuts = await sample();
+      stable(beforeShortcuts);
       assert.equal(beforeShortcuts.focus, 'quick-name');
       let shortcutName = beforeShortcuts.name;
-      // Synthetic keyboard events do not reset Chromium's recent-input window for layout shifts.
-      for (const key of ['s', 'z', 'Enter']) {
-        const code = key === 'Enter' ? key : `Key${key.toUpperCase()}`;
-        const windowsVirtualKeyCode = key === 'Enter' ? 13 : key.toUpperCase().charCodeAt(0);
-        for (const type of ['rawKeyDown', 'keyUp']) {
-          await browser.send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode }, sessionId);
-        }
+      for (const key of ['s', 'z', 'Enter'] as const) {
+        await press(key);
         const after = await sample();
         stable(after);
         assert.notEqual(after.name, shortcutName, `${key} should change the current contact`);
@@ -1176,11 +1198,12 @@ test('Quick tag holds the Done target across ten pointer clicks and a failed sav
       };Storage.prototype.setItem=function(key,value){
         if(key.startsWith('heartbeat.friendshipTagReview.v1:'))throw new DOMException('Fixture quota','QuotaExceededError');
         return writeStorage.call(this,key,value);
-      };document.getElementById('quick-undo').click();`);
+      };`);
+      await activate('#quick-undo');
       assert.equal((await sample()).visible, true);
       await evaluate(`document.getElementById('quick-round').dispatchEvent(new Event('change'));
-        Storage.prototype.setItem=writeStorage;Storage.prototype.removeItem=removeStorage;
-        document.getElementById('quick-retry').click();`);
+        Storage.prototype.removeItem=removeStorage;`);
+      await retrySave();
       assert.equal((await sample()).visible, false);
       await browser.send('Target.closeTarget', { targetId });
     }
