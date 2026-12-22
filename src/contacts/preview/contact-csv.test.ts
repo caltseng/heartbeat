@@ -12,6 +12,7 @@ import { loadContactImport } from '../model/contact-import.ts';
 import { readGmailNames } from '../sources/gmail-metadata.ts';
 import { projectGooglePeople, exactContact, identityCandidates, namingCoverage } from '../model/preview-identities.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { mergeNativeMeta } from '../links/native-meta-inputs.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { museTextCoverage } from '../model/source-coverage.ts';
@@ -26,12 +27,13 @@ import { renderDashboard, renderWorkspace, workspaceActivity } from './contact-d
 import { peopleDirectory } from './people-directory.ts';
 import { groupMemberCount, type connectionData } from './connection-network.ts';
 import { ACTIVITY_SCRIPT } from './dashboard-assets.ts';
-import type { Observation, ObservationBatch } from '../links/messages-observations.ts';
+import type { MuseRecency, Observation, ObservationBatch } from '../links/messages-observations.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import type { SavedContact } from '../core/identity.ts';
 import { wrappedReport } from '../reports/wrapped.ts';
 import { prepareReachOut, reachOutRecency } from './reach-out.ts';
 import { rankActivity, triageActivity } from './triage-activity.ts';
+import { savedGroupDates } from './contact-dates.ts';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 
 
@@ -1792,6 +1794,43 @@ test('successive Muse saves keep microsecond-newest contact activity and fall ba
   assert.deepEqual(preview.graph.chats.map(chat => chat.latest).sort(), ['2025-12-20', '2025-12-21', '2026-01-01', '2026-01-01']);
   assert.equal(preview.graph.chats.find(chat => chat.latestMuseAt)?.latestMuseAt, '2026-01-01T23:59:59.123900-05:00');
   assert.equal(preview.graphMuse[0].records[0].reportedLatestSentAt, null);
+});
+
+test('successive Muse group saves retain titles and only date the members each save lists', () => {
+  const firstAt = '2026-01-03T23:59:00.123400-05:00', nextAt = '2026-01-04T23:59:00.123900-05:00';
+  for (const source of ['messenger', 'text-messages'] as const) {
+    const texts = source === 'text-messages';
+    const peer = (name: string, phone: string) => texts ? { name, id: phone, phone } : { name, id: phone.slice(-4) };
+    const first = peer('Riley Fixture', '+12025550131'), second = peer('Morgan Fixture', '+12025550132');
+    const owner = peer('Owner Fixture', '+12025550133');
+    const captures: MuseRecency[] = [
+      { source, retrievedAt: '2026-01-04T05:30:00Z', selfIds: [owner.id], gaps: [],
+        records: [{ chatType: 'group', reportedChatId: '12345', groupName: 'Fixture Circle',
+          participants: [owner, first, second], reportedLatestSentAt: null, lastActivityAt: firstAt, nativeEvidenceVerified: false }] },
+      { source, retrievedAt: '2026-01-05T05:30:00Z', selfIds: [owner.id], gaps: [],
+        records: [{ chatType: 'group', reportedChatId: '12345',
+          participants: [second, owner], reportedLatestSentAt: null, lastActivityAt: nextAt, nativeEvidenceVerified: false }] },
+      { source, retrievedAt: '2026-01-06T05:30:00Z', selfIds: [owner.id], gaps: [],
+        records: [{ chatType: 'group', reportedChatId: '12345',
+          participants: [], reportedLatestSentAt: null, lastActivityAt: nextAt, nativeEvidenceVerified: false }] }
+    ];
+    const contacts = [first, second].map((member, index): SavedContact => ({
+      displayName: member.name, sourceKey: `sheet-${index}`, sheet: { householdId: null },
+      addresses: member.phone ? [{ type: 'phone', value: member.phone }] : []
+    }));
+    const buildAt = '2026-01-06T07:00:00Z';
+    const model = connectionModel({ observations: null, muse: mergeNativeMeta(captures, []).graph,
+      contacts, buildAt, timeZone: 'UTC' });
+    assert.deepEqual(model.chats.map(chat => chat.label), ['Fixture Circle']);
+    assert.ok(!model.nodes.some(node => node.label === owner.name));
+    const dates = savedGroupDates(model, buildAt);
+    for (const [index, at] of [firstAt, nextAt].entries()) {
+      const withContact = model.nodes.find(node => node.sheetContactKey === contacts[index].sourceKey);
+      const day = texts ? at.slice(0, 10) : new Date(at).toISOString().slice(0, 10);
+      assert.equal(withContact?.lastActivity, day);
+      assert.deepEqual(dates.get(contacts[index].sourceKey)?.map(date => [date.day, date.at]), [[day, at]]);
+    }
+  }
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {

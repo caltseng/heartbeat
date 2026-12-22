@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ManualRun } from '../review/manual-retrieval.ts';
 import { validateManualRun } from '../review/manual-retrieval.ts';
-import { array, object, text, instant, requireValue, hash, readPrivateJSON } from '../core/lib.ts';
+import { array, object, text, instant, requireValue, hash, hashJSON, readPrivateJSON } from '../core/lib.ts';
 import { isTimeZone, localDateTime, type ResolvedPeriod } from '../core/period.ts';
 import type { HandoffPage, HandoffRecord } from '../core/types.ts';
 import type { GroupThreadMetadata } from '../model/connection-types.ts';
@@ -115,8 +115,11 @@ interface ObservationRunBudget {
 // Per saved batch; larger retrievals need an explicitly supplied run budget.
 const BATCH_RECORDS = 1000, BATCH_CONVERSATIONS = 50, MAX_BATCHES = 50;
 const MAX_EXPLICIT_BATCHES = 100;
+export interface MuseReviewSlot { captureDigest: string; snapshotChatIndex: number; participantIndex: number }
+export interface MuseGroupRoster { at: string | null; retrievedAt: string; positions: number[] }
 interface MuseRecency {
   source: 'messenger' | 'instagram' | 'text-messages';
+  inputDigest?: string;
   retrievedAt: string;
   requestedPeriod?: string;
   retrievedDay?: string;
@@ -135,6 +138,8 @@ interface MuseRecency {
     reportedLatestSentAt: string | null;
     lastActivityAt?: string | null;
     latestSnapshotAt?: string;
+    museReviewSlots?: (MuseReviewSlot | null)[];
+    museGroupRosters?: MuseGroupRoster[];
     nativeEvidenceVerified: false;
   }[];
   gaps: string[];
@@ -1180,23 +1185,41 @@ export function readMuseRecencyFiles(files: readonly string[], dataClass: string
   return [...unique.values()];
 }
 
-// Keep each winning row in its own report, including the participant order and owner IDs of that capture.
+// Keep the winning date on its original report. Roster dates follow the slots actually seen in each save.
 export function deduplicateMuseChats(sources: readonly MuseRecency[]): MuseRecency[] {
-  const seen = new Map<string, { source: MuseRecency; record: MuseRecency['records'][number] }[]>();
-  const losers = new Set<MuseRecency['records'][number]>();
-  for (const source of sources) {
-    if (source.nativeEvidence) continue;
-    for (const record of source.records) {
-      const id = source.source === 'text-messages' ? stableMuseTextChatId(record.reportedChatId) : record.reportedChatId;
-      if (!id) continue;
-      const key = JSON.stringify([source.source, id]);
-      const rows = seen.get(key) ?? [];
-      rows.push({ source, record });
-      seen.set(key, rows);
+  type Record = MuseRecency['records'][number];
+  const captures = new Map<MuseRecency, string>();
+  const slot = (source: MuseRecency, snapshotChatIndex: number, participantIndex: number): MuseReviewSlot => {
+    // Scope slots to the reported rows, not file metadata such as gaps, so an identical roster keeps its decisions.
+    let captureDigest = captures.get(source);
+    if (!captureDigest) {
+      captureDigest = hashJSON([source.source, source.retrievedAt, source.selfIds ?? [], source.records]);
+      captures.set(source, captureDigest);
     }
-  }
-  for (const rows of seen.values()) {
-    if (rows.length === 1) continue;
+    return { captureDigest, snapshotChatIndex, participantIndex };
+  };
+  const seen = new Map<string, { source: MuseRecency; record: Record; index: number }[]>();
+  const projected = sources.map(source => {
+    const records = source.records.map((row, index) => {
+      const record = { ...row };
+      if (source.nativeEvidence) return record;
+      const texts = source.source === 'text-messages';
+      const id = texts ? stableMuseTextChatId(row.reportedChatId) : row.reportedChatId;
+      const captureLocal = !id || id.startsWith('local-');
+      if (!texts && (captureLocal || row.lastActivityAt !== undefined && row.participants.some(p => p.id === null)))
+        record.museReviewSlots = row.participants.map((p, position) => captureLocal || p.id === null ? slot(source, index, position) : null);
+      if (id && !id.startsWith('local-')) {
+        const key = JSON.stringify([source.source, id]), rows = seen.get(key) ?? [];
+        rows.push({ source, record, index });
+        seen.set(key, rows);
+      }
+      return record;
+    });
+    return { ...source, records };
+  });
+  const losers = new Set<Record>();
+  function reconcile(rows: { source: MuseRecency; record: Record; index: number }[]) {
+    if (rows.length === 1) return;
     const date = newestMuseTextDate(rows.map(({ record }) => museContactAt(record)));
     const candidates = rows.filter(({ record }) => {
       const at = museContactAt(record);
@@ -1204,8 +1227,54 @@ export function deduplicateMuseChats(sources: readonly MuseRecency[]): MuseRecen
     });
     const winner = candidates.reduce((a, b) => compareMuseInstants(b.source.retrievedAt, a.source.retrievedAt) > 0 ? b : a);
     for (const row of rows) if (row !== winner) losers.add(row.record);
+    if (winner.record.chatType !== 'group') return;
+    const { record } = winner;
+    record.participants = [...record.participants];
+    const ordered = [winner, ...rows.filter(row => row !== winner)
+      .sort((a, b) => compareMuseInstants(b.source.retrievedAt, a.source.retrievedAt))];
+    const identity = (member: Record['participants'][number]) => member.phone ?? member.id;
+    const slots = new Map<string, number>();
+    const self = new Set(winner.source.selfIds);
+    record.participants.forEach((member, position) => {
+      const key = identity(member);
+      if (key !== null) slots.set(key, position);
+    });
+    record.museGroupRosters = ordered.map(({ source, record: row, index }) => {
+      record.groupName ??= row.groupName;
+      const own = new Set(source.selfIds);
+      const positions = row.participants.flatMap((member, position) => {
+        const key = identity(member);
+        if (member.id !== null && (own.has(member.id) || self.has(member.id))) return [];
+        if (row === record) return [position];
+        const prior = key === null ? undefined : slots.get(key);
+        if (prior !== undefined) {
+          if (!record.participants[prior].name && member.name) record.participants[prior] = { ...record.participants[prior], name: member.name };
+          return [prior];
+        }
+        const added = record.participants.push(member) - 1;
+        if (key !== null) slots.set(key, added);
+        if (source.source !== 'text-messages') {
+          record.museReviewSlots ??= Array.from({ length: added }, (): MuseReviewSlot | null => null);
+          record.museReviewSlots[added] = slot(source, index, position);
+        }
+        return [added];
+      });
+      return { at: museContactAt(row), retrievedAt: source.retrievedAt, positions };
+    });
   }
-  return sources.map(source => ({ ...source, records: source.records.filter(row => !losers.has(row)) }));
+  for (const bucket of seen.values()) {
+    const kinds = new Map<string, typeof bucket>();
+    for (const row of bucket) {
+      const kind = row.record.chatType === 'group' || row.record.chatType === 'unknown' ? row.record.chatType : 'direct';
+      const members = kinds.get(kind) ?? [];
+      members.push(row);
+      kinds.set(kind, members);
+    }
+    if (kinds.size > 1) for (const { record, source, index } of bucket) if (source.source !== 'text-messages')
+      record.museReviewSlots = record.participants.map((_, position) => slot(source, index, position));
+    for (const rows of kinds.values()) reconcile(rows);
+  }
+  return projected.map(source => ({ ...source, records: source.records.filter(row => !losers.has(row)) }));
 }
 
 export function museTextServiceParticipant(participant: { id: string | null; phone?: string }): boolean {

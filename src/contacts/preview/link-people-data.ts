@@ -208,7 +208,7 @@ graph: ConnectionModel, localPhotos = false) {
       const activity = chat.sharedGroupActivity ? memberChatActivity(chat, node.id, snapshot) : { at: chat.memberDatesOnly ?
         chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] ?? null : chat.latest, snapshot };
       const asOf = activity?.snapshot;
-      const day = dayOf(activity?.at ?? null);
+      const day = activity && 'sourceLocalDay' in activity && activity.sourceLocalDay ? activity.at?.slice(0, 10) : dayOf(activity?.at ?? null);
       return day && asOf && day <= asOf && !chat.memberDatesUnknown ? [{ chat, day, asOf }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day) ||
       Number(b.chat.kind === 'one-to-one') - Number(a.chat.kind === 'one-to-one'));

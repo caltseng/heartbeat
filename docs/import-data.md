@@ -137,6 +137,8 @@ Heartbeat reads only the known chat-recency JSON exports from that folder. It
 imports names, participant IDs, chat types and dates, not message content.
 Last contact uses the newest reported activity in either direction, or the
 reported sent date when no activity date was supplied.
+When a later export lists fewer people in a group, earlier members keep the
+last date supported by a report that listed them.
 
 ## WhatsApp setup
 

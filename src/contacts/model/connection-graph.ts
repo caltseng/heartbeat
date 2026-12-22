@@ -8,7 +8,7 @@ import { museContactAt, museTextActivityDay, museTextServiceParticipant, newestM
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
-import { memberRef, memberGroupKey, memberChatActivity, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
@@ -188,6 +188,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     whatsappNameContacts: new Map<string, SavedContact>(),
     whatsappGroupSizes: new Map<string, Map<string, number | null>>(),
     nativeGroupAuthors: new Map<string, { size: number; snapshot: string | null; authors: Map<SavedContact, string> }>(),
+    textGroupRosters: new Map<string, Omit<NonNullable<GraphChat['sharedGroupActivity']>, 'prior' | 'archived'>[]>(),
     // Source slot to entry key and source record to chat, so the field-coverage gate can follow each raw field to the chart.
     fieldTrace: { entries: new Map<string, string>(), self: new Set<string>(), chats: new Map<string, string>(),
       savedNamed: new Set<string>() },
@@ -392,9 +393,7 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         const photo = platform === 'messenger' && key ? photoByKey.get(link?.key ?? key) ?? null : null;
         const member: ChartMember | null = platform === 'groupme' ?
           (isGroupMeUserId(participant.id) ? { source: platform, userId: participant.id } : null) :
-          { source: platform, reportedChatId: row.reportedChatId ?? null,
-            ...(row.reportedChatId == null ? { snapshotChatIndex: index } : {}),
-            participantIndex: position, participantName: participant.name };
+          metaChatMember(platform, row, position, index);
         const nativePeer = kind === 'one-to-one' && row.nativePeerId?.position === position ?
           participantKey(platform, row.nativePeerId.id) : null;
         if (member && context.reviewAccounts)
@@ -411,7 +410,8 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         }
         if (!key) {
           capture ??= hashJSON([platform, source.retrievedAt, source.records]);
-          context.businessKeys.set(entryKey, JSON.stringify([platform, capture, index, position, participant.name]));
+          context.businessKeys.set(entryKey, JSON.stringify(row.museReviewSlots?.[position] ?
+            [memberRef(member), participant.name] : [platform, capture, index, position, participant.name]));
         }
         trace.entries.set(slot, entryKey);
         add(entryKey,
@@ -459,20 +459,31 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
   Object.assign(context, { selfIdentified, selfHidden });
 }
 
-function attachFacebookGroupDates(context: ConnectionContext) {
+function attachSharedGroupDates(context: ConnectionContext) {
   const trace = context.fieldTrace, chats = new Map(context.chats.map(chat => [chat.id, chat]));
+  const resolved = (slots: string[]) => [...new Set(slots.map(slot => trace.entries.get(slot)).filter(Boolean))];
+  for (const [id, rosters] of context.textGroupRosters) {
+    const [current, ...archived] = rosters.map(roster => ({ ...roster, members: resolved(roster.members) }));
+    chats.get(id).sharedGroupActivity = { ...current, archived };
+  }
   context.muse.forEach((source, sourceIndex) => {
     source.records.forEach((record, rowIndex) => {
-      if (!record.facebook || record.chatType !== 'group') return;
-      const { chat: original, positions, prior, retrievedAt } = record.facebook;
+      if (source.source === 'text-messages' || record.chatType !== 'group' || !record.facebook && !record.museGroupRosters) return;
       const ref = `muse|${sourceIndex}|${rowIndex}`;
       const chat = chats.get(trace.chats.get(ref));
       if (!chat) return;
-      const membersAt = (positions: number[]) =>
-        [...new Set(positions.map(position => trace.entries.get(`${ref}|${position}`)).filter(Boolean))];
-      chat.sharedGroupActivity = { at: original.reportedLatestSentAt, snapshot: context.dayOf(retrievedAt), members: membersAt(positions),
-        ...(prior && { prior: { at: prior.latest, snapshot: context.dayOf(prior.retrievedAt),
-          members: membersAt(Array.from({ length: prior.participantCount }, (_, index) => index)) } }) };
+      const membersAt = (positions: number[]) => resolved(positions.map(position => `${ref}|${position}`));
+      const muse = record.museGroupRosters?.map(({ at, retrievedAt, positions }) =>
+        ({ at, snapshot: context.dayOf(retrievedAt), members: membersAt(positions) })) ?? [];
+      if (record.facebook) {
+        const { chat: original, positions, prior, retrievedAt } = record.facebook;
+        chat.sharedGroupActivity = { at: original.reportedLatestSentAt, snapshot: context.dayOf(retrievedAt), members: membersAt(positions),
+          ...(muse.length ? { archived: muse } : prior && { prior: { at: prior.latest, snapshot: context.dayOf(prior.retrievedAt),
+            members: membersAt(Array.from({ length: prior.participantCount }, (_, index) => index)) } }) };
+      } else {
+        const [current, ...archived] = muse;
+        chat.sharedGroupActivity = { ...current, archived };
+      }
     });
   });
 }
@@ -867,12 +878,18 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       const singleGroupPeer = group && peers.length === 1;
       const anonymousSlots = row.participants.length - peers.length -
         row.participants.filter((_, position) => trace.self.has(`${ref}|${position}`)).length;
+      const historical = row.museGroupRosters && new Set(row.museGroupRosters[0].positions.map(position => `${ref}|${position}`));
+      const containsOlderPeers = historical && peers.some(peer => !historical.has(peer.slot));
       const roster = peers.length && (!singleGroupPeer || title) && !ambiguousDirect &&
-        phones.every(Boolean) && new Set(phones).size === peers.length && !anonymousSlots ?
+        phones.every(Boolean) && new Set(phones).size === peers.length && !anonymousSlots && !containsOlderPeers ?
         JSON.stringify([group, phones.sort(), ...(singleGroupPeer ? [title] : [])]) : null;
       const stableId = stableMuseTextChatId(row.reportedChatId);
+      const rosters = row.museGroupRosters?.map(({ at, retrievedAt, positions }) => ({
+        at: museTextActivityDay(at, cutoff) ? at : null, snapshot: retrievedAt.slice(0, 10),
+        members: positions.map(position => `${ref}|${position}`), sourceLocalDay: true as const
+      }));
       return { ref, sourceIndex, group, title, peers, anonymousSlots, roster, stableId, date: museTextActivityDay(reported, cutoff) ? reported : null,
-        observedThrough, chatName: row.chatName };
+        observedThrough, rosters, historical, chatName: row.chatName };
     });
   });
   type MuseTextRow = typeof rawRows[number];
@@ -902,6 +919,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const candidates = browser.flatMap(saved => {
       if (group !== (saved.chat.kind === 'group')) return [];
       const matchesPeer = (peer: typeof peers[number], other: TextPeer) =>
+        (!row.historical || peer.slots.some(slot => row.historical.has(slot))) &&
         !peer.serviceId && samePeer(peer.ambiguousName ? { ...peer, name: null } : peer, other, group);
       const pairs = new Map<typeof peers[number], TextPeer>();
       for (const peer of peers) {
@@ -991,6 +1009,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     chat.includesMuseTexts = true;
     if (latest) chat.museTextDate = at ?? latest;
     const browserLatest = match?.saved.eligibleLatest;
+    const browserSnapshot = match?.saved.chat.asOf;
     if (latest && (!browserLatest || latest > browserLatest.day)) {
       if (browserLatest?.fromList) chat.browserListDay = browserLatest.day;
       chat.latest = latest;
@@ -1019,6 +1038,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     if (otherNames.length) chat.otherGroupNames = otherNames;
     if (peers.length) delete chat.membersKnown;
     const paired = new Set(match?.pairs.values());
+    const browserKeys = new Set(match?.saved.peers.flatMap(peer => peer.key ? [peer.key] : []));
     const represented = new Set(match?.saved.peers.flatMap(peer => peer.key && !paired.has(peer) ? [peer.key] : []));
     for (const peer of peers) {
       const kept = match?.pairs.get(peer);
@@ -1047,6 +1067,7 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
         if (!group && chat.kind === 'one-to-one') chat.unattributed = true;
       }
       const browserEntry = kept?.key && entriesByKey.get(`${chat.id}|${kept.key}`);
+      if (kept) browserKeys.add(key);
       if (browserEntry && !kept.contact && !peer.contact) {
         if (!kept.name && peer.name) browserEntry.label = peer.name;
         if (!peer.ambiguousName && (peer.name || peer.phones.length))
@@ -1059,6 +1080,20 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
         for (const name of peer.names) chat.reportedTextNames.push([key, name]);
       }
       for (const slot of peer.slots) trace.entries.set(slot, key);
+    }
+    if (members.some(member => member.rosters)) {
+      delete chat.memberDatesUnknown;
+      const rosters = members.flatMap(member => member.rosters ?? [{ at: member.date, snapshot: member.observedThrough,
+        members: member.peers.map(peer => peer.slot), sourceLocalDay: true as const }]);
+      if (browserLatest) {
+        const slots = [...browserKeys].map((key, index) => {
+          const slot = `muse-browser|${chat.id}|${index}`;
+          trace.entries.set(slot, key);
+          return slot;
+        });
+        rosters.push({ at: browserLatest.day, snapshot: browserSnapshot, members: slots, sourceLocalDay: true });
+      }
+      context.textGroupRosters.set(chat.id, rosters);
     }
     const completeBrowserCount = match?.saved.completeRoster ? match.saved.peers.length : null;
     const maxPeers = match?.saved.maxPeers ?? completeBrowserCount;
@@ -3105,7 +3140,10 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const own = exactGroupActivityByChat.has(chat.id) ? exactDates?.get(chat.id) : ownGroupAt.get(chat.id)?.get(nodeId);
     if (own) return { at: own };
     if (chat.memberDatesOnly) return { at: null, museAt: chat.latestMuseAt };
-    return { at: chat.memberDatesUnknown ? chat.latest : memberChatActivity(chat, nodeId)?.at ?? null, museAt: chat.latestMuseAt };
+    const activity = memberChatActivity(chat, nodeId);
+    if (chat.sharedGroupActivity) return activity?.sourceLocalDay ?
+      { at: activity.at?.slice(0, 10) ?? null, museAt: activity.at?.length > 10 ? activity.at : undefined } : { at: activity?.at ?? null };
+    return { at: chat.memberDatesUnknown ? chat.latest : activity?.at ?? null, museAt: chat.latestMuseAt };
   };
   const result = [...nodes].map(([root, { kinds, profile, reported, mail, named, ...node }]) => {
     const business = businessOf(root, node, mail, named);
@@ -3292,7 +3330,7 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   }
   const creationMethods = options.collectCreationMethods ? new Map<string, { email?: string; phone?: string }>() : undefined;
   buildConnectionNodes(context, groupEvidence, creationMethods);
-  attachFacebookGroupDates(context);
+  attachSharedGroupDates(context);
   const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts),
     buildAt);
   if (creationMethods?.size) model.creationMethods = creationMethods;

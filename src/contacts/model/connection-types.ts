@@ -4,6 +4,7 @@ import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
+import type { MuseGroupRoster, MuseReviewSlot } from '../links/messages-observations.ts';
 import type { FacebookThreadEvidence, NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
@@ -28,7 +29,8 @@ interface MuseSource {
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; facebook?: FacebookThreadEvidence;
-    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId }[];
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId;
+    museReviewSlots?: (MuseReviewSlot | null)[]; museGroupRosters?: MuseGroupRoster[] }[];
 }
 // Owner-confirmed participant approvals are keyed within a source chat by reported ID or exact name.
 type PhotoLinks = Map<string, { name: string; key: string }> & { originalBytes?: Buffer; inputDigest?: string; confirmedAt?: string };
@@ -37,7 +39,7 @@ type SelfLinks = Map<string, string> & { originalBytes?: Buffer; inputDigest?: s
   ownerName?: string; ownerAddresses?: string[]; sameNamePeople?: boolean; separateNames?: string[];
   sameAs?: { name: string; as: string; label: string }[]; hiddenNames?: string[]; businessNames?: string[]; personNames?: string[] };
 // Owner-confirmed people: each groups entries from any source that the owner said are the same person.
-type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string | null; snapshotChatIndex?: number;
+type ChartMember = { source: 'messenger' | 'instagram'; reportedChatId: string | null; snapshotChatIndex?: number; captureDigest?: string;
   participantIndex: number; participantName: string | null } | { source: 'gmail'; address: string } |
   { source: 'groupme'; userId: string } | { source: 'whatsapp'; participantKey: string; phone: string | null };
 type PersonMember = ChartMember | { source: 'google-contacts'; sourceKey: string };
@@ -101,7 +103,7 @@ interface MessagesTitleNameJoin {
   account: string; chatId: string; contactKey: string; label: string; reason: NameMatchReason;
 }
 interface GroupActivity { size: number | null; snapshot: string | null; members: [key: string, at: string][] }
-interface SharedActivity { at: string | null; snapshot: string | null; members: string[] }
+interface SharedActivity { at: string | null; snapshot: string | null; members: string[]; sourceLocalDay?: true }
 // Multi-recipient emails are 'shared-email': recipient sets are not persistent group-chat identities.
 // Messages groups record observed current membership only (`memberDatesUnknown`); their latest date still counts as contact
 // with each current member. `unlinkedMembers` counts observed members not represented by person nodes (null when the count was not captured).
@@ -109,7 +111,7 @@ interface GraphChat { id: string; platform: Platform; kind: 'one-to-one' | 'grou
   groupReviewKey?: string;
   otherGroupNames?: string[];
   groupActivity?: GroupActivity;
-  sharedGroupActivity?: SharedActivity & { prior?: SharedActivity };
+  sharedGroupActivity?: SharedActivity & { prior?: SharedActivity; archived?: SharedActivity[] };
   memberDatesOnly?: true;
   // Set when a Messages conversation's latest day comes from its conversation-list label rather than a dated observation.
   latestFromList?: true;

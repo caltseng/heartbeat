@@ -5,7 +5,7 @@ import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../so
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { PROTECTED_PROFILES } from '../protected/run-request.ts';
 import { compareMuseInstants, deduplicateMuseChats, museContactAt, type MuseRecency } from './messages-observations.ts';
-import { memberRef, participantKey, reviewAccountKey } from '../model/connection-identity.ts';
+import { memberRef, metaChatMember, participantKey, reviewAccountKey } from '../model/connection-identity.ts';
 import { participantApprovals } from '../model/participant-approvals.ts';
 import type { PeopleLinks, PhotoLinks, SelfLinks } from '../model/connection-types.ts';
 
@@ -264,7 +264,7 @@ const localId = (id: string | null | undefined) => !id || id.startsWith('local-'
 export interface NativeOverlap { exactChatId: number; participantIds: number; sameNames: number; shown: number }
 type GraphRecord = GraphRecency['records'][number];
 type Peer = { source: GraphRecency; record: GraphRecord; others: NativeChat['participants']; ids: string | null; names: string | null };
-type PreserveSlot = (chat: Pick<GraphRecord, 'reportedChatId' | 'participants'>, position: number) => boolean;
+type PreserveSlot = (chat: Pick<GraphRecord, 'reportedChatId' | 'participants' | 'museReviewSlots'>, position: number) => boolean;
 interface MergeReview { photoLinks?: PhotoLinks | null; selfLinks?: SelfLinks | null; peopleLinks?: PeopleLinks | null }
 
 const participantIds = (members: NativeChat['participants']) =>
@@ -290,7 +290,7 @@ function facebookSlotPins({ photoLinks, selfLinks, peopleLinks }: MergeReview) {
     photos(chat.reportedChatId, chat.participants).has(index) || selves(chat.reportedChatId, chat.participants).has(index);
   return (chat: Parameters<PreserveSlot>[0], index: number, matching = false): boolean => {
     const { id, name } = chat.participants[index];
-    const member = { source: 'messenger' as const, reportedChatId: chat.reportedChatId ?? null, participantIndex: index, participantName: name };
+    const member = metaChatMember('messenger', chat, index);
     const slot = memberRef(member);
     return mailboxes.has(slot) || (matching ? !!slots.get(slot)?.has(name) || id === null && approved(chat, index) :
       slots.has(slot) || approved(chat, index)) ||
@@ -456,7 +456,8 @@ function legacyMessengerTracking(before: readonly GraphRecency[], after: readonl
     if (id !== null && prior.record.chatType === 'one_to_one') continue;
     prior.record.participants.forEach((member, position) => {
       const other = next.record.participants[position];
-      if (member.id !== null || !member.name || !other || other.id !== member.id || other.name !== member.name) return;
+      if (prior.record.museReviewSlots?.[position] || member.id !== null || !member.name ||
+          !other || other.id !== member.id || other.name !== member.name) return;
       const ref = memberRef({ source: 'messenger', reportedChatId: id,
         ...(id === null && { snapshotChatIndex: prior.position }), participantIndex: position, participantName: member.name });
       keys.set(ref, hashJSON([capture, ref]));
@@ -482,7 +483,9 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
     const peers: Peer[] = [...merged, ...sources].filter(source => source.source === input.source).flatMap(source => {
       const self = new Set(source.selfIds ?? []);
       return source.records.map(record => {
-        const others = record.participants.filter(participant => participant.id === null || !self.has(participant.id));
+        const current = record.museGroupRosters?.[0].positions;
+        const others = current ? current.map(position => record.participants[position]) :
+          record.participants.filter(participant => participant.id === null || !self.has(participant.id));
         return { source, record, others, ids: participantIds(others),
           names: others.every(member => member.name !== null) && others.length ? sorted(others.map(m => m.name)) : null };
       });

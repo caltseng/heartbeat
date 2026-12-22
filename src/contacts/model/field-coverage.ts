@@ -9,7 +9,7 @@ import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { maxDay, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
-import { gmailPeople, memberChatLatest, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
+import { gmailPeople, memberChatActivity, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -538,9 +538,15 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
-      .map(chat => chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
-        model.ringDay && chat.latest > model.ringDay) ? null :
-        activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.sharedGroupActivity ? memberChatLatest(chat, node.id) : chat.latest, zone))
+      .map(chat => {
+        if (chat.sharedGroupActivity && !chat.memberDatesOnly) {
+          const activity = memberChatActivity(chat, node.id);
+          return activity?.sourceLocalDay ? activity.at?.slice(0, 10) : activityDay(activity?.at, zone);
+        }
+        if (chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
+          model.ringDay && chat.latest > model.ringDay)) return null;
+        return activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.latest, zone);
+      })
       .filter(Boolean).sort().at(-1);
     if (!newest) continue;
     people++;

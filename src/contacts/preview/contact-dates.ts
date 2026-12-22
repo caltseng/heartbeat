@@ -71,17 +71,21 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
     if (chat.memberDatesOnly) continue;
     const shared = chat.sharedGroupActivity;
     if (shared) {
-      // A Facebook group shared with a peer source dates each member from the roster that listed them.
+      // Reconciled groups date each member from the roster that listed them.
       const latestByKey = new Map<string, SavedGroupDate>();
       for (const identity of new Set(chat.members)) {
         const { node, key } = contactKey(identity, whatsapp);
         const member = memberChatActivity(chat, identity);
         if (!key || dated.has(key) || !member?.at || !Number.isFinite(Date.parse(member.at))) continue;
         const dayOnly = /^\d{4}-\d\d-\d\d$/.test(member.at);
-        const day = dayOnly ? member.at : localDate(member.at, zone);
-        if (day > asOfDay || !dayOnly && Date.parse(member.at) > asOfInstant) continue;
-        if (member.at <= (latestByKey.get(key)?.at ?? '')) continue;
-        latestByKey.set(key, { day, at: dayOnly ? null : member.at, snapshot: member.snapshot, size: shared.members.length + 1, ...where,
+        const day = dayOnly || member.sourceLocalDay ? member.at.slice(0, 10) : localDate(member.at, zone);
+        if (!member.sourceLocalDay && day > asOfDay || dayOnly && day > asOfDay ||
+          !dayOnly && Date.parse(member.at) > asOfInstant) continue;
+        const prior = latestByKey.get(key);
+        if (prior && (day < prior.day || day === prior.day && (!prior.at || member.at <= prior.at))) continue;
+        latestByKey.set(key, { day, at: dayOnly ? null : member.at, snapshot: member.snapshot,
+          size: (shared.archived && member.members ? member.members.length : shared.members.length) + 1, ...where,
+          ...(member.sourceLocalDay && !dayOnly && { sourceLocalDay: true as const }),
           ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
           ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
       }

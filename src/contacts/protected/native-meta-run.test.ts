@@ -11,7 +11,6 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
-import type { ChartMember } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
@@ -394,16 +393,17 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.ok(trackingMemberKeys([rosterMember], after.linkCaptureKeys, undefined, after.linkRosterRefs,
     after.legacyTrackingKeys).includes(oldKeys[0]), 'keep the prior tracking decision on an unchanged roster slot');
   const anonymousMuse: MuseRecency = { ...muse, records: [{ ...museGroup, reportedChatId: null }] };
-  const anonymousMember: ChartMember = { ...rosterMember, reportedChatId: null, snapshotChatIndex: 0 };
   const trackingModel = (sources: MuseRecency[], includeFacebook: boolean) => connectionModel({ observations: null,
     muse: mergeNativeMeta(sources, includeFacebook ? [facebook, secure] : [secure]).graph, contacts,
     timeZone: 'UTC', collectLinkEvidence: true });
   const anonymousBefore = trackingModel([anonymousMuse], false);
   const anonymousAfter = trackingModel([anonymousMuse], true);
-  const [anonymousKey] = trackingMemberKeys([anonymousMember], anonymousBefore.linkCaptureKeys);
-  assert.ok(anonymousKey);
-  assert.ok(trackingMemberKeys([anonymousMember], anonymousAfter.linkCaptureKeys, undefined, undefined,
-    anonymousAfter.legacyTrackingKeys).includes(anonymousKey), 'keep the old decision for an unchanged anonymous roster slot');
+  const anonymousMember = (model: typeof anonymousBefore) => [...model.linkEvidence.values()].flatMap(facts => facts.members)
+    .find(member => 'captureDigest' in member && member.participantName === rosterMember.participantName);
+  const beforeMember = anonymousMember(anonymousBefore), afterMember = anonymousMember(anonymousAfter);
+  assert.ok(beforeMember && afterMember);
+  assert.deepEqual(trackingMemberKeys([afterMember]), trackingMemberKeys([beforeMember]),
+    'keep the capture-scoped decision when native overlap retains the original slot');
   const ambiguousTracking = mergeNativeMeta([anonymousMuse, anonymousMuse], [facebook, secure]).graph
     .find(source => source.nativeProfile === facebook.profile)?.legacyTrackingKeys;
   assert.equal(ambiguousTracking?.has(`snapshot|messenger|0|${nameOnly}`), false,
