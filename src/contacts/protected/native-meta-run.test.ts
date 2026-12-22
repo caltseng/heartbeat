@@ -12,9 +12,11 @@ import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
 import { legacyChatReviewKey } from '../model/connection-identity.ts';
+import type { PeopleLinks } from '../model/connection-types.ts';
 import type { ChartMember } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
+import { stablePeopleReview } from '../model/people-review.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { activityRows } from '../preview/activity-summary.ts';
 import { connectionData } from '../preview/connection-network.ts';
@@ -442,14 +444,18 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const reviewed = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { photoLinks }).graph;
   assert.equal(reviewed[1].records[0].reportedChatId, group.reportedChatId);
   connectionModel({ muse: reviewed, observations: null, photoLinks, timeZone: 'UTC' });
-  const unnamedSlot = group.participants.findIndex(member => member.id === null && member.name);
+  const unnamedSlot = group.participants.findIndex(member => member.id === null && member.name && member.name !== 'Owner');
   assert.ok(unnamedSlot >= 0);
   const v4Rejection = legacyChatReviewKey({ source: 'messenger', reportedChatId: group.reportedChatId,
     participantIndex: unnamedSlot, participantName: group.participants[unnamedSlot].name });
-  const peopleLinks = { people: [], rejections: [{ person: 'f'.repeat(64), contact: 'sheet-0', accounts: [v4Rejection] }] } as
-    unknown as NonNullable<Parameters<typeof mergeNativeMeta>[2]>['peopleLinks'];
-  assert.equal(mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { peopleLinks }).graph[1].records[0].reportedChatId,
-    group.reportedChatId, 'a saved v4 slot-key rejection still pins its native slot');
+  const rejectedContact = contacts.find((_, index) => index !== unnamedSlot)!.sourceKey;
+  const peopleLinks = { people: [], rejections: [{ person: 'f'.repeat(64), contact: rejectedContact, accounts: [v4Rejection] }] } as
+    unknown as PeopleLinks;
+  const pinned = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { peopleLinks }).graph;
+  assert.equal(pinned[1].records[0].reportedChatId, group.reportedChatId, 'a saved v4 slot-key rejection still pins its native slot');
+  const pinnedModel = connectionModel({ muse: pinned, observations: null, contacts, timeZone: 'UTC', collectLinkEvidence: true });
+  const pinnedReview = stablePeopleReview(peopleLinks, pinnedModel, new Map(contacts.map(row => [row.sourceKey, row])));
+  assert.deepEqual([pinnedReview.rejections.length, pinnedReview.attention], [1, []], 'and the rejection stays active');
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };

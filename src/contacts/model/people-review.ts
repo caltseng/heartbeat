@@ -119,6 +119,12 @@ function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly Mu
       });
     }
   }
+  // A slot that is unchanged in the current roster maps its v4 slot hash to the same chat and name.
+  for (const { accounts } of graph.linkEvidence?.values() ?? []) for (const [member, account] of accounts) {
+    if (!('reportedChatId' in member) || !member.reportedChatId) continue;
+    const name = chatReviewNameKey(member), slot = legacyChatReviewKey(member);
+    if (name && names?.get(name) === account && !legacy.has(slot)) legacy.set(slot, name);
+  }
   return (key: string) => {
     const name = legacy.get(key) ?? key;
     if (names?.has(name)) {
