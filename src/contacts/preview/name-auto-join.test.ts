@@ -34,7 +34,8 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     ['c', 'River Dale', [{ Name: '@TAYLOR.FEN' }], [], [], [], [], ''],
     ['d', 'Cedar Vale', [{ Name: 'roster_handle' }], [{ label: 'Home', value: 'cedar@example.invalid' }], [], [], [], ''],
     ['e', 'Rowan Fox', [{ Name: 'rowan_handle' }], [], [], [], [], ''],
-    ['f', 'Elm Brook', [{ Name: 'elm_handle' }], [], [], [], [], '']
+    ['f', 'Elm Brook', [{ Name: 'elm.handle' }], [], [], [], [], ''],
+    ['g', 'Elm Handle', [], [], [], [], [], '']
   ];
   const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
     kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
@@ -52,7 +53,7 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
         { instagramUsernameKey: instagramKey('fixture.peer_19') }), participants: [{ id: null, name: 'A different display name' }] },
       direct('2', 'Fixture Peer 19'),
       direct('3', 'Only a prefix', { instagramUsernameKey: instagramKey('fixture.peer_190') }),
-      direct('4', 'taylor.fen', { instagramUsernameKey: instagramKey('taylor.fen') })
+      direct('4', 'taylor.fen')
     ] },
     { source: 'messenger', retrievedAt: now, records: [direct('50005', 'Other Display', { username: '@FIXTURE.PEER_19' })] },
     { source: 'groupme', retrievedAt: now, records: [direct('6', 'Third Display', { handle: 'fixture.peer_19' }),
@@ -65,7 +66,7 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     { ...direct('11', 'No stable Messenger account'), lastActivityAt: now,
       participants: [{ id: null, name: 'No stable Messenger account', handle: 'fixture.peer_19' }] }] },
     { source: 'messenger', retrievedAt: now, records: [direct('92000', 'Elm Brook')] },
-    { source: 'instagram', retrievedAt: now, records: [direct('40000', 'Other Elm Display', { handle: 'elm_handle' })] }
+    { source: 'instagram', retrievedAt: now, records: [direct('40000', 'Other Elm Display', { handle: 'elm.handle' })] }
   ];
   const build = (peopleLinks?: PeopleLinks, sources = muse) => connectionModel({ observations: null, contacts: snapshot.contacts, muse: sources,
     buildAt: now, timeZone: 'UTC', peopleLinks, collectLinkEvidence: true });
@@ -93,6 +94,11 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   assert.ok(exactName);
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: exactName.key, contact: elmContact, kind: 'rejected' }], now)));
   assert.deepEqual(build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === elmContact)?.chats, ['c13']);
+  const elmHandle = review.rows.find(row => row.autoJoin?.name === 'Other Elm Display');
+  assert.ok(elmHandle);
+  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: elmHandle.key, contact: elmContact, kind: 'rejected' }], now)));
+  const nameOnly = [...muse.slice(0, -1), { ...muse[muse.length - 1], records: [direct('40000', 'elm.handle')] }];
+  assert.ok(build(readPeopleLinks(links, 'synthetic'), nameOnly).nodes.some(node => node.chats.includes('c13') && !node.sheetContactKey));
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: instagram.key, contact, kind: 'rejected' }], now)));
   const remaining = () => build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === contact)?.chats;
   assert.deepEqual(remaining(), ['c5', 'c6']);

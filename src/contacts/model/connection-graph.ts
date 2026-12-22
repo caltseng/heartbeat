@@ -2474,8 +2474,13 @@ function joinUniqueFullNames(context: ConnectionContext) {
     for (const [root, members] of entriesByRoot) {
       const keys = new Set(members.flatMap(entry => [...context.socialHandleKeys.get(entry.key) ?? []]));
       const matches = new Set([...keys].flatMap(key => [...byHandleKey.get(key) ?? []]));
-      if (!matches.size) continue;
       if (bound.has(root) || context.linkedPeople.has(root)) continue;
+      if (!matches.size) {
+        const handle = instagramUsernameOnly([root]);
+        // A displayed username can block fallback, but cannot prove an explicit handle join.
+        if (handle && claims.has(handle)) handled.add(root);
+        continue;
+      }
       handled.add(root);
       const [contact] = matches;
       if (matches.size !== 1 || !contact.sourceKey || rejectedContacts.has(contact.sourceKey) ||
@@ -2507,6 +2512,20 @@ function joinUniqueFullNames(context: ConnectionContext) {
     return { handled, conflicts };
   }
 
+  function instagramUsernameOnly(roots: string[]) {
+    const handles = new Set(roots.flatMap(root => entriesByRoot.get(root) ?? []).map(entry => instagramHandle(entry.name)));
+    const [handle] = handles;
+    if (handles.size !== 1 || !handle) return null;
+    // A dotted username such as `first.last` already reads as a name; nothing else may.
+    const handleName = fullNameKey(handle);
+    if (roots.some(root => {
+      const fact = facts.get(root);
+      return [...fact.names].some(name => name !== handleName) || fact.blocked ||
+        [...fact.platforms].some(platform => platform !== 'instagram');
+    })) return null;
+    return handle;
+  }
+
   // An Instagram account shown only by its username joins the one Sheet contact its username names: first and last
   // name, a nickname or initial with the last name, or a saved email. Several candidates, a namesake or any conflicting
   // evidence leave it for Review links; a last name alone never matches.
@@ -2529,15 +2548,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
     }
     for (const [current, roots] of clusters) {
       if (roots.some(root => handleRoots.has(root))) continue;
-      const held = roots.map(root => facts.get(root));
-      const handles = new Set(roots.flatMap(root => entriesByRoot.get(root) ?? []).map(entry => instagramHandle(entry.name)));
-      const [handle] = handles;
-      if (handles.size !== 1 || !handle) continue;
-      // A dotted username such as `first.last` already reads as a name; nothing else may.
+      const handle = instagramUsernameOnly(roots);
+      if (!handle) continue;
       const handleName = fullNameKey(handle);
-      if (held.some(fact => [...fact.names].some(name => name !== handleName) || fact.blocked ||
-        [...fact.platforms].some(platform => platform !== 'instagram')) ||
-        context.sheetAnchors.has(current) || context.linkedPeople.has(current) ||
+      if (context.sheetAnchors.has(current) || context.linkedPeople.has(current) ||
         roots.some(root => bound.has(root) || context.linkedPeople.has(root))) continue;
       const matches = rows.filter(contact => instagramHandleMatch(handle, namesOf.get(contact),
         contact.addresses.filter(address => address.type === 'email').map(address => address.value)));
