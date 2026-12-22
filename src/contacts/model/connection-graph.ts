@@ -3,7 +3,8 @@ import { participantApprovals } from './participant-approvals.ts';
 import { googlePhotoAddressKey, indexGooglePhotoAddress, matchGooglePhotosByAddress } from '../sources/google-photos.ts';
 import { memberEvidenceDigest } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
-import { museTextActivityDay, museTextServiceParticipant, newestMuseTextDate, threadActivityDays } from '../links/messages-observations.ts';
+import { musePhoneRoster, museTextActivityDay, museTextServiceParticipant, newestMuseTextDate,
+  threadActivityDays, type MuseRecency } from '../links/messages-observations.ts';
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
@@ -16,7 +17,7 @@ import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, cont
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
 import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
-import { maxDay } from '../sources/whatsapp-metadata.ts';
+import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsapp-metadata.ts';
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { sheetContactsBy, sheetMemberBindings, sheetModelAliases, sheetModelContacts, type SheetModelAlias } from './preview-sheet.ts';
@@ -110,10 +111,10 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
   const selfIdentified = muse.some(source => source.source !== 'text-messages'), selfHidden = 0;
   // Entries are collected first so owner-confirmed people can join them before nodes are numbered.
   const entries: { key: string; label: string; platform: Platform; chat: GraphChat; profile: Profile; photo: Photo | null;
-    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string | WhatsAppGroupAt;
+    member: ChartMember | null; name: string | null; contactName?: string; gmailName?: string; groupAt?: string | WhatsAppGroupAt[];
     rosterSlots?: string[] }[] = [];
   const add = (key: string, label: string, platform: Platform, chat: GraphChat, profile: Profile, photo: Photo | null,
-    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string | WhatsAppGroupAt,
+    member: ChartMember | null = null, name: string | null = null, contactName?: string, gmailName?: string, groupAt?: string | WhatsAppGroupAt[],
     rosterSlots?: string[]) =>
     entries.push({ key, label, platform, chat, profile, photo, member, name, groupAt, ...(contactName ? { contactName } : {}),
       ...(gmailName ? { gmailName } : {}), ...(rosterSlots && { rosterSlots }) });
@@ -194,14 +195,15 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
       reviewedBindings: memberLinks?.bindings.length ?? 0 } as MessagesGroupMembers };
 }
 type ConnectionContext = ReturnType<typeof createConnectionContext>;
-type WhatsAppGroupAt = { day: string; size: number | null; round: number };
+type WhatsAppGroupAt = { at: string; size: number | null; round: number };
 
 function collectWhatsAppEntries(context: ConnectionContext, whatsapp: ConnectionOptions['whatsapp'], buildAt: string) {
   if (!whatsapp) return;
   const { contacts, selfLinks, phoneContact, mergedOwner, fieldTrace: trace } = context;
   const owner = messagesOwner(contacts ?? [], selfLinks, context.observations?.threads, phoneContact, mergedOwner);
-  const ownerPhones = new Set([...owner.phones, ...whatsapp.batches.flatMap(({ batch }) => batch.chats.flatMap(({ participants }) =>
-    participants.flatMap(row => row.self && row.phone ? [row.phone] : [])))]);
+  const ownerPhones = new Set(owner.phones);
+  for (const { observations } of whatsapp.chats.values()) for (const { chat } of observations)
+    for (const row of chat.participants) if (row.self && row.phone) ownerPhones.add(row.phone);
   for (const phone of ownerPhones) {
     const contact = phoneContact.each(phone);
     if (contact) context.ownerContacts.add(contact);
@@ -209,29 +211,35 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
   const isOwner = (row: { self: boolean; phone: string | null; name: string | null }, contact: SavedContact | null) =>
     row.self || (row.phone !== null && ownerPhones.has(row.phone)) || contact && owner.contact(contact);
   const byPhone = new Map<string, string>(), byContact = new Map<SavedContact, string>();
-  const buildDay = localDate(buildAt, context.timeZone ?? 'UTC');
+  const cutoff = { day: localDate(buildAt, context.timeZone ?? 'UTC'), instant: Date.parse(buildAt) };
   const batchKeys = new Map(whatsapp.batches.map(({ batch }) => [batch, hashJSON(batch)]));
   for (const [id, { kind, observations }] of whatsapp.chats) {
-    const newest = observations.at(-1);
-    const asOf = maxDay(observations.map(({ batch }) => localDate(batch.retrievedAt, batch.timeZone)));
+    const names = [...new Set(observations.map(({ chat }) => chat.name).filter((name): name is string => name !== null))];
+    const label = [...observations].reverse().find(({ chat }) => chat.name !== null)?.chat.name ?? 'Unknown WhatsApp chat';
+    const asOf = maxDay(observations.map(({ batch, reportedAt }) => batch.method === 'muse' ?
+      maxDay([batch.retrievedDay, reportedAt?.slice(0, 10) ?? batch.retrievedDay]) : localDate(batch.retrievedAt, batch.timeZone)));
     const days = new Set(observations.flatMap(({ chat }) => chat.days));
-    const latest = maxDay(days), group = kind === 'group';
+    const at = whatsappChatDate(observations, cutoff), group = kind === 'group';
     const sizes = observations.map(({ chat, batch }) => group && batch.method === 'web' && chat.participants.length > 0 ?
       chat.participants.filter(row => !isOwner(row, row.phone ? phoneContact.each(row.phone) : null)).length : null);
     const size = sizes.filter(count => count !== null).at(-1) ?? null;
     const chat: GraphChat = {
       id: `c${context.chats.length + 1}`, platform: 'whatsapp', kind: group ? 'group' : 'one-to-one',
-      label: newest.chat.name, latest, asOf, members: [],
+      label, latest: at?.slice(0, 10) ?? null, asOf, members: [],
+      ...(at && at.length > 10 && { latestMuseAt: at }),
+      ...(group && observations.some(({ batch }) => batch.method === 'muse') && names.length > 1 &&
+        { otherGroupNames: names.filter(name => name !== label) }),
       ...(group && { groupReviewKey: hashJSON(['whatsapp', id]), memberDatesOnly: true,
         groupActivity: { size, snapshot: asOf, members: [] } })
     };
     context.chats.push(chat);
     trace.chats.set(`whatsapp|${id}`, chat.id);
     context.activityDatesByChat.set(chat.id, days);
-    if (group) context.namedGroupChats.add(chat.id);
+    if (group && names.length) context.namedGroupChats.add(chat.id);
 
     const ambiguousContacts = new Set<SavedContact>();
-    const slots = observations.flatMap(({ chat, batch }, round) => {
+    const slots = observations.flatMap((observation, round) => {
+      const { chat, batch } = observation;
       const seenContacts = new Set<SavedContact>(), roster = `whatsapp|${id}|${round}`;
       return chat.participants.flatMap((row, index) => {
         const slot = `${roster}|${index}`;
@@ -239,9 +247,8 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
         if (isOwner(row, contact)) { trace.self.add(slot); return []; }
         if (contact && seenContacts.has(contact)) ambiguousContacts.add(contact);
         if (contact) seenContacts.add(contact);
-        const dated = batch.method === 'web' ? chat.days : row.days;
-        return [{ ...row, slot, roster, round, evidence: [batchKeys.get(batch), index], contact,
-          date: maxDay(dated.filter(date => date <= buildDay)) }];
+        return [{ ...row, slot, roster, round, evidence: [batch.method === 'muse' ? batch.digest : batchKeys.get(batch), index], contact,
+          date: whatsappMemberDate(observation, row, cutoff) }];
       });
     });
     const directPhones = new Set(slots.flatMap(row => row.phone ? [row.phone] : []));
@@ -269,8 +276,7 @@ function collectWhatsAppEntries(context: ConnectionContext, whatsapp: Connection
       } else context.textNamePhones.set(key, phone ? [phone] : []);
       if (phone && !phoneContact.each(phone)) byPhone.set(phone, key);
       for (const { slot } of rows) trace.entries.set(slot, key);
-      const groupAt = group ? newestFirst.reduce<WhatsAppGroupAt | undefined>((latest, { date, round }) =>
-        date && (!latest || date > latest.day) ? { day: date, size: sizes[round], round } : latest, undefined) : undefined;
+      const groupAt = group ? rows.flatMap(({ date, round }) => date ? [{ at: date, size: sizes[round], round }] : []) : undefined;
       const member: ChartMember = { source: 'whatsapp', phone, participantKey: hashJSON(['whatsapp', id,
         phone ?? (localKey === rows[0].slot ? rows[0].evidence : localKey)]) };
       context.reviewAccounts?.set(member, reviewAccountKey(member));
@@ -846,12 +852,9 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
       requireValue(datedWithOffset || !sourceDay || !asOf || sourceDay <= asOf, 'Reported latest date is after Muse retrieval.');
       const observedThrough = datedWithOffset && (!asOf || sourceDay > asOf) ? sourceDay : asOf;
       const phones = peers.map(peer => peer.phoneKey);
-      const singleGroupPeer = group && peers.length === 1;
       const anonymousSlots = row.participants.length - peers.length -
         row.participants.filter((_, position) => trace.self.has(`${ref}|${position}`)).length;
-      const roster = peers.length && (!singleGroupPeer || title) && !ambiguousDirect &&
-        phones.every(Boolean) && new Set(phones).size === peers.length && !anonymousSlots ?
-        JSON.stringify([group, phones.sort(), ...(singleGroupPeer ? [title] : [])]) : null;
+      const roster = anonymousSlots ? null : musePhoneRoster(group, phones, title);
       return { ref, sourceIndex, group, title, peers, anonymousSlots, roster, date: museTextActivityDay(reported, cutoff) ? reported : null,
         observedThrough, chatName: row.chatName };
     });
@@ -2567,7 +2570,7 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
   const separateNames = new Set((context.selfLinks?.separateNames ?? []).map(name => fullNameKey(name) ?? name));
   const refs = new Map<string, Set<string>>();
   const exactPeers = new Map<string, (string | undefined)[]>();
-  const whatsappActivity = new Map<GraphChat, Map<string, WhatsAppGroupAt>>();
+  const whatsappActivity = new Map<GraphChat, Map<string, WhatsAppGroupAt[]>>();
   for (const entry of entries) {
     const key = find(entry.key), person = personOf.get(key);
     let node = nodes.get(key);
@@ -2662,19 +2665,27 @@ function buildConnectionNodes(context: ConnectionContext, groupEvidence: ReturnT
     }
     const { groupAt } = entry;
     if (typeof groupAt === 'string') entry.chat.groupActivity?.members.push([node.id, groupAt]);
-    else if (groupAt) {
-      const members = whatsappActivity.get(entry.chat) ?? new Map<string, WhatsAppGroupAt>();
-      const prior = members.get(node.id);
-      if (!prior || groupAt.day > prior.day || groupAt.day === prior.day && groupAt.round > prior.round)
-        members.set(node.id, groupAt);
+    else if (groupAt?.length) {
+      const members = whatsappActivity.get(entry.chat) ?? new Map<string, WhatsAppGroupAt[]>();
+      const dates = members.get(node.id) ?? [];
+      members.set(node.id, dates.concat(groupAt));
       whatsappActivity.set(entry.chat, members);
     }
     if (node.chats.includes(entry.chat.id)) continue;
     node.chats.push(entry.chat.id); node.kinds.add(entry.chat.kind); entry.chat.members.push(node.id);
   }
   for (const [chat, members] of whatsappActivity) if (chat.groupActivity) {
-    chat.groupActivity.members = [...members].map(([id, row]) => [id, row.day]);
-    context.whatsappGroupSizes.set(chat.id, new Map([...members].map(([id, row]) => [id, row.size])));
+    const sizes = new Map<string, number | null>();
+    for (const [id, dates] of members) {
+      const at = newestMuseTextDate(dates.map(row => row.at));
+      const latest = dates.reduce<WhatsAppGroupAt | undefined>((selected, row) =>
+        row.at === at && (!selected || row.round > selected.round) ? row : selected, undefined);
+      if (!latest) continue;
+      chat.groupActivity.members.push([id, latest.at.slice(0, 10)]);
+      if (latest.at.length > 10) (chat.groupMemberMuseAt ??= {})[id] = latest.at;
+      sizes.set(id, latest.size);
+    }
+    context.whatsappGroupSizes.set(chat.id, sizes);
   }
   for (const [chat, keys] of exactPeers) if (keys.length === 1 && keys[0]) context.exactContactKeysByChat.set(chat, keys[0]);
   for (const [slot, key] of context.fieldTrace.entries) context.fieldTrace.entries.set(slot, nodes.get(find(key))?.id ?? '');
@@ -3093,7 +3104,8 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     const dated = [...new Set([...node.chats, ...exactDates?.keys() ?? []])].map(id => chatsById.get(id));
     for (const chat of dated) {
       const own = exactGroupActivityByChat.has(chat.id) ? exactDates?.get(chat.id) : ownGroupAt.get(chat.id)?.get(node.id);
-      const day = contactDay(own ?? (chat.memberDatesOnly ? null : chat.latest), own ? undefined : chat.latestMuseAt) ??
+      const day = (own && chat.platform === 'whatsapp' ? own :
+        contactDay(own ?? (chat.memberDatesOnly ? null : chat.latest), own ? undefined : chat.latestMuseAt)) ??
         contactFallbackDays.get(chat.id);
       if (!day) continue;
       if (last === null || day > last.day || (day === last.day && direct(chat) && !direct(last.chat))) last = { day, chat };
@@ -3276,8 +3288,9 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
 }
 
 function contactSnapshotGraph({ snapshot, observations, whatsapp, muse, photos, timeZone, buildAt, photoLinks, selfLinks, gmail, peopleLinks,
-  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, collectCreationMethods, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts'> & {
+  googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, collectCreationMethods, mailboxReviewRefs, exactIdentitiesOnly }: Omit<ConnectionOptions, 'contacts' | 'muse'> & {
     snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>;
+    muse?: (MuseSource | Extract<MuseRecency, { source: 'whatsapp' }>)[];
   }, conflicts?: ReviewConflicts) {
   const aliases = snapshot.sheet?.aliases;
   const modelContacts = sheetModelContacts(snapshot);
@@ -3338,7 +3351,8 @@ function contactSnapshotGraph({ snapshot, observations, whatsapp, muse, photos, 
       }
     }
   }
-  return connectionModel({ observations, whatsapp, muse, photos, timeZone, buildAt, photoLinks, selfLinks, gmail, peopleLinks,
+  return connectionModel({ observations, whatsapp, muse: muse?.filter(source => source.source !== 'whatsapp'),
+    photos, timeZone, buildAt, photoLinks, selfLinks, gmail, peopleLinks,
     contacts: modelContacts, googlePhotos, gmailNames, memberLinks, participantIdentities, collectLinkEvidence, collectCreationMethods, mailboxReviewRefs,
     exactIdentitiesOnly, separateRosterSlots, sheetAliases, originalMemberKeys, originalPeople }, conflicts);
 }

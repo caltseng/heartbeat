@@ -135,7 +135,7 @@ bindings, approvals, records and operational files stay private.
 | Google contacts | Supplied CSV or saved People snapshot now; full read-only People refresh is future work, first trial at most ten contacts/one page. |
 | Gmail | Official `gwscli` metadata-only support; follow the [thread expansion and pagination limits](contacts-sources.md#official-gwscli-metadata-retrieval) and native [email contract](contacts-sources.md#email-metadata-013014). MBOX and Muse Gmail are never implicit fallbacks. |
 | Personal Messenger / Instagram | Separately approved [native Meta exports](#native-meta-exports) contain content, not metadata alone. Muse recency/group fetch-and-filter also accesses snippets/bodies; field-selective capability remains unverified, not auth-failed. Saved-evidence projection proves no source capability. Keep Instagram separate; never relabel it Messenger. |
-| Personal WhatsApp | [Already-read Web chats or reviewed iPhone TXT](contacts-sources.md#whatsapp-019020); save only names, numbers and days. No Business or bridge access. |
+| Personal WhatsApp | [Already-read Web chats, reviewed iPhone TXT, or owner-run Muse](contacts-sources.md#whatsapp-019020); save only names, numbers and dates. No Business or bridge access. |
 | Personal GroupMe | Owner-operated [web export](#groupme-export); slim locally; originals remain unless the owner deletes them. |
 
 Unexplored routes (not selected, each needing separate review): unofficial
@@ -160,6 +160,15 @@ Instagram/WhatsApp APIs and unsupported messaging platforms.
    counts. Compare instants; display local dates.
    Sources: per-phone notes and shared gaps (unknown activity).
    Show conflicting names; leave short codes unlinked.
+
+### WhatsApp via Muse
+
+Approve the account, window, fields, chat budget and private destination
+separately for each run. Use the [WhatsApp phone query](../../.agents/skills/contacts-whatsapp-activity/muse-phone-query.txt).
+Save one metadata-only `muse-reported-chat-recency` file (`source: "whatsapp"`)
+per phone. Stop if a reply includes messages or attachments. With separate
+import approval, pass each unchanged file with `--muse`. Keep earlier Web and
+iPhone batches; a missing or unread chat is not evidence of no contact.
 
 ### Google clients
 

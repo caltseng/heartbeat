@@ -53,7 +53,7 @@ for(const chat of model.chats){
 if(chat.unresolved||!groupContact(chat)||!chat.groupActivity)continue;
 for(const [id,at] of chat.groupActivity.members){
 const dates=groupDates.get(id)??[];
-dates.push([chat.id,at]);groupDates.set(id,dates);}}
+dates.push([chat.id,at,chat.groupMemberMuseAt?.[id]]);groupDates.set(id,dates);}}
 let personHistory=new WeakMap(),personContacts=new WeakMap();
 const projectNetwork=${connectionNetwork.toString()},groupMemberCount=${groupMemberCount.toString()},mount=${mountConnections.toString()};
 const icons=${jsonForHtml(sourceIcons)};
@@ -270,15 +270,15 @@ const rows=n.chats.map(id=>{
 const chat=chats.get(id),date=chatDates.get(id);
 return {...date,chat,nameMatched:nameMatches.has(id)&&!exactNameMatches.has(id)};});
 const dates=[],verified=new Map();
-if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at] of groupDates.get(id)??[]){
-const instant=Date.parse(at);
+if(!n.groupChat&&!n.isOwner)for(const id of n.connectionIds??[n.id])for(const [chatId,at,museAt] of groupDates.get(id)??[]){
+const instant=Date.parse(museAt??at);
 if(!Number.isFinite(instant))continue;
 const dayOnly=/^\\d{4}-\\d\\d-\\d\\d$/.test(at);
 const p=dayOnly?null:Object.fromEntries(todayFormat.formatToParts(instant).map(part=>[part.type,part.value]));
 const day=dayOnly?at:p.year+'-'+p.month+'-'+p.day;
 const previous=verified.get(chatId);
-if(withinBuild(day,dayOnly,instant)&&(!previous||instant>previous.instant)){
-verified.set(chatId,{day,dayOnly,chat:chats.get(chatId),instant});}
+if((museAt?instant<=buildInstant:withinBuild(day,dayOnly,instant))&&(!previous||instant>previous.instant)){
+verified.set(chatId,{day,dayOnly:dayOnly&&!museAt,chat:chats.get(chatId),instant});}
 else if(!verified.has(chatId))verified.set(chatId,null);}
 // Like savedGroupDates, do not substitute the room date for a member's future date.
 for(const row of rows){

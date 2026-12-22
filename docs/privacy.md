@@ -58,12 +58,13 @@ WhatsApp must leave unread chats untouched; Google Messages needs explicit appro
 for any read-marker change. Preserve gaps. Approval doesn't transfer between interfaces.
 
 **Owner-run phone route:** with separate per-run approval, the owner can
-[use Muse on their phone](spec/contacts-manual-retrieval.md#google-messages-via-muse)
-to read Google Messages conversations. Save only approved chat names, kind,
+[use Muse for Google Messages](spec/contacts-manual-retrieval.md#google-messages-via-muse)
+or [WhatsApp](spec/contacts-manual-retrieval.md#whatsapp-via-muse) on their phone.
+Muse may read conversations to answer. Save only approved chat names, kind,
 group membership, participant names/numbers and dates, never bodies or attachments.
 
 These routes end at private handoff and grant no import authority.
-The separate WhatsApp day-batch preview accepts only separately approved saved
+The WhatsApp preview accepts only separately approved saved day batches or Muse
 metadata, not TXT or media. Tests and review remain synthetic.
 
 ### Approved local contacts and dashboard design

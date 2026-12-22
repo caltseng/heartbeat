@@ -6,7 +6,7 @@ import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museText
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
-import { maxDay, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
+import { whatsappChatDate, whatsappMemberDate, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
 import { gmailPeople, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
@@ -89,22 +89,36 @@ function note(row: Tally, raw: boolean, chart: boolean | 'afterBuild' | null) {
 
 function whatsappCoverage(input: WhatsAppInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const rows = tallies(), trace = model.fieldTrace;
-  const asOf = localDate(model.buildAt, model.timeZone ?? 'UTC');
+  const cutoff = { day: model.ringDay, instant: Date.parse(model.buildAt) };
   for (const [id, { kind, observations }] of input.chats) {
     const chat = chats.get(trace?.chats.get(`whatsapp|${id}`));
     const datesByMember = new Map(chat?.groupActivity?.members);
-    const peers = observations.flatMap(({ chat, batch }, round) => chat.participants.flatMap((person, index) => {
+    const peers = observations.flatMap((observation, round) => observation.chat.participants.flatMap((person, index) => {
       const slot = `whatsapp|${id}|${round}|${index}`;
-      const day = maxDay((batch.method === 'web' ? chat.days : person.days).filter(date => date <= asOf));
-      return trace?.self.has(slot) ? [] : [{ person, node: nodes.get(trace?.nodes.get(slot)), day }];
+      const at = whatsappMemberDate(observation, person, cutoff);
+      return trace?.self.has(slot) ? [] : [{ person, node: nodes.get(trace?.nodes.get(slot)), at }];
     }));
     for (const { person, node } of peers) note(rows.personName, named(person.name), node ? node.naming === 'named' : null);
     note(rows.chatParticipants, peers.length > 0, chat ? peers.every(({ node }) => node && chat.members.includes(node.id)) && !!chat.members.length : null);
-    note(rows.chatDate, observations.some(({ chat }) => chat.days.length > 0), chat ? chat.latest !== null : null);
+    const rawAt = whatsappChatDate(observations, { instant: Infinity });
+    const chatAt = whatsappChatDate(observations, cutoff);
+    note(rows.chatDate, rawAt !== null, chat ? chatAt === null ? rawAt ? 'afterBuild' : false :
+      (chat.latestMuseAt ?? chat.latest) === chatAt : null);
     if (kind === 'group') {
-      note(rows.groupName, true, chat ? chat.label === observations.at(-1).chat.name : null);
-      for (const { node, day } of peers) if (day) note(rows.chatDate, true,
-        !chat || !node ? null : (datesByMember.get(node.id) ?? '') >= day);
+      const titled = observations.some(({ batch }) => batch.method === 'muse') ? observations : observations.slice(-1);
+      for (const title of new Set(titled.map(({ chat }) => chat.name).filter(Boolean)))
+        note(rows.groupName, true, chat ? chat.label === title || chat.otherGroupNames?.includes(title) === true : null);
+      const memberDates = new Map<string, string[]>();
+      for (const { node, at } of peers) if (at) {
+        if (!node) note(rows.chatDate, true, null);
+        else {
+          const dates = memberDates.get(node.id) ?? [];
+          dates.push(at);
+          memberDates.set(node.id, dates);
+        }
+      }
+      for (const [node, dates] of memberDates)
+        note(rows.chatDate, true, chat ? (chat.groupMemberMuseAt?.[node] ?? datesByMember.get(node)) === newestMuseTextDate(dates) : null);
     }
   }
   return rows;
@@ -490,8 +504,17 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     for (const thread of gmailPeople(input.gmail, owners).threads)
       check('gmail', chats.get(trace?.chats.get(`gmail-thread|${thread.key}`) ?? ''), thread.latest);
   }
-  for (const [id, { observations }] of input.whatsapp?.chats ?? [])
-    check('whatsapp', chats.get(trace?.chats.get(`whatsapp|${id}`)), maxDay(observations.flatMap(({ chat }) => chat.days)));
+  for (const [id, { observations }] of input.whatsapp?.chats ?? []) {
+    const expected = whatsappChatDate(observations, cutoff);
+    const chat = chats.get(trace?.chats.get(`whatsapp|${id}`));
+    if (!chat || !expected) continue;
+    if (expected.length === 10) check('whatsapp', chat, expected);
+    else {
+      checked++;
+      if (chat.latest !== expected.slice(0, 10) || chat.latestMuseAt !== expected)
+        stale.set('whatsapp', (stale.get('whatsapp') ?? 0) + 1);
+    }
+  }
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)

@@ -1,0 +1,17 @@
+Muse phone query for WhatsApp (owner-run)
+
+Muse may read your conversations to answer. Save only metadata. Stop if a reply includes message text, previews, links from messages, photos or attachments.
+
+1. Replace <start date> and approve the account, date range and private destination.
+2. Paste everything below the line into Muse on each approved phone.
+3. Check each reply and save it unchanged as a separate .json file in a private folder outside Git. Do not paste the replies into GitHub or an agent chat.
+4. Approve the import separately, then pass each phone's file with its own --muse flag in npm run contacts:csv. Keep earlier --whatsapp batches.
+
+--------------------------------------------------------------------------------
+
+On this phone, look through my personal WhatsApp conversations, newest first, from <start date> to now. Return at most 100 chats and don't open unread chats. Report the latest date in either direction for each chat. If a date or participant is unavailable, use null or disclose the gap. Do not guess.
+
+Reply with JSON only, in this shape:
+{"schemaVersion":1,"dataClass":"private","kind":"muse-reported-chat-recency","source":"whatsapp","retrievedAt":"<now, with seconds and offset, like 2026-12-21T10:31:00-08:00>","requestedPeriod":"<start date> to now","coverage":"partial","gaps":["<what you could not read or skipped; always include at least one note>"],"records":[{"chatType":"direct or group","reportedChatId":null,"groupName":"<group name, or null for a direct chat>","participants":[{"name":"<participant name or null>","phone":"<international phone number like +12025550100, or null>"}],"reportedLatestSentAt":"<timestamp with seconds and offset, or YYYY-MM-DD if only a date is known, or null>","nativeEvidenceVerified":false}]}
+
+Exclude me from participants. A direct chat has at most one peer. List every visible member of a group, using a null name and phone for any known member you cannot identify. If some members weren't visible, mention that in gaps. Never include message text, previews, links from messages, photos, media or attachments.

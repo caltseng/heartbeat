@@ -1,8 +1,9 @@
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { capturedPhoneKey } from '../core/identity.ts';
+import { capturedPhoneKey, comparableName } from '../core/identity.ts';
 import { flagPairs, hash, manualOutputLocation, publish, readPrivateFile, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { isTimeZone, localDate } from '../core/period.ts';
+import { musePhoneRoster, museTextActivityDay, newestMuseTextDate, type MuseRecency } from '../links/messages-observations.ts';
 
 const SCHEMA = 'whatsapp-chat-days-v1';
 const MAX_CHATS = 25, MAX_PARTICIPANTS = 100, MAX_DAYS = 10000, MAX_BATCHES = 200;
@@ -52,7 +53,19 @@ interface WhatsAppBatch {
 }
 interface ChatObservations {
   kind: ChatDays['kind'];
-  observations: { chat: ChatDays; batch: WhatsAppBatch }[];
+  observations: ChatObservation[];
+}
+interface MuseBatch {
+  method: 'muse';
+  retrievedAt: string;
+  retrievedDay: string;
+  digest: string;
+  gaps: string[];
+}
+interface ChatObservation {
+  chat: Omit<ChatDays, 'name'> & { name: string | null };
+  batch: WhatsAppBatch | MuseBatch;
+  reportedAt?: string | null;
 }
 
 function dates(value: unknown, asOf: string, limit = MAX_DAYS): string[] {
@@ -115,7 +128,100 @@ function mergeWhatsApp(batches: readonly WhatsAppBatch[]) {
   return chats;
 }
 
-function readWhatsAppBatches(files: readonly string[]) {
+function addMuseChats(chats: Map<string, ChatObservations>, reports: readonly (MuseRecency & { inputDigest: string })[]) {
+  const batches: MuseBatch[] = [];
+  const entries = new Map<string, ChatObservation[]>();
+  const phones = (row: ChatObservation) => row.chat.participants.filter(person => !person.self);
+  const roster = (row: ChatObservation) => musePhoneRoster(row.chat.kind === 'group', phones(row).map(({ phone }) => phone),
+    comparableName(row.chat.name));
+  for (const report of reports) {
+    const batch: MuseBatch = { method: 'muse', retrievedAt: report.retrievedAt,
+      retrievedDay: report.retrievedDay ?? report.retrievedAt.slice(0, 10), digest: report.inputDigest, gaps: report.gaps };
+    batches.push(batch);
+    const self = new Set(report.selfIds);
+    report.records.forEach((record, index) => {
+      const group = record.chatType === 'group';
+      const participants = record.participants.flatMap<Participant>(({ name, id, phone }) =>
+        group || name || id || phone ? [{ name, phone: phone ? capturedPhoneKey(phone) : null, self: self.has(id), days: [] }] : []);
+      if (!group && !participants.some(person => !person.self) && record.chatName)
+        participants.push({ name: record.chatName, phone: null, self: false, days: [] });
+      const chat: ChatObservation['chat'] = { id: `${batch.digest}:${index}`,
+        name: group ? record.groupName ?? null : record.chatName ?? null,
+        kind: group ? 'group' : 'direct', participants, days: [] };
+      const row = { chat, batch, reportedAt: record.reportedLatestSentAt };
+      const key = roster(row) ?? chat.id;
+      entries.set(key, [...entries.get(key) ?? [], row]);
+    });
+  }
+
+  const indexed = new Map<string, Set<string>>();
+  const index = (key: string | null, id: string) => {
+    if (!key) return;
+    const ids = indexed.get(key) ?? new Set<string>();
+    ids.add(id);
+    indexed.set(key, ids);
+  };
+  // Native chat IDs are owner-assigned within an account. Match reports on corroborated peers, not on those IDs.
+  const groupTitle = (row: ChatObservation) => row.chat.kind === 'group' ? comparableName(row.chat.name) : null;
+  const titles = new Map<string, Set<string>>();
+  for (const [id, { observations }] of chats) for (const row of observations) {
+    index(roster(row), id);
+    const title = groupTitle(row);
+    if (title) {
+      const ids = titles.get(title) ?? new Set<string>();
+      ids.add(id);
+      titles.set(title, ids);
+    }
+  }
+
+  const shareGroup = (a: ChatObservation, b: ChatObservation) => {
+    const left = phones(a), right = phones(b);
+    const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
+    const paired = shorter.map(peer => longer.filter(other => peer.phone && other.phone ? peer.phone === other.phone :
+      !!comparableName(peer.name) && comparableName(peer.name) === comparableName(other.name)));
+    const anchors = shorter.filter((peer, i) => peer.phone && peer.phone === paired[i][0]?.phone).length;
+    return paired.every(matches => matches.length === 1) && new Set(paired.map(matches => matches[0])).size === shorter.length &&
+      anchors >= (left.length === right.length || b.batch.method === 'iphone-txt' ? 1 : 2);
+  };
+  const pending = [...entries.entries()].flatMap(([signature, rows]) =>
+    new Set(rows.map(row => row.batch)).size === rows.length ? [{ signature, rows }] :
+      rows.map(row => ({ signature: row.chat.id, rows: [row] })));
+  const claims = new Map<string, number>();
+  const matches = pending.map(({ signature, rows }) => {
+    const exact = indexed.get(signature);
+    const candidates = exact ?? new Set(rows.flatMap(row => {
+      const title = groupTitle(row);
+      if (!title) return [];
+      return [...titles.get(title) ?? []].filter(id => chats.get(id)?.observations.some(saved =>
+        groupTitle(saved) === title && shareGroup(row, saved)));
+    }));
+    if (candidates.size !== 1) return null;
+    const id = [...candidates][0];
+    claims.set(id, (claims.get(id) ?? 0) + 1);
+    return id;
+  });
+  pending.forEach(({ signature, rows }, i) => {
+    const match = matches[i];
+    const id = match && claims.get(match) === 1 ? match : `muse:${hash(signature)}`;
+    const observations = [...chats.get(id)?.observations ?? [], ...rows]
+      .sort((a, b) => a.batch.retrievedAt.localeCompare(b.batch.retrievedAt));
+    chats.set(id, { kind: rows[0].chat.kind, observations });
+  });
+  return batches;
+}
+
+type ActivityCutoff = { day?: string; instant: number };
+function whatsappChatDate(observations: readonly ChatObservation[], cutoff: ActivityCutoff) {
+  return newestMuseTextDate(observations.flatMap(({ chat, reportedAt }) => (reportedAt === undefined ? chat.days : [reportedAt])
+    .filter(at => museTextActivityDay(at, cutoff))));
+}
+
+function whatsappMemberDate({ chat, batch, reportedAt }: ChatObservation, person: Participant, cutoff: ActivityCutoff) {
+  if (reportedAt !== undefined) return museTextActivityDay(reportedAt, cutoff) ? reportedAt : null;
+  return maxDay((batch.method === 'web' ? chat.days : person.days).filter(date => !cutoff.day || date <= cutoff.day));
+}
+
+function readWhatsAppBatches(files: readonly string[], muse: readonly (MuseRecency & { inputDigest: string })[] = []) {
   valid(files.length <= MAX_BATCHES);
   const seen = new Set<string>();
   const batches = files.flatMap((file, index) => {
@@ -130,7 +236,9 @@ function readWhatsAppBatches(files: readonly string[]) {
     return [{ originalBytes: input.originalBytes, inputDigest: input.inputDigest, batch,
       file: `whatsapp-${index + 1}.original.json` }];
   });
-  return { batches, chats: mergeWhatsApp(batches.map(row => row.batch)) };
+  const chats = mergeWhatsApp(batches.map(row => row.batch));
+  const reports = addMuseChats(chats, muse.filter(source => source.source === 'whatsapp'));
+  return { batches, chats, reports };
 }
 type WhatsAppInput = ReturnType<typeof readWhatsAppBatches>;
 
@@ -214,5 +322,5 @@ export function main() {
 }
 if (require.main === module) main();
 
-export { maxDay, mergeWhatsApp, projectIPhoneChat, readWhatsAppBatches, whatsappBatch };
+export { maxDay, mergeWhatsApp, projectIPhoneChat, readWhatsAppBatches, whatsappBatch, whatsappChatDate, whatsappMemberDate };
 export type { Participant, WhatsAppBatch, WhatsAppInput };

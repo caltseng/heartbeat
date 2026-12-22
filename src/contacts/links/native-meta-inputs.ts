@@ -14,7 +14,7 @@ const LIMITATIONS = new Set(['native_coverage_unverified', 'history_unverified',
 type Platform = typeof PROFILES[keyof typeof PROFILES];
 export type NativePeerId = { position: number; id: string };
 // Graph-ready chat sources: Muse snapshots plus protected native exports, including GroupMe, which has no Muse route.
-export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: MuseRecency['source'] | Platform;
+export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: Exclude<MuseRecency['source'], 'whatsapp'> | Platform;
   records: (MuseRecency['records'][number] & { directEvents?: NativeDirectEvent[]; groupPhoto?: NativePhoto;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
@@ -195,7 +195,8 @@ export interface NativeOverlap { exactChatId: number; participantIds: number; sa
 export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly NativeMetaInput[]) {
   requireValue(native.length <= 3 && new Set(native.map(source => source.source)).size === native.length,
     'Choose at most one native export per platform.', 'native_meta_input_duplicate');
-  const merged: GraphRecency[] = muse.map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
+  const merged: GraphRecency[] = muse.filter(source => source.source !== 'whatsapp')
+    .map(source => ({ ...source, records: source.records.map(record => ({ ...record })) }));
   const overlap = new Map<Platform, NativeOverlap>();
   const sources: GraphRecency[] = [];
   for (const input of native) {

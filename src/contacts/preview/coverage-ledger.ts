@@ -128,7 +128,8 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     for (const id of new Set([...chat.members, ...memberDates.keys()])) {
       const node = nodes.get(id);
       const own = memberDates.get(id);
-      const expected = own ? activityDay(own) : roomDay;
+      const museAt = chat.groupMemberMuseAt?.[id];
+      const expected = own ? museAt ? Date.parse(museAt) <= buildInstant ? own : null : activityDay(own) : roomDay;
       if (!node) {
         if (group && own && expected && !excludedIds.has(id)) counts[reason]++;
         continue;
