@@ -911,9 +911,15 @@ function collectMuseTextEntries(context: ConnectionContext, browser: TextThreadP
     const { group } = row;
     const currentSlots = new Set(members.flatMap(other =>
       other.peers.filter(peer => !other.historical || other.historical.has(peer.slot)).map(peer => peer.slot)));
-    // Numbered members dedupe by phone and name-only members by full name; an unnamed slot is never merged.
-    const peerKey = (peer: MuseTextRow['peers'][number]) =>
-      peer.phoneKey ?? (peer.name && fullNameKey(peer.name) ? `name:${fullNameKey(peer.name)}` : `slot:${peer.slot}`);
+    // Numbered members dedupe by phone. A name-only member dedupes by full name across reports only when that name is
+    // unique within its own report; namesakes and unnamed slots stay separate.
+    const nameKey = (peer: MuseTextRow['peers'][number]) => peer.phoneKey === null && peer.name ? fullNameKey(peer.name) || null : null;
+    const peerKeys = new Map(members.flatMap(other => other.peers.map(peer => {
+      const name = nameKey(peer);
+      const unique = name !== null && other.peers.filter(p => nameKey(p) === name).length === 1;
+      return [peer, peer.phoneKey ?? (unique ? `name:${name}` : `slot:${peer.slot}`)] as const;
+    })));
+    const peerKey = (peer: MuseTextRow['peers'][number]) => peerKeys.get(peer)!;
     const memberPeers = [...row.peers];
     for (const other of members) for (const peer of other.peers)
       if (!memberPeers.some(known => peerKey(known) === peerKey(peer))) memberPeers.push(peer);

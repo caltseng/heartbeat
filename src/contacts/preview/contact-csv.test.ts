@@ -1885,6 +1885,12 @@ test('successive Muse group saves retain titles and only date the members each s
     muse: mergeNativeMeta([legacy, named, daily('2026-01-06', [peer, other])], []).graph });
   assert.deepEqual(unnumbered.chats.map(chat => chat.members.length), [3]);
   assert.equal(unnumbered.nodes.find(node => node.label === third.name)?.lastActivity, '2026-01-05');
+  // Two name-only namesakes in one save remain two members.
+  const namesakes = daily('2026-01-05', [peer, other]);
+  namesakes.records[0].participants.push({ name: 'Alex Fixture', id: null }, { name: 'Alex Fixture', id: null });
+  const pair = connectionModel({ observations: null, contacts: [], buildAt: '2026-01-08T00:00:00Z', timeZone: 'UTC',
+    muse: mergeNativeMeta([legacy, namesakes, daily('2026-01-06', [peer, other])], []).graph });
+  assert.deepEqual(pair.chats.map(chat => chat.members.length), [4]);
 });
 
 test('incremental projection attributes dated direct texts by exact phone or guarded full name', () => {
