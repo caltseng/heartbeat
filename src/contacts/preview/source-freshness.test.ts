@@ -120,6 +120,11 @@ test('daily Muse attention uses the newest save per platform and keeps archive e
     'a daily export dates the platform, so its older native card defers to the Muse card');
   assert.match(card([native, current], 'messenger', '2026-12-30T00:00:00Z'), /data-source-state="covered"/,
     'the native card stays neutral while the Muse card carries the stale-export warning');
+  const browser = source('text-messages', '2026-11-16T18:00:00Z', { family: 'text-messages' });
+  const museTexts = source('muse-text-messages', '2026-12-05T18:00:00Z', { family: 'text-messages', viaMuse: true });
+  assert.match(card([browser, museTexts], 'text-messages'), /data-source-state="recent"/,
+    'a newer Muse report keeps an old browser batch from making Google Messages stale');
+  assert.match(card([browser], 'text-messages'), /data-source-state="stale"/);
 });
 
 const now = '2026-11-26T12:00:00.000Z';

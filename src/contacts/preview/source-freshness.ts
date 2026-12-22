@@ -98,8 +98,16 @@ function sourceCards(sources: FreshnessSource[]): SourceCard[] {
     const usable = evidence.filter(source => source.usable !== false);
     const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
     const newest = newestMuseExports(usable);
-    const otherStamps = usable.filter(source => !dailyFamilies.has(source.family)).flatMap(usableRetrievalTimes);
-    const otherTimes = sortedTimes(otherStamps);
+    const families = new Map<FreshnessSource['family'], { oldest: string | null; undated: boolean }>();
+    for (const row of usable.filter(source => !dailyFamilies.has(source.family))) {
+      // A route is as old as its oldest current save; the platform is as current as its newest route.
+      const rowStamps = usableRetrievalTimes(row), rowTimes = sortedTimes(rowStamps);
+      const route = { oldest: rowTimes[0] ?? null, undated: rowTimes.length !== rowStamps.length };
+      const prior = families.get(row.family);
+      if (!prior || route.oldest !== null && (prior.oldest === null || Date.parse(route.oldest) > Date.parse(prior.oldest)))
+        families.set(row.family, route);
+    }
+    const otherTimes = sortedTimes([...families.values()].flatMap(route => route.oldest === null ? [] : [route.oldest]));
     const daily = [...newest.values()].map(({ family, label, retrievedAt }) => {
       const stamp = Date.parse(retrievedAt);
       return { label: family === 'text-messages' ? 'Google Messages' : guideNames.get(family) ?? label,
@@ -107,7 +115,7 @@ function sourceCards(sources: FreshnessSource[]): SourceCard[] {
     }).sort((a, b) => a.expiresAt - b.expiresAt);
     const covered = usable.some(source => dailyFamilies.has(source.family));
     return { attention: { id: `source-${id}`, label, failing: evidence.some(source => source.usable === false || source.hasFailedSave),
-      oldest: otherTimes[0] ?? null, undated: otherTimes.length !== otherStamps.length, saves: stamps.length,
+      oldest: otherTimes[0] ?? null, undated: [...families.values()].some(route => route.undated), saves: stamps.length,
       ...(daily.length && { daily }), ...(covered && { covered: true as const }) },
     latest: times.at(-1) ?? null, evidence, usable, guide };
   }
