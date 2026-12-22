@@ -1,8 +1,8 @@
 # Heartbeat spec index
 
-Contracts and status; see the [user guide](../guide/README.md) for using pages
-and [architecture](../architecture.md) for modules. **In use** covers approved
-routes, not blanket private access ([privacy](../privacy.md)).
+[User guide](../guide/README.md) and [Architecture](../architecture.md).
+
+**In use** does not grant [private access](../privacy.md).
 
 ## Features
 
@@ -30,8 +30,7 @@ routes, not blanket private access ([privacy](../privacy.md)).
 
 ## Owner rules
 
-The [owner rules](../../AGENTS.md#owner-rules) apply to every feature.
-Product decisions are in [decisions](../decisions.md).
+[Owner rules](../../AGENTS.md#owner-rules) and [Product decisions](../decisions.md).
 
 ## Build gates
 

@@ -5,10 +5,8 @@ Save new files using the [import guide](../import-data.md) and
 
 ## Rebuild
 
-For a repeatable refresh with validation and rollback, follow the
-[private refresh runbook](../runbooks/private-refresh.md).
-
-For a quick build from saved files, call the builder directly:
+Use the [private refresh runbook](../runbooks/private-refresh.md) for validation
+and rollback, or build directly from saved files:
 
 ```powershell
 npm run contacts:csv -- --sheet "<saved Sheet file>" --observations "<messages metadata>" --gmail "<gmail metadata>" --output "<new empty private folder>"
