@@ -457,6 +457,38 @@ test('GroupMe preparation and a committed protected run can resume without repla
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
 });
 
+test('a refresh reuses saved committed native runs after collection authority lapses, without collecting', {
+  skip: process.platform !== 'win32' && 'protected paths are Windows-only'
+}, async t => {
+  const f = fixture(t), outputRoot = f.directory('protected'), day = 86_400_000;
+  const expiresAt = new Date(Date.now() + day).toISOString(), retrievedAt = new Date(Date.now() - 2 * day).toISOString();
+  const profile = 'groupme-export-v1', accountId = 'fixture';
+  const request = f.write('native-request.json', { schemaVersion: 1, kind: RUN_REQUEST_KIND, dataClass: 'private',
+    authorityExpiresAt: new Date(Date.now() - day).toISOString(), outputRoot, retention: { basis: 'Synthetic fixture', expiresAt },
+    allowedFields: ALLOWED_FIELDS, inputs: [{ profile, accountId, archive: path.join(f.root, 'groupme.zip'),
+      archiveSha256: 'a'.repeat(64), retrievedAt, self: { nativeIds: ['11'], names: [] } }] });
+  const parsed = parseRunRequest(fs.readFileSync(request), 'private', new Date(), { committedOutputs: true });
+  const committed = path.join(outputRoot, 'run'), output = path.join(committed, 'native-meta-groupme.json');
+  const projection = JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'groupme', profile, profileVersion: '1', profileStatus: 'canary-passed', runId: randomUUID(),
+    requestDigest: parsed.requestDigest, archiveSha256: 'a'.repeat(64), accountId, retrievedAt, builtAt: retrievedAt,
+    expiresAt, retentionBasis: parsed.retention.basis, coverage: 'partial', limitations: [], gaps: ['Synthetic fixture'],
+    records: [{ chatType: 'group', reportedChatId: '1', groupName: 'Fixture Group',
+      participants: [{ id: '12', name: 'Fixture Peer' }], reportedLatestSentAt: '2026-03-02T12:00:00.000Z' }] });
+  fs.mkdirSync(committed);
+  fs.writeFileSync(output, projection);
+  fs.writeFileSync(path.join(committed, 'run-receipt.json'), JSON.stringify({ schemaVersion: 1, kind: RECEIPT_KIND,
+    dataClass: 'private', status: 'committed', requestDigest: parsed.requestDigest,
+    outputs: [{ file: 'native-meta-groupme.json', sha256: hash(projection) }] }));
+  const configFile = f.write('private-refresh.json', { ...f.config, sources: { ...f.config.sources, nativeMetaRuns: [request] } });
+  const deps = { approve, readSheet: f.readSheet, runNative: async (): Promise<never> => assert.fail('Saved runs must not collect'),
+    browser: async () => { throw new CollectionError('fixture_browser_failure', 'Synthetic pause before publication.'); } };
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', deps), { code: 'fixture_browser_failure' });
+  fs.appendFileSync(output, ' ');
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', deps), { code: 'refresh_native_receipt_mismatch' });
+  assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+});
+
 test('recovery resumes interrupted publication but refuses to overwrite a later generation', t => {
   const f = fixture(t), build = f.directory('build-fixture');
   for (const name of ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'activity.html', 'sources.html', 'link-people.html']) {

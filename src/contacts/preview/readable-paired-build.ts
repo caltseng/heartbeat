@@ -10,6 +10,8 @@ import { readGooglePhotos } from '../sources/google-photos.ts';
 import { groupTagData } from './group-tag-panel.ts';
 import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
 import { museExportFiles } from './muse-refresh.ts';
+import { savedNativeRuns } from './committed-native.ts';
+import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import type { prepareContactPreview } from './contact-csv.ts';
 import type { loadWithReviewEdits } from './review-edits.ts';
 
@@ -101,13 +103,16 @@ export function savedRefreshBuild(configFile: string) {
   requireValue(config.recipe.sheetFile && !config.sheetRequest && !config.nativeMetaRequest && !config.groupMeParts.length,
     'Use the actual saved-input refresh config with --sheet. Do not drop protected sources or run collection to make the pair pass.',
     'paired_needs_saved_refresh');
+  // Saved native metadata comes only from committed, receipted protected runs, never from new collection or raw paths.
+  const native = savedNativeRuns(config.nativeMetaRuns), nativeMetaFiles = native.files;
+  nativeMetaFiles.forEach(file => readNativeMetaInput(file));
   const previousCoverageFiles = refreshCoverageBaselines(config.targets), gmailPreviousFile = refreshGmailFloor(config);
   // The refresh captures the synced Muse exports at build time; the pair reads the same verified files and pins them.
   const museFiles = [...(config.recipe.museFiles ?? []),
     ...(config.museDirectory ? museExportFiles(config.museDirectory).map(entry => entry.path) : [])];
-  const saved = { ...config.recipe, museFiles, previousCoverageFiles, gmailPreviousFile };
+  const saved = { ...config.recipe, museFiles, nativeMetaFiles, previousCoverageFiles, gmailPreviousFile };
   const files = [...new Set([...config.savedBuildFiles, ...museFiles, ...config.manualRuns, ...previousCoverageFiles,
-    ...(gmailPreviousFile ? [gmailPreviousFile] : [])])];
+    ...(gmailPreviousFile ? [gmailPreviousFile] : []), ...native.pinned])];
   const sheetFile = fs.realpathSync(config.recipe.sheetFile);
   requireValue(files.every(file => fs.realpathSync(file) !== sheetFile),
     'Use an immutable copy for --reviewed-sheet or any other input that refers to the shared Sheet.',

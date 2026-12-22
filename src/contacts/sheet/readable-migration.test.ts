@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -10,6 +11,9 @@ import { prepareLinkPeople } from '../preview/link-people-data.ts';
 import { COVERAGE_LEDGER } from '../preview/coverage-ledger.ts';
 import { groupTagData } from '../preview/group-tag-panel.ts';
 import { compareReadablePreviews, savedRefreshBuild } from '../preview/readable-paired-build.ts';
+import { convertRefreshRecipe } from '../preview/private-refresh-config.ts';
+import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
+import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { ALIASES_COLUMN, contactRowParity, HOUSEHOLD_NAME_COLUMN, LEGACY_FAITH_COLUMN, readableContactRows,
   readableSheet } from '../model/sheet-readable.ts';
@@ -305,11 +309,57 @@ test('the pair builds from the same synced Muse exports as the refresh and refus
   assert.equal(h.tabs.get('legacy')!.properties.title, active);
 });
 
-test('the offline pair does not skip protected collection or let the shared Sheet double as a reviewed input', t => {
-  const h = harness(t);
+test('the pair reads saved native metadata only from committed protected runs, and the shared Sheet cannot double as a reviewed input', {
+  skip: process.platform !== 'win32' && 'protected paths are Windows-only'
+}, t => {
+  const h = harness(t), dir = path.dirname(h.folder), outputRoot = path.join(dir, 'protected');
+  fs.mkdirSync(outputRoot);
+  // Collection authority has lapsed; the committed outputs remain usable until retention expires.
+  const day = 86_400_000, expiresAt = new Date(Date.now() + day).toISOString(), profile = 'groupme-export-v1';
+  const retrievedAt = new Date(Date.now() - 2 * day).toISOString();
+  const requestFile = path.join(dir, 'native-request.json');
+  fs.writeFileSync(requestFile, encode({ schemaVersion: 1, kind: RUN_REQUEST_KIND, dataClass: 'private',
+    authorityExpiresAt: new Date(Date.now() - day).toISOString(), outputRoot, retention: { basis: 'Synthetic fixture', expiresAt },
+    allowedFields: ALLOWED_FIELDS, inputs: [{ profile, accountId: 'fixture', archive: path.join(dir, 'groupme.zip'),
+      archiveSha256: 'a'.repeat(64), retrievedAt, self: { nativeIds: ['11'], names: [] } }] }));
   const config = JSON.parse(fs.readFileSync(h.refreshConfig, 'utf8'));
-  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { nativeMetaRequest: 'protected.json' } }));
+  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { nativeMetaRequest: 'native-request.json' } }));
   assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_needs_saved_refresh' });
+  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { nativeMetaRuns: ['native-request.json'] } }));
+  assert.throws(() => savedRefreshBuild(h.refreshConfig));
+  const parsed = parseRunRequest(fs.readFileSync(requestFile), 'private', new Date(), { committedOutputs: true });
+  const run = path.join(outputRoot, 'run');
+  const projectionFile = path.join(run, 'native-meta-groupme.json');
+  const projection = encode({ schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'groupme', profile, profileVersion: '1', profileStatus: 'canary-passed', runId: randomUUID(),
+    requestDigest: parsed.requestDigest, archiveSha256: 'a'.repeat(64), accountId: 'fixture', retrievedAt, builtAt: retrievedAt,
+    expiresAt, retentionBasis: 'Synthetic fixture', coverage: 'partial', limitations: [], gaps: ['Synthetic fixture'],
+    records: [{ chatType: 'group', reportedChatId: '1', groupName: 'Fixture Group',
+      participants: [{ id: '12', name: 'Fixture Peer' }], reportedLatestSentAt: '2026-11-02T12:00:00.000Z' }] });
+  fs.mkdirSync(run);
+  fs.writeFileSync(projectionFile, projection);
+  fs.writeFileSync(path.join(run, 'run-receipt.json'), encode({ schemaVersion: 1, kind: RECEIPT_KIND, dataClass: 'private',
+    status: 'committed', requestDigest: parsed.requestDigest, outputs: [{ file: 'native-meta-groupme.json', sha256: hash(projection) }] }));
+  assert.deepEqual(savedRefreshBuild(h.refreshConfig).saved.nativeMetaFiles, [projectionFile]);
+
+  const legacy = path.join(dir, 'legacy-recipe.json'), template = path.join(dir, 'template.json'), saved = path.join(dir, 'saved-native.json');
+  fs.writeFileSync(saved, projection);
+  fs.writeFileSync(template, encode({ schemaVersion: 1, kind: 'heartbeat-private-refresh', runDirectory: 'run', publishTargets: ['published'],
+    sources: { nativeMetaRuns: ['native-request.json'] }, recipe: { args: [] } }));
+  fs.writeFileSync(legacy, encode([...config.recipe.args, '--native-meta', saved]));
+  convertRefreshRecipe(legacy, template, path.join(dir, 'converted.json'));
+  fs.writeFileSync(saved, encode({ other: true }));
+  assert.throws(() => convertRefreshRecipe(legacy, template, path.join(dir, 'mismatch.json')), { code: 'refresh_native_receipt_mismatch' });
+  assert.equal(fs.existsSync(path.join(dir, 'mismatch.json')), false);
+
+  h.run('trial');
+  h.approve();
+  const writes = h.writes.length;
+  fs.appendFileSync(projectionFile, ' ');
+  assert.throws(() => h.run('cutover'), { code: 'refresh_native_receipt_mismatch' });
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.tabs.get('legacy')!.properties.title, active);
+
   config.recipe.args.push('--reviewed-sheet', h.snapshotFile);
   fs.writeFileSync(h.refreshConfig, encode(config));
   assert.throws(() => savedRefreshBuild(h.refreshConfig), { code: 'paired_shared_sheet_input' });

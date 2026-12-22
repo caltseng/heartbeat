@@ -1,11 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { decodeJSON, hash, manualOutputLocation, object, publish, readPrivateFile, requireValue, text } from '../core/lib.ts';
 import { contactImportArgs } from '../model/contact-import.ts';
 import { CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS } from '../sources/close-portrait-assets.ts';
 import { GMAIL_COVERAGE_FILE, gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
 import { COVERAGE_LEDGER } from './coverage-ledger.ts';
 import { fileHash } from './private-refresh-publish.ts';
+import { savedNativeRuns } from './committed-native.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
 const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses'];
@@ -35,7 +37,8 @@ function validate(value: unknown, rule: Schema, label: string): void {
 }
 
 type RawConfig = { schemaVersion: 1; kind: 'heartbeat-private-refresh'; runDirectory: string; publishTargets: string[];
-  sources: { sheetRequest?: string; nativeMetaRequest?: string; manualRuns?: string[]; groupMeParts?: string[]; museDirectory?: string };
+  sources: { sheetRequest?: string; nativeMetaRequest?: string; nativeMetaRuns?: string[]; manualRuns?: string[];
+    groupMeParts?: string[]; museDirectory?: string };
   recipe: { args: string[] } };
 
 function resolveConfig(value: RawConfig, file: string, digest: string) {
@@ -87,12 +90,16 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
     ownerMissesFile: flags.get('--owner-misses')
   };
   const manualRuns = resolvePaths(value.sources.manualRuns ?? [], 'Manual retrieval handoffs');
+  const nativeMetaRuns = resolvePaths(value.sources.nativeMetaRuns ?? [], 'Committed protected requests');
+  requireValue(!nativeMetaRequest || !nativeMetaRuns.includes(nativeMetaRequest),
+    'A fresh protected request cannot also be a saved committed run.');
   const targets = resolvePaths(value.publishTargets, 'Publish targets');
   const runDirectory = resolve(value.runDirectory, 'Run directory');
-  return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, museDirectory, recipe, targets,
+  return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, nativeMetaRuns, museDirectory,
+    recipe, targets,
     // The pair supplies the Sheet but pins the mutable edit store. Ordinary refreshes read the store fresh.
     savedBuildFiles: buildFiles('--sheet'),
-    inputs: [...new Set([path.resolve(file), ...buildFiles('--review-edits'), ...manualRuns, ...groupMeParts,
+    inputs: [...new Set([path.resolve(file), ...buildFiles('--review-edits'), ...manualRuns, ...groupMeParts, ...nativeMetaRuns,
       ...(sheetRequest ? [sheetRequest] : []), ...(nativeMetaRequest ? [nativeMetaRequest] : [])])] };
 }
 
@@ -128,8 +135,8 @@ export function convertRefreshRecipe(legacyFile: string, templateFile: string, d
   validate(template, schema, 'Refresh template');
   const config = template as RawConfig;
   requireValue(config.recipe.args.length === 0, 'The template recipe.args must be empty.');
-  requireValue(!options.nativeMetaFiles?.length || !!config.sources.nativeMetaRequest,
-    'Set sources.nativeMetaRequest before replacing old --native-meta paths.');
+  requireValue(!options.nativeMetaFiles?.length || !!config.sources.nativeMetaRequest || !!config.sources.nativeMetaRuns?.length,
+    'Set sources.nativeMetaRuns to the committed requests behind old --native-meta paths, or sources.nativeMetaRequest to collect afresh.');
 
   const formerRoot = path.dirname(path.resolve(legacyFile)), newArgs: string[] = [];
   for (let index = 0; index < args.length; index += 2) {
@@ -139,9 +146,18 @@ export function convertRefreshRecipe(legacyFile: string, templateFile: string, d
     newArgs.push(flag, literalFlags.has(flag) ? value : path.resolve(formerRoot, value));
   }
   const templateConfig = resolveConfig({ ...config, recipe: { args: newArgs } }, templateFile, '');
-  const { sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, museDirectory, runDirectory, targets } = templateConfig;
+  const { sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, nativeMetaRuns, museDirectory, runDirectory, targets } =
+    templateConfig;
+  // Committed runs replace old --native-meta paths only when their receipted outputs are exactly those bytes.
+  if (nativeMetaRuns.length) {
+    const hashes = (files: string[]) => files.map(file => fileHash(file)).sort();
+    requireValue(isDeepStrictEqual(hashes((options.nativeMetaFiles ?? []).map(file => path.resolve(formerRoot, file))),
+      hashes(savedNativeRuns(nativeMetaRuns).files)),
+    'The old --native-meta files are not exactly the committed outputs of sources.nativeMetaRuns.', 'refresh_native_receipt_mismatch');
+  }
   const result: RawConfig = { schemaVersion: 1, kind: 'heartbeat-private-refresh', runDirectory, publishTargets: targets,
-    sources: { sheetRequest, nativeMetaRequest, manualRuns, groupMeParts, museDirectory }, recipe: { args: newArgs } };
+    sources: { sheetRequest, nativeMetaRequest, ...(nativeMetaRuns.length && { nativeMetaRuns }), manualRuns, groupMeParts,
+      museDirectory }, recipe: { args: newArgs } };
   resolveConfig(result, destination, '');
   manualOutputLocation(path.dirname(path.resolve(destination)), 'private');
   publish(path.resolve(destination), result);

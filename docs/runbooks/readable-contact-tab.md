@@ -36,9 +36,12 @@ requires the saved-input config through the switch, too.
    the Gmail coverage floor and the daily Muse exports in a configured synced
    folder. If a legacy review pins old Sheet bytes,
    keep a separate immutable copy of the exact `--reviewed-sheet` input; do
-   not point it at the shared snapshot that cutover replaces. The pair cannot
-   run protected collection requests. If the rebuild needs one, stop rather
-   than omit those sources. Require a passing critical-field check
+   not point it at the shared snapshot that cutover replaces. The pair never
+   runs protected collection. For saved native metadata, list the requests
+   whose committed runs produced those files in `sources.nativeMetaRuns`;
+   conversion checks old `--native-meta` bytes match their receipts, and
+   retention (not collection authority) must be unexpired. Otherwise stop
+   rather than omit those sources. Require a passing critical-field check
    (`32a3abf9`). Report only counts and revision IDs. Do not publish either
    offline build.
 3. Before cutover, pause the helper, scheduled or manual refresh, Drive sync of
