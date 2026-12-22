@@ -53,9 +53,8 @@ export function coverageLedgerSection(ledger: CoverageLedger): string {
   const museGuide = `<a class="ui-link" href="${GUIDE_URL}#daily-muse-exports">Daily Muse setup</a>`;
   const details = ledger.sources.map(row => {
     const counts = `Saved chats or threads: ${row.captured ?? 'unknown'}. Total: ${row.known ?? 'unknown'}.`;
-    const freshness = row.muse?.date && row.asOf === row.muse.date ? '' :
-      row.asOf ? `As of ${escape(formatDay(row.asOf))} (${row.daysStale === 0 ? 'same day' : `${countLabel(row.daysStale!, 'day')} old`}). ` :
-      'Date unknown. ';
+    const freshness = row.asOf ? `As of ${escape(formatDay(row.asOf))}${row.route ? ` ${escape(row.route)}` : ''} (${
+      row.daysStale === 0 ? 'same day' : `${countLabel(row.daysStale!, 'day')} old`}). ` : 'Date unknown. ';
     const { resolved, unresolved } = row.ownerMisses;
     const muse = row.muse ? row.muse.retrievedAt && row.muse.date ?
       `<p>Newest Muse export: <time datetime="${escape(row.muse.date)}">${escape(formatDay(row.muse.date))}</time>.</p>
