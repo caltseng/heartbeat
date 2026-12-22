@@ -9,6 +9,7 @@ import { readClosePortraitAssets } from '../sources/close-portrait-assets.ts';
 import { readGooglePhotos } from '../sources/google-photos.ts';
 import { groupTagData } from './group-tag-panel.ts';
 import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
+import { museExportFiles } from './muse-refresh.ts';
 import type { prepareContactPreview } from './contact-csv.ts';
 import type { loadWithReviewEdits } from './review-edits.ts';
 
@@ -101,8 +102,11 @@ export function savedRefreshBuild(configFile: string) {
     'Use the actual saved-input refresh config with --sheet. Do not drop protected sources or run collection to make the pair pass.',
     'paired_needs_saved_refresh');
   const previousCoverageFiles = refreshCoverageBaselines(config.targets), gmailPreviousFile = refreshGmailFloor(config);
-  const saved = { ...config.recipe, previousCoverageFiles, gmailPreviousFile };
-  const files = [...new Set([...config.savedBuildFiles, ...config.manualRuns, ...previousCoverageFiles,
+  // The refresh captures the synced Muse exports at build time; the pair reads the same verified files and pins them.
+  const museFiles = [...(config.recipe.museFiles ?? []),
+    ...(config.museDirectory ? museExportFiles(config.museDirectory).map(entry => entry.path) : [])];
+  const saved = { ...config.recipe, museFiles, previousCoverageFiles, gmailPreviousFile };
+  const files = [...new Set([...config.savedBuildFiles, ...museFiles, ...config.manualRuns, ...previousCoverageFiles,
     ...(gmailPreviousFile ? [gmailPreviousFile] : [])])];
   const sheetFile = fs.realpathSync(config.recipe.sheetFile);
   requireValue(files.every(file => fs.realpathSync(file) !== sheetFile),

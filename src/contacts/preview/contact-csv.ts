@@ -174,7 +174,8 @@ function contactImportManifest(preview: ContactPreview) {
       ...(snapshot.sheet ? { identityReview: { autoJoined: graph.nameMatches?.autoJoined ?? 0, suggested: preview.suggested,
         autoJoinedByReason: graph.nameMatches?.byReason ?? {}, sheetDuplicates: graph.nameMatches?.sheetDuplicates?.length ?? 0,
         keptApart: graph.nameMatches?.keptApart.size ?? 0, gainedActivity: preview.gainedActivity,
-        mailboxMembersForReview: preview.mailboxReviewRefs.size } } : {}),
+        mailboxMembersForReview: preview.mailboxReviewRefs.size,
+        ...(graph.instagramHandles && { instagramHandles: graph.instagramHandles }) } } : {}),
       contactsFile: 'contacts.json', peopleFile: 'people.json', dashboardFile: 'dashboard.html',
       triageFile: preview.triageHtml ? 'triage.html' : null, pageFiles: preview.pageFiles.map(([file]) => file),
       photoCoverage: graph.photoCoverage,
@@ -212,6 +213,8 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'a correlated Details name is identity evidence for one participant slot of a retained conversation in its run; it never titles a chat, dates a message or links on its own: only an owner-reviewed details-name binding of a direct conversation with one non-owner participant links it to a Sheet contact, after exact numbers' } : null,
       museSources: muse.map((source, index) => ({ source: source.source, file: originals[index],
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
+        ...(source.retrievedDay && { retrievedDay: source.retrievedDay }),
+        droppedDirectGroupNames: source.droppedDirectGroupNames ?? 0,
         ...(source.source === 'whatsapp' && { gaps: source.gaps }),
         ...(source.source === 'text-messages' && { gaps: source.gaps,
           scanned: textCoverage.get(index)?.scanned ?? null, readGaps: textCoverage.get(index)?.readGaps ?? [],
@@ -370,7 +373,8 @@ function publishContactPreview(preview: ContactPreview) {
       duplicatePortraitFiles: preview.graph.photoCoverage?.duplicatePortraitFiles ?? 0, approvalCounts,
     datedByListLabel: preview.fieldCoverage.latestActivity.datedByListLabel,
     autoJoinedByReason: snapshot.sheet ? preview.graph.nameMatches?.byReason ?? {} : null,
-    sheetDuplicates: preview.graph.nameMatches?.sheetDuplicates?.length ?? 0 };
+    sheetDuplicates: preview.graph.nameMatches?.sheetDuplicates?.length ?? 0,
+    instagramHandles: preview.graph.instagramHandles ?? null };
   } finally {
     if (!published && fs.existsSync(staging)) {
       const photoDir = path.join(staging, 'photos');
@@ -440,6 +444,11 @@ export function main() {
     if (result.autoJoinedByReason) {
       const counts = Object.entries(result.autoJoinedByReason).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}`);
       process.stdout.write(`Joined automatically by name: ${counts.length ? counts.join(', ') : 'none'}; possible Sheet duplicates: ${result.sheetDuplicates}.\n`);
+    }
+    if (result.instagramHandles) {
+      const { shown, named, joined, suggested, unresolved } = result.instagramHandles;
+      process.stdout.write(`Instagram usernames without a display name: ${shown}; named from the same account: ${named}; ` +
+        `joined by username: ${joined}; suggested on Review links: ${suggested}; still shown by username: ${unresolved}.\n`);
     }
     return result.exitCode;
   }, error => {

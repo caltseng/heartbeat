@@ -477,6 +477,8 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
       if (after && after.has(next?.sourceKey) && before.size === after.size && [...before].every(key => after.has(key))) return true;
     }
     if (after && (after.size !== 1 || !after.has(next?.sourceKey))) return false;
+    // A contact added since the reviewed Sheet had no reviewed evidence to lose; the owner chose it on the current Sheet.
+    if (!previous) return Boolean(next);
     // Undo can un-union unrelated addresses without invalidating a stable account's own evidence.
     if (!matchName && next && splitTargets.has(previous?.id)) return true;
     return supportsContact(sourceKey, false, matchName);
@@ -513,7 +515,7 @@ export function compareSheetReviews(before: ContactSnapshot, after: ContactSnaps
   }
   const retainsRejection = (key: string) => aliasKeys.has(key)
     ? currentNames.has(key) && priorNames.get(key) === currentNames.get(key)
-    : supportsContact(key);
+    : !prior.has(key) && current.has(key) || supportsContact(key);
   return { receipt, prior, current, priorNames, currentNames, retainsMemberAddress, supportsContact, retainsRejection };
 }
 

@@ -1,8 +1,9 @@
 import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
+import { instagramHandle, instagramHandleGivenName, instagramHandleMatch, instagramHandleText } from '../core/instagram-handles.ts';
 import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
-import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
+import type { ChartMember, ConnectionModel, GraphNode, PersonMember, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
 import { sheetNameKeys } from '../model/sheet-name-details.ts';
@@ -31,6 +32,18 @@ interface LinkRow {
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
+  // Keys this person had before its Instagram usernames took their display names and joined its other entries.
+  usernameKeys?: string[];
+}
+
+// One key per Instagram username over that username's own entries, as the person was keyed before the username was named.
+export function usernameGroupKeys(members: readonly PersonMember[]) {
+  const byHandle = new Map<string, string[]>();
+  for (const member of members) {
+    const handle = member.source === 'instagram' ? instagramHandle(member.participantName) : null;
+    if (handle) byHandle.set(handle, [...byHandle.get(handle) ?? [], memberRef(member)]);
+  }
+  return [...byHandle.values()].map(memberGroupKey);
 }
 
 const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
@@ -103,6 +116,10 @@ graph: ConnectionModel, localPhotos = false) {
   const sheetNames = countNames(snapshot.contacts.filter(contact => contact.sheet).map(contact => [comparableName(contact.displayName)]));
   const sheetIdentityNames = directory.map(contact => sheetNameKeys(contact));
   const sheetIdentityCounts = countNames(sheetIdentityNames);
+  const sheetFirstNames = countNames(directory.filter(contact => contact.sheet).map(contact => {
+    const key = fullNameKey(contact.displayName);
+    return key ? [key.split(' ')[0]] : [];
+  }));
   const chartNames = countNames(namesByNode.values());
   const sheetBySurname = new Map<string, { name: string; given: string }[]>();
   for (const name of sheetNames.keys()) {
@@ -208,7 +225,7 @@ graph: ConnectionModel, localPhotos = false) {
       const activity = chat.sharedGroupActivity ? memberChatActivity(chat, node.id, snapshot) : { at: chat.memberDatesOnly ?
         chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] ?? null : chat.latest, snapshot };
       const asOf = activity?.snapshot;
-      const day = dayOf(activity?.at ?? null);
+      const day = activity && 'sourceLocalDay' in activity && activity.sourceLocalDay ? activity.at?.slice(0, 10) : dayOf(activity?.at ?? null);
       return day && asOf && day <= asOf && !chat.memberDatesUnknown ? [{ chat, day, asOf }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day) ||
       Number(b.chat.kind === 'one-to-one') - Number(a.chat.kind === 'one-to-one'));
@@ -249,6 +266,7 @@ graph: ConnectionModel, localPhotos = false) {
       const parts = nameParts(name);
       return parts ? (sheetBySurname.get(parts[2]) ?? []).filter(match => nicknameMatch(parts[1], match.given)).map(match => match.name) : [];
     });
+    const handle = node.platforms.every(platform => platform === 'instagram') ? instagramHandle(node.label) : null;
     const choices = directory.flatMap((contact, index) => {
       if (inferredTarget !== undefined && index !== inferredTarget) return [];
       const name = comparableName(contact.displayName), words = name.split(/[^\p{L}\p{N}]+/u);
@@ -268,6 +286,14 @@ graph: ConnectionModel, localPhotos = false) {
       const given = shortEligible && name === nickname && contact.sheet ?
         contact.displayName?.trim().split(/\s+/u, 1)[0] : undefined;
       if (given) evidence.push(`${nicknameEvidencePrefix}${given}, same last name`);
+      const handleMatch = handle && contact.sheet && !(autoJoin && index === inferredTarget) ? instagramHandleMatch(handle,
+        sheetIdentityNames[index], contact.addresses.filter(address => address.type === 'email').map(address => address.value)) : null;
+      if (handleMatch) evidence.push(instagramHandleText(handleMatch));
+      else if (handle && contact.sheet && primaryKey && !(autoJoin && index === inferredTarget)) {
+        const first = primaryKey.split(' ')[0];
+        if (sheetFirstNames.get(first) === 1 && instagramHandleGivenName(handle, first))
+          evidence.push('Instagram username contains this first name, and no other Sheet contact has it');
+      }
       if (nameParts(name) && headerNames.has(name)) evidence.push('Saved email display name matches');
       if (shared) evidence.push('Exact email or phone is shared by multiple contacts');
       else if (addressMatch) evidence.push(needsMailboxReview ? 'Same Gmail mailbox' : 'Same email or phone');
@@ -297,7 +323,9 @@ graph: ConnectionModel, localPhotos = false) {
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     // Not the same on an automatic variant join separates only the accounts that join added.
     const identity = reviewPersonKey(primaryVariant?.accounts ?? linkFacts.accounts.values(), sourceGroups);
-    rows.push({ id: node.id, key: memberGroupKey(primaryVariant?.refs ?? refs), identity,
+    const key = memberGroupKey(primaryVariant?.refs ?? refs);
+    const usernameKeys = usernameGroupKeys(members ?? []).filter(alias => alias !== key);
+    rows.push({ id: node.id, key, identity, ...(usernameKeys.length ? { usernameKeys } : {}),
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs, graph.legacyTrackingKeys),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),

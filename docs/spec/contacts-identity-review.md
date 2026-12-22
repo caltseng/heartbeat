@@ -43,7 +43,9 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 
 `--review-edits <heartbeat-edits.jsonl>` applies every saved choice from any
 draft scope over `--people-links`; the newest per pair wins. Manifest
-`reviewEdits` and **Saved links to check** list stale or ambiguous ones.
+`reviewEdits` and **Saved links to check** list stale or ambiguous ones. A merged
+choice counts as applied only when the build carries it out; one the build holds
+is listed with its reason.
 
 ### Merging duplicate Sheet rows
 

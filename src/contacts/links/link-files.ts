@@ -191,7 +191,8 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     const carriedLegacy = !workspace || row.carriedLegacy === true;
     const members = array(row.members, 'person members').map(member => {
       object(member, ['source', 'reportedChatId', 'participantIndex', 'participantName', 'address', 'sourceKey', 'userId',
-        ...(carriedLegacy ? [] : ['snapshotChatIndex', 'participantKey', 'phone'])], 'person member');
+        ...(carriedLegacy ? [] : ['snapshotChatIndex', 'participantKey', 'phone']),
+        ...(workspace && !carriedLegacy ? ['captureDigest'] : [])], 'person member');
       let parsed: PersonMember;
       if (member.source === 'gmail') {
         requireValue(Object.keys(member).length === 2, 'Gmail members hold only an address.');
@@ -217,11 +218,14 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
           !Object.hasOwn(member, 'userId') && !Object.hasOwn(member, 'participantKey') && !Object.hasOwn(member, 'phone') &&
           Number.isInteger(member.participantIndex) && (member.participantIndex as number) >= 0,
         'Invalid chat participant member.');
-        const indexed = !carriedLegacy && member.reportedChatId === null;
+        const scoped = member.captureDigest !== undefined;
+        requireValue(!scoped || workspace && isDigest(member.captureDigest), 'Invalid chat capture digest.');
+        const indexed = scoped || !carriedLegacy && member.reportedChatId === null;
         requireValue(indexed ? typeof member.snapshotChatIndex === 'number' && Number.isSafeInteger(member.snapshotChatIndex) &&
           member.snapshotChatIndex >= 0 : member.snapshotChatIndex === undefined, 'Invalid snapshot-scoped chat slot.');
         parsed = { source: member.source as 'messenger' | 'instagram',
-          reportedChatId: indexed ? null : text(member.reportedChatId, 'reported chat ID'),
+          reportedChatId: indexed && member.reportedChatId === null ? null : text(member.reportedChatId, 'reported chat ID'),
+          ...(scoped ? { captureDigest: member.captureDigest as string } : {}),
           ...(indexed ? { snapshotChatIndex: member.snapshotChatIndex as number } : {}),
           participantIndex: member.participantIndex as number,
           participantName: !carriedLegacy && member.participantName === null ? null : text(member.participantName, 'participant name') };
@@ -236,8 +240,8 @@ function validatePeopleLinks(value: Record<string, unknown>, dataClass: string):
     const anchors = members.filter(member => member.source === 'google-contacts').length;
     requireValue((carriedLegacy || anchors === 1) && (!stable || anchors <= 1),
       'A dashboard link needs one Sheet contact anchor.');
-    const chats = members.filter(m => 'reportedChatId' in m)
-      .map(m => JSON.stringify([m.source, m.reportedChatId, m.snapshotChatIndex]));
+    const chats = members.filter(m => 'reportedChatId' in m).map(m => m.reportedChatId && !m.reportedChatId.startsWith('local-') ?
+      JSON.stringify([m.source, m.reportedChatId]) : JSON.stringify([m.source, m.reportedChatId, m.captureDigest, m.snapshotChatIndex]));
     requireValue(new Set(chats).size === chats.length, 'Two entries in one chat are different people and never join.');
     const legacy = row.carriedLegacy === true;
     let identity: PeopleLinks['people'][number]['identity'], together: string[][] | undefined;

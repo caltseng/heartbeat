@@ -24,6 +24,7 @@ import { connectionModel } from '../src/contacts/model/connection-graph.ts';
 import { projectPreviewSheet, sheetAliasRevision } from '../src/contacts/model/preview-sheet.ts';
 import { HOUSEHOLDS_TAB } from '../src/contacts/model/sheet-tables.ts';
 import type { FreshnessSource } from '../src/contacts/model/source-coverage.ts';
+import { buildCoverageLedger } from '../src/contacts/preview/coverage-ledger.ts';
 import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_PATH, TRIAGE_SYNC_DEBOUNCE_MS, TRIAGE_SYNC_KEY,
   TRIAGE_SYNC_ORIGIN } from '../src/contacts/model/triage-sync-protocol.ts';
 import { renderLinkPeoplePage, renderTriagePage, renderWorkspace, workspaceActivity } from '../src/contacts/preview/contact-dashboard.ts';
@@ -1055,6 +1056,29 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const empty = pages([], projectGoogleCSV(Buffer.from('Name\n'), DATA_CLASS, snapshot.importedAt));
   const home = save('polish-home', mixed.dashboard), homeClean = save('polish-home-clear', clean.dashboard);
   const sources = save('polish-sources', mixed.sources), sourcesEmpty = save('polish-sources-empty', empty.sources);
+  const daily: FreshnessSource[] = [
+    { source: 'muse-text-messages', family: 'text-messages', label: 'Google Messages via Muse',
+      retrievedAt: stamp(1), museExportDay: stamp(1).slice(0, 10), asOf: null, viaMuse: true, coverage },
+    { ...saved[3], retrievedAt: stamp(3), museExportDay: stamp(3).slice(0, 10) }
+  ];
+  const dailySources = [saved[0], ...daily, { ...daily[0], source: 'muse-text-messages-2',
+    retrievedAt: stamp(30), museExportDay: stamp(30).slice(0, 10) }];
+  const dailyReport = (source: 'text-messages' | 'messenger', retrievedAt: string, ids: string[]): MuseRecency & GraphRecency => ({
+    source, coverage: 'partial', gaps: [], retrievedAt, records: ids.map((id): MuseRecency['records'][number] => ({
+      chatType: 'direct', reportedChatId: id, groupName: null, nativeEvidenceVerified: false,
+      participants: [{ id: `${source}-${id}`, name: `Daily Fixture ${id}` }],
+      reportedLatestSentAt: null, lastActivityAt: retrievedAt }))
+  });
+  const dailyMuse = [dailyReport('text-messages', stamp(1), ['1', '2']), dailyReport('messenger', stamp(3), ['3', '4', '5'])];
+  const dailyOptions: Parameters<typeof workspaceActivity>[0] = {
+    snapshot, sources: dailySources, observations: null, suggestions: [], timeZone: 'UTC', muse: dailyMuse
+  };
+  const dailyActivity = workspaceActivity(dailyOptions);
+  const dailyLedger = buildCoverageLedger({ snapshot, sources: dailySources, observations: null, gmail: null, graphMuse: dailyMuse, selfLinks: null },
+    dailyActivity.graph, snapshot.importedAt);
+  const dailyPages = renderWorkspace({ ...dailyOptions, coverageLedger: dailyLedger }, dailyActivity);
+  const sourcesDaily = save('polish-sources-daily-muse', dailyPages.sources);
+  const homeDaily = save('polish-home-daily-muse', dailyPages.dashboard);
   const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
   const groupPhones = ['+12025550101', '+12025550102'];
   const textReport = (groupName: string, gap: string, reportedName: string): MuseRecency => ({
@@ -1068,7 +1092,7 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
   const phoneOne = textReport('Fixture Book Club', '2026-12-03 through 2026-12-05', 'Bea Fixture');
   phoneOne.records.push({ chatType: 'direct', reportedChatId: null, chatName: 'Ada Fixture',
     participants: [{ id: textPhone, name: null, phone: textPhone }], nativeEvidenceVerified: false,
-    reportedLatestSentAt: '2026-12-08T00:15:00+02:00' });
+    reportedLatestSentAt: null, lastActivityAt: '2026-12-08T00:15:00.123456+02:00' });
   const textPages = renderWorkspace({
     snapshot: projectGoogleCSV(Buffer.from(`Name,Phone 1 - Value\nAda Fixture,${textPhone}\nBea Fixture,${groupPhones[0]}\nCy Fixture,${groupPhones[1]}\n`),
       DATA_CLASS, textBuildAt),
@@ -1255,6 +1279,23 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       if(!guide?.parentElement.textContent.includes('--muse'))throw Error('Missing Muse text import steps');
       guide.click();
       guide.scrollIntoView({block:'center'});` },
+    { page: sourcesDaily, name: 'sources-daily-muse', script: `
+      const section=document.getElementById('source-coverage'), warnings=[...section.querySelectorAll('[data-muse-retrieved]')];
+      if(warnings.length!==2||!warnings[0].hidden||warnings[1].hidden||
+        !warnings[1].textContent.includes('Sync the Muse folder from Drive')||
+        !section.textContent.includes('No dated Muse export saved.')||section.scrollWidth>section.clientWidth)
+        throw Error('Expected fresh, stale and missing daily export states without overflow');
+      ${show('#source-coverage')}` },
+    { page: sourcesDaily, name: 'sources-daily-muse-cards', script: `
+      const state=id=>document.querySelector('#source-'+id+' [data-source-state]').dataset.sourceState;
+      if(state('text-messages')!=='recent'||state('muse')!=='stale')
+        throw Error('A retained text archive must not hide a current export');
+      ${show('#source-text-messages')}` },
+    { page: homeDaily, name: 'home-daily-muse', script: `
+      const alerts=[...document.querySelectorAll('#home-tiles a[href^="sources.html#"]')];
+      if(alerts.length!==1||!alerts[0].textContent.includes('Messenger Muse export is stale'))
+        throw Error('Only the stale daily platform should need attention');
+      alerts[0].scrollIntoView({block:'center'});` },
     { page: textSources, name: 'sources-muse-text-coverage', script: `
       const about=document.querySelector('.about-data');
       about.open=true;

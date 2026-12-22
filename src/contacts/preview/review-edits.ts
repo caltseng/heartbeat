@@ -8,7 +8,7 @@ import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts'
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
 import type { ReviewAttention } from '../model/people-review.ts';
-import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, type LinkPeopleData } from './link-people-data.ts';
+import { linkConflict, linkPeopleFile, prepareLinkPeople, rejectionMatches, usernameGroupKeys, type LinkPeopleData } from './link-people-data.ts';
 
 // Every Review links choice the owner saves lives in the helper's edit store under one key per draft scope. Builds merge
 // all of them, oldest to newest, into the owner-confirmed people links, so no saved choice waits for a manual download.
@@ -109,6 +109,14 @@ function resolveChoices(entries: [string, string][]) {
 
 type Outcome = 'applied' | 'apply' | StaleReason;
 
+// A choice saved before an Instagram username took its display name follows that username's entries into the person
+// they now belong to.
+export function currentChoice(data: LinkPeopleData, choice: SavedChoice): SavedChoice {
+  if (data.rows.some(row => row.key === choice.person)) return choice;
+  const rows = data.rows.filter(row => row.usernameKeys?.includes(choice.person));
+  return rows.length === 1 ? { ...choice, person: rows[0].key } : choice;
+}
+
 // Mirrors the Review links page: a choice applies only to its own person and contact and never over a hard conflict.
 function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoice[]): Outcome {
   const row = data.rows.find(r => r.key === choice.person), index = data.contacts.findIndex(c => c.key === choice.contact);
@@ -116,7 +124,8 @@ function classify(data: LinkPeopleData, choice: SavedChoice, accepted: SavedChoi
   if (!row && choice.kind === 'confirmed' && [...data.savedPeople, ...data.people].some(person =>
     person.members.some(member => member.source === 'google-contacts' &&
       (data.contactAliases[member.sourceKey] ?? member.sourceKey) === choice.contact) &&
-    memberGroupKey(person.members.filter(member => member.source !== 'google-contacts').map(memberRef)) === choice.person))
+    [memberGroupKey(person.members.filter(member => member.source !== 'google-contacts').map(memberRef)),
+      ...usernameGroupKeys(person.members)].includes(choice.person)))
     return 'applied';
   // A separated title slot no longer has a row, but its validated rejection is still in effect.
   if (!row && choice.kind === 'rejected' && data.activeRejections.some(rejection =>
@@ -167,6 +176,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
   let remaining = resolved.choices, applied = 0, alreadyApplied = 0, setAside = 0;
+  const appliedChoices: SavedChoice[] = [];
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
   for (let round = 0; remaining.length; round++) {
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
@@ -184,8 +194,8 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
     let apply: SavedChoice[] = [];
     stale = [];
-    for (const choice of remaining) {
-      const outcome = classify(data, choice, apply);
+    for (const saved of remaining) {
+      const choice = currentChoice(data, saved), outcome = classify(data, choice, apply);
       if (outcome === 'applied') alreadyApplied++;
       else if (outcome === 'apply') apply.push(choice);
       else stale.push({ choice, reason: outcome });
@@ -210,15 +220,35 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
     merged = peopleLinksValue(file, data.dataClass);
     imported = loadContactImport({ ...original, peopleLinksValue: merged });
-    applied += apply.length;
+    appliedChoices.push(...apply);
     remaining = stale.map(item => item.choice);
+  }
+  // A merged choice counts as applied only when the final build carries it out; the build can still hold it (for
+  // example over a reviewed Sheet conflict), and then it is reported with its reason.
+  const held: { choice: SavedChoice; reason: StaleReason }[] = [];
+  if (appliedChoices.length) {
+    const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
+    const final = graph ? prepareLinkPeople(imported, graph) : null;
+    if (final) data = final;
+    for (const choice of appliedChoices) {
+      const outcome = final ? classify(final, choice, []) : 'missing-person';
+      if (outcome === 'applied') applied++;
+      else held.push({ choice, reason: outcome === 'apply' ? 'conflict' : outcome });
+    }
   }
   const report = (choice: SavedChoice, reason?: StaleReason): ReportedChoice => ({ kind: choice.kind, person: choice.person,
     contact: choice.contact, label: labelFor(data, choice), ...(reason ? { reason } : {}) });
+  const attentionFor = (item: ReportedChoice): ReviewAttention => ({
+    kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason });
   const staleReports = stale.map(({ choice, reason }) => report(choice, reason));
-  // Stale choices are listed with the saved links to check, so the owner sees every choice that is not in effect.
-  imported.reviewAttention.push(...staleReports.map((item): ReviewAttention => ({
-    kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason })));
+  const heldReports = held.map(({ choice, reason }) => report(choice, reason));
+  // Stale choices are listed with the saved links to check, so the owner sees every choice that is not in effect. The
+  // build already lists the links it held, under the person or contact name.
+  const listed = new Set(imported.reviewAttention.map(item => JSON.stringify([item.kind, item.label, item.reason])));
+  const contactName = (item: ReportedChoice) => data?.contacts.find(contact => contact.key === item.contact)?.name;
+  imported.reviewAttention.push(...staleReports.map(attentionFor), ...heldReports.map(attentionFor).filter((item, index) =>
+    ![item.label, contactName(heldReports[index])].some(label => listed.has(JSON.stringify([item.kind, label, item.reason])))));
+  staleReports.push(...heldReports);
   const reviewEdits: ReviewEditsReport = { file: REVIEW_EDITS_FILE, inputDigest: read.inputDigest, scopes: resolved.scopes,
     choices: resolved.choices.length, applied, alreadyApplied, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
     ambiguous: resolved.ambiguous.map(choice => report(choice)),

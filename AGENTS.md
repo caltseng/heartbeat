@@ -51,7 +51,7 @@
   helper. The readable tab uses semicolon-separated aliases, one method or address
   per line, comma-separated tags, a Christian checkbox and household names.
   Keep stable IDs, provenance, merges and retained details in collapsed columns.
-  Follow the [trial, cutover and rollback runbook](docs/runbooks/private-refresh.md#readable-contact-tab)
+  Follow the [trial, cutover and rollback runbook](docs/runbooks/readable-contact-tab.md)
   before replacing a live tab.
 - Never commit private requests, configuration, credentials or generated
   reports/maps. Keep private metadata, CLI manifests, photos and galleries out

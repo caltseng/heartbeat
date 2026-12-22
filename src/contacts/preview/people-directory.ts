@@ -6,7 +6,7 @@ import { initials } from '../model/connection-identity.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
-import { isReachOutDay, reachOutAge } from './reach-out.ts';
+import { isReachOutDay, rawPhoneLabel, reachOutAge, SHOW_NUMBERS_KEY } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
 import { SHARED_ACTIVITY_LABEL, type TriageActivity } from './triage-activity.ts';
 import { chartTag } from '../model/decision-keys.ts';
@@ -85,7 +85,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
     return row.shared && row.sharedDetail ? `<span title="${escape(row.sharedDetail)}">Group chat · <span data-shared-day="${escape(row.shared.day)}">${
       escape(isReachOutDay(row.shared.day) ? shortAge(reachOutAge(row.shared.day, today)) : 'Date unknown')}</span></span>` : '<span>No saved date</span>';
   };
-  const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}">
+  const person = (row: typeof rows[number]) => `<li data-contact data-business-tag="${chartTag('', row.contact.sourceKey)}" data-named="${Number(row.named)}" data-name="${escape(row.name)}"${rawPhoneLabel(row.name) ? ' data-number-only' : ''}>
 <button type="button" class="ui-row contact-select" data-index="${row.index}" data-person="${escape(row.contact.id)}" data-taggable="${Number(!!row.contact.sheet)}"${row.connection ? ` data-connection="${escape(row.connection)}"` : ''}${triageActivityByContact ? ` data-activity="${escape(row.activityDetail)}"` : ''}>
 <span class="ui-avatar ui-tone-${avatarTone(row.name)}" aria-hidden="true"${row.photo ? ` data-photo="${escape(row.photo)}" data-person-portrait="${escape(row.contact.sourceKey)}"` : ''}>${escape(row.named ? initials(row.name) : '?')}</span>
 <span class="contact-copy"><span class="contact-name" title="${escape(row.name)}"><strong>${escape(row.name)}</strong>${row.nameMissing ? ' <small class="muted no-name">No name yet</small>' : ''}</span><small class="contact-methods" title="${escape(row.methods)}">${escape(row.methods)}</small></span>
@@ -102,6 +102,7 @@ ${rows.length ? `<div class="people-toolbar">
 ${filter('contact-source', 'Source', 'All sources', rows.flatMap(row => row.sources))}
 ${snapshot.sheet || tagOptions.length ? filter('contact-tag', 'Tag', 'All tags', tagOptions) : ''}
 ${snapshot.sheet ? '<button type="button" class="ui-toggle" id="contact-untagged" aria-pressed="false">Untagged</button>' : ''}
+<button type="button" class="ui-toggle" id="contact-numbers" aria-pressed="false" title="People known only by a phone number are left out unless this is on"><span>Show unsaved numbers (<span id="contact-number-count">0</span>)</span></button>
 <p class="muted" id="contact-count" role="status">${rows.length} contact${rows.length === 1 ? '' : 's'} shown</p></div>` : ''}
 <div id="person-business-status" class="ui-error-state" role="status" hidden><p>Saved business choices could not be read, so people can't be shown.</p>
 <button type="button" class="ui-button" id="contact-retry">${icon('sync')}Try again</button></div>
@@ -121,6 +122,9 @@ const workspace=list.closest('.people-workspace'),parts=Object.fromEntries(new I
 {timeZone:workspace.dataset.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(p=>[p.type,p.value]));
 const today=parts.year+'-'+parts.month+'-'+parts.day,isReachOutDay=${isReachOutDay.toString()},reachOutAge=${reachOutAge.toString()};
 const shortAge=${shortAge.toString()};
+const numbers=$('contact-numbers'),NUMBERS_KEY=${JSON.stringify(SHOW_NUMBERS_KEY)};
+const readNumbers=()=>{let on=false;try{on=localStorage.getItem(NUMBERS_KEY)==='true';}catch{}numbers.setAttribute('aria-pressed',String(on));};
+readNumbers();
 const rows=[...list.children].map(el=>{
 for(const date of el.querySelectorAll('[data-contact-day]'))date.textContent=shortAge(reachOutAge(date.dataset.contactDay,today),
 date.hasAttribute('data-source-local-day')?date.title:undefined);
@@ -128,7 +132,7 @@ for(const date of el.querySelectorAll('[data-shared-day]'))if(isReachOutDay(date
 const badge=el.querySelector('[data-photo]');
 if(badge){const image=document.createElement('img');image.alt='';image.addEventListener('error',()=>image.remove(),{once:true});image.src=badge.dataset.photo;badge.append(image);}
 const button=el.querySelector('button');
-return {el,button,person:button.dataset.person,named:Number(el.dataset.named),name:el.dataset.name,
+return {el,button,person:button.dataset.person,named:Number(el.dataset.named),name:el.dataset.name,numberOnly:el.hasAttribute('data-number-only'),
 taggable:button.dataset.taggable==='1',text:el.textContent.toLocaleLowerCase(),
 sources:[...el.querySelectorAll('[data-contact-source]')].map(chip=>chip.dataset.contactSource),
 tags:[...el.querySelectorAll('[data-contact-tag]')].map(chip=>chip.dataset.contactTag)};});
@@ -137,17 +141,19 @@ function update(reorder=false){
 if(reorder)for(const {el} of [...rows].sort((a,b)=>b.named-a.named||
 (sort.value==='name'?a.name.localeCompare(b.name):0)))list.append(el);
 const term=search.value.trim().toLocaleLowerCase(),preferences=window.heartbeatChartPreferences;
-const onlyUntagged=untagged?.getAttribute('aria-pressed')==='true';
+const onlyUntagged=untagged?.getAttribute('aria-pressed')==='true',showNumbers=numbers.getAttribute('aria-pressed')==='true';
 let edits;try{edits=preferences.read();}catch{edits=null;}
 $('person-business-status').hidden=!!edits;
-let count=0;const merged=window.heartbeatSheetMerged?.ids;
+let count=0,numberCount=0;const merged=window.heartbeatSheetMerged?.ids;
 for(const row of rows){const blocked=!edits||preferences.businessState(edits,row.el.dataset.businessTag,null).active||!!merged?.has(row.person);
+if(!blocked&&row.numberOnly)numberCount++;
 // A person hidden as a business must not stay open in the shared panel.
 if(blocked&&row.person===selected)window.heartbeatCloseWorkspacePerson?.();
-row.el.hidden=blocked||
+row.el.hidden=blocked||!showNumbers&&row.numberOnly||
 !row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
 !!tag?.value&&!row.tags.includes(tag.value)||onlyUntagged&&(!row.taggable||row.tags.length>0);if(!row.el.hidden)count++;}
 $('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-count').hidden=!edits;
+$('contact-number-count').textContent=String(numberCount);
 $('contact-no-results').hidden=count>0||!edits;
 list.closest('.people-directory').classList.toggle('people-filtered-empty',!count);
 }
@@ -155,9 +161,12 @@ function clearFilters(){search.value='';source.value='';if(tag)tag.value='';unta
 search.addEventListener('input',()=>update());sort.addEventListener('change',()=>update(true));
 for(const filter of [source,tag])filter?.addEventListener('change',()=>update());
 untagged?.addEventListener('click',()=>{untagged.setAttribute('aria-pressed',String(untagged.getAttribute('aria-pressed')!=='true'));update();});
+numbers.addEventListener('click',()=>{const on=numbers.getAttribute('aria-pressed')!=='true';numbers.setAttribute('aria-pressed',String(on));
+try{localStorage.setItem(NUMBERS_KEY,String(on));}catch{}update();document.dispatchEvent(new Event('heartbeat-unsaved-numbers'));});
+window.addEventListener('pageshow',event=>{if(event.persisted){readNumbers();update();}});
 $('contact-clear').addEventListener('click',clearFilters);
 $('contact-retry').addEventListener('click',()=>update());
-window.addEventListener('storage',()=>update());window.addEventListener('focus',()=>update());
+window.addEventListener('storage',event=>{if(event.key===null||event.key===NUMBERS_KEY)readNumbers();update();});window.addEventListener('focus',()=>update());
 document.addEventListener('heartbeat-chart-identities',()=>update());document.addEventListener('heartbeat-sheet-merged',()=>update());update();
 document.addEventListener('heartbeat-selection',event=>{selected=event.detail?.id??null;
 for(const row of rows)if(row.person===event.detail?.id||row.person===event.detail?.key)row.el.setAttribute('aria-current','true');else row.el.removeAttribute('aria-current');});

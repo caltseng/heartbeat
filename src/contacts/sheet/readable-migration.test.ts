@@ -282,6 +282,29 @@ test('cutover refuses unapproved revisions and changed refresh inputs before ren
   assert.equal(h.tabs.get('legacy')!.properties.title, active);
 });
 
+test('the pair builds from the same synced Muse exports as the refresh and refuses a newly synced one', t => {
+  const h = harness(t), sync = path.join(path.dirname(h.folder), 'chat-recency');
+  fs.mkdirSync(sync);
+  const museExport = (day: string) => encode({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+    source: 'messenger', retrievedAt: `2026-11-${day}T12:00:00.000Z`, requestedPeriod: 'This month', request: 'Dates only',
+    coverage: 'partial', gaps: ['Named chats only.'], selfIds: [], records: [{ chatType: 'direct', reportedChatId: 'a.a.9:9',
+      groupName: null, participants: [{ id: '1100', name: 'Fictional Person' }], lastActivityAt: `2026-11-${day}T10:00:00.000Z`,
+      reportedLatestSentAt: null, nativeEvidenceVerified: false }] });
+  fs.writeFileSync(path.join(sync, 'messenger-2026-11-20.json'), museExport('20'));
+  fs.writeFileSync(path.join(sync, 'messenger-latest.json'), museExport('20'));
+  fs.writeFileSync(path.join(sync, 'notes.md'), 'not an export');
+  const config = JSON.parse(fs.readFileSync(h.refreshConfig, 'utf8'));
+  fs.writeFileSync(h.refreshConfig, encode({ ...config, sources: { museDirectory: 'chat-recency' } }));
+  assert.deepEqual(savedRefreshBuild(h.refreshConfig).saved.museFiles, [path.join(sync, 'messenger-2026-11-20.json')]);
+  h.run('trial');
+  h.approve();
+  const writes = h.writes.length;
+  fs.writeFileSync(path.join(sync, 'messenger-2026-11-21.json'), museExport('21'));
+  assert.throws(() => h.run('cutover'), /saved refresh inputs/);
+  assert.equal(h.writes.length, writes);
+  assert.equal(h.tabs.get('legacy')!.properties.title, active);
+});
+
 test('the offline pair does not skip protected collection or let the shared Sheet double as a reviewed input', t => {
   const h = harness(t);
   const config = JSON.parse(fs.readFileSync(h.refreshConfig, 'utf8'));

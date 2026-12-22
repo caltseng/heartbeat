@@ -4,7 +4,7 @@ import type { CanonicalPerson } from '../core/types.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
-import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
+import { readObservationBatches, readMuseRecencyFiles } from '../links/messages-observations.ts';
 import { MAX_NATIVE_META_INPUTS, mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { readWhatsAppBatches } from '../sources/whatsapp-metadata.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
@@ -183,11 +183,7 @@ function readContactImport(options: ContactImportOptions) {
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
-  requireValue(museFiles.length <= 12, 'Choose at most twelve Muse snapshots.');
-  const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
-  const metaMuse = muse.filter(snapshot => snapshot.source === 'messenger' || snapshot.source === 'instagram');
-  requireValue(new Set(metaMuse.map(snapshot => snapshot.source)).size === metaMuse.length, 'Duplicate Muse source snapshot.');
-  requireValue(new Set(muse.map(snapshot => snapshot.inputDigest)).size === muse.length, 'The same Muse snapshot was supplied more than once.');
+  const muse = readMuseRecencyFiles(museFiles, 'private');
   const whatsappMuse = muse.filter(snapshot => snapshot.source === 'whatsapp');
   const whatsapp = whatsappFiles.length || whatsappMuse.length ?
     readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file)), whatsappMuse) : null;

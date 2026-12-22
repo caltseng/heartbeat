@@ -32,16 +32,17 @@ requires the saved-input config through the switch, too.
 2. Run the pair with the request's `refreshConfig`, the actual saved-input
    config used for the cutover rebuild. The pair substitutes only its two
    Sheet copies, the private output directories and a common clock. It pins
-   saved inputs, including `--review-edits`, the published coverage baselines
-   and the Gmail coverage floor. If a legacy review pins old Sheet bytes,
+   saved inputs, including `--review-edits`, the published coverage baselines,
+   the Gmail coverage floor and the daily Muse exports in a configured synced
+   folder. If a legacy review pins old Sheet bytes,
    keep a separate immutable copy of the exact `--reviewed-sheet` input; do
    not point it at the shared snapshot that cutover replaces. The pair cannot
    run protected collection requests. If the rebuild needs one, stop rather
    than omit those sources. Require a passing critical-field check
    (`32a3abf9`). Report only counts and revision IDs. Do not publish either
    offline build.
-3. Before cutover, pause the helper, scheduled or manual refresh, and **all**
-   manual edits or sorts. Generate a fresh trial and rerun the pair while
+3. Before cutover, pause the helper, scheduled or manual refresh, Drive sync of
+   the Muse export folder, and **all** manual edits or sorts. Generate a fresh trial and rerun the pair while
    paused so every intervening edit is included. `cutover` rereads both tabs
    and the households, refuses any change since verification, checks the
    approved baseline and candidate, recomputes the saved-input digest, checks

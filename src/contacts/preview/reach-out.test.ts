@@ -16,7 +16,7 @@ import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
-import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
+import { prepareReachOut, rawPhoneLabel, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
 import { sheetBusinessChoices } from './chart-preferences.ts';
 
@@ -304,6 +304,68 @@ test('explicit households stay together with individual safe methods; self, hidd
   changed.contacts.find(p => p.id === 'a').displayName = 'Renamed Fixture';
   const rebuilt = prepareReachOut({ snapshot: changed, graph: f.graph, observations: f.observations, selfLinks: links });
   assert.equal(reachOutQueue(rebuilt, {}, today)[0].id, rows[0].id, 'stable household ID survives rename and reorder');
+});
+
+test('unsaved phone numbers stay out of Reach out unless shown, and a saved name brings them back', () => {
+  const people = [contact('named'), contact('number')];
+  people[1].displayName = '+1 (202) 555-0147';
+  const f = fixture(people);
+  for (const person of people) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
+  const data = f.prepare();
+  const ids = (exclusions: Parameters<typeof reachOutQueue>[3]) =>
+    reachOutQueue(data, {}, today, exclusions).flatMap(row => row.members.map(m => m.id)).sort();
+  assert.deepEqual(ids({ hideNumbers: true }), [people[0].sourceKey]);
+  assert.deepEqual(ids({}), people.map(p => p.sourceKey).sort());
+  people[1].displayName = 'Saved Fixture';
+  const named = prepareReachOut({ snapshot: snapshot(people), graph: f.graph, observations: f.observations });
+  assert.equal(reachOutQueue(named, {}, today, { hideNumbers: true }).length, 2);
+});
+
+test('Home and People leave unsaved phone numbers out until People shows them', t => {
+  const people = [contact('named'), contact('number')];
+  people[1].displayName = '+1 (202) 555-0147';
+  const f = fixture(people);
+  for (const person of people) f.addChat(person, 'one-to-one', '2026-11-20T18:00:00.000Z', 'instagram');
+  const pages = renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [], timeZone: 'UTC' });
+  assert.match(pages.people, /data-number-only/);
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'heartbeat-unsaved-numbers-');
+  for (const [name, html] of [['dashboard.html', pages.dashboard], ['people.html', pages.people]] as const)
+    fs.writeFileSync(path.join(folder, name), html);
+  const url = (name: string) => JSON.stringify(pathToFileURL(path.join(folder, name)).href);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px';
+const load=src=>new Promise(resolve=>{frame.onload=()=>resolve(frame.contentDocument);frame.src=src;});
+const home=doc=>[...doc.querySelectorAll('#home-recent button')].map(row=>row.querySelector('strong').textContent).sort();
+const shown=doc=>[...doc.querySelectorAll('.contact-list > li')].filter(row=>!row.hidden).map(row=>row.dataset.name).sort();
+document.body.append(frame);
+(async()=>{
+const checks={};
+let doc=await load(${url('dashboard.html')});
+checks.homeHidden=JSON.stringify(home(doc))==='["named Fixture"]'&&doc.querySelector('[data-nav-count="people"]').textContent==='1';
+doc=await load(${url('people.html')});
+const toggle=doc.getElementById('contact-numbers');
+checks.peopleHidden=JSON.stringify(shown(doc))==='["named Fixture"]'&&toggle.getAttribute('aria-pressed')==='false'&&
+  toggle.textContent==='Show unsaved numbers (1)'&&doc.getElementById('contact-count').textContent==='1 contact shown';
+toggle.click();
+checks.peopleShown=shown(doc).length===2&&doc.querySelector('[data-nav-count="people"]').textContent==='2'&&toggle.getAttribute('aria-pressed')==='true'&&
+  frame.contentWindow.localStorage.getItem('heartbeat.showUnsavedNumbers.v1')==='true';
+doc=await load(${url('people.html')});
+checks.peopleRemembered=doc.getElementById('contact-numbers').getAttribute('aria-pressed')==='true'&&shown(doc).length===2;
+doc=await load(${url('dashboard.html')});
+checks.homeShown=home(doc).length===2&&doc.querySelector('[data-nav-count="people"]').textContent==='2';
+frame.contentWindow.localStorage.removeItem('heartbeat.showUnsavedNumbers.v1');
+finishBrowserCheck(checks);
+})();`);
+});
+
+test('only labels made of a phone number count as unsaved numbers', () => {
+  for (const label of ['+1 (202) 555-0147', '2025550147', '+44 20 7946 0000', '202.555.0147', '\u202a+1 202\u2011555\u20110147\u202c',
+    '\uff0b\uff11 \uff12\uff10\uff12 \uff15\uff15\uff15 \uff10\uff11\uff14\uff17'])
+    assert.equal(rawPhoneLabel(label), true, label);
+  for (const label of ['Ada Fixture', '1234', '', 'Room 2025550147', 'ada@example.invalid', '+1 202 555 0147 (work)'])
+    assert.equal(rawPhoneLabel(label), false, label);
 });
 
 test('native direct history uses marked UTC fallback without a configured calendar zone', () => {
@@ -650,7 +712,7 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   unzoned.addChat(unzoned.saved.contacts[0], 'one-to-one', '2026-10-03T00:05:06Z', 'gmail');
   const muse = unzoned.addChat(unzoned.saved.contacts[1], 'one-to-one', '2026-10-04');
   muse.latestFromMuse = true;
-  muse.latestMuseAt = '2026-10-04T00:05:06+02:00';
+  muse.latestMuseAt = '2026-10-04T00:05:06.123456+02:00';
   writePage('unzoned.html', unzoned);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;
