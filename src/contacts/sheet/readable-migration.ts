@@ -252,6 +252,8 @@ if (require.main === module) runCLI(() => {
 }, error => {
   const code = errorCode(error) ?? 'migration_failed';
   const guidance = code === 'write_unconfirmed' ? ' Keep writers paused, inspect tab IDs and do not retry an uncertain write.' :
+    ['gwscli_not_launched', 'gwscli_not_signed_in', 'sheet_access_denied', 'sheet_read_timeout', 'sheet_read_warning'].includes(code) ?
+      ' Nothing was written by this call. Fix gwscli locally, then rerun this step.' :
     code === 'sheet_input_changed' ? ' Preserve both tabs. Inspect or regenerate the trial before cutover.' :
     code === 'paired_shared_sheet_input' ? ' Use a separate immutable reviewed Sheet input.' :
     code === 'paired_input_changed' || code === 'paired_needs_saved_refresh' ?

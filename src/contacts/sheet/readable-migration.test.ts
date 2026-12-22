@@ -23,6 +23,20 @@ import { createdRowUnchanged, planCreateContact } from './helper-create-contact.
 import { mergeCellsMatch, planSheetMerge, withMergeCells } from './helper-merges.ts';
 import { undoPlan } from './helper-saves.ts';
 import { migrateReadableSheet } from './readable-migration.ts';
+import { executeMigrationCli } from './readable-migration-grid.ts';
+
+test('a failed gwscli call reports only its failure class', () => {
+  const node = (script: string) => () => executeMigrationCli(process.execPath, ['-e', script]);
+  const missing = path.join(path.dirname(process.execPath), 'missing-gwscli.exe');
+  assert.throws(() => executeMigrationCli(missing, ['sheets', 'get_spreadsheet']), { code: 'gwscli_not_launched' });
+  assert.throws(() => executeMigrationCli(missing, ['sheets', 'update_spreadsheet']), { code: 'gwscli_not_launched' });
+  assert.throws(node('process.stderr.write("Please sign in again: token expired"); process.exit(1)'), { code: 'gwscli_not_signed_in' });
+  assert.throws(node('process.stderr.write("403 PERMISSION_DENIED"); process.exit(1)'), { code: 'sheet_access_denied' });
+  assert.throws(node('process.stderr.write("Update available")'), { code: 'sheet_read_warning' });
+  assert.throws(node('process.exit(3)'), (error: Error & { code?: string }) =>
+    error.code === 'sheet_read_failed' && /exit 3/.test(error.message) && !/process/.test(error.message));
+  assert.equal(executeMigrationCli(process.execPath, ['-e', 'process.stdout.write("{}")']).toString(), '{}');
+});
 
 const now = '2026-11-26T12:00:00.000Z', active = 'Contacts', trial = 'Readable trial', backup = 'Contacts - 2026-11-26';
 const people = (): unknown[][] => [
