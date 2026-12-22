@@ -34,7 +34,7 @@ export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'o
 export type NativeGroupParticipation = { size: number; members: [position: number, at: string][] };
 export type NativeGroupRosterParticipation = { participants: NativeChat['participants']; evidence: NativeGroupParticipation; snapshot: string };
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
-  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
+  participants: { name: string | null; id: string | null; username?: string; handle?: string }[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
   groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[];
   directActivityDays?: string[] };
@@ -120,12 +120,18 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     ids.add(chat.reportedChatId as string);
     check(Array.isArray(chat.participants) && chat.participants.length <= 256);
     const participants = (chat.participants as unknown[]).map(value => {
-      const member = exact(value, ['name', 'id']);
+      const keys = ['name', 'id'];
+      if (row.source !== 'instagram' && value && typeof value === 'object')
+        for (const key of ['username', 'handle']) if (Object.hasOwn(value, key)) keys.push(key);
+      const member = exact(value, keys);
       check((member.name === null || text(member.name, 256)) &&
         (member.id === null || typeof member.id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(member.id)) &&
         (member.name !== null || member.id !== null));
       const name = member.name as string | null;
-      return { name: row.source === 'groupme' ? name : repairMetaName(name), id: member.id as string | null };
+      const { username, handle } = member;
+      check((username === undefined || text(username, 128)) && (handle === undefined || text(handle, 128)));
+      return { name: row.source === 'groupme' ? name : repairMetaName(name), id: member.id as string | null,
+        ...(typeof username === 'string' && { username }), ...(typeof handle === 'string' && { handle }) };
     });
     // A one-to-one chat has exactly one non-owner participant.
     check(chat.chatType !== 'one_to_one' || participants.length === 1);

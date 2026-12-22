@@ -23,7 +23,8 @@ interface MuseSource {
   avatarPhotos?: ReadonlyMap<string, Photo>;
   legacyTrackingKeys?: ReadonlyMap<string, string>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; chatName?: string | null;
-    participants: { name: string | null; id: string | null; phone?: string | null }[]; reportedLatestSentAt: string | null;
+    participants: { name: string | null; id: string | null; phone?: string | null; username?: string; handle?: string }[];
+    reportedLatestSentAt: string | null;
     latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
@@ -134,7 +135,7 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
-interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason | 'same-phone' | 'same-email'; obvious: boolean }
+interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason | 'same-phone' | 'same-email' | 'shared-handle'; obvious: boolean }
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
   scope: 'bucket' | 'contact' | 'pair' | 'root';

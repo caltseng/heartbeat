@@ -247,6 +247,15 @@ name keep people apart; so do rows sharing only an alias, unless the person
 matches one row by exact email or phone and the other row's saved email or
 phone conflicts with it.
 
+To link a social account, add the username as a `Name` entry in that contact's
+**Name details**, for example `{"Name":"@fixture.peer_19"}`. Use one handle per
+entry. The `@` and letter case do not matter; punctuation does. This matches
+only a saved Instagram, Messenger, or GroupMe account username or handle, never
+a display name, part of a name, or an account ID. The link appears under
+**Joined automatically**, where **Not the same** reverses it. If two rows claim
+the same handle, neither claim applies; **Review links → Merge rows** shows
+the conflict. Remove the handle from the wrong row if the rows are different people.
+
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
 ```

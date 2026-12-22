@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { tempFolder } from '../dev/fixtures.ts';
 import { comparableName } from '../core/identity.ts';
+import { hashJSON } from '../core/lib.ts';
 import { readPeopleLinks, readSelfLinks } from '../links/link-files.ts';
 import { saveOwnerNameRule } from '../links/self-links.ts';
 import { connectionModel } from '../model/connection-graph.ts';
@@ -22,6 +23,51 @@ const sheetRows: [string, string, string][] = [
   ['s-matthew', 'Matthew Grove', ''], ['s-samuel', 'Samuel Birch', ''], ['s-sam', 'Sam Birch', '']
 ];
 const chatNames = ['Mike Stone', 'Alexa Lane', 'Jordan Field', 'Dana Marsh', 'Erin Vale 🌿', 'Chris Pine'];
+
+test('Sheet handles link exact social accounts, remain reversible, and flag competing claims', t => {
+  const rows = [
+    ['a', 'Robin Grove', [{ Name: '@FiXtUrE.Peer_19' }], [], [], [], [], ''],
+    ['b', 'Taylor Fen', [{ Name: 'shared_fixture' }], [], [], [], [], ''],
+    ['c', 'River Dale', [{ Name: '@SHARED_FIXTURE' }], [], [], [], [], '']
+  ];
+  const snapshot = projectPreviewSheet(Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'synthetic',
+    kind: 'google-sheets-contacts', spreadsheetId: 'fixture', selectedTab: 'Fixture', retrievedAt: now, asOf: now,
+    tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
+      'Postal addresses', 'Source CSV rows', 'Household (review)'], ...rows] }] })), 'synthetic', now);
+  const direct = (id: string, name: string, evidence: { username?: string; handle?: string; instagramUsernameKey?: string } = {}) => ({
+    chatType: 'one_to_one' as const, reportedChatId: id, reportedLatestSentAt: now,
+    participants: [{ id, name, username: evidence.username, handle: evidence.handle }],
+    ...(evidence.instagramUsernameKey && { instagramUsernameKey: evidence.instagramUsernameKey })
+  });
+  const instagramKey = (name: string) => hashJSON(['instagram-dm-username', name]);
+  const muse: MuseSource[] = [
+    { source: 'instagram', retrievedAt: now, records: [
+      direct('1', 'A different display name', { instagramUsernameKey: instagramKey('fixture.peer_19') }),
+      direct('2', 'Fixture Peer 19'),
+      direct('3', 'Only a prefix', { instagramUsernameKey: instagramKey('fixture.peer_190') }),
+      direct('4', 'Contested Account', { instagramUsernameKey: instagramKey('shared_fixture') })
+    ] },
+    { source: 'messenger', retrievedAt: now, records: [direct('5', 'Other Display', { username: '@FIXTURE.PEER_19' })] },
+    { source: 'groupme', retrievedAt: now, records: [direct('6', 'Third Display', { handle: 'fixture.peer_19' })] }
+  ];
+  const build = (peopleLinks?: PeopleLinks) => connectionModel({ observations: null, contacts: snapshot.contacts, muse,
+    buildAt: now, timeZone: 'UTC', peopleLinks, collectLinkEvidence: true });
+  const graph = build();
+  const contact = snapshot.contacts[0].sourceKey;
+  assert.deepEqual(graph.nodes.find(node => node.sheetContactKey === contact)?.chats, ['c1', 'c5', 'c6']);
+  for (const chat of ['c2', 'c3', 'c4']) assert.ok(graph.nodes.some(node => node.chats.includes(chat) && !node.sheetContactKey));
+  const review = prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+    googlePhotos: null, mailboxReviewRefs: new Set(), linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+  const summary = autoJoinSummary(review, graph, snapshot.contacts);
+  assert.equal(summary.items.filter(item => item.reason === 'sheet-handle').length, 3);
+  assert.match(mergeRowsSection(summary.duplicates), /Both rows claim the same account handle; neither claim was used/);
+  const instagram = review.rows.find(row => row.autoJoin?.name === 'A different display name');
+  assert.ok(instagram);
+  const links = path.join(tempFolder(t, 'sheet-handle-separation-'), 'links.json');
+  fs.writeFileSync(links, JSON.stringify(linkPeopleFile(review, [{ person: instagram.key, contact, kind: 'rejected' }], now)));
+  assert.deepEqual(build(readPeopleLinks(links, 'synthetic')).nodes.find(node => node.sheetContactKey === contact)?.chats, ['c5', 'c6']);
+});
 
 test('Sheet primary names, saved aliases and previous surnames resolve together without choosing namesakes', t => {
   const sheetRows: unknown[][] = [

@@ -129,7 +129,7 @@ type MuseRecency = ({ source: 'messenger' | 'instagram' | 'text-messages' } | { 
     reportedChatId: string | null;
     chatName?: string | null;
     groupName?: string | null;
-    participants: { name: string | null; id: string | null; phone?: string | null }[];
+    participants: { name: string | null; id: string | null; phone?: string | null; username?: string; handle?: string }[];
     reportedLatestSentAt: string | null;
     latestSnapshotAt?: string;
     nativeEvidenceVerified: false;
@@ -1130,7 +1130,7 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
     const members = array(row.participants, 'reported participants');
     requireValue(!phoneReport || members.length <= 100, 'Muse phone chat exceeds its participant budget.');
     const participants = members.map(participant => {
-      object(participant, ['name', 'id', ...(phoneReport ? ['phone'] : [])], 'reported participant');
+      object(participant, ['name', 'id', ...(phoneReport ? ['phone'] : ['username', 'handle'])], 'reported participant');
       const name = phoneReport ? bounded(participant.name ?? null, 'participant name', 200, true) : participant.name;
       const id = phoneReport ? participant.id ?? null : participant.id;
       if (!phoneReport && name !== null) text(name, 'participant name');
@@ -1141,8 +1141,10 @@ function readMuseRecency(file: string, dataClass: string): MuseRecency & { origi
       requireValue(!explicitPhone || phoneKey !== null, 'Invalid Muse participant phone.');
       requireValue(!phoneKey || !idPhone || phoneKey === idPhone, 'Muse participant phones disagree.');
       const phone = explicitPhone ?? idPhone;
+      const username = participant.username === undefined ? undefined : bounded(participant.username, 'participant username', 128);
+      const handle = participant.handle === undefined ? undefined : bounded(participant.handle, 'participant handle', 128);
       requireValue(phoneReport || name !== null || id !== null, 'Participant evidence is missing.');
-      return { name: repairMetaName(name), id, ...(phone && { phone }) };
+      return { name: repairMetaName(name), id, ...(phone && { phone }), ...(username && { username }), ...(handle && { handle }) };
     });
     if (whatsapp && row.chatType !== 'group') {
       requireValue(participants.filter(({ id, name, phone }) => !self.has(id) && (name || phone || id)).length <= 1,

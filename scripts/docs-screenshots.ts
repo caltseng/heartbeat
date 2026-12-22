@@ -1144,12 +1144,14 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       autoJoin: { reason: 'nickname', name: 'Dan Rivera', text }, choices: [{ contact: daniel, evidence: [text], warnings: [], blocked: false }], bulkTarget: null };
     return { ...data, rows: [joined, ...data.rows] };
   });
-  const autoJoins: AutoJoinSummary = { draftScope: 'example-auto-join', byReason: { nickname: 1, 'first-name-prefix': 1, 'middle-name': 1 },
-    items: ([['Dan Rivera', 'Daniel Rivera', 'nickname'], ['Tom Lindqvist', 'Tomas Lindqvist', 'first-name-prefix'],
+  const autoJoins: AutoJoinSummary = { draftScope: 'example-auto-join', byReason: { 'sheet-handle': 1, nickname: 1, 'first-name-prefix': 1, 'middle-name': 1 },
+    items: ([['Sky Finch', 'Morgan Finch', 'sheet-handle'], ['Dan Rivera', 'Daniel Rivera', 'nickname'], ['Tom Lindqvist', 'Tomas Lindqvist', 'first-name-prefix'],
       ['Priya S. Natarajan', 'Priya Natarajan', 'middle-name']] as const).map(([label, name, reason], index) => ({
       person: `example-auto-${index}`, contact: `example-contact-${index}`, label, contactName: name, reason,
       text: nameMatchReasonText(reason, label, name) })),
-    duplicates: [{ names: ['Amara Okafor', 'Amara N. Okafor'], rowIds: ['c-amara', 'c-amara-2'], reason: 'middle-name', obvious: true,
+    duplicates: [{ names: ['Avery Dale', 'Robin Grove'], rowIds: ['c-avery', 'c-robin'], reason: 'shared-handle', obvious: false,
+      text: 'Both rows claim the same account handle; neither claim was used.' },
+    { names: ['Amara Okafor', 'Amara N. Okafor'], rowIds: ['c-amara', 'c-amara-2'], reason: 'middle-name', obvious: true,
       text: nameMatchReasonText('middle-name', 'Amara Okafor', 'Amara N. Okafor') },
     { names: ['Rowan Chen', 'Rowan Chen'], rowIds: ['c-rowan-1', 'c-rowan-2'], reason: 'same-name', obvious: false, text: 'Same name' }] };
   const sourcesAutoJoin = save('polish-sources-auto-join',

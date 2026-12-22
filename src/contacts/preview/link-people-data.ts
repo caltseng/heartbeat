@@ -361,7 +361,8 @@ function autoJoinSummary(data: LinkPeopleData | null, graph: ConnectionModel,
   });
   const duplicates = (graph.nameMatches?.sheetDuplicates ?? []).map(({ contactKeys: [a, b], reason, obvious }) => {
     const [first, second] = [byKey.get(a)?.displayName ?? '', byKey.get(b)?.displayName ?? ''];
-    const text = reason === 'same-phone' ? 'Same phone number' : reason === 'same-email' ? 'Same email address' :
+    const text = reason === 'shared-handle' ? 'Both rows claim the same account handle; neither claim was used.' :
+      reason === 'same-phone' ? 'Same phone number' : reason === 'same-email' ? 'Same email address' :
       nameMatchReasonText(reason, first, second);
     return { names: [first, second] as [string, string],
       rowIds: [byKey.get(a)?.id ?? '', byKey.get(b)?.id ?? ''] as [string, string], reason, obvious, text };
