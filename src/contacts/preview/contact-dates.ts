@@ -1,5 +1,6 @@
 import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
+import { memberChatActivity } from '../model/connection-identity.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 
 export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true; sourceLocalDay?: true }
@@ -68,6 +69,25 @@ export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGr
         ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
     }
     if (chat.memberDatesOnly) continue;
+    const shared = chat.sharedGroupActivity;
+    if (shared) {
+      // A Facebook group shared with a peer source dates each member from the roster that listed them.
+      const latestByKey = new Map<string, SavedGroupDate>();
+      for (const identity of new Set(chat.members)) {
+        const { node, key } = contactKey(identity, whatsapp);
+        const member = memberChatActivity(chat, identity);
+        if (!key || dated.has(key) || !member?.at || !Number.isFinite(Date.parse(member.at))) continue;
+        const dayOnly = /^\d{4}-\d\d-\d\d$/.test(member.at);
+        const day = dayOnly ? member.at : localDate(member.at, zone);
+        if (day > asOfDay || !dayOnly && Date.parse(member.at) > asOfInstant) continue;
+        if (member.at <= (latestByKey.get(key)?.at ?? '')) continue;
+        latestByKey.set(key, { day, at: dayOnly ? null : member.at, snapshot: member.snapshot, size: shared.members.length + 1, ...where,
+          ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+          ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
+      }
+      for (const [key, row] of latestByKey) add(key, row);
+      continue;
+    }
     let at = chat.latest;
     if (at !== null && !/^\d{4}-\d\d-\d\d$/.test(at) && Date.parse(at) > asOfInstant) {
       at = source.contactFallbackDays?.get(chat.id) ?? at;

@@ -135,12 +135,14 @@ minimal scopes and disable optional telemetry.
 
 ### Native Meta exports
 
-Approve raw acquisition, including any attachments, under the
-[manual policy](../privacy.md#owner-authorized-manual-v0-retrieval). Reuse the
-approved signed-in tab; new canvases may be signed out. No remote processing,
-iMazing, extension, pairing or bridge. [Owner export steps](../import-data.md#native-meta-export-details)
-cover Accounts Center and encrypted Messenger. Native chat/archive count
-differences stay gaps; a successful download and parse don't establish coverage.
+Get [bounded approval](../privacy.md#owner-authorized-manual-v0-retrieval) for
+profile, route, settings, raw acquisition (including attachments) and local handling.
+Reuse the approved signed-in tab; new canvases may be signed out. No remote
+processing, iMazing, extensions, pairing or bridges. Import only via a
+[protected run](contacts-sources.md#protected-native-meta-run). Follow the
+[owner steps](../import-data.md#native-meta-export-details) for Accounts Center
+and encrypted Messenger. Native/archive count differences remain gaps even
+after successful download and parsing.
 
 #### Private preservation and validation
 

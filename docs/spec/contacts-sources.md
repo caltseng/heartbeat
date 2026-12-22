@@ -313,7 +313,7 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 "retention":{"basis":"<1-500chars>","expiresAt":"<future,≤each-retrievedAt+12months>"},
 "allowedFields":["thread_identity","participants","sender","timestamp","message_kind","provenance"],
 "inputs":[{
-"profile":"instagram-accounts-center-v1|messenger-secure-storage-v1|groupme-export-v1",
+"profile":"instagram-accounts-center-v1|facebook-accounts-center-v1|messenger-secure-storage-v1|groupme-export-v1",
 "accountId":"<[A-Za-z0-9._:-]{1,128}>",
 "archive":"<.zip-outside-outputRoot>",
 "archiveSha256":"<64-lowercase-hex>",
@@ -325,6 +325,7 @@ Run request: private UTF-8 `.json` (≤ 64 KiB, exact keys); canonical
 
 Use distinct profiles. GroupMe needs the [`--groupme`](contacts-manual-retrieval.md#groupme-export)
 ZIP, report digest and `self: {"nativeIds":["<owner user_id>"],"names":[]}`.
+Facebook: extra ZIP parts use `additionalArchives` (same keys, ≤64).
 Other profiles/relabels fail `private_v2_workflow_disabled`.
 
 Run `npm run contacts:native-meta-run -- --request <run-request.json> --check` first:
@@ -339,16 +340,19 @@ exact name) and no group signal; Instagram checks titles, Messenger compares app
 names after NFC/trim. Three participants or a group marker means shared-only, else
 unknown. GroupMe DMs need owner/peer IDs. Direct evidence keeps only verified
 times/direction. IDs are native or hashed; coverage is partial. Group projections add
-optional dates per authored roster slot, never sender logs or new Meta titles; display
+optional dates per authored roster slot, never sender logs; display
 only [mutual participation](contacts-preview.md#connections-presentation-parity).
+Facebook keeps titles, type, participants and daily timestamps;
+no photos, bodies or media.
 Display repair collapses whitespace, strips C0/DEL controls, caps names at 256 (ellipsis)
 and nulls unusable names; attribution is unchanged; receipts count changed fields
 once. Saved Meta/Muse inputs re-decode Latin-1-escaped UTF-8 names offline;
 coverage counts leftover garble anonymously.
 
 Repeat `--native-meta` on `contacts:csv` or `contacts:people-links`; expired inputs fail.
-Muse merges require compatible chat/participant IDs. Name-only overlap doesn't transfer
-activity; group photos require an exact chat ID. `contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
+Muse merges require compatible chat/participant IDs; Facebook also
+merges unique non-conflicting rosters. Group photos require an exact chat ID.
+`contacts:native-meta-run -- purge --run <outputRoot>\run` deletes receipt-listed files only.
 
 Owner-approved `allowedFields: profile_photos` caches same-thread images and bounded
 GroupMe CDN photos (no credentials, redirects or message media); originals stay unchanged.

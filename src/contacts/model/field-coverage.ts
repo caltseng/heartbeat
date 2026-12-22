@@ -5,9 +5,11 @@ import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museText
   newestMuseTextDate, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
+import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { maxDay, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
-import { gmailPeople, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
+import { gmailPeople, memberChatLatest, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -24,10 +26,11 @@ type CoverageField = typeof FIELDS[number];
 const CRITICAL: readonly CoverageField[] = ['personName', 'groupName', 'chatDate', 'chatParticipants'];
 const FIELD_LABELS: Record<CoverageField, string> = { personName: 'person name', groupName: 'group chat name',
   chatDate: 'chat date', chatParticipants: 'chat participants', personPhoto: 'person photo' };
-const SOURCES = ['groupme', 'instagram', 'messenger', 'muse-instagram', 'muse-messenger', 'muse-text-messages',
+const SOURCES = ['groupme', 'instagram', 'messenger', 'facebook-accounts-center', 'muse-instagram', 'muse-messenger', 'muse-text-messages',
   'google-messages', 'gmail', 'whatsapp', 'sheet'] as const;
 type CoverageSource = typeof SOURCES[number];
 const SOURCE_LABELS: Record<CoverageSource, string> = { groupme: 'GroupMe', instagram: 'Instagram', messenger: 'Messenger',
+  'facebook-accounts-center': 'Messenger via Facebook Accounts Center',
   'muse-instagram': 'Instagram via Muse', 'muse-messenger': 'Messenger via Muse',
   'muse-text-messages': 'Google Messages via Muse', 'google-messages': 'Google Messages',
   gmail: 'Gmail', whatsapp: 'WhatsApp', sheet: 'Selected Sheet' };
@@ -110,51 +113,88 @@ function whatsappCoverage(input: WhatsAppInput, model: ConnectionModel, nodes: M
   return rows;
 }
 
+function chatCoverageSource(source: GraphRecency, muse: boolean): CoverageSource {
+  if (source.nativeProfile === FACEBOOK_ACCOUNTS_CENTER_PROFILE) return 'facebook-accounts-center';
+  return recencyCoverageSource(source.source, muse);
+}
+
 function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: Map<string, GraphNode>, chats: Map<string, GraphChat>) {
   const trace = model.fieldTrace;
   const cutoff = { day: model.ringDay, instant: model.buildAt ? Date.parse(model.buildAt) : Infinity };
+  type PersonFacts = { name: boolean; photo: boolean; textNameShown: boolean; nodes: Set<string> };
   const bySource = new Map<CoverageSource, { card: string; rows: Tallies }>();
+  const entryFor = (id: CoverageSource, card: string) => {
+    const entry = bySource.get(id) ?? { card, rows: tallies() };
+    bySource.set(id, entry);
+    return entry;
+  };
+  const notePeople = (rows: Tallies, people: Map<string, PersonFacts>) => {
+    for (const person of people.values()) {
+      const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
+      note(rows.personName, person.name, shown.length ? person.textNameShown || shown.some(node => node.naming === 'named') : null);
+      note(rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
+    }
+  };
+  // Facebook Accounts Center people are counted once across the sources that carry its threads.
+  const facebookPeople = new Map<string, PersonFacts>();
   input.graphMuse.forEach((source, sourceIndex) => {
     const muse = sourceIndex < input.museCount;
-    const id = recencyCoverageSource(source.source, muse);
+    const id = chatCoverageSource(source, muse);
     const text = source.source === 'text-messages';
-    const entry = bySource.get(id) ?? { card: text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`, rows: tallies() };
-    bySource.set(id, entry);
-    const people = new Map<string, { name: boolean; photo: boolean; textNameShown: boolean; nodes: Set<string> }>();
+    const card = source.nativeProfile ? nativeProjectionName(source.nativeProfile).slice(0, -'.json'.length) :
+      text ? 'muse-text-messages' : muse ? source.source : `native-meta-${source.source}`;
+    const entry = entryFor(id, card);
+    const people = id === 'facebook-accounts-center' ? facebookPeople : new Map<string, PersonFacts>();
     source.records.forEach((record, recordIndex) => {
-      const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
-      const group = record.chatType === 'group';
-      const others = record.participants.map((participant, position) => ({ participant, slot: `muse|${sourceIndex}|${recordIndex}|${position}` }))
-        .filter(({ participant, slot }) => !trace?.self.has(slot) &&
-          (!text || !!(participant.name || participant.id || participant.phone)));
-      for (const { participant, slot } of others) {
-        const key = participant.id ? `id|${participant.id}` : slot;
-        const person = people.get(key) ?? { name: false, photo: false, textNameShown: false, nodes: new Set<string>() };
-        person.name ||= text ? messagesPersonName(participant.name) : named(participant.name);
-        person.photo ||= !!participant.id && !!source.avatarPhotos?.has(participant.id);
-        const node = trace?.nodes.get(slot);
-        if (node) {
-          person.nodes.add(node);
-          // A reported label can be shown without using it to identify a person.
-          person.textNameShown ||= text && messagesPersonName(participant.name) &&
-            (chat?.reportedTextNames?.some(([id, name]) => id === node && name === participant.name) === true ||
-              museTextServiceParticipant(participant) && nodes.get(node)?.label === participant.name);
-        }
-        people.set(key, person);
+      const ref = `muse|${sourceIndex}|${recordIndex}`;
+      const chat = chats.get(trace?.chats.get(ref) ?? '');
+      const noteRoster = (participants: typeof record.participants, into: Map<string, PersonFacts>, positions?: number[]) => {
+        let others = 0, carried = 0;
+        participants.forEach((participant, position) => {
+          const slot = `${ref}|${positions?.[position] ?? position}`;
+          if (trace?.self.has(slot) || text && !(participant.name || participant.id || participant.phone)) return;
+          others++;
+          const key = participant.id ? `id|${participant.id}` : slot;
+          const person = into.get(key) ?? { name: false, photo: false, textNameShown: false, nodes: new Set<string>() };
+          person.name ||= text ? messagesPersonName(participant.name) : named(participant.name);
+          person.photo ||= !!participant.id && !positions && !!source.avatarPhotos?.has(participant.id);
+          const node = trace?.nodes.get(slot);
+          if (node) {
+            person.nodes.add(node);
+            if (chat?.members.includes(node)) carried++;
+            // A reported label can be shown without using it to identify a person.
+            person.textNameShown ||= text && messagesPersonName(participant.name) &&
+              (chat?.reportedTextNames?.some(([id, name]) => id === node && name === participant.name) === true ||
+                museTextServiceParticipant(participant) && nodes.get(node)?.label === participant.name);
+          }
+          into.set(key, person);
+        });
+        return { others, carried };
+      };
+      const facebook = record.facebook;
+      if (facebook) {
+        const raw = facebook.chat;
+        const meta = entryFor('facebook-accounts-center', nativeProjectionName(FACEBOOK_ACCOUNTS_CENTER_PROFILE).slice(0, -'.json'.length));
+        const { others, carried } = noteRoster(raw.participants, facebookPeople, facebook.positions);
+        note(meta.rows.chatDate, raw.reportedLatestSentAt !== null, chat ? chat.latest !== null : null);
+        note(meta.rows.chatParticipants, others > 0, chat ? others > 0 && carried === others : null);
+        if (raw.chatType === 'group')
+          note(meta.rows.groupName, !!raw.threadTitle?.trim(), chat ? chat.label === raw.threadTitle?.trim() : null);
       }
+      if (id === 'facebook-accounts-center' && facebook) return;
+      const { others } = noteRoster(record.participants.slice(0, facebook?.prior?.participantCount), people);
       const at = record.reportedLatestSentAt;
       const afterBuild = text && at && !museTextActivityDay(at, cutoff);
       note(entry.rows.chatDate, at !== null, chat ? afterBuild ? 'afterBuild' : chat.latest !== null : null);
-      note(entry.rows.chatParticipants, others.length > 0, chat ? hasParticipants(chat) : null);
+      note(entry.rows.chatParticipants, others > 0, chat ? hasParticipants(chat) : null);
       const title = record.groupName?.trim();
-      if (group) note(entry.rows.groupName, !!title, chat ? chat.label === title || chat.otherGroupNames?.includes(title) === true : null);
+      if (record.chatType === 'group')
+        note(entry.rows.groupName, !!title, chat ? chat.label === title || chat.otherGroupNames?.includes(title) === true : null);
     });
-    for (const person of people.values()) {
-      const shown = [...person.nodes].map(id => nodes.get(id)).filter(Boolean);
-      note(entry.rows.personName, person.name, shown.length ? person.textNameShown || shown.some(node => node.naming === 'named') : null);
-      note(entry.rows.personPhoto, person.photo, shown.length ? shown.some(node => !!node.photo) : null);
-    }
+    if (people !== facebookPeople) notePeople(entry.rows, people);
   });
+  const facebookEntry = bySource.get('facebook-accounts-center');
+  if (facebookEntry) notePeople(facebookEntry.rows, facebookPeople);
   return [...bySource].map(([source, { card, rows }]) => ({ source, card, rows }));
 }
 
@@ -468,9 +508,12 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   }
   const textDates = new Map<GraphChat, string[]>();
   input.graphMuse.forEach((source, sourceIndex) => {
-    const id = recencyCoverageSource(source.source, sourceIndex < input.museCount);
-    source.records.forEach(({ reportedLatestSentAt: at }, recordIndex) => {
+    const id = chatCoverageSource(source, sourceIndex < input.museCount);
+    source.records.forEach((record, recordIndex) => {
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
+      if (record.facebook) check('facebook-accounts-center', chat, record.facebook.chat.reportedLatestSentAt);
+      if (record.facebook && id === 'facebook-accounts-center') return;
+      const at = record.facebook?.prior ? record.facebook.prior.latest : record.reportedLatestSentAt;
       if (source.source !== 'text-messages') return check(id, chat, at);
       if (!chat || !at || !museTextActivityDay(at, cutoff)) return;
       const dates = textDates.get(chat) ?? [];
@@ -497,7 +540,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
       .map(chat => chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
         model.ringDay && chat.latest > model.ringDay) ? null :
-        activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.latest, zone))
+        activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.sharedGroupActivity ? memberChatLatest(chat, node.id) : chat.latest, zone))
       .filter(Boolean).sort().at(-1);
     if (!newest) continue;
     people++;
@@ -531,7 +574,7 @@ function fieldCoverage(input: FieldCoverageInput, model: ConnectionModel,
   const nameMojibake: FieldCoverageReport['nameMojibake'] = [];
   for (const [index, source] of input.graphMuse.entries()) {
     if (source.source === 'groupme') continue;
-    const id = recencyCoverageSource(source.source, index < input.museCount);
+    const id = chatCoverageSource(source, index < input.museCount);
     let participantNames = 0, groupNames = 0;
     for (const record of source.records) {
       participantNames += record.participants.filter(member => hasNameMojibake(member.name)).length;

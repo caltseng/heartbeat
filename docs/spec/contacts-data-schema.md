@@ -60,6 +60,5 @@ SQLite); artifacts pin their inputs or generation.
 
 ## Open gaps
 
-Original copies and verification profiles accumulate under the preview root;
-which should future cleanup cover? See [private refresh recovery](../runbooks/private-refresh.md)
-for the current local procedure.
+Original copies and verification profiles accumulate under the preview root.
+See [private refresh recovery](../runbooks/private-refresh.md).
