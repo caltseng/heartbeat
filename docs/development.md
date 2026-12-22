@@ -34,6 +34,8 @@ npm run ci
 - Windows CI uses preinstalled Edge (`.github/workflows/ci.yml`).
   `HEARTBEAT_BROWSER` selects the executable; never disable its sandbox.
   Use `runBrowserChecks(t)` for named boolean checks and `finishBrowserCheck(checks)` to finish.
+  For settled layout in dump-DOM fixtures, finish decorative animations explicitly:
+  the virtual time budget does not guarantee iframe animation frames.
 - CI runs four test files at once, so browser latency budgets may re-measure a missed
   sample on a fresh page (at most five samples). Keep every budget and log each sample.
 - Use trusted DevTools input throughout cumulative layout-shift checks. DOM clicks
