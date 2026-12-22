@@ -200,7 +200,8 @@ function readContactImport(options: ContactImportOptions) {
   requireValue(reviewedMuseFiles.length <= 2, 'Choose at most one reviewed snapshot per Muse source.');
   const reviewedMuse = reviewedMuseFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
   const reviewedSources = new Set(reviewedMuse.map(snapshot => snapshot.source));
-  requireValue(reviewedSources.size === reviewedMuse.length && reviewedMuse.every(snapshot => muse.some(current => current.source === snapshot.source)),
+  requireValue(reviewedSources.size === reviewedMuse.length &&
+    reviewedMuse.every(snapshot => muse.filter(current => current.source === snapshot.source).length === 1),
     'Each reviewed Muse snapshot needs one current snapshot from the same source.');
   requireValue(nativeMetaFiles.length <= 3, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));

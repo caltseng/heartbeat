@@ -1017,6 +1017,20 @@ test('Muse texts import above 100 records, keep offset days and preserve unknown
   assert.deepEqual(unlinked.flatMap(chat => chat.latest ? [chat.latest] : []), ['2026-12-07']);
 });
 
+test('a reviewed Muse snapshot needs exactly one current snapshot from its source', t => {
+  const folder = tempFolder(t, 'muse-texts-reviewed-'), input = path.join(folder, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nAda Fixture,+12025550100\n');
+  const save = (name: string, day: string) => {
+    const file = path.join(folder, name);
+    fs.writeFileSync(file, JSON.stringify(museTextFixture([museTextRecord(null, 'direct', day, [{ name: 'Ada Fixture', id: '+12025550100' }])], 'private')));
+    return file;
+  };
+  const output = path.join(folder, 'out');
+  fs.mkdirSync(output);
+  assert.throws(() => importContactCSV({ input, output, timeZone: 'UTC', museFiles: [save('a.json', '2026-12-06'), save('b.json', '2026-12-07')],
+    reviewedMuseFiles: [save('reviewed.json', '2026-12-05')] }), /needs one current snapshot from the same source/);
+});
+
 test('Two Muse text reports reconcile the same browser slots without overwriting reviewed members', t => {
   const asOf = '2026-12-07T18:00:00Z';
   const input = incrementalBatch('fixture-run', asOf, 1, [
