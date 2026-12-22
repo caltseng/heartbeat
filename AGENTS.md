@@ -47,6 +47,12 @@
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
 - Use the [private refresh runbook](docs/runbooks/private-refresh.md) for an
   approved local dashboard refresh; it grants no source or publish authority.
+- Keep both contact Sheet formats readable by the importer and writable by the
+  helper. The readable tab uses semicolon-separated aliases, one method or address
+  per line, comma-separated tags, a Christian checkbox and household names.
+  Keep stable IDs, provenance, merges and retained details in collapsed columns.
+  Follow the [trial, cutover and rollback runbook](docs/runbooks/private-refresh.md#readable-contact-tab)
+  before replacing a live tab.
 - Never commit private requests, configuration, credentials or generated
   reports/maps. Keep private metadata, CLI manifests, photos and galleries out
   of PRs, CI and [agent-app artifact stores](docs/privacy.md#agent-app-artifact-stores).

@@ -50,10 +50,15 @@ export const isFriendshipTag = (tag: unknown): tag is string => typeof tag === '
 export const FRIENDSHIP_TAG_RULE =
   `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`;
 
-export function parseFriendshipTags(value: unknown): string[] {
+export function writeSheetTags(tags: string[], readable: boolean): string {
+  return readable ? tags.map(tag => tag.replace(/[\\,]/g, '\\$&')).join(', ') : JSON.stringify(tags);
+}
+
+export function parseFriendshipTags(value: unknown, readable = false): string[] {
   if (value === '' || value === null || value === undefined) return [];
-  const tags = typeof value !== 'string' ? value : parseJSON(value, () =>
-    new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
+  const tags = typeof value !== 'string' ? value : readable
+    ? (value.match(/(?:\\[,\\]|[^,\\]|\\)+/g) ?? []).map(tag => tag.trim().replace(/\\([,\\])/g, '$1')).filter(Boolean)
+    : parseJSON(value, () => new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
   requireValue(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
     `Sheet friendship_tags must be a JSON array of at most ${MAX_FRIENDSHIP_TAGS} tags.`);
   const seen = new Set<string>();

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createTriageSync, READ_FIELDS, type SyncConfig } from './triage-sync.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, type HouseholdEdit } from './helper-households.ts';
-import { HOUSEHOLDS_TAB } from '../model/sheet-tables.ts';
+import { HOUSEHOLD_NAME_COLUMN, HOUSEHOLD_REVIEW_COLUMN, readableContactRows } from '../model/sheet-readable.ts';
+import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
 import { parseGwscli, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { errorCode } from '../core/lib.ts';
 
@@ -48,8 +49,9 @@ test('planning writes only the review column and the household row, and refuses 
   assert.equal(created.kind === 'write' && created.addSheet?.title, HOUSEHOLDS_TAB, 'a missing households tab is added');
 });
 
-function fakeSheet(options: { beforeRead?: () => void; beforeWrite?: () => Promise<void> } = {}) {
-  const tabs = new Map<string, { sheetId: number; values: unknown[][] }>([[TAB, { sheetId: GRID, values: contacts() }],
+function fakeSheet(options: { beforeRead?: () => void; beforeWrite?: () => Promise<void>; initialContacts?: unknown[][] } = {}) {
+  const initialContacts = options.initialContacts ?? contacts();
+  const tabs = new Map<string, { sheetId: number; values: unknown[][] }>([[TAB, { sheetId: GRID, values: initialContacts }],
     [HOUSEHOLDS_TAB, { sheetId: 3, values: [['household_id', 'label'], ['hh-one', 'Fixture One']] }]]);
   const writes: string[][] = [];
   const grid = (values: unknown[][]) => [{ rowData: values.map(row => ({ values: row.map(cell =>
@@ -89,9 +91,10 @@ function fakeSheet(options: { beforeRead?: () => void; beforeWrite?: () => Promi
     }
   };
   const baseline = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'google-sheets-contacts', spreadsheetId: ID,
-    selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: contacts() }] }));
+    selectedTab: TAB, retrievedAt: NOW, asOf: null as string | null, tabs: [{ title: TAB, values: initialContacts }] }));
+  const width = Math.max(10, initialContacts[0].length);
   const config: SyncConfig = { sheetBytes: baseline, spreadsheetId: ID, selectedTab: TAB, triageFile: 'triage.html', receiptFile: null,
-    range: { qualified: `'${TAB}'!A1:J20`, columns: 10, rows: 20 }, allowedOrigins: [], cli: {} };
+    range: { qualified: `'${TAB}'!A1:${String.fromCharCode(64 + width)}20`, columns: width, rows: 20 }, allowedOrigins: [], cli: {} };
   const receipts: Record<string, unknown>[] = [];
   const helper = createTriageSync(config, { execute, write, now: () => NOW, token: 'k'.repeat(43), port: 0,
     receipt: entry => { receipts.push(entry); } });
@@ -112,6 +115,37 @@ function api(port: number, method: string, urlPath: string, value?: unknown, ori
     req.end(value === undefined ? undefined : JSON.stringify(value));
   });
 }
+
+test('a readable household rename and Undo preserve alias labels and IDs without crossing a later merge', async t => {
+  const legacy = contacts();
+  legacy[0].push(MERGED_INTO_COLUMN);
+  legacy[2].push('contact-a');
+  const values = readableContactRows(legacy, new Map([['hh-one', 'Fixture One']]));
+  const [label, ref, marker] = [HOUSEHOLD_NAME_COLUMN, HOUSEHOLD_REVIEW_COLUMN, MERGED_INTO_COLUMN]
+    .map(header => values[0].indexOf(header));
+  const sheet = fakeSheet({ initialContacts: values });
+  const port = await sheet.helper.listen();
+  t.after(() => sheet.helper.close());
+  const before = { name: 'Fixture One', notes: '', members: ['contact-a'] };
+  const saved = await api(port, 'POST', '/v1/households', { ...before, kind: 'household-edit',
+    householdId: 'hh-one', name: 'Renamed Fixture', before });
+  assert.equal(saved.body.state, 'saved', saved.body.message);
+  const check = (name: string) => {
+    assert.deepEqual(values.slice(1, 3).map(row => [row[label], row[ref]]),
+      [[name, JSON.stringify([name, 'hh-one'])], [name, JSON.stringify([name, 'hh-one'])]]);
+    assert.equal(sheet.tabs.get(HOUSEHOLDS_TAB).values[1][1], name);
+  };
+  check('Renamed Fixture');
+  const [save] = (await api(port, 'GET', '/v1/saves')).body.saves;
+  values[2][marker] = 'contact-c';
+  const undo = () => api(port, 'POST', '/v1/saves/undo', { id: save.id });
+  assert.equal((await undo()).body.state, 'conflict');
+  assert.equal(sheet.writes.length, 1);
+  values[2][marker] = 'contact-a';
+  assert.equal((await undo()).body.state, 'saved');
+  check('Fixture One');
+  assert.equal(values[2][marker], 'contact-a');
+});
 
 test('the side panel edits a household through the helper with read-back and Undo, with no script', async t => {
   const sheet = fakeSheet();

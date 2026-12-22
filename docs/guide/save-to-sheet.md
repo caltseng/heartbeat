@@ -45,6 +45,25 @@ It restarts on failure. Find `sheet-helper.log` in
   choosing **Apply draft**.
 - Businesses aren't written. Don't edit or sort while saving.
 
+## Edit contacts in the Sheet
+
+On the readable tab, type the person's name in **Name** and separate nicknames
+or previous names in **Also known as** with `;`. Use `\;` for a literal semicolon.
+Put one phone, email or postal address per line. A phone or email can end with
+a label in parentheses, such as ` (Mobile)`. Separate tags with commas; use
+`\,` for a comma inside a tag and `\\` for a literal backslash. Leave a field
+empty to clear it.
+
+Use the **christian_status** checkbox. Blank and unchecked are distinct; a
+legacy "not sure" displays blank until you choose a value. In **Household**,
+type an existing household's exact name or clear the cell. Use the helper to
+create a household or change its name.
+
+Leave the grouped columns on the right alone. They hold contact IDs, merge
+history and original details. When two entries look the same, suffixes such as
+`[2]` keep their original details distinct; keep the suffix on the entry you
+want to retain. The helper also supports the old JSON layout on the backup tab.
+
 ## Without the helper
 
 Other copies are read-only. **Open in Heartbeat** to edit or **Move to Heartbeat**

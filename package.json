@@ -18,6 +18,8 @@
     "contacts:csv": "node --import tsx src/contacts/preview/contact-csv.ts",
     "contacts:refresh": "node --import tsx src/contacts/preview/refresh-dashboard.ts",
     "contacts:sheet": "node --import tsx src/contacts/sheet/sheet.ts",
+    "contacts:readable-sheet": "node --import tsx src/contacts/sheet/readable-migration.ts",
+    "contacts:readable-pair": "node --import tsx src/contacts/preview/readable-paired-build.ts",
     "contacts:photos": "node --import tsx src/contacts/links/profile-photos.ts",
     "contacts:portrait-fill": "node --import tsx src/contacts/preview/close-portraits.ts",
     "contacts:photo-links": "node --import tsx src/contacts/links/photo-links.ts",

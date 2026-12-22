@@ -15,6 +15,7 @@ export type SaveState = 'saved' | 'undone' | 'undo-failed';
 export interface SaveEntry {
   id: string; at: string; kind: 'tags' | 'household' | 'contact' | 'created-contact' | 'merge'; summary: string; state: SaveState; message?: string;
   sheetIds: Partial<Record<SavedTab, number>>; cells: SavedCell[];
+  householdAliasTargets?: ReadonlyMap<string, string>;
   merge?: { ids: [string, string]; before: string; after: string; guard?: 'written-cells' };
 }
 export const MAX_SAVES = 20;
