@@ -87,6 +87,7 @@ test('Muse freshness uses the latest export offset day and warns strictly after 
   const ledger = (at: string) => buildCoverageLedger({ snapshot, observations: null, sources, gmail: null, graphMuse: [], selfLinks: null }, graph, at);
   const row = (at: string) => ledger(at).sources.find(row => row.source === 'messenger');
   assert.deepEqual(row(latest)?.muse, { date: '2026-01-19', retrievedAt: latest, stale: false });
+  assert.deepEqual([row(latest)?.asOf, row(latest)?.nextAction], ['2026-01-19', null]);
   assert.equal(row('2026-01-22T04:30:00.123Z')?.muse?.stale, false);
   assert.equal(row('2026-01-22T04:30:00.124Z')?.muse?.stale, true);
   assert.deepEqual(ledger(builtAt).sources.find(row => row.source === 'instagram')?.muse,

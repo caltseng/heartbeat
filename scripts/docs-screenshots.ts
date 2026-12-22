@@ -1060,14 +1060,17 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       retrievedAt: stamp(1), museExportDay: stamp(1).slice(0, 10), asOf: null, viaMuse: true, coverage },
     { ...saved[3], retrievedAt: stamp(3), museExportDay: stamp(3).slice(0, 10) }
   ];
-  const dailySources = [...saved.slice(0, 3), ...daily];
+  const dailySources = [saved[0], ...daily, { ...daily[0], source: 'muse-text-messages-2',
+    retrievedAt: stamp(30), museExportDay: stamp(30).slice(0, 10) }];
   const dailyOptions: Parameters<typeof workspaceActivity>[0] = {
     snapshot, sources: dailySources, observations: null, suggestions: [], timeZone: 'UTC'
   };
   const dailyActivity = workspaceActivity(dailyOptions);
   const dailyLedger = buildCoverageLedger({ snapshot, sources: dailySources, observations: null, gmail: null, graphMuse: [], selfLinks: null },
     dailyActivity.graph, snapshot.importedAt);
-  const sourcesDaily = save('polish-sources-daily-muse', renderWorkspace({ ...dailyOptions, coverageLedger: dailyLedger }, dailyActivity).sources);
+  const dailyPages = renderWorkspace({ ...dailyOptions, coverageLedger: dailyLedger }, dailyActivity);
+  const sourcesDaily = save('polish-sources-daily-muse', dailyPages.sources);
+  const homeDaily = save('polish-home-daily-muse', dailyPages.dashboard);
   const textBuildAt = '2026-12-07T22:40:00Z', textPhone = '+12025550100';
   const groupPhones = ['+12025550101', '+12025550102'];
   const textReport = (groupName: string, gap: string, reportedName: string): MuseRecency => ({
@@ -1269,6 +1272,16 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
         !section.textContent.includes('No dated Muse export saved.')||section.scrollWidth>section.clientWidth)
         throw Error('Expected fresh, stale and missing daily export states without overflow');
       ${show('#source-coverage')}` },
+    { page: sourcesDaily, name: 'sources-daily-muse-cards', script: `
+      const state=id=>document.querySelector('#source-'+id+' [data-source-state]').dataset.sourceState;
+      if(state('text-messages')!=='recent'||state('muse')!=='stale')
+        throw Error('A retained text archive must not hide a current export');
+      ${show('#source-text-messages')}` },
+    { page: homeDaily, name: 'home-daily-muse', script: `
+      const alerts=[...document.querySelectorAll('#home-tiles a[href^="sources.html#"]')];
+      if(alerts.length!==1||!alerts[0].textContent.includes('Messenger Muse export is stale'))
+        throw Error('Only the stale daily platform should need attention');
+      alerts[0].scrollIntoView({block:'center'});` },
     { page: textSources, name: 'sources-muse-text-coverage', script: `
       const about=document.querySelector('.about-data');
       about.open=true;
@@ -1341,6 +1354,12 @@ function sourcesReviewShots(preview: (name: string) => string): Shot[] {
       `const card=document.getElementById('source-messenger');
       if(card.querySelector('[data-source-state]').dataset.sourceState!=='recent' ||
         !card.querySelector('.source-facts').textContent.includes('1 usable save'))throw Error("Unavailable import counted as a usable save");` },
+    { page: sourcesStore, name: 'sources-messenger-import', script:
+      click('#source-messenger details:first-child summary') + show('#source-messenger') +
+      `const steps=document.querySelectorAll('#source-messenger details[open] .import-steps li');
+      if(!['Facebook Accounts Center','Download your information','Facebook profile'].every(label=>steps[0]?.textContent.includes(label)) ||
+        !['Messages only','All time','JSON','low media quality'].every(label=>steps[1]?.textContent.includes(label)))
+        throw Error("Messenger guide must lead with the Facebook Messages export");` },
     { page: preview('review-saved-links.html'), name: 'review-saved-links',
       script: `const notice=document.querySelector('[aria-labelledby="saved-link-attention"]');
         if(notice.querySelectorAll('li').length!==2||!notice.textContent.includes('now appear as separate people'))

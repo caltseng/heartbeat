@@ -100,7 +100,7 @@ test('a Gmail folder in the recipe passes and pins every saved copy, earlier one
   assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
 });
 
-test('daily Muse refresh pins the unchanged exports once and resumes without reading new Drive saves', async t => {
+test('daily Muse refresh pins unchanged exports and recovers a verified interrupted capture', async t => {
   const f = fixture(t), sync = f.directory('chat-recency');
   const input = path.join(f.root, 'contacts.csv');
   fs.writeFileSync(input, 'Name,Phone 1 - Value\nFictional Person,+12025550100\n');
@@ -146,6 +146,22 @@ test('daily Muse refresh pins the unchanged exports once and resumes without rea
     assert.deepEqual(fs.readFileSync(path.join(build, original.file)), bytes);
   }
   fs.writeFileSync(path.join(sync, 'messenger-latest.json'), 'partial download during the next sync');
+  const stage = path.join(f.run, '.refresh-stage-muse-fixture');
+  fs.renameSync(capture, stage);
+  const receipt = f.receipts();
+  delete receipt.steps.muse;
+  fs.writeFileSync(path.join(f.run, 'private-refresh-receipt.json'), JSON.stringify(receipt));
+  const marker = path.join(stage, 'private-refresh-step.json'), markerBytes = fs.readFileSync(marker);
+  fs.unlinkSync(marker);
+  const dependencies = { approve, browser: async () => {} };
+  await assert.rejects(runPrivateRefresh(config, 'refresh', dependencies), { code: 'refresh_muse_interrupted' });
+  assert.ok(!fs.existsSync(capture), 'an unpinned stage must not be promoted or recaptured');
+  fs.writeFileSync(marker, markerBytes);
+  const copied = path.join(stage, manifest.exports[0].file), bytes = fs.readFileSync(copied);
+  fs.appendFileSync(copied, '\n');
+  await assert.rejects(runPrivateRefresh(config, 'refresh', dependencies), { code: 'refresh_checkpoint_changed' });
+  assert.ok(!fs.existsSync(capture), 'the tree digest must match before promotion');
+  fs.writeFileSync(copied, bytes);
   await runPrivateRefresh(config, 'refresh', { approve, browser: async () => {} });
   assert.deepEqual(read(path.join(capture, 'muse-capture.private.json')), manifest);
   const ledger: CoverageLedger = read(path.join(f.targets[0], 'coverage-ledger.json'));
@@ -153,6 +169,18 @@ test('daily Muse refresh pins the unchanged exports once and resumes without rea
   assert.ok(messages?.muse);
   assert.deepEqual([messages.captured, messages.muse.date, messages.muse.stale], [1, '2026-01-21', true]);
   assert.match(fs.readFileSync(path.join(f.targets[0], 'sources.html'), 'utf8'), /Newest Muse export:[^]*Stale Muse export/);
+});
+
+test('daily Muse refresh rejects writable destinations inside the synced folder before writing', async t => {
+  const f = fixture(t), sync = f.directory('chat-recency'), nested = path.join(sync, 'writable');
+  fs.mkdirSync(nested);
+  const setup = { ...f.config, sources: { ...f.config.sources, museDirectory: sync } };
+  for (const destinations of [{ runDirectory: nested }, { publishTargets: [nested] }]) {
+    const config = f.write('muse-overlap.json', { ...setup, ...destinations });
+    await assert.rejects(runPrivateRefresh(config, 'refresh', { approve }), { code: 'unsafe_refresh_overlap' });
+    assert.deepEqual(fs.readdirSync(nested), []);
+    assert.deepEqual(fs.readdirSync(f.run), []);
+  }
 });
 
 test('the recipe passes the helper edit store to each build without pinning it', t => {

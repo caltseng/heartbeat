@@ -1072,6 +1072,11 @@ export function museContactAt(record: Pick<MuseRecency['records'][number], 'last
   return record.lastActivityAt ?? record.reportedLatestSentAt;
 }
 
+// Daily text exports use numeric thread IDs; older text reports can carry capture-local labels.
+export function stableMuseTextChatId(id: string | null | undefined): string | null {
+  return id && /^\d+$/.test(id) ? id : null;
+}
+
 export function parseMuseRecency(value: unknown, dataClass: string): MuseRecency {
   if (value && typeof value === 'object' && !Array.isArray(value) &&
     (value as Record<string, unknown>).kind === 'muse-selected-sourceReply-evidence') {
@@ -1182,8 +1187,9 @@ export function deduplicateMuseChats(sources: readonly MuseRecency[]): MuseRecen
   for (const source of sources) {
     if (source.nativeEvidence) continue;
     for (const record of source.records) {
-      if (record.reportedChatId === null) continue;
-      const key = JSON.stringify([source.source, record.reportedChatId]);
+      const id = source.source === 'text-messages' ? stableMuseTextChatId(record.reportedChatId) : record.reportedChatId;
+      if (!id) continue;
+      const key = JSON.stringify([source.source, id]);
       const rows = seen.get(key) ?? [];
       rows.push({ source, record });
       seen.set(key, rows);

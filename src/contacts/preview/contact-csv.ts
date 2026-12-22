@@ -223,9 +223,9 @@ function contactImportManifest(preview: ContactPreview) {
       nativeMetaSources: preview.nativeMeta.map(source => ({ source: source.source, profile: source.profile,
         profileStatus: source.profileStatus, inputDigest: source.inputDigest, runId: source.runId, accountId: source.accountId,
         archiveSha256: source.archiveSha256, retrievedAt: source.retrievedAt, expiresAt: source.expiresAt,
-        retentionBasis: source.retentionBasis, records: source.records.length, overlap: preview.nativeOverlap.get(source.source),
+        retentionBasis: source.retentionBasis, records: source.records.length, overlap: preview.nativeOverlap.get(source.profile),
         limitations: source.limitations, coverage: 'partial',
-        rule: 'protected metadata and optional local photos; chat overlap uses exact chat or participant IDs, and a name-only duplicate is hidden only when it adds no distinct events or group photo; names never establish photo identity; the native input stays in the protected run' })),
+        rule: 'protected metadata and optional local photos; chat overlap uses exact chat or participant IDs. Facebook Accounts Center also merges days into an unambiguous matching roster without replacing linked slots. Other name-only duplicates are hidden only if they add no distinct events or group photo. Names never establish photo identity; the native input stays in the protected run' })),
       profilePhotos: photos ? { inputDigest: photos.inputDigest, saved: photos.photos.length, linked: linkedFacebookPhotos.length,
         directory: linkedFacebookPhotos.length ? 'photos' : null,
         linkRule: photoLinks ? 'exact Facebook profile reference, or owner-confirmed participant ID or exact name in the same chat'

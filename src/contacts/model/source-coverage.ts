@@ -1,7 +1,9 @@
 import type { ContactSnapshot } from './contact-data.ts';
 import type { ConnectionOptions } from './connection-types.ts';
-import type { Observations, MuseRecency } from '../links/messages-observations.ts';
+import { compareMuseInstants, type Observations, type MuseRecency } from '../links/messages-observations.ts';
 import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
+import { nativeProjectionName } from '../protected/run-request.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { SourceFieldCoverage } from './field-coverage.ts';
 
 type DayRange = { start: string; end: string };
@@ -95,7 +97,7 @@ interface DashboardSourcesOptions {
   observations: Observations | null;
   whatsapp?: ConnectionOptions['whatsapp'];
   muse: MuseRecency[];
-  nativeMeta?: readonly Pick<NativeMetaInput, 'source' | 'retrievedAt' | 'builtAt'>[];
+  nativeMeta?: readonly Pick<NativeMetaInput, 'profile' | 'source' | 'retrievedAt' | 'builtAt'>[];
   photoRounds: { retrievedAt: string; observedAt?: string | null }[];
   gmail?: ConnectionOptions['gmail'];
   googlePhotos?: ConnectionOptions['googlePhotos'];
@@ -144,8 +146,8 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
       retrievedAt: source.retrievedAt, asOf: null, savedCount: { value: source.records.length, unit: 'chat record' },
       ...(source.retrievedDay && { museExportDay: source.retrievedDay }),
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } })),
-    ...nativeMeta.map((source): FreshnessSource => ({ source: `native-meta-${source.source}`, family: source.source,
-      label: NATIVE_EXPORT_LABELS[source.source],
+    ...nativeMeta.map((source): FreshnessSource => ({ source: nativeProjectionName(source.profile).slice(0, -'.json'.length), family: source.source,
+      label: source.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'Messenger via Facebook Accounts Center' : NATIVE_EXPORT_LABELS[source.source],
       retrievedAt: source.retrievedAt, asOf: null,
       coverage: { ...partial, basis: 'Saved native export imported by a protected run; export completeness unverified' } })),
     ...(gmail ? [{ source: 'email', family: 'email' as const, label: 'Gmail', retrievedAt: gmail.retrievedAt ?? null,
@@ -164,6 +166,17 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
 function usableRetrievalTimes(source: FreshnessSource) {
   return source.retrievals?.length ? source.retrievals.filter(row => row.usable !== false && !row.superseded)
     .map(row => row.retrievedAt) : [source.retrievedAt];
+}
+
+export function newestMuseExports(sources: readonly FreshnessSource[]) {
+  const newest = new Map<FreshnessSource['family'], FreshnessSource & { retrievedAt: string; museExportDay: string }>();
+  for (const source of sources) {
+    const { family, museExportDay, retrievedAt } = source;
+    if (source.usable === false || !museExportDay || !retrievedAt || !Number.isFinite(Date.parse(retrievedAt))) continue;
+    const prior = newest.get(family);
+    if (!prior || compareMuseInstants(retrievedAt, prior.retrievedAt) > 0) newest.set(family, { ...source, retrievedAt, museExportDay });
+  }
+  return newest;
 }
 
 // Display groupings, counts, and usability do not change the saved provenance.

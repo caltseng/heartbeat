@@ -13,11 +13,9 @@ After synthetic collection and explicit identity review, save an untracked
 npm run contacts:summary -- --request .private\contacts\demo-001\summary.synthetic.json
 ```
 
-Paths resolve relative to the request; the request shape and exact
-mapping-revision binding match [aggregation](contacts-aggregation.md#input-and-local-invocation).
-Periods follow the collector's [period semantics](contacts-technical-spec.md#period-semantics).
-At an end exactly at local midnight the new date has no interval and is omitted;
-nonexistent civil dates (for example Apia's skipped date) create no fake bucket.
+Reuse [aggregation's request and revision binding](contacts-aggregation.md#input-and-local-invocation)
+and [shared period rules](contacts-technical-spec.md#period-semantics).
+Omit the terminal date at an exact local midnight and any nonexistent civil date.
 
 ## Version-1 shared dataset
 
@@ -72,10 +70,7 @@ Label excerpts with the same private local report, never a public link.
 
 ## Persistence, failure and privacy
 
-The CLI writes only `report.json`, using aggregation's output boundary and
-[immutable publisher](contacts-aggregation.md#input-and-local-invocation); no
-aggregate intermediate is written and no collection/mapping file is modified.
-Private requests and collections fail like aggregation's, and exit codes follow
-the [shared rules](contacts-technical-spec.md#local-execution-and-interpretation).
+Publish only `report.json` via [aggregation's local boundary](contacts-aggregation.md#input-and-local-invocation)
+and [shared exits](contacts-technical-spec.md#local-execution-and-interpretation).
 The guard reserves `summary.json`, `summary.synthetic.json`, `report.json` and
-temporary report names, including force-added ignored files.
+temporary report names.

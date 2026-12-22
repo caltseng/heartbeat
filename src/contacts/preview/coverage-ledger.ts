@@ -7,7 +7,7 @@ import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
 import { sheetModelContacts } from '../model/preview-sheet.ts';
-import { usableRetrievalTimes } from '../model/source-coverage.ts';
+import { newestMuseExports, usableRetrievalTimes } from '../model/source-coverage.ts';
 import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
@@ -162,14 +162,18 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     ? graph.chats.filter(chat => chat.platform === 'messages').length : 0;
   const gmailThreads = gmail?.observations.every(row => row.providerThreadId)
     ? new Set(gmail.observations.map(row => row.providerThreadId)).size : null;
+  const newestMuse = newestMuseExports(input.sources);
   const rows = platforms.map((source): CoverageLedger['sources'][number] => {
     const [label, action] = sources[source];
     const family = source === 'messages' ? 'text-messages' : source === 'gmail' ? 'email' : source;
     const relevant = input.sources.filter(row => row.family === family);
     const usable = relevant.filter(row => row.usable !== false);
-    const asOfDates = usable.flatMap(row => row.retrievals?.length
+    const daily = newestMuse.get(family);
+    const otherSaves = usable.filter(row => !daily || !row.viaMuse);
+    const asOfDates = otherSaves.flatMap(row => row.retrievals?.length
       ? usableRetrievalTimes(row).map(day)
       : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
+    if (daily) asOfDates.push(daily.museExportDay);
     const asOf = asOfDates.length && asOfDates.every(date => date !== null) ? asOfDates.sort()[0] : null;
     const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(day(builtAt)!) - Date.parse(asOf)) / DAY));
     const whatsappChats = source === 'whatsapp' ? usable.find(row => row.source === 'whatsapp')?.savedCount?.value : undefined;
@@ -181,12 +185,12 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       : usable.every(row => row.coverage.completeness === 'complete') ? 'complete' : 'unknown';
     const known = completeness === 'complete' ? captured : null;
     const ownerMisses = missesBySource.get(source)!;
-    const nextAction = completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved ? action : null;
-    const newestMuse = usable.filter(row => row.museExportDay && day(row.retrievedAt))
-      .sort((a, b) => compareMuseInstants(b.retrievedAt!, a.retrievedAt!))[0];
-    const retrievedAt = newestMuse?.retrievedAt ?? null;
+    const nativeOrMissing = !daily || otherSaves.length > 0;
+    const nextAction = (nativeOrMissing || ownerMisses.unresolved) &&
+      (completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved) ? action : null;
+    const retrievedAt = daily?.retrievedAt ?? null;
     const muse = museSources.some(platform => platform === family) ? { retrievedAt,
-      date: newestMuse?.museExportDay ?? null,
+      date: daily?.museExportDay ?? null,
       stale: retrievedAt === null ? null :
         compareMuseInstants(retrievedAt, new Date(buildInstant - MUSE_REFRESH_AFTER).toISOString()) < 0 } : undefined;
     return { source, label, asOf, daysStale, known, captured, completeness, nextAction, ownerMisses, ...(muse && { muse }) };

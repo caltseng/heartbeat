@@ -1768,7 +1768,7 @@ test('successive Muse saves keep microsecond-newest contact activity and fall ba
   const folder = tempFolder(t, 'muse-daily-fixture-'), input = path.join(folder, 'contacts.csv');
   const output = path.join(folder, 'out');
   fs.mkdirSync(output);
-  fs.writeFileSync(input, 'Name,Phone 1 - Value\nFictional Person,+12025550100\nAnother Person,+12025550101\n');
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nFictional Person,+12025550100\nAnother Person,+12025550101\nThird Person,+12025550102\n');
   const museFiles = Array.from({ length: 14 }, (_, index) => {
     const file = path.join(folder, `text-${index}.json`);
     const newest = index === 0;
@@ -1778,7 +1778,7 @@ test('successive Muse saves keep microsecond-newest contact activity and fall ba
     const report = museTextFixture([
       direct('1001', '+12025550100', newest ? '2026-01-01T23:59:59.123900-05:00' : '2026-01-02T04:59:59.123100+00:00', null),
       direct(null, '+12025550101', null, index % 2 ? '2026-01-01' : '2025-12-31'),
-      ...(index === 1 ? [direct('1003', '+12025550100', '2026-01-01T22:00:00-05:00', null)] : [])
+      ...(index < 2 ? [museTextRecord(`100${index + 3}`, 'direct', `2025-12-2${index}`, [{ id: '+12025550102' }])] : [])
     ], 'private');
     fs.writeFileSync(file, JSON.stringify({ ...report, retrievedAt: `2026-01-${String(index + 3).padStart(2, '0')}T21:27:00.123456-05:00` }));
     return file;
@@ -1788,8 +1788,8 @@ test('successive Muse saves keep microsecond-newest contact activity and fall ba
   const options = { input, output, museFiles: [...museFiles, identical], timeZone: 'UTC' };
   const preview = prepareContactPreview(loadContactImport(options), undefined, '2026-01-17T17:00:00Z');
   assert.equal(preview.muse.length, 14);
-  assert.equal(preview.graphMuse.flatMap(source => source.records).filter(row => row.reportedChatId !== null).length, 2);
-  assert.deepEqual(preview.graph.chats.map(chat => chat.latest).sort(), ['2026-01-01', '2026-01-01', '2026-01-01']);
+  assert.equal(preview.graphMuse.flatMap(source => source.records).filter(row => row.reportedChatId !== null).length, 3);
+  assert.deepEqual(preview.graph.chats.map(chat => chat.latest).sort(), ['2025-12-20', '2025-12-21', '2026-01-01', '2026-01-01']);
   assert.equal(preview.graph.chats.find(chat => chat.latestMuseAt)?.latestMuseAt, '2026-01-01T23:59:59.123900-05:00');
   assert.equal(preview.graphMuse[0].records[0].reportedLatestSentAt, null);
 });

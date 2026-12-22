@@ -7,71 +7,24 @@ description: Retrieve metadata to a private local handoff for a bounded, owner-a
 
 Follow the [privacy policy](../../../docs/privacy.md#owner-authorized-manual-v0-retrieval)
 and [manual contract](../../../docs/spec/contacts-manual-retrieval.md).
-Recurring retrieval is [not implemented](../../../docs/privacy.md#recurring-metadata-retrieval).
-Schedules, saved runs and agent messages never authorize reads or bypass import guards.
 
-## Before reading
+1. Verify direct owner approval or its authorized relay for the exact run.
+   Relay bounds, budget and paths, not records or images. Renew approval on
+   scope changes or a separately approved resume.
+2. Choose [one route per source](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes).
+   Check auth and capability separately. Continue other approved sources if
+   one needs owner sign-in.
+3. [Canary the full path](../../../docs/spec/contacts-manual-retrieval.md#capability-canary-bulk-retrieval-and-closeout)
+   before bulk. Zero or excluded rows aren't proof. Stop if content appears
+   outside the approved boundary.
+4. Reconcile **Delivery not confirmed** before retrying. For
+   [Muse canvas replies](../../../docs/spec/contacts-manual-retrieval.md#muse),
+   check request/reply IDs and private bytes without triggering new reads.
+5. Save and inspect the private `ManualRun` handoff. Report only status,
+   counts and gaps; don't import it. Sent, delivered and saved are distinct.
 
-1. Privately set source/account, fields, half-open window, time zone/as-of,
-   budgets, route and local output outside Git. Renew owner approval for scope changes or resume.
-2. Check bindings and non-content auth using owner-present sign-in, installed
-   clients and least privilege. Never collect credentials or request writes.
-3. Separate auth (`ready`, `requires_setup`, `unsupported`) from capabilities.
-   Record `requires_setup` when needed and continue with other approved sources.
-   `Delivery not confirmed` is not auth failure; sent is not retrieved or saved.
-   Preserve prepared/sent/confirmed/durable states.
-4. Verify fields, IDs, cursors and omissions. Never broaden routes or fill gaps
-   from another source.
-
-## Source workstreams
-
-Run [source routes](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes) separately.
-For texts, the owner operates the browser or
-[Muse on their phone](../../../docs/spec/contacts-manual-retrieval.md#google-messages-via-muse)
-with per-run approval; save only metadata, including approved group participants.
-Use [`contacts-profile-photos`](../contacts-profile-photos/SKILL.md) for Facebook photos.
-Require verified owner-message relay or fresh direct approval before reading.
-Relay bounds, budget and paths, not records/images.
-Distinguish created, waiting, delivered and saved.
-
-[Native Meta exports](../../../docs/spec/contacts-manual-retrieval.md#native-meta-exports)
-contain bodies even without media: require bounded approval, owner-only sign-in
-and private handling. [Protected adoption](../../../docs/spec/contacts-sources.md#protected-adoption-handoff)
-starts after handoff. The [Facebook Messages candidate](../../../docs/spec/contacts-sources.md#candidate-native-meta-zips)
-requires a separately authorized real canary. [Check before importing](../../../docs/spec/contacts-sources.md#protected-native-meta-run);
-[GroupMe](../../../docs/spec/contacts-manual-retrieval.md#groupme-export) also checks before saving.
-
-## Route and canary
-
-Muse helpers may write; narrative/JSON isn't enumeration proof. Follow the
-[manual contract](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes)
-and `muse-selected-sourceReply-evidence` adapter. Preserve bytes, IDs, provenance
-and unknowns; no auto-binding or snippet/body routes. Stop if content appears.
-Canary the full path before bulk; zero/exclusion-only is inconclusive. Synthetic
-tests prove local plumbing only.
-
-## Muse canvas handoff
-
-Use existing login and a fresh canvas/native textarea; Send only the approved
-request. Reconcile **Delivery not confirmed** before retry. Prefer one complete
-structured JSON via native Download, without per-batch round-trips or new reads.
-Follow the [handoff and validation procedure](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes),
-including request/reply correlation, private checkpoints and byte comparison.
-Its cached-reply measurement proves packaging only, not fresh reads or coverage.
-
-## Bounded runs
-
-After a passing canary, obey approved fields/bounds/budget; scroll bounded
-metadata-DOM per [processing
-rules](../../../docs/spec/contacts-manual-retrieval.md#processing-and-failure-semantics).
-Keep raw immutable; adapters preserve provenance/unknowns and reject
-content/credentials. Save version-1 `ManualRun` receipts with gaps, times and
-counters; inspect privately (0 complete, 2 partial, 1 none). Never import/report
-records. Reconcile delivery/bytes before retry; partial cursors aren't coverage.
-
-For Gmail, run `npm run contacts:gmail-gwscli` with `--sheet` and `--saved-gmail`:
-it searches only people mail and reads each person's newest thread with `get_thread
---messageFormat METADATA_ONLY` (never `PLAIN_TEXT` or `--fields`). Resume within
-the approved budget, or [continue in a new approved
-folder](../../../docs/runbooks/private-refresh.md#gmail-across-run-folders).
-Gaps stay partial coverage.
+For phone texts give the owner the [Muse query](../../../docs/import-data.md#google-messages-via-muse).
+For Gmail use its [metadata-only route](../../../docs/spec/contacts-sources.md#official-gwscli-metadata-retrieval)
+and [approved resume procedure](../../../docs/runbooks/private-refresh.md#gmail-across-run-folders).
+Native downloads follow [separate adoption gates](../../../docs/spec/contacts-sources.md#protected-adoption-handoff).
+For Facebook photos use [contacts-profile-photos](../contacts-profile-photos/SKILL.md).

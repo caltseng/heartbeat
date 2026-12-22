@@ -94,6 +94,25 @@ test('only dated old saves and failed imports need attention', () => {
   assert.equal(sourceCardState({ ...source, saves: 0, failing: true }, time).kind, 'failing');
 });
 
+const daily = (family: 'text-messages' | 'messenger' | 'instagram', retrievedAt: string, label: string = family) =>
+  source(family, retrievedAt, { family, viaMuse: true, museExportDay: retrievedAt.slice(0, 10), label });
+
+test('daily Muse attention uses the newest save per platform and keeps archive evidence', () => {
+  const archived = daily('messenger', '2026-10-01T00:00:00Z', 'Archived Messenger');
+  const current = daily('messenger', '2026-12-04T18:00:00.000000Z');
+  const stale = daily('instagram', '2026-12-04T17:59:59.999000Z');
+  const native = source('native-meta-messenger', '2026-11-22T18:00:00Z', { family: 'messenger' });
+  const card = (sources: FreshnessSource[], id = 'muse', time = built) =>
+    importSourceSection(sources, time, 'UTC').match(new RegExp(`<article[^>]*id="source-${id}"[^]*?</article>`))?.[0] ?? '';
+
+  const recent = card([archived, current]);
+  assert.match(recent, /data-source-state="recent"/, 'exactly 48 hours is still current');
+  assert.match(recent, /Archived Messenger[^]*Oct 1, 2026/, 'old saves stay in Technical details');
+  assert.match(card([archived, current], 'muse', '2026-12-06T18:00:00.001Z'), /data-source-state="stale"/);
+  assert.match(card([archived, current, stale]), /data-source-state="stale"[^]*Sync the Muse folder from Drive/);
+  assert.match(card([native, current], 'messenger'), /data-source-state="stale"[^]*Refresh source[^]*Download a messages export/);
+});
+
 const now = '2026-11-26T12:00:00.000Z';
 function workspace(sources?: FreshnessSource[], gmail?: GmailSource) {
   const snapshot = projectGoogleCSV(Buffer.from('Name,E-mail 1 - Value\nAda Fixture,ada@example.invalid\nBo Fixture,bo@example.invalid\n'),
@@ -128,7 +147,9 @@ test('Sources, Home and the sidebar agree on alerts and link to every affected c
   const cases = [
     [source('unknown', null)],
     [batch],
-    [batch, source('email', null, { family: 'email', usable: false })]
+    [batch, source('email', null, { family: 'email', usable: false })],
+    [daily('messenger', older), daily('messenger', current)],
+    [daily('messenger', current), daily('instagram', older)]
   ];
   const urls = cases.map((sources, index) => {
     const dir = path.join(folder, String(index));
@@ -141,7 +162,7 @@ test('Sources, Home and the sidebar agree on alerts and link to every affected c
   });
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),pages=${JSON.stringify(urls)};
-const expected=[[],['source-messages'],['source-email','source-messages']];
+const expected=[[],['source-messages'],['source-email','source-messages'],[],['source-muse']];
 const checks={};let index=0,homeTiles=[];
 frame.onload=()=>{
  const doc=frame.contentDocument,dot=doc.querySelector('.ui-attention'),show=!!expected[index].length;
@@ -149,6 +170,7 @@ frame.onload=()=>{
   homeTiles=[...doc.querySelectorAll('#home-tiles a[href^="sources.html#"]')];
   checks['home-'+index]=dot.hidden===!show&&doc.getElementById('home-attention-empty').hidden===show&&
    JSON.stringify(homeTiles.map(tile=>new URL(tile.href).hash.slice(1)))===JSON.stringify(expected[index]);
+  if(index===4)checks['daily-platform']=homeTiles[0]?.querySelector('strong').textContent==='Instagram Muse export is stale';
   frame.src=homeTiles[0]?.href??new URL('sources.html',frame.src).href;return;
  }
  const alerts=[...doc.querySelectorAll('[data-source-state="stale"],[data-source-state="failing"]')];

@@ -1,7 +1,7 @@
 import { escape } from '../core/lib.ts';
 import { isTimeZone } from '../core/period.ts';
 import { fieldCoverageDetails } from '../model/field-coverage.ts';
-import { usableRetrievalTimes, type FreshnessSource } from '../model/source-coverage.ts';
+import { newestMuseExports, usableRetrievalTimes, type FreshnessSource } from '../model/source-coverage.ts';
 import { MUSE_REFRESH_AFTER, type CoverageLedger } from './coverage-ledger.ts';
 import { IMPORT_GUIDE, IMPORT_INTRO } from './import-guide.ts';
 import { sourceCardState, type SourceAttention } from './source-attention.ts';
@@ -53,8 +53,9 @@ export function coverageLedgerSection(ledger: CoverageLedger): string {
   const museGuide = `<a class="ui-link" href="${GUIDE_URL}#daily-muse-exports">Daily Muse setup</a>`;
   const details = ledger.sources.map(row => {
     const counts = `Saved chats or threads: ${row.captured ?? 'unknown'}. Total: ${row.known ?? 'unknown'}.`;
-    const freshness = row.asOf ? `As of ${escape(formatDay(row.asOf))} (${row.daysStale === 0 ? 'same day' : `${countLabel(row.daysStale!, 'day')} old`}).` :
-      'Date unknown.';
+    const freshness = row.muse?.date && row.asOf === row.muse.date ? '' :
+      row.asOf ? `As of ${escape(formatDay(row.asOf))} (${row.daysStale === 0 ? 'same day' : `${countLabel(row.daysStale!, 'day')} old`}). ` :
+      'Date unknown. ';
     const { resolved, unresolved } = row.ownerMisses;
     const muse = row.muse ? row.muse.retrievedAt && row.muse.date ?
       `<p>Newest Muse export: <time datetime="${escape(row.muse.date)}">${escape(formatDay(row.muse.date))}</time>.</p>
@@ -63,7 +64,7 @@ Sync <code>muse-exports/chat-recency</code> from Drive, then run <code>npm run c
       `<p>No dated Muse export saved. ${museGuide}</p>` : '';
     const status = { complete: 'Complete', partial: 'Partial', missing: 'Not saved', unknown: 'Coverage unknown' }[row.completeness];
     return `<li><strong>${escape(row.label)}</strong> <span class="coverage-status">${status}</span>
-<p>${freshness} ${counts}</p>
+<p>${freshness}${counts}</p>
 ${muse}
 ${resolved || unresolved ? `<p>Reported misses: ${resolved} found, ${unresolved} still missing.</p>` : ''}
 ${row.nextAction ? `<p class="source-next">${escape(row.nextAction)}</p>` : ''}</li>`;
@@ -73,7 +74,9 @@ ${row.nextAction ? `<p class="source-next">${escape(row.nextAction)}</p>` : ''}<
 
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
   const usable = sources.filter(source => source.usable !== false);
-  const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
+  const newest = newestMuseExports(usable);
+  const stamps = [...usable.filter(source => !source.viaMuse || !newest.has(source.family)), ...newest.values()]
+    .flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
     usable.length ? ' · retrieval dates unknown' : '';
   return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a class="ui-link" href="${href}">Sources</a></p>`;
@@ -89,17 +92,26 @@ type SourceCard = {
 
 function sourceCards(sources: FreshnessSource[]): SourceCard[] {
   const family = (source: FreshnessSource) => source.viaMuse && source.family !== 'text-messages' ? 'muse' : source.family;
-  const guideIds = new Set(IMPORT_GUIDE.map(guide => guide.id));
+  const guideNames = new Map(IMPORT_GUIDE.map(guide => [guide.id, guide.name]));
   function card(id: string, label: string, evidence: FreshnessSource[], guide?: SourceCard['guide']): SourceCard {
     const usable = evidence.filter(source => source.usable !== false);
     const stamps = usable.flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
+    const newest = newestMuseExports(usable);
+    const otherStamps = usable.filter(source => !source.viaMuse || !newest.has(source.family)).flatMap(usableRetrievalTimes);
+    const otherTimes = sortedTimes(otherStamps);
+    const daily = [...newest.values()].map(({ family, label, retrievedAt }) => {
+      const stamp = Date.parse(retrievedAt);
+      return { label: family === 'text-messages' ? 'Google Messages' : guideNames.get(family) ?? label,
+        retrievedAt: stamp, expiresAt: stamp + MUSE_REFRESH_AFTER };
+    }).sort((a, b) => a.expiresAt - b.expiresAt);
     return { attention: { id: `source-${id}`, label, failing: evidence.some(source => source.usable === false || source.hasFailedSave),
-      oldest: times[0] ?? null, undated: times.length !== stamps.length, saves: stamps.length },
+      oldest: otherTimes[0] ?? null, undated: otherTimes.length !== otherStamps.length, saves: stamps.length,
+      ...(daily.length && { daily }) },
     latest: times.at(-1) ?? null, evidence, usable, guide };
   }
   return [...IMPORT_GUIDE.map(guide => card(guide.id, guide.id === 'text-messages' ? 'Google Messages' : guide.name,
     sources.filter(source => family(source) === guide.id), guide)),
-  ...sources.filter(source => !guideIds.has(family(source))).map(source => card(source.source, source.label, [source]))];
+  ...sources.filter(source => !guideNames.has(family(source))).map(source => card(source.source, source.label, [source]))];
 }
 
 const GUIDE_URL = 'https://github.com/caltseng/heartbeat/blob/main/docs/import-data.md';
@@ -147,7 +159,8 @@ ${evidence.length ? `<p class="source-date">${latest ? `Last refresh <time datet
     'Last refresh unknown'}</p>` : ''}
 <div class="source-next" data-source-next${'next' in state ? '' : ' hidden'}>${'next' in state ? state.next : ''}</div>
 <div class="source-card-footer">
-${guide ? steps(guide.museSteps ? 'Use the browser' : evidence.length ? 'How to refresh' : 'How to import',
+${guide ? steps(guide.museSteps ? 'Use the browser' : guide.id === 'muse' ? 'Import a saved Muse file' :
+    ['messenger', 'instagram'].includes(guide.id) ? 'Download a messages export' : evidence.length ? 'How to refresh' : 'How to import',
     guide.steps, guide.id === 'whatsapp') :
     `<a class="ui-link source-guide-link" href="${GUIDE_URL}">Import guide</a>`}
 ${guide?.museSteps ? steps('Use Muse on your device', guide.museSteps) : ''}

@@ -7,7 +7,7 @@ import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, 
 import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-run.ts';
-import { parseRunRequest, PROTECTED_PROFILES } from '../protected/run-request.ts';
+import { nativeProjectionName, parseRunRequest, runArchives } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
@@ -99,7 +99,7 @@ function coveragePassed(preview: string, expectSources: boolean) {
 
 export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {}) {
   const config = loadPrivateRefreshConfig(configFile);
-  const { digest, runDirectory: root, targets } = config;
+  const { digest, runDirectory: root, targets, museDirectory } = config;
   const writable = [root, ...targets];
   writable.forEach((location, index) => {
     manualOutputLocation(location, 'private');
@@ -111,6 +111,19 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
   const native = mode === 'refresh' && config.nativeMetaRequest
     ? parseRunRequest(readPrivateFile(config.nativeMetaRequest, 64 * 1024, 'Choose a bounded protected request.'), 'private')
     : undefined;
+  if (native) {
+    const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
+    requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
+      'The protected run needs its own external output root.', 'unsafe_refresh_overlap');
+    writable.push(nativeOutput);
+  }
+  const confirmMuseLocation = () => {
+    if (!museDirectory) return;
+    requireValue(writable.every(directory => !overlap(directory, museDirectory)),
+      'Keep the synced Muse folder separate from refresh output directories.', 'unsafe_refresh_overlap');
+    if (fs.existsSync(museDirectory)) manualOutputLocation(museDirectory, 'private');
+  };
+  confirmMuseLocation();
   const approved: [string, string][] = [[path.resolve(configFile), digest]];
   if (sheetInput) {
     const baseline = sheetInput.request.sheetFile;
@@ -126,6 +139,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
   requireValue(await (dependencies.approve ?? approve)(mode, hashJSON(approved)), 'Exact owner approval is required for this invocation.',
     'refresh_approval_required');
   verifyApproval();
+  confirmMuseLocation();
   const lock = path.join(root, '.heartbeat-refresh.lock'), receiptFile = path.join(root, RECEIPT);
   const fd = openLock(lock, () => new CollectionError('refresh_locked', 'This private refresh directory is locked.'), {});
   try {
@@ -160,15 +174,11 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const originals = [...config.inputs];
       originals.forEach(file => confirmLocation(file, writable));
       if (native) {
-        const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
-        requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
-          'The protected run needs its own external output root.', 'unsafe_refresh_overlap');
-        writable.push(nativeOutput);
         const group = native.inputs.find(input => input.profile === 'groupme-export-v1');
         requireValue(!config.groupMeParts.length || group?.archive === groupMeArchive,
           'The protected request must pin the deterministic GroupMe output.', 'refresh_groupme_approval_required');
         // Only the protected runner can open raw archives; its request pins their approved digests.
-        requireValue(native.inputs.every(({ archive }) => archive === groupMeArchive ||
+        requireValue(native.inputs.flatMap(runArchives).every(({ archive }) => archive === groupMeArchive ||
           writable.every(folder => !within(folder, archive))), 'A protected original overlaps a refresh output.', 'unsafe_refresh_overlap');
       }
       if (sheetInput) {
@@ -199,15 +209,37 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         verify?: (files: ReturnType<typeof treeHashes>) => void) => {
         step = name;
         const directory = path.join(root, name), present = fs.existsSync(directory), prior = state.steps[name];
+        const verifyCheckpoint = (folder: string) => {
+          manualOutputLocation(folder, 'private');
+          const memo = read(path.join(folder, CHECKPOINT)) as {
+            configDigest?: string; inputDigest?: string; digest?: string; completedAt?: string;
+          } | null;
+          const files = treeHashes(folder, CHECKPOINT);
+          requireValue(memo?.configDigest === digest && memo.inputDigest === inputDigest &&
+            isDigest(memo.digest) && typeof memo.completedAt === 'string' &&
+            (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(files),
+          'A completed checkpoint changed; do not replay it.', 'refresh_checkpoint_changed');
+          verify?.(files);
+          return memo;
+        };
         if (!present) {
           requireValue(!prior, 'A checkpoint is missing; do not replay a completed step.', 'refresh_checkpoint_changed');
           const prefix = `.refresh-stage-${name}-`;
           const previous = fs.readdirSync(root).filter(file => file.startsWith(prefix));
           const interrupted = previous.length > 0;
+          const interruptedMuse = name === 'muse' && interrupted;
           requireValue(name !== 'sheet' || previous.length <= 1, 'Multiple Sheet stages need reconciliation.', 'refresh_sheet_interrupted');
-          const stage = name === 'sheet' && interrupted ? path.join(root, previous[0]) : fs.mkdtempSync(path.join(root, prefix));
+          requireValue(!interruptedMuse || previous.length === 1,
+            'Multiple Muse capture stages need reconciliation.', 'refresh_muse_interrupted');
+          const stage = interrupted && (name === 'sheet' || interruptedMuse) ? path.join(root, previous[0]) :
+            fs.mkdtempSync(path.join(root, prefix));
           manualOutputLocation(stage, 'private');
           const marker = path.join(stage, CHECKPOINT), pending = path.join(stage, CHECKPOINT_TEMP);
+          if (interruptedMuse) {
+            requireValue(fs.existsSync(marker), 'The interrupted Muse capture was not pinned; use a fresh approved run.',
+              'refresh_muse_interrupted');
+            verifyCheckpoint(stage);
+          }
           if (fs.existsSync(pending)) {
             fileHash(pending);
             fs.unlinkSync(pending);
@@ -221,26 +253,14 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           }
           fs.renameSync(stage, directory);
         }
-        manualOutputLocation(directory, 'private');
-        const memo = read(path.join(directory, CHECKPOINT)) as {
-          configDigest?: string; inputDigest?: string; digest?: string; completedAt?: string;
-        } | null;
-        const files = treeHashes(directory, CHECKPOINT);
-        requireValue(memo?.configDigest === digest && memo.inputDigest === inputDigest &&
-          isDigest(memo.digest) && typeof memo.completedAt === 'string' &&
-          (!prior || prior.digest === memo.digest) && memo.digest === hashJSON(files),
-        'A completed checkpoint changed; do not replay it.', 'refresh_checkpoint_changed');
-        verify?.(files);
+        const memo = verifyCheckpoint(directory);
         state.steps[name] = { digest: memo.digest, completedAt: memo.completedAt };
         save();
         return directory;
       };
 
-      const { museDirectory } = config;
       const museFiles = [...(config.recipe.museFiles ?? [])];
       if (museDirectory) {
-        requireValue(writable.every(directory => !overlap(directory, museDirectory)),
-          'Keep the synced Muse folder separate from refresh output directories.', 'unsafe_refresh_overlap');
         const capture = await checkpoint('muse', directory => captureMuseExports(museDirectory, directory));
         museFiles.push(...capturedMuseFiles(capture));
       }
@@ -318,7 +338,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           requireValue(receipt?.schemaVersion === 1 && receipt.kind === RECEIPT_KIND && receipt.dataClass === 'private' &&
             receipt.requestDigest === native.requestDigest && receipt.status === 'committed' &&
             Array.isArray(receipt.outputs) && receipt.outputs.length === native.inputs.length && native.inputs.every(({ profile }) => {
-              const file = `native-meta-${PROTECTED_PROFILES[profile]}.json`;
+              const file = nativeProjectionName(profile);
               return receipt.outputs!.some(output => output?.file === file && isDigest(output.sha256) && tree[file] === output.sha256);
             }),
             'Protected output does not match this exact request.', 'refresh_native_receipt_mismatch');
@@ -328,7 +348,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
         verifyNative();
         const run = path.join(native.outputRoot, 'run');
         for (const { profile } of native.inputs) {
-          const file = path.join(run, `native-meta-${PROTECTED_PROFILES[profile]}.json`);
+          const file = path.join(run, nativeProjectionName(profile));
           readNativeMetaInput(file);
           nativeFiles.push(file);
         }

@@ -33,8 +33,8 @@ so the next build can use it.
 **Partial** — some data may be missing. Missing data means "unknown", never
 "none".
 
-**Private folder** — any folder on your computer outside Git checkouts and
-shared or synced app storage.
+**Private folder** — a local folder outside Git checkouts. Follow the
+[privacy rules](../privacy.md) for where private files may go.
 
 **Sheet** — your Google Sheet of contacts, the source of truth for names,
 addresses, households and tags.

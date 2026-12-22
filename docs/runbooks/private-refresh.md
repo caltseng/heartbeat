@@ -1,10 +1,8 @@
 # Private dashboard refresh
 
-Use owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`), official
-`gwscli` for approved Sheet reads, and native sign-ins/pairing. Approve source,
-window, fields, budget and destinations [per run](../spec/contacts-manual-retrieval.md#per-source-routes).
-Preserve originals/hashes in [private storage](../privacy.md#owner-authorized-manual-v0-retrieval),
-outside Git, sync/sharing, agent apps, development, CI and review.
+Use owner-operated Windows (Node/npm, Chromium `HEARTBEAT_BROWSER`) and
+official `gwscli` for approved Sheet reads. Follow [private handling](../privacy.md)
+and preserve original files and digests.
 
 ### Restore Graphiti without the npm registry
 
@@ -15,9 +13,11 @@ to `node_modules\graphiti`; rebuild.
 
 ## 1. Prepare approved inputs
 
-Before each import or refresh, state minimum fields/window, cheapest route (bulk/list/contact
-over per-item), filters (people-only mail), calls including pagination versus quota, and
-resume plan without refetching. Brute-force pulls need an explicit owner reason.
+Before acquiring new inputs, use the [import guide](../import-data.md) and
+[source cost checklist](../development.md#adding-a-collector).
+Check the owner's private pending-gate list (source and PR) before refreshing. Run
+`32a3abf9` on each listed source at its next authorized refresh, before
+publication. Fix or revert failures; clear entries only after a pass or revert.
 
 | Source | Save in a private input folder |
 | --- | --- |
@@ -26,8 +26,8 @@ resume plan without refetching. Brute-force pulls need an explicit owner reason.
 | Messages | Approved `--observations` batches; separately approved identities and reviewed bindings. |
 | WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
-| Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
-| Muse | [Daily Drive folder](#daily-muse-from-drive) (`sources.museDirectory`) or individual approved recency files (repeat `--muse`). |
+| Instagram and Messenger | Pin the Instagram Accounts Center ZIP and every Facebook Accounts Center Messages ZIP part in `sources.nativeMetaRequest`. Use a separate profile for optional Messenger encrypted storage. Leave originals intact. |
+| Muse | [Daily Drive folder](#daily-muse-from-drive) (`sources.museDirectory`) or individual approved recency files (repeat `--muse`); keep these separate from native exports. |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
 Set `cli.spreadsheetFlag: "spreadsheetId"`, pin SHA-256 of exact
@@ -87,18 +87,17 @@ continue with `--seed-from` into an empty sibling folder. `--gmail` takes their 
 The private run's `muse` checkpoint saves the validated original bytes and
 `muse-capture.private.json` with source dates and digests. Identical copies are
 saved once. When resuming the same run, the build reuses that checkpoint instead
-of reading a newer Drive save. **Sources** shows each newest Muse export and
-warns after two days. Start a new refresh to bring in a later save. Keep or
-remove the private run copies according to your approved retention.
+of reading a newer Drive save. If capture stopped before the checkpoint was
+verified, reconcile the interrupted run locally and start a fresh approved
+refresh rather than reading new saves into that run. **Sources** shows the newest
+Muse export per platform and warns when it is more than two days old, regardless
+of how many older saves are retained. Start a new refresh to bring in a later save.
+Keep or remove the private run copies according to your approved retention.
 
 ### Gmail from Takeout
 
 [Export only approved Mail labels](../import-data.md#google-takeout-no-gmail-api-calls).
-Save the ZIP unchanged outside Git. Import headers (zero Gmail API calls):
-
-```powershell
-npm run contacts:gmail-takeout -- --input "<Takeout.zip>" --account "<Gmail address>" --output "<empty private folder>"
-```
+Follow the linked steps to import headers locally.
 
 Keep earlier inputs; add `--gmail "<folder>\gmail-takeout-metadata.json"` to
 `recipe.args`. Gains: private `contact-import.json`.
@@ -125,10 +124,10 @@ Sheet directory/baseline replacements before typing the displayed approval phras
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
 verified manifest (CSV or saved People alone exempt). Verify locked Graphiti at
-build and publication; `rendererDigest` hashes its LF inline script with SHA-256.
+build/publication; `rendererDigest` hashes its LF inline script (SHA-256).
 Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
-Prepare recoveries, back up and remove obsolete pages, then copy verified
-photos/pages with Home last. Never publish exports or manifests.
+Prepare recoveries; back up and remove obsolete pages; copy verified
+photos/pages, Home last. Never publish exports/manifests.
 
 Old chart bookmarks redirect to `connections.html`. The sidebar shows
 "Using saved Sheet" until the helper confirms a matching sync. Store group tags

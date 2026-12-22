@@ -235,7 +235,8 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
     });
     const trackingKeys = [...new Set([...nodes, ...activityNodes].flatMap(node => {
       const facts = graph.linkEvidence?.get(node.id);
-      return facts ? trackingMemberKeys(facts.members, graph.linkCaptureKeys, facts.trackingAccounts, graph.linkRosterRefs) : [];
+      return facts ? trackingMemberKeys(facts.members, graph.linkCaptureKeys, facts.trackingAccounts, graph.linkRosterRefs,
+        graph.legacyTrackingKeys) : [];
     }))];
     candidate.members.push({ id: contact.sourceKey, name: contact.displayName, methods: contactMethods(contact.addresses),
       ...(trackingKeys.length && { trackingKeys }),
