@@ -1,7 +1,7 @@
 import { comparableName, displayNaming, emailKey, fullNameKey, mailboxKey, nameParts, normalized } from '../core/identity.ts';
 import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
-import { initials, memberRef, memberGroupKey, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
+import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
 import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
@@ -207,17 +207,21 @@ graph: ConnectionModel, localPhotos = false) {
       })) continue;
     const dated = node.chats.flatMap(id => {
       const chat = byChat.get(id);
-      const asOf = graph.latestSnapshotDays?.get(id) ?? chat?.asOf;
-      const day = chat && dayOf(chat.memberDatesOnly ?
-        chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] ?? null : chat.latest);
+      if (!chat) return [];
+      const snapshot = graph.latestSnapshotDays?.get(id) ?? chat.asOf;
+      const activity = chat.sharedGroupActivity ? memberChatActivity(chat, node.id, snapshot) : { at: chat.memberDatesOnly ?
+        chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] ?? null : chat.latest, snapshot };
+      const asOf = activity?.snapshot;
+      const day = dayOf(activity?.at ?? null);
       return day && asOf && day <= asOf && !chat.memberDatesUnknown ? [{ chat, day, asOf }] : [];
     }).sort((a, b) => b.day.localeCompare(a.day) ||
       Number(b.chat.kind === 'one-to-one') - Number(a.chat.kind === 'one-to-one'));
     if (!dated.length) continue;
     const days = new Set(dated.map(entry => entry.day));
     for (const { chat, asOf } of dated) for (const date of chat.memberDatesOnly ? [] : graph.activityDatesByChat?.get(chat.id) ?? []) {
+      if (chat.sharedGroupActivity && !chat.sharedGroupActivity.members.includes(node.id)) continue;
       const day = dayOf(date);
-      if (day && day <= asOf) days.add(day);
+      if (day && day <= (chat.sharedGroupActivity?.snapshot ?? asOf)) days.add(day);
     }
     const refs = members.map(memberRef);
     const needsMailboxReview = refs.some(ref => mailboxReviewRefs.has(ref));
@@ -299,7 +303,7 @@ graph: ConnectionModel, localPhotos = false) {
     const identity = reviewPersonKey(primaryVariant?.accounts ?? linkFacts.accounts.values(), sourceGroups);
     const legacyKey = memberGroupKey(primaryVariant?.refs ?? refs);
     rows.push({ id: node.id, key: identity.accounts.length ? reviewChoiceKey(identity.accounts) : legacyKey, legacyKey, identity,
-      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs),
+      trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs, graph.legacyTrackingKeys),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
       initials: node.initials, photo: photos.get(node.photo), portraitKey: node.portraitKey, ...(node.nameMissing ? { nameMissing: true as const } : {}),

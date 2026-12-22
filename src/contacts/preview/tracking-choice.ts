@@ -9,7 +9,8 @@ export function trackingScope(snapshot: ContactSnapshot): string {
 }
 
 export function trackingMemberKeys(members: readonly ChartMember[], captures?: ReadonlyMap<'messenger' | 'instagram', string>,
-  accounts?: ReadonlyMap<string, string | null>, rosterRefs?: ReadonlySet<string>): string[] {
+  accounts?: ReadonlyMap<string, string | null>, rosterRefs?: ReadonlySet<string>,
+  legacy?: ReadonlyMap<string, string>): string[] {
   return [...new Set(members.flatMap(member => {
     if ('reportedChatId' in member) {
       const ref = memberRef(member), account = accounts?.get(ref);
@@ -18,7 +19,8 @@ export function trackingMemberKeys(members: readonly ChartMember[], captures?: R
       if (!member.reportedChatId || rosterRefs?.has(ref)) {
         // A roster position cannot identify the same person in another capture.
         const capture = captures?.get(member.source);
-        return capture ? [hashJSON([capture, ref])] : [];
+        const old = legacy?.get(ref);
+        return [...(capture ? [hashJSON([capture, ref])] : []), ...(old ? [old] : [])];
       }
       return [hashJSON([ref, member.participantName?.trim().toLowerCase() ?? null])];
     }

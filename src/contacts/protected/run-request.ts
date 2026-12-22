@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, hash } from '../core/lib.ts';
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { OPTIONAL_PROBES, verifyProtectedLocations, type AccessState, type DiskEncryption, type OptionalProbe,
   type ProtectionProbes } from './protection.ts';
 
@@ -8,6 +9,7 @@ export const RUN_REQUEST_KIND = 'heartbeat-protected-native-meta-run-request';
 export const PROTECTED_PROFILES = Object.freeze({
   'instagram-accounts-center-v1': 'instagram',
   'messenger-secure-storage-v1': 'messenger',
+  [FACEBOOK_ACCOUNTS_CENTER_PROFILE]: 'messenger',
   'groupme-export-v1': 'groupme'
 } as const);
 const GROUPME_USER = /^[1-9]\d{0,19}$/;
@@ -17,14 +19,21 @@ export const PHOTO_FIELD = 'profile_photos';
 const DAY = 24 * 60 * 60 * 1000;
 const MAX_REQUEST_BYTES = 64 * 1024;
 const MAX_SELF = 32;
+const MAX_ARCHIVE_PARTS = 64;
 
-export interface RunInput {
+type ArchivePin = { archive: string; archiveSha256: string };
+export interface RunInput extends ArchivePin {
   profile: ProtectedProfile;
   accountId: string;
-  archive: string;
-  archiveSha256: string;
+  additionalArchives?: readonly ArchivePin[];
   retrievedAt: string;
   self: { nativeIds: readonly string[]; names: readonly string[] };
+}
+export const runArchives = (input: RunInput): readonly ArchivePin[] => [input, ...(input.additionalArchives ?? [])];
+
+export function nativeProjectionName(profile: ProtectedProfile) {
+  return profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'native-meta-facebook-accounts-center.json' :
+    `native-meta-${PROTECTED_PROFILES[profile]}.json`;
 }
 export interface RunRequest {
   dataClass: 'private' | 'synthetic';
@@ -99,11 +108,13 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
   check(text(retention.basis, 500));
   const expiresAt = moment(retention.expiresAt);
   check(expiresAt > current, 'protected_retention_expired');
-  check(Array.isArray(row.inputs) && row.inputs.length >= 1 && row.inputs.length <= 3);
+  check(Array.isArray(row.inputs) && row.inputs.length >= 1 && row.inputs.length <= Object.keys(PROTECTED_PROFILES).length);
   const inputs = (row.inputs as unknown[]).map(input => {
-    const item = exact(input, ['profile', 'accountId', 'archive', 'archiveSha256', 'retrievedAt', 'self']);
-    // Facebook, WhatsApp and every other profile stay disabled; only the named native Meta and GroupMe profiles are activatable.
+    const multipart = input !== null && typeof input === 'object' && Object.hasOwn(input, 'additionalArchives');
+    const item = exact(input, ['profile', 'accountId', 'archive', 'archiveSha256', 'retrievedAt', 'self',
+      ...(multipart ? ['additionalArchives'] : [])]);
     check(typeof item.profile === 'string' && Object.hasOwn(PROTECTED_PROFILES, item.profile), 'private_v2_workflow_disabled');
+    const additionalArchives = multipart ? parseAdditionalArchives(item.profile, item.additionalArchives) : undefined;
     check(typeof item.accountId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(item.accountId));
     check(typeof item.archiveSha256 === 'string' && /^[0-9a-f]{64}$/.test(item.archiveSha256));
     const retrievedAt = moment(item.retrievedAt);
@@ -121,15 +132,30 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
     check(item.profile !== 'groupme-export-v1' || (self.names as string[]).length === 0 &&
       (self.nativeIds as string[]).length > 0 && (self.nativeIds as string[]).every(id => GROUPME_USER.test(id)));
     return { profile: item.profile as ProtectedProfile, accountId: item.accountId, archive: canonicalPath(item.archive, true),
-      archiveSha256: item.archiveSha256, retrievedAt,
+      archiveSha256: item.archiveSha256, retrievedAt, ...(additionalArchives && { additionalArchives }),
       self: { nativeIds: [...self.nativeIds as string[]], names: [...self.names as string[]] } };
   });
   check(new Set(inputs.map(input => input.profile)).size === inputs.length);
   const fold = (value: string) => value.toLowerCase();
-  check(new Set(inputs.map(input => fold(input.archive))).size === inputs.length &&
-    inputs.every(input => !fold(input.archive).startsWith(`${fold(outputRoot)}\\`)));
+  const archives = inputs.flatMap(runArchives);
+  check(new Set(archives.map(input => fold(input.archive))).size === archives.length &&
+    archives.every(input => !fold(input.archive).startsWith(`${fold(outputRoot)}\\`)));
+  for (const input of inputs) {
+    const parts = runArchives(input);
+    check(new Set(parts.map(part => part.archiveSha256)).size === parts.length);
+  }
   return { dataClass, authorityExpiresAt, outputRoot, retention: { basis: retention.basis as string, expiresAt },
     inputs, profilePhotos, requestDigest: hash(bytes) };
+}
+
+function parseAdditionalArchives(profile: string, value: unknown): ArchivePin[] {
+  check(profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE && Array.isArray(value) &&
+    value.length > 0 && value.length < MAX_ARCHIVE_PARTS);
+  return value.map(value => {
+    const part = exact(value, ['archive', 'archiveSha256']);
+    check(typeof part.archiveSha256 === 'string' && /^[0-9a-f]{64}$/.test(part.archiveSha256));
+    return { archive: canonicalPath(part.archive, true), archiveSha256: part.archiveSha256 };
+  });
 }
 
 // Protections are verified from machine evidence before the request, the archives or the output root are read.
@@ -149,7 +175,7 @@ export function loadVerifiedRunRequest(requestFile: string, probes: ProtectionPr
     decline('protected_request_unreadable');
   }
   const request = parseRunRequest(bytes, dataClass, now);
-  const dataObserved = verifyProtectedLocations([...request.inputs.map(input => ({ path: input.archive, kind: 'file' as const })),
+  const dataObserved = verifyProtectedLocations([...request.inputs.flatMap(runArchives).map(input => ({ path: input.archive, kind: 'file' as const })),
     { path: request.outputRoot, kind: 'directory' }], probes);
   const diskEncryption = Object.fromEntries(Object.entries({ ...requestObserved.diskEncryption,
     ...dataObserved.diskEncryption }).sort());

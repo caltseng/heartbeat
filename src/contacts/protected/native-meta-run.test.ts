@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import type { SavedContact } from '../core/identity.ts';
 import { hash, hashJSON, PNG_SIGNATURE } from '../core/lib.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { tempFolder, tsx } from '../dev/fixtures.ts';
@@ -10,11 +11,16 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import type { ChartMember } from '../model/connection-types.ts';
+import { fieldCoverage } from '../model/field-coverage.ts';
+import { participantApprovalKey } from '../model/participant-approvals.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
+import { activityRows } from '../preview/activity-summary.ts';
 import { connectionData } from '../preview/connection-network.ts';
 import { savedGroupDates } from '../preview/contact-dates.ts';
 import { exactLinkBatch, linkPeopleFile, unpackLinkPeopleData, type PackedLinkPeopleData } from '../preview/link-people-data.ts';
 import type { ReachOutData } from '../preview/reach-out.ts';
+import { trackingMemberKeys } from '../preview/tracking-choice.ts';
 import { checkGroupMeExport, slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readMetaShard } from '../sources/native-meta-profiles.ts';
 import { META_ZIP_LIMITS, scanMetaArchive, scanMetaZip } from '../sources/native-meta-zip.ts';
@@ -199,9 +205,15 @@ test('run requests are strict and decline broader scope, other profiles and rela
   assert.equal(parse({ ...requestValue(), extra: true }), 'protected_request_invalid');
   assert.equal(parse(requestValue({ dataClass: 'private' })), 'private_v2_workflow_disabled');
   assert.equal(parse(requestValue(), 'private'), 'private_v2_workflow_disabled');
-  for (const profile of ['facebook-accounts-center-v1', 'whatsapp-ios-txt-metadata-v1']) {
-    assert.equal(parse(requestValue({}, { profile })), 'private_v2_workflow_disabled');
+  assert.equal(parse(requestValue({}, { profile: 'whatsapp-ios-txt-metadata-v1' })), 'private_v2_workflow_disabled');
+  const second = { archive: 'C:\\Protected\\part2.zip', archiveSha256: 'b'.repeat(64) };
+  const facebook = { profile: 'facebook-accounts-center-v1', additionalArchives: [second] };
+  assert.equal(parse(requestValue({}, facebook)), 'accepted');
+  for (const additionalArchives of [[], [second, second], [{ ...second, archiveSha256: 'a'.repeat(64) }],
+    [{ ...second, archive: 'C:\\Protected\\out\\part2.zip' }]]) {
+    assert.equal(parse(requestValue({}, { ...facebook, additionalArchives })), 'protected_request_invalid');
   }
+  assert.equal(parse(requestValue({}, { additionalArchives: [second] })), 'protected_request_invalid');
   assert.equal(parse(requestValue({ allowedFields: [...requestValue().allowedFields, 'body'] })), 'protected_request_fields_declined');
   assert.equal(parse(requestValue({ allowedFields: requestValue().allowedFields.slice(1) })), 'protected_request_fields_declined');
   assert.equal(parse(requestValue({ authorityExpiresAt: '2026-12-19T00:00:00.000Z' })), 'protected_authority_expired');
@@ -273,16 +285,20 @@ test('native Meta rosters prove direct chats only when the owner is the sole sel
   }, member => member.name === 'Owner').marker, 'unknown');
 });
 
-function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; self: Record<string, string[]> }[],
+function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; parts?: Buffer[]; self: Record<string, string[]> }[],
   photoTransport?: typeof fetch) {
   // Windows TEMP may use a DOS short path; protected inputs require canonical paths.
   const root = fs.realpathSync.native(tempFolder(t, 'heartbeat-protected-run-'));
   const outputRoot = path.join(root, 'out');
   fs.mkdirSync(outputRoot);
-  const inputs = archives.map(({ profile, bytes, self }, index) => {
-    const archive = path.join(root, `export-${index}.zip`);
-    fs.writeFileSync(archive, bytes);
-    return { profile, accountId: `owner-${index}`, archive, archiveSha256: hash(bytes), retrievedAt: '2026-12-01T00:00:00.000Z',
+  const inputs = archives.map(({ profile, bytes, parts, self }, index) => {
+    const pin = (bytes: Buffer, suffix = '') => {
+      const archive = path.join(root, `export-${index}${suffix}.zip`);
+      fs.writeFileSync(archive, bytes);
+      return { archive, archiveSha256: hash(bytes) };
+    };
+    return { profile, accountId: `owner-${index}`, ...pin(bytes), retrievedAt: '2026-12-01T00:00:00.000Z',
+      ...(parts && { additionalArchives: parts.map((bytes, index) => pin(bytes, `-part${index + 2}`)) }),
       self: { nativeIds: [] as string[], names: [] as string[], ...self } };
   });
   const requestFile = path.join(root, 'run-request.json');
@@ -291,9 +307,203 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; s
   const everything = () => fs.readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter(name => fs.statSync(path.join(root, name)).isFile() && !/\.zip$/.test(name))
     .map(name => fs.readFileSync(path.join(root, name), 'utf8')).join('\n');
-  return { root, outputRoot, requestFile, everything, run: (overrides?: Partial<ProtectionProbes>) =>
+  return { root, outputRoot, requestFile, inputs, everything, run: (overrides?: Partial<ProtectionProbes>) =>
     rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW, photoTransport) };
 }
+
+test('Facebook Messages parts preserve only thread metadata and add group contact without duplicating secure storage or Muse', windows, async t => {
+  const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[],
+    days: (number | [number, string, number?])[]) => ({
+    name: `your_facebook_activity/messages/inbox/${thread}/message_${part}.json`,
+    data: JSON.stringify({ title, participants: names.map(name => typeof name === 'string' ? { name } : name), messages: days.map(event => {
+      const [day, sender, hour = 12] = typeof event === 'number' ? [event, 'Other Sender'] as const : event;
+      return { timestamp_ms: Date.UTC(2026, 10, day, hour), sender_name: sender, content: 'DO-NOT-KEEP-BODY',
+        photos: [{ uri: 'DO-NOT-KEEP-MEDIA.jpg' }] };
+    }) })
+  });
+  const mojibake = (name: string) => Buffer.from(name, 'utf8').toString('latin1');
+  const roster = ['Owner', mojibake('Ren\u00e9 Fixture'), 'Val Fixture'];
+  const title = 'Caf\u00e9 Group';
+  const fixture = rehearsal(t, [
+    { profile: 'facebook-accounts-center-v1', self: { names: ['Owner'] },
+      bytes: fixtureZip([entry('club', 1, mojibake(title), roster, [[16, 'Other Sender', 0], 16, 16]),
+        entry('dm', 1, 'Friend', ['Owner', 'Friend'], [[1, 'Friend']]),
+        { name: 'DO-NOT-KEEP-MEDIA.jpg', data: 'DO-NOT-KEEP-BYTES', crc: 0 }]),
+      parts: [fixtureZip([entry('club', 2, mojibake(title), [...roster, 'Sam Fixture'], [-4, 20]),
+        entry('dm', 2, 'Friend', ['Owner', { name: 'Friend', id: '1001' }], [[2, 'Owner'], 25])])] },
+    { profile: 'messenger-secure-storage-v1', bytes: messengerZip(), self: { names: ['Owner'] } }
+  ]);
+  const check = await rehearseNativeMetaCheck(fixture.requestFile, probes(), NOW);
+  assert.ok(check.sources.every(source => !source.blocking));
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), []);
+  await fixture.run();
+  const run = path.join(fixture.outputRoot, 'run');
+  const file = path.join(run, 'native-meta-facebook-accounts-center.json');
+  const facebook = readNativeMetaInput(file, 'synthetic', NOW);
+  const secure = readNativeMetaInput(path.join(run, 'native-meta-messenger.json'), 'synthetic', NOW);
+  const at = (day: number) => new Date(millis(day)).toISOString();
+  const group = facebook.records.find(chat => chat.chatType === 'group')!;
+  assert.deepEqual(group.activityDays, [at(-4), '2026-11-16T00:00:00.000Z', at(16), at(20)]);
+  assert.equal(group.reportedLatestSentAt, at(20));
+  assert.equal(group.threadTitle, title);
+  assert.deepEqual(group.participants.map(member => member.name), ['Ren\u00e9 Fixture', 'Val Fixture', 'Sam Fixture']);
+  const dm = facebook.records.find(chat => chat.chatType === 'one_to_one')!;
+  assert.deepEqual(dm.activityDays, [at(1), at(2), at(25)]);
+  assert.deepEqual(dm.directActivityDays, [at(1), at(2)]);
+  assert.deepEqual(dm.participants, [{ name: 'Friend', id: '1001' }]);
+  assert.equal(dm.directEvents, undefined);
+  const directOnly = mergeNativeMeta([], [{ ...facebook, records: [dm] }]).graph;
+  assert.equal(directOnly[0].records[0].reportedLatestSentAt, at(2));
+  assert.deepEqual(directOnly[0].records[0].activityDays, [at(1), at(2)]);
+  assert.doesNotMatch(fixture.everything(), /DO-NOT-KEEP/);
+  const museGroup: MuseRecency['records'][number] = { chatType: 'group', reportedChatId: 'muse-club', groupName: title,
+    participants: [...group.participants].reverse(), reportedLatestSentAt: at(17), nativeEvidenceVerified: false };
+  const muse: MuseRecency = { source: 'messenger', coverage: 'partial', retrievedAt: '2026-12-01T00:00:00.000Z',
+    records: [museGroup], gaps: [] };
+  const { graph, overlap } = mergeNativeMeta([muse], [facebook, secure]);
+  assert.equal(graph.flatMap(source => source.records).length, 3);
+  assert.equal(overlap.get(facebook.profile)?.sameNames, 2);
+  assert.equal(overlap.get(secure.profile)?.shown, 2);
+  assert.deepEqual(graph[0].records[0].participants, museGroup.participants);
+  assert.equal(graph[0].records[0].reportedChatId, 'muse-club');
+  assert.equal(graph[0].records[0].reportedLatestSentAt, at(20));
+  const mergedDM = graph[1].records.find(chat => chat.chatType === 'one_to_one')!;
+  assert.equal(mergedDM.reportedLatestSentAt, at(5));
+  assert.equal(mergedDM.reportedChatId, secure.records.find(chat => chat.chatType === 'one_to_one')?.reportedChatId);
+  assert.equal(mergedDM.directEvents?.length, 2);
+
+  const contacts = group.participants.map(({ name }, index): SavedContact => ({ displayName: name, sourceKey: `sheet-${index}`, addresses: [],
+    sheet: { householdId: null } }));
+  const model = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC' });
+  const dates = savedGroupDates(model, NOW.toISOString());
+  assert.deepEqual(contacts.map(({ sourceKey }) => dates.get(sourceKey)?.[0]?.at), [at(20), at(20), at(20)]);
+  const club = model.chats.find(chat => chat.label === title)!;
+  assert.deepEqual([...model.activityDatesByChat!.get(club.id)!], [-4, 16, 20].map(day => at(day).slice(0, 10)));
+  const pacific = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'America/Los_Angeles' });
+  assert.ok(pacific.activityDatesByChat!.get(club.id)?.has('2026-11-15'), 'preserve the local date before a UTC midnight boundary');
+  const before = connectionModel({ observations: null, muse: mergeNativeMeta([muse], [secure]).graph, contacts,
+    timeZone: 'UTC', collectLinkEvidence: true });
+  const after = connectionModel({ observations: null, muse: graph, contacts, timeZone: 'UTC', collectLinkEvidence: true });
+  const nameOnly = museGroup.participants.findIndex(member => member.id === null);
+  assert.ok(nameOnly >= 0);
+  const rosterMember = { source: 'messenger' as const, reportedChatId: 'muse-club',
+    participantIndex: nameOnly, participantName: museGroup.participants[nameOnly].name };
+  const oldKeys = trackingMemberKeys([rosterMember], before.linkCaptureKeys, undefined, before.linkRosterRefs);
+  assert.equal(oldKeys.length, 1);
+  assert.ok(trackingMemberKeys([rosterMember], after.linkCaptureKeys, undefined, after.linkRosterRefs,
+    after.legacyTrackingKeys).includes(oldKeys[0]), 'keep the prior tracking decision on an unchanged roster slot');
+  const anonymousMuse: MuseRecency = { ...muse, records: [{ ...museGroup, reportedChatId: null }] };
+  const anonymousMember: ChartMember = { ...rosterMember, reportedChatId: null, snapshotChatIndex: 0 };
+  const trackingModel = (sources: MuseRecency[], includeFacebook: boolean) => connectionModel({ observations: null,
+    muse: mergeNativeMeta(sources, includeFacebook ? [facebook, secure] : [secure]).graph, contacts,
+    timeZone: 'UTC', collectLinkEvidence: true });
+  const anonymousBefore = trackingModel([anonymousMuse], false);
+  const anonymousAfter = trackingModel([anonymousMuse], true);
+  const [anonymousKey] = trackingMemberKeys([anonymousMember], anonymousBefore.linkCaptureKeys);
+  assert.ok(anonymousKey);
+  assert.ok(trackingMemberKeys([anonymousMember], anonymousAfter.linkCaptureKeys, undefined, undefined,
+    anonymousAfter.legacyTrackingKeys).includes(anonymousKey), 'keep the old decision for an unchanged anonymous roster slot');
+  const ambiguousTracking = mergeNativeMeta([anonymousMuse, anonymousMuse], [facebook, secure]).graph
+    .find(source => source.nativeProfile === facebook.profile)?.legacyTrackingKeys;
+  assert.equal(ambiguousTracking?.has(`snapshot|messenger|0|${nameOnly}`), false,
+    'do not alias anonymous slots shared across captures');
+  const unknownMuse: MuseRecency = { ...muse, records: [{ ...museGroup, chatType: 'unknown' }] };
+  const unknownBefore = trackingModel([unknownMuse], false), unknownAfter = trackingModel([unknownMuse], true);
+  const [unknownKey] = trackingMemberKeys([rosterMember], unknownBefore.linkCaptureKeys, undefined, unknownBefore.linkRosterRefs);
+  assert.ok(unknownKey);
+  assert.ok(trackingMemberKeys([rosterMember], unknownAfter.linkCaptureKeys, undefined, unknownAfter.linkRosterRefs,
+    unknownAfter.legacyTrackingKeys).includes(unknownKey), 'keep the prior tracking decision for an unclassified roster');
+  assert.ok(activityRows({ graph: model, contacts: new Map(), zone: 'UTC', observations: null, buildAt: '2030-01-01T00:00:00.000Z' }).some(row => row.group && !row.direct && row.at === at(20)));
+  const coverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
+    graphMuse: graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, model);
+  const facebookCoverage = coverage.sources.find(row => row.card === 'native-meta-facebook-accounts-center');
+  assert.equal(facebookCoverage?.fields.groupName.chart.present, 1);
+  assert.equal(facebookCoverage?.fields.chatDate.chart.present, 2);
+  assert.equal(facebookCoverage?.fields.chatParticipants.chart.present, 2);
+  assert.equal(facebookCoverage?.fields.personName.chart.present, 4);
+  const incompatible = { ...museGroup, groupName: 'Different group' };
+  assert.equal(mergeNativeMeta([{ ...muse, records: [incompatible] }], [facebook]).graph.flatMap(source => source.records).length, 3);
+  const secondGroup = { ...group, reportedChatId: 'local-other-club', threadTitle: 'Different group' };
+  const repeatedRoster = mergeNativeMeta([muse], [{ ...facebook, records: [group, secondGroup] }]).graph;
+  assert.equal(repeatedRoster[0].records[0].reportedLatestSentAt, at(20));
+  assert.deepEqual(repeatedRoster[1].records.map(chat => chat.groupName), ['Different group']);
+
+  const ambiguous = { ...secondGroup, threadTitle: title };
+  for (const records of [[group, ambiguous], [ambiguous, group]]) {
+    const contested = mergeNativeMeta([muse], [{ ...facebook, records }]);
+    assert.equal(contested.overlap.get(facebook.profile)?.shown, 2);
+    assert.equal(contested.graph[0].records[0].reportedLatestSentAt, at(17));
+  }
+
+  const approvalKey = (chat: string | null) => participantApprovalKey('messenger', chat ?? '', group.participants[0].name ?? '', 0,
+    group.participants[0].id ?? undefined);
+  const photoLinks = new Map([[approvalKey(group.reportedChatId), { name: group.participants[0].name, key: 'id:221' }]]);
+  const reviewed = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { photoLinks }).graph;
+  assert.equal(reviewed[1].records[0].reportedChatId, group.reportedChatId);
+  connectionModel({ muse: reviewed, observations: null, photoLinks, timeZone: 'UTC' });
+
+  const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
+    participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
+  const collision = { ...exact, participants: group.participants };
+  const collisionLinks = new Map([[approvalKey('1000'), { name: group.participants[0].name, key: 'id:221' }]]);
+  const differentPeer = { ...museGroup, reportedChatId: '1000',
+    participants: [{ name: 'Different Person', id: '2003' }, ...group.participants.slice(1)] };
+  const distinct = mergeNativeMeta([{ ...muse, records: [differentPeer] }], [{ ...facebook, records: [collision] }],
+    { photoLinks: collisionLinks }).graph;
+  assert.notEqual(distinct[0].records[0].reportedChatId, '1000');
+  assert.equal(distinct[1].records[0].reportedChatId, '1000');
+  connectionModel({ muse: distinct, observations: null, photoLinks: collisionLinks, timeZone: 'UTC' });
+  for (const records of [[group, exact], [exact, group]]) {
+    const contested = mergeNativeMeta([{ ...muse, records: [{ ...museGroup, reportedChatId: '1000' }] }],
+      [{ ...facebook, records }]);
+    assert.equal(contested.overlap.get(facebook.profile)?.exactChatId, 1);
+    assert.equal(contested.graph[0].records[0].facebook?.chat.reportedChatId, '1000');
+    assert.equal(contested.graph[1].records[0].reportedChatId, group.reportedChatId);
+  }
+  const earlier = { ...museGroup, reportedChatId: '1000',
+    participants: [{ name: null, id: '2002' }, ...group.participants.slice(1), { name: 'Only In Muse', id: null }] };
+  const ranked = mergeNativeMeta([{ ...muse, records: [earlier] }], [{ ...facebook, records: [group, exact] }]);
+  assert.equal(ranked.overlap.get(facebook.profile)?.exactChatId, 1);
+  assert.equal(ranked.graph[0].records[0].participants[0].name, group.participants[0].name);
+  assert.equal(ranked.graph[1].records[0].reportedChatId, group.reportedChatId);
+  const extra: SavedContact = { displayName: 'Only In Muse', sourceKey: 'sheet-extra', addresses: [], sheet: { householdId: null } };
+  const rankedModel = connectionModel({ observations: null, muse: ranked.graph, contacts: [...contacts, extra], timeZone: 'UTC' });
+  assert.equal(savedGroupDates(rankedModel, NOW.toISOString()).get(extra.sourceKey)?.[0]?.day, at(17).slice(0, 10),
+    'a Muse-only member keeps the Muse group date');
+  assert.equal(rankedModel.nodes.find(node => node.sheetContactKey === extra.sourceKey)?.lastActivity, at(17).slice(0, 10));
+  const rankedCoverage = fieldCoverage({ snapshot: { source: 'google-contacts', contacts: [] }, observations: null,
+    graphMuse: ranked.graph, museCount: 1, gmail: null, gmailNames: null, selfLinks: null }, rankedModel);
+  assert.equal(rankedCoverage.sources.find(row => row.card === 'native-meta-facebook-accounts-center')?.fields.groupName.lost, 1);
+  assert.equal(ranked.graph[0].records[0].facebook?.chat.threadTitle, 'Former Title');
+
+  const oldMuse: MuseRecency = { ...muse, retrievedAt: at(-3),
+    records: [{ ...museGroup, reportedLatestSentAt: at(-5) }] };
+  const oldGroup = { ...group, reportedLatestSentAt: at(-4), activityDays: [at(-4)] };
+  const aged = mergeNativeMeta([oldMuse], [{ ...facebook, records: [oldGroup] }]).graph;
+  const agedModel = connectionModel({ observations: null, muse: aged, contacts, timeZone: 'UTC' });
+  assert.ok(agedModel.nodes.length > 0 && agedModel.nodes.every(node => node.ring === 'older'));
+  assert.equal(agedModel.groups[0].ring, 'older');
+
+  const museDm: MuseRecency['records'][number] = { chatType: 'one_to_one', reportedChatId: '9000',
+    participants: [{ name: 'Friend', id: null }], reportedLatestSentAt: at(1), nativeEvidenceVerified: false };
+  const secureDm: typeof dm = { ...dm, reportedChatId: 'local-secure-dm', participants: museDm.participants,
+    reportedLatestSentAt: at(19), activityDays: undefined };
+  const updated = mergeNativeMeta([{ ...muse, records: [museDm] }],
+    [{ ...secure, records: [secureDm] }, { ...facebook, records: [dm] }]);
+  assert.deepEqual(updated.graph.flatMap(source => source.records.map(chat => chat.reportedLatestSentAt)), [at(19)]);
+  assert.equal(updated.graph[0].records[0].directEvents, undefined);
+  const exactMuse = { ...museDm, reportedChatId: '9000' };
+  const exactSecure = { ...secureDm, reportedChatId: '9000', participants: [{ name: 'Friend', id: '8001' }] };
+  const conflicting = mergeNativeMeta([{ ...muse, records: [exactMuse] }], [
+    { ...secure, records: [exactSecure] }, { ...facebook, records: [{ ...dm, reportedChatId: '9000' }] },
+  ]);
+  assert.equal(conflicting.graph[0].records[0].nativePeerId?.id, '8001');
+  assert.equal(conflicting.overlap.get(facebook.profile)?.shown, 1);
+  assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 2 });
+  fs.appendFileSync(fixture.inputs[0].additionalArchives![0].archive, 'changed');
+  await assert.rejects(fixture.run(), { code: 'native_meta_archive_digest' });
+  assert.deepEqual(fs.readdirSync(fixture.outputRoot), ['run-failure.json']);
+});
 
 test('approved protected photos save only thread images and eligible GroupMe photos; failure leaves no reference', windows, async t => {
   const image = Buffer.concat([PNG_SIGNATURE, Buffer.alloc(16)]);
@@ -371,7 +581,10 @@ test('approved protected photos save only thread images and eligible GroupMe pho
     ['Group with Photo', [...groupme.photos.values()].find(photo => photo.digest === hash(groupImage))?.file],
     ['Group without Photo', null], ['Pal', null]
   ]);
-  assert.ok(!fixture.everything().includes('i.groupme.com') && !fixture.everything().includes(imagePath));
+  const expectedAvatars = [['12', [other]], ['13', [missing]]] as const;
+  assert.deepEqual(groupme.avatarUrls, new Map<string, readonly string[]>(expectedAvatars));
+  const outputs = fixture.everything().replace(`"avatarUrls":${JSON.stringify(expectedAvatars)}`, '');
+  assert.ok(!outputs.includes('i.groupme.com') && !outputs.includes(imagePath));
   assert.deepEqual(purgeProtectedRun(run, 'synthetic'), { purged: 5 });
 });
 
@@ -593,11 +806,14 @@ const groupMeRow = (id: string, day: number, sender: string, extra: Record<strin
 const groupMeZip = (withNames = true) => fixtureZip([
   { name: 'profile/profile.json', data: JSON.stringify({ id: '11', name: 'DO-NOT-KEEP-TITLE', email: 'DO-NOT-KEEP-SECRET' }) },
   { name: '1/conversation.json', deflate: true, data: JSON.stringify({ id: '1', description: 'DO-NOT-KEEP-TITLE',
-    ...(withNames && { name: 'Group Fixture', image_url: 'http://i.groupme.com/cafe' }),
-    members: [{ user_id: '11', ...(withNames ? { name: 'Owner Fixture' } : {}) },
+    ...(withNames && { name: 'Group Fixture', image_url: 'http://i.groupme.com/group-fixture.png' }),
+    members: [{ user_id: '11', ...(withNames ? { name: 'Owner Fixture', image_url: 'https://i.groupme.com/shared.png' } : {}) },
       { user_id: '12', ...(withNames ? { name: 'Account Twelve', nickname: 'Group Nick',
         image_url: 'http://i.groupme.com/40x60.jpeg.a1b2', avatar_url: 'https://i.groupme.com/a1b2?sig=DO-NOT-KEEP-SECRET' } : {}) },
-      { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick' } : {}) }] }) },
+      { user_id: '13', ...(withNames ? { nickname: 'Latest Group Nick', image_url: '',
+        avatar_url: 'https://i.groupme.com/shared.png' } : {}) },
+      ...(withNames ? [{ user_id: '15', name: 'Default Avatar', image_url: 'https://i.groupme.com/default_avatar.png' },
+        { user_id: '16', name: 'Group Avatar', image_url: 'https://i.groupme.com/group-fixture.png' }] : [])] }) },
   { name: '1/message.json', data: JSON.stringify([groupMeRow('1', 3, '12', { group_id: '1' }, withNames),
     groupMeRow('2', 9, '0', { group_id: '1', sender_type: 'system', system: true, sender_id: 'system', user_id: 'system' }, withNames)]) },
   { name: '2/conversation.json', data: JSON.stringify({ id: '2', members: [{ user_id: '11', muted: true }, { user_id: '14' }] }) },
@@ -631,10 +847,12 @@ test('a protected GroupMe rehearsal binds the owner by user ID, excludes muted g
   assert.equal(receipt.inputs[0].canary.droppedAvatarUrls, report.droppedAvatarUrls);
 
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  assert.deepEqual(groupMe.avatarUrls, new Map([['12', ['https://i.groupme.com/40x60.jpeg.a1b2']]]));
   // System rows and deleted stubs never set the latest time; account names beat nicknames and sender names.
   assert.deepEqual([...groupMe.records].sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : 1), [
     { chatType: 'group', reportedChatId: '1', participants: [{ name: 'DM Account Twelve', id: '12' },
-      { name: 'Latest Group Nick', id: '13' }],
+      { name: 'Latest Group Nick', id: '13' }, { name: 'Default Avatar', id: '15' },
+      { name: 'Group Avatar', id: '16' }],
       reportedLatestSentAt: new Date(millis(3)).toISOString(), groupName: 'Group Fixture' },
     { chatType: 'one_to_one', reportedChatId: '11_12', participants: [{ name: 'DM Account Twelve', id: '12' }],
       reportedLatestSentAt: new Date(millis(4)).toISOString(), directEvents: [[millis(4), 'incoming']] }]);
@@ -660,6 +878,7 @@ test('legacy ID-only GroupMe slim output imports with explicit missing-name guid
   const receipt = JSON.parse(fs.readFileSync(path.join(run, 'run-receipt.json'), 'utf8'));
   assert.equal(receipt.inputs[0].canary.missingNames, 2);
   const groupMe = readNativeMetaInput(path.join(run, 'native-meta-groupme.json'), 'synthetic', NOW);
+  assert.deepEqual(groupMe.avatarUrls, new Map());
   assert.ok(groupMe.records.some(row => row.participants.some(person => person.name === null)));
   assert.ok(groupMe.gaps.some(gap => /display name.*fresh GroupMe export/i.test(gap)));
   assert.doesNotMatch(JSON.stringify(groupMe), /DO-NOT-KEEP-(?:BODY|MEDIA)/);
@@ -876,7 +1095,7 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
       { chatType: 'one_to_one' as const, reportedChatId: 'local-2', participants: [{ name: 'Ann', id: null }],
         reportedLatestSentAt: '2026-11-22T00:00:00.000Z' }] };
   const { graph, overlap } = mergeNativeMeta(muse, [native]);
-  assert.deepEqual(overlap.get('instagram'), { exactChatId: 1, participantIds: 0, sameNames: 1, shown: 1 });
+  assert.deepEqual(overlap.get('instagram-accounts-center-v1'), { exactChatId: 1, participantIds: 0, sameNames: 1, shown: 1 });
   assert.equal(graph[0].records[0].reportedLatestSentAt, '2026-11-20T00:00:00.000Z');
   assert.equal(graph[0].records[0].latestSnapshotAt, native.retrievedAt);
   assert.equal(graph[0].records[1].latestSnapshotAt, undefined);
@@ -902,7 +1121,7 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
     { ...native.records[0], participants: [{ name: 'Friend Fixture', id: '20001' }] }
   ] }]);
   const distinct = connectionModel({ observations: null, muse: overlapByChat.graph });
-  assert.equal(overlapByChat.overlap.get('instagram')?.exactChatId, 1);
+  assert.equal(overlapByChat.overlap.get('instagram-accounts-center-v1')?.exactChatId, 1);
   assert.equal(overlapByChat.graph[0].records[0].participants[0].id, null);
   assert.equal(distinct.nodes.length, 2);
   assert.equal(distinct.nameMatches?.guards?.get('friend fixture')?.[0]?.reason, 'namesake');
@@ -941,7 +1160,7 @@ test('native chats merge with Muse only on exact IDs and never turn groups into 
     [{ ...groupInput, source: 'messenger', profile: 'messenger-secure-storage-v1', records: [nativeMessenger],
       photos: new Map([[pictures[0].file, pictures[0]]]) }]);
   const [mergedGroup] = unresolved.graph[0].records;
-  assert.deepEqual(unresolved.overlap.get('messenger'), { exactChatId: 1, participantIds: 0, sameNames: 0, shown: 0 });
+  assert.deepEqual(unresolved.overlap.get('messenger-secure-storage-v1'), { exactChatId: 1, participantIds: 0, sameNames: 0, shown: 0 });
   assert.equal(mergedGroup.groupParticipation, undefined);
   assert.deepEqual(mergedGroup.unmatchedGroupParticipation, { participants: idLessRoster,
     evidence: nativeMessenger.groupParticipation, snapshot: groupInput.retrievedAt });

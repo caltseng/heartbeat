@@ -10,12 +10,26 @@ import { META_ZIP_LIMITS, scanMetaArchive, type MetaZipLimits } from './native-m
 function fixture(t: TestContext) {
   const file = path.join(tempFolder(t, 'heartbeat-zip-reader-'), 'fixture.zip');
   const records: unknown[] = [];
-  return { records, scan(bytes: Buffer, limits: MetaZipLimits = META_ZIP_LIMITS) {
+  return { records, scan(bytes: Buffer, limits: MetaZipLimits = META_ZIP_LIMITS,
+    budget?: Parameters<typeof scanMetaArchive>[1]['budget']) {
     fs.writeFileSync(file, bytes);
-    return scanMetaArchive({ dataClass: 'synthetic' }, { profile: null, file, digest: hash(bytes) }, limits,
+    return scanMetaArchive({ dataClass: 'synthetic' }, { profile: null, file, digest: hash(bytes), budget }, limits,
       name => name.startsWith('selected/'), (name, value) => records.push([name, value]));
   } };
 }
+
+test('shares the selected expansion limit across archive parts', async t => {
+  const { scan, records } = fixture(t);
+  const limits = { ...META_ZIP_LIMITS, expanded: 4, countUnselected: false };
+  const budget = { expanded: limits.expanded };
+  await scan(fixtureZip([
+    { name: 'selected/one.json', data: '[1]' },
+    { name: 'media/skip.jpg', data: 'unread' }
+  ]), limits, budget);
+  await assert.rejects(scan(fixtureZip([{ name: 'selected/two.json', data: '[2]' }]), limits, budget),
+    { code: 'native_meta_expansion_limit' });
+  assert.deepEqual(records, [['selected/one.json', [1]]]);
+});
 
 test('reads ZIP64 stored and deflate entries, both data descriptor forms and a commented footer', async t => {
   const { scan, records } = fixture(t);

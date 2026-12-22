@@ -7,6 +7,7 @@ import { isGroupMeUserId } from '../model/connection-identity.ts';
 import { projectGooglePeople } from '../model/preview-identities.ts';
 import { googlePhotoAddressKey } from '../sources/google-photos.ts';
 import { CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS } from '../sources/close-portrait-assets.ts';
+import { groupMePortraitUrl } from '../sources/groupme-export.ts';
 import { nativePhotoCache, rasterExtension } from '../sources/native-photo-assets.ts';
 
 type Candidate = { groupme: { id: string; url: string } } | { google: { id: string; addresses: Set<string> } };
@@ -33,30 +34,37 @@ export function planPortraitCalls(rings: readonly Candidate[][], cap: number) {
   return { plan, apiCalls, images, estimatedCalls: cap - left };
 }
 
-function cdnURL(value: unknown, source: 'google' | 'groupme') {
+function googleCdnUrl(value: unknown) {
   if (typeof value !== 'string' || !URL.canParse(value)) return null;
   const url = new URL(value);
-  const host = source === 'google' ? url.hostname.endsWith('.googleusercontent.com') : url.hostname === 'i.groupme.com';
+  const host = url.hostname.endsWith('.googleusercontent.com');
   return url.protocol === 'https:' && host && !url.username && !url.password && !url.port && !url.hash && !url.search
     ? url.href : null;
 }
 
 export function groupMeRoster(value: { response?: { image_url?: unknown; members?: unknown } }) {
-  const result = new Map<string, Set<string>>();
   const members = value?.response?.members;
   requireValue(Array.isArray(members), 'Provide a saved GroupMe group response with response.members.');
-  const image = value.response?.image_url;
-  const groupImage = cdnURL(typeof image === 'string' ? image.replace(/^http:\/\//i, 'https://') : image, 'groupme');
+  const groupImage = groupMePortraitUrl(value.response?.image_url);
+  const roster = members.flatMap(row => {
+    const url = groupMePortraitUrl(row?.image_url);
+    return isGroupMeUserId(row?.user_id) && url && url !== groupImage ? [[row.user_id, [url]] as const] : [];
+  });
+  return groupMePortraits(roster);
+}
+
+function groupMePortraits(references: Iterable<readonly [string, Iterable<string>]>) {
+  const result = new Map<string, Set<string>>();
   const owners = new Map<string, Set<string>>();
-  for (const row of members) {
-    const id = row?.user_id, url = cdnURL(row?.image_url, 'groupme');
-    if (!isGroupMeUserId(id) || !url || url === groupImage || /^https:\/\/i\.groupme\.com\/[a-f0-9]+$/i.test(url)) continue;
-    const urls = result.get(id) ?? new Set<string>();
-    urls.add(url);
-    result.set(id, urls);
-    const accounts = owners.get(url) ?? new Set<string>();
-    accounts.add(id);
-    owners.set(url, accounts);
+  for (const [id, urls] of references) {
+    for (const url of urls) {
+      const current = result.get(id) ?? new Set<string>();
+      current.add(url);
+      result.set(id, current);
+      const accounts = owners.get(url) ?? new Set<string>();
+      accounts.add(id);
+      owners.set(url, accounts);
+    }
   }
   for (const [id, urls] of result) if ([...urls].some(url => owners.get(url).size > 1)) result.delete(id);
   return result;
@@ -106,7 +114,7 @@ async function googleRows(batch: { id: string; addresses: Set<string> }[], token
     const photos = person.photos?.filter(photo => photo && (photo.default === false || photo.default === undefined) &&
       photo.metadata?.source?.type === 'PROFILE') ?? [];
     if (photos.length !== 1) return null;
-    const sourceId = photos[0].metadata?.source?.id, url = cdnURL(photos[0].url, 'google');
+    const sourceId = photos[0].metadata?.source?.id, url = googleCdnUrl(photos[0].url);
     if (typeof sourceId !== 'string' || !sourceId || !url) return null;
     const project = (fields: ApiField[] = []) => fields.filter(field => typeof field?.value === 'string')
       .map(({ value, metadata }) => ({ value, ...(metadata?.source?.type === 'PROFILE' && metadata.source.id &&
@@ -123,19 +131,22 @@ async function googleRows(batch: { id: string; addresses: Set<string> }[], token
 async function main() {
   const { flags, options } = contactImportArgs(process.argv.slice(2),
     ['--people-index', '--groupme-list', '--call-cap', '--execute'],
-    'Use contacts:portrait-fill with the saved dashboard input flags, --sheet and --output, plus --people-index or --groupme-list.');
+    'Use contacts:portrait-fill with --sheet, --output and a GroupMe --native-meta input, --groupme-list or --people-index.');
   const limit = flags.get('--call-cap') ?? '24', execute = flags.get('--execute') ?? 'no';
   requireValue(/^[1-9]\d?$/.test(limit) && Number(limit) <= 60 && ['yes', 'no'].includes(execute),
     'Use a call cap from 1 to 60 and --execute yes or no.');
-  requireValue(options.sheetFile && options.output && (flags.has('--people-index') || flags.has('--groupme-list')),
-    'Provide a selected Sheet, a fresh output directory, and at least one saved portrait source.');
+  requireValue(options.sheetFile && options.output, 'Provide a selected Sheet and a fresh output directory.');
   const imported = loadContactImport(options);
+  const references = imported.nativeMeta.find(source => source.source === 'groupme')?.avatarUrls;
+  const groupFile = flags.get('--groupme-list');
+  requireValue(!references || !groupFile, 'Use --groupme-list only with GroupMe metadata that predates avatar references.');
+  requireValue(references || groupFile || flags.has('--people-index'), 'Provide at least one saved portrait source.');
   const graph = contactSnapshotGraph({ ...imported, muse: imported.graphMuse, collectLinkEvidence: true });
   const contacts = new Map(imported.snapshot.contacts.map(contact => [contact.sourceKey, contact]));
   const knownPhotos = new Set(imported.googlePhotos?.connections.map(({ resourceName }) => resourceName));
   const knownGroups = new Set(imported.graphMuse.flatMap(source => [...source.avatarPhotos?.keys() ?? []]));
-  const groupFile = flags.get('--groupme-list');
-  const groupList = groupFile ? groupMeRoster(readPrivateJSON(groupFile, 'private', 'Saved GroupMe roster').value) : new Map();
+  const groupList = groupFile ? groupMeRoster(readPrivateJSON(groupFile, 'private', 'Saved GroupMe roster').value)
+    : groupMePortraits(references ?? []);
   const google = new Map<string, Set<string>>();
   const index = flags.get('--people-index');
   if (index) {

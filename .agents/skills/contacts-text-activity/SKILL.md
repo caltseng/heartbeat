@@ -9,6 +9,7 @@ Required: [shared operating rules and source workflow](../../../docs/spec/contac
 [CONTACTS-015/016 format and converter contract](../../../docs/spec/contacts-sources.md#text-messages-015016).
 
 For an owner-approved [Google Messages Muse run](../../../docs/spec/contacts-manual-retrieval.md#google-messages-via-muse),
+give the owner the [copyable query](muse-phone-query.txt) and
 save only reported chat recency and participant metadata. For a browser retrieval, follow
 [`contacts-retrieve`](../contacts-retrieve/SKILL.md) and its
 [group-name rule](../../../docs/spec/contacts-manual-retrieval.md#default-group-name-request-for-supplemental-retrievals),

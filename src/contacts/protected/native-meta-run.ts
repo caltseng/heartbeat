@@ -2,17 +2,19 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CollectionError, errorCode, hash, hashJSON, publish, publishText, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
+import { repairMetaName } from '../core/meta-name.ts';
 import { activateProtectedNativeMeta, type ArchiveAccess } from '../core/v2-policy.ts';
 import { groupMeEntry, groupMeFolders, SLIM_NAME_COUNT } from '../sources/groupme-export.ts';
-import { GROUPME_PROFILE, INSTAGRAM_PROFILE, NATIVE_PROFILES, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
+import { FACEBOOK_ACCOUNTS_CENTER_PROFILE, GROUPME_PROFILE, INSTAGRAM_PROFILE, NATIVE_PROFILES, exactName, matchesMetaMember, metaIdentityName, NativeShape, readMetaMessage, readMetaShard, secureStorageMember,
   secureStorageName, shardLocation,
   type Member, type MessageMetadata, type Shard } from '../sources/native-meta-profiles.ts';
-import { MAX_NATIVE_META_INPUT_BYTES, type NativeDirectEvent, type NativeGroupParticipation } from '../links/native-meta-inputs.ts';
+import { MAX_NATIVE_META_INPUT_BYTES, MAX_NATIVE_META_INPUT_EVENTS,
+  type NativeDirectEvent, type NativeGroupParticipation } from '../links/native-meta-inputs.ts';
 import { PROTECTED_META_ZIP_LIMITS, metaCheck, scanMetaArchive } from '../sources/native-meta-zip.ts';
 import { isNativePhotoFile, MAX_NATIVE_PHOTOS, nativePhotoCache } from '../sources/native-photo-assets.ts';
 import { saveGroupMeAvatars, threadPhotoPath } from './native-photos.ts';
 import type { ProtectionProbes } from './protection.ts';
-import { ALLOWED_FIELDS, loadVerifiedRunRequest, PHOTO_FIELD, PROTECTED_PROFILES, type ObservedAccess, type RunInput,
+import { ALLOWED_FIELDS, loadVerifiedRunRequest, nativeProjectionName, PHOTO_FIELD, PROTECTED_PROFILES, runArchives, type ObservedAccess, type RunInput,
   type VerifiedRunRequest } from './run-request.ts';
 
 export const PROJECTION_KIND = 'heartbeat-native-meta-dashboard-input';
@@ -48,11 +50,13 @@ export interface Canary {
 
 type ThreadData = { nativeId: string | null; marker: string; roster: Member[]; latest: string | null; parts: Set<number>;
   conflict: boolean; undated: number; directEvents: NativeDirectEvent[]; authors: Map<number, string>; groupName?: string;
-  groupImage?: string; photoConflict?: boolean };
+  groupImage?: string; photoConflict?: boolean; threadTitle?: string; activityDays?: Map<string, string>;
+  directActivityDays?: Map<string, string> };
 export type ProjectedChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
   participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
-  groupName?: string; groupPhoto?: string; instagramUsernameKey?: string };
+  groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[];
+  directActivityDays?: string[] };
 
 function runError(code: string): CollectionError {
   return new CollectionError(code, `Protected native Meta run stopped [${code}].`, 'failed', false, 'protected-run');
@@ -60,12 +64,80 @@ function runError(code: string): CollectionError {
 
 function selfMatcher(input: RunInput) {
   const messenger = input.profile === 'messenger-secure-storage-v1';
-  const names = messenger ? input.self.names.map(secureStorageName) : input.self.names;
+  const facebook = input.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE;
+  const normalized = (name: string) => facebook ? secureStorageName(repairMetaName(name)) :
+    messenger ? secureStorageName(name) : name;
+  const names = input.self.names.map(normalized);
   return (member: Member) => {
     const name = metaIdentityName(member);
     return member.nativeId !== null && input.self.nativeIds.includes(member.nativeId) ||
-      name !== null && names.includes(messenger ? secureStorageName(name) : name);
+      name !== null && names.includes(normalized(name));
   };
+}
+
+function directDirection(row: Pick<MessageMetadata, 'sender' | 'recipients'>, roster: Member[],
+  self: (member: Member) => boolean, ownerIds: readonly string[], matchName: boolean): NativeDirectEvent[1] | null {
+  const senders = roster.filter(member => matchesMetaMember(row.sender, member));
+  if (senders.length !== 1) return null;
+  const [sender] = senders, outgoing = self(sender);
+  if (row.sender.nativeId !== null && ownerIds.length && ownerIds.includes(row.sender.nativeId) !== outgoing) return null;
+  const reportedName = metaIdentityName(row.sender), rosterName = metaIdentityName(sender);
+  if (matchName && reportedName !== null && rosterName !== null && reportedName !== rosterName) return null;
+  if (row.recipients.length) {
+    const recipient = roster.find(member => member !== sender), [id] = row.recipients;
+    if (row.recipients.length !== 1 ||
+        (recipient?.nativeId != null ? id !== recipient.nativeId : outgoing || !ownerIds.includes(id))) return null;
+  }
+  return outgoing ? 'outgoing' : 'incoming';
+}
+
+function facebookActivity(shard: Shard, rows: readonly MessageMetadata[], input: RunInput,
+  dates: { days: Map<string, string>; directDays: Map<string, string> }) {
+  const repaired = ({ name, nativeId }: Member): Member => ({ name, nativeId });
+  const roster = shard.roster.map(repaired), self = selfMatcher(input);
+  let latest: string | null = null;
+  for (const { kind, occurredAt: at, sender, recipients } of rows) {
+    if (kind !== 'message' || at === null) continue;
+    recordDayBounds(dates.days, at);
+    if (shard.marker === 'direct' &&
+        directDirection({ sender: repaired(sender), recipients }, roster, self, input.self.nativeIds, true))
+      recordDayBounds(dates.directDays, at);
+    if (latest === null || at > latest) latest = at;
+  }
+  return latest;
+}
+
+// Keep both ends of a UTC day so dashboard-local activity dates can cross midnight.
+function recordDayBounds(days: Map<string, string>, at: string) {
+  const day = at.slice(0, 10), first = `${day}:first`;
+  const earliest = days.get(first);
+  if (earliest === undefined || at < earliest) days.set(first, at);
+  if (at > (days.get(day) ?? '')) days.set(day, at);
+}
+
+function mergeFacebookShard(data: ThreadData, shard: Shard, title: string | null, latest: string | null) {
+  if (data.nativeId !== null && shard.nativeId !== null && data.nativeId !== shard.nativeId) data.conflict = true;
+  data.nativeId ??= shard.nativeId;
+  if (shard.marker === 'group' || data.marker === 'unknown') data.marker = shard.marker;
+  const sameMember = (a: Member, b: Member) => a.nativeId === b.nativeId &&
+    (a.nativeId !== null || a.name === b.name);
+  const previous = [...data.roster];
+  const used = new Set<number>();
+  for (const member of shard.roster) {
+    let index = previous.findIndex((other, i) => !used.has(i) && sameMember(member, other));
+    if (index < 0 && member.name !== null && shard.roster.filter(other => other.name === member.name).length === 1) {
+      const positions = previous.flatMap((other, i) => other.name === member.name ? [i] : []);
+      if (positions.length === 1 && !used.has(positions[0]) &&
+        (member.nativeId === null || previous[positions[0]].nativeId === null)) index = positions[0];
+    }
+    if (index < 0) data.roster.push(member);
+    else {
+      used.add(index);
+      if (member.nativeId !== null && (previous[index].nativeId === null || previous[index].name === null))
+        data.roster[index] = { ...member, name: member.name ?? previous[index].name };
+    }
+  }
+  if (title && (!data.threadTitle || latest !== null && (data.latest === null || latest > data.latest))) data.threadTitle = title;
 }
 
 function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput) {
@@ -95,20 +167,9 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
     }
     if (shard.marker === 'direct') {
       const reportedSender = messenger ? secureStorageMember(row.sender) : row.sender;
-      const senders = roster.filter(member => matchesMetaMember(reportedSender, member));
-      if (senders.length !== 1) continue;
-      const [sender] = senders;
-      const recipient = roster.find(member => member !== sender);
-      const outgoing = self(sender);
-      if (reportedSender.nativeId !== null && ownerIds.length && ownerIds.includes(reportedSender.nativeId) !== outgoing) continue;
-      const reportedName = metaIdentityName(reportedSender), rosterName = metaIdentityName(sender);
-      if (input.profile !== GROUPME_PROFILE && reportedName !== null && rosterName !== null && reportedName !== rosterName) continue;
-      if (row.recipients.length) {
-        const [id] = row.recipients;
-        if (row.recipients.length !== 1 ||
-            (recipient?.nativeId != null ? id !== recipient.nativeId : outgoing || !ownerIds.includes(id))) continue;
-      }
-      directEvents.push([Date.parse(row.occurredAt), outgoing ? 'outgoing' : 'incoming']);
+      const direction = directDirection({ ...row, sender: reportedSender }, roster, self, ownerIds, input.profile !== GROUPME_PROFILE);
+      if (!direction) continue;
+      directEvents.push([Date.parse(row.occurredAt), direction]);
     }
     if (latest === null || row.occurredAt > latest) latest = row.occurredAt;
   }
@@ -117,8 +178,9 @@ function projectActivity(shard: Shard, rows: MessageMetadata[], input: RunInput)
 
 // Raw JSON is parsed transiently; only allowlisted metadata and aggregate structural canary results leave this pass.
 async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType<typeof nativePhotoCache> | null) {
-  if (input.profile === GROUPME_PROFILE) return extractGroupMe(access, input, cache !== null);
+  if (input.profile === GROUPME_PROFILE) return extractGroupMe(access, input);
   const profile = input.profile;
+  const facebook = profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE;
   const self = selfMatcher(input);
   const threads = new Map<string, ThreadData>();
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
@@ -133,7 +195,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
       else if (into.size < MAX_KEYS) into.add(name);
     }
   };
-  const images = cache ? {
+  const images = cache && !facebook ? {
     paths: () => {
       if (selected === 0 || selected !== parsed || Object.keys(failures).length) return [];
       const counts = new Map<string, number>();
@@ -146,8 +208,7 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
       if (file) groupPhotos.set(name, file);
     }
   } : undefined;
-  const scan = await scanMetaArchive(access, { profile, file: input.archive, digest: input.archiveSha256, images },
-    PROTECTED_META_ZIP_LIMITS, name => {
+  const { skippedJson } = await scanRunArchives(access, input, { images }, name => {
       try { return shardLocation(profile, name) !== undefined; }
       catch (error) {
         if (!(error instanceof CollectionError)) throw error;
@@ -166,18 +227,27 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
         });
         messages += rows.length;
         metaCheck(messages <= PROTECTED_META_ZIP_LIMITS.records, 'native_meta_record_limit');
-        const { latest, directEvents, authors } = projectActivity(shard, rows, input);
+        const key = location.thread;
+        const data = threads.get(key);
+        const dates = facebook ? { days: data?.activityDays ?? new Map<string, string>(),
+          directDays: data?.directActivityDays ?? new Map<string, string>() } : undefined;
+        const { latest, directEvents, authors }: Pick<ThreadData, 'latest' | 'directEvents' | 'authors'> = dates ?
+          { latest: facebookActivity(shard, rows, input, dates), directEvents: [], authors: new Map<number, string>() } :
+          projectActivity(shard, rows, input);
         const undated = rows.filter(row => row.occurredAt === null).length;
-        const groupImage = cache && shard.marker === 'group' ? threadPhotoPath(profile, name, value) : null;
-        const roster = JSON.stringify(shard.roster);
-        const data = threads.get(location.thread);
+        const groupImage = images && shard.marker === 'group' ? threadPhotoPath(profile, name, value) : null;
+        const rawTitle = facebook ? (value as { title?: unknown }).title : undefined;
+        const title = typeof rawTitle === 'string' ? exactName(repairMetaName(rawTitle)) : null;
+        metaCheck(!data?.parts.has(location.part), 'native_meta_duplicate_shard');
         if (!data) {
-          threads.set(location.thread, { nativeId: shard.nativeId, marker: shard.marker, roster: shard.roster, latest,
-            parts: new Set([location.part]), conflict: false, undated, directEvents, authors, ...(groupImage && { groupImage }) });
+          threads.set(key, { nativeId: shard.nativeId, marker: shard.marker, roster: shard.roster, latest,
+            parts: new Set([location.part]), conflict: false, undated, directEvents, authors, ...(groupImage && { groupImage }),
+            ...(dates && { activityDays: dates.days, directActivityDays: dates.directDays }), ...(title && { threadTitle: title }) });
         } else {
-          metaCheck(!data.parts.has(location.part), 'native_meta_duplicate_shard');
           data.parts.add(location.part);
-          if (data.nativeId !== shard.nativeId || data.marker !== shard.marker || JSON.stringify(data.roster) !== roster) {
+          if (facebook) mergeFacebookShard(data, shard, title, latest);
+          else if (data.nativeId !== shard.nativeId || data.marker !== shard.marker ||
+              JSON.stringify(data.roster) !== JSON.stringify(shard.roster)) {
             data.conflict = true;
           }
           if (groupImage) {
@@ -201,14 +271,27 @@ async function extract(access: ArchiveAccess, input: RunInput, cache: ReturnType
     shardKeys: [...shardKeys].sort(), messageKeys: [...messageKeys].sort(), nonconformingKeys: nonconforming,
     normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
-  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos, avatars: null };
+  return { canary, threads, skippedJson, groupPhotos, avatars: null, avatarUrls: new Map<string, string[]>() };
+}
+
+async function scanRunArchives(access: ArchiveAccess, input: RunInput,
+  options: Pick<Parameters<typeof scanMetaArchive>[1], 'images' | 'invalidJson'>,
+  select: Parameters<typeof scanMetaArchive>[3], accept: Parameters<typeof scanMetaArchive>[4]) {
+  let skippedJson = 0;
+  const budget = { expanded: PROTECTED_META_ZIP_LIMITS.expanded };
+  for (const { archive, archiveSha256 } of runArchives(input)) {
+    const scan = await scanMetaArchive(access, { profile: input.profile, file: archive, digest: archiveSha256, ...options, budget },
+      PROTECTED_META_ZIP_LIMITS, select, accept);
+    skippedJson += scan.skippedJson;
+  }
+  return { skippedJson };
 }
 
 // GroupMe metadata saved by `contacts:retrieve-save --groupme`: each selected file is projected as it is read, owner-muted
 // groups are excluded and counted, and the export's own owner ID must be one the request names.
-async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAvatars: boolean) {
+async function extractGroupMe(access: ArchiveAccess, input: RunInput) {
   const shape = new NativeShape();
-  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, includeAvatars, shape);
+  const folders = groupMeFolders(input.retrievedAt, PROTECTED_META_ZIP_LIMITS.records, true, shape);
   const shardKeys = new Set<string>(), messageKeys = new Set<string>();
   const failures: Record<string, number> = {};
   let selected = 0, parsed = 0, messages = 0, nonconforming = 0;
@@ -262,8 +345,8 @@ async function extractGroupMe(access: ArchiveAccess, input: RunInput, includeAva
     mutedGroupsExcluded: folders.excluded(), missingNames: missingNames.size, droppedAvatarUrls: folders.droppedAvatars(),
     normalizedNames: shape.normalizedNames,
     passed: selected > 0 && failureCount === 0 && parsed === selected };
-  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: null,
-    avatars: includeAvatars ? folders.avatars() : null };
+  return { canary, threads, skippedJson: scan.skippedJson, groupPhotos: new Map<string, string>(),
+    avatars: folders.avatars(), avatarUrls: folders.avatars(true) };
 }
 
 function carriedNameCount(value: unknown, shape: NativeShape): number {
@@ -284,8 +367,7 @@ async function checkNativeArchives(request: VerifiedRunRequest, access: ArchiveA
     const threads = new Map<string, Set<number>>();
     let selected = 0, records = 0;
     try {
-      await scanMetaArchive(access, { profile, file: input.archive, digest: input.archiveSha256,
-        invalidJson: code => shape.check(false, 'json', code) }, PROTECTED_META_ZIP_LIMITS, name => {
+      await scanRunArchives(access, input, { invalidJson: code => shape.check(false, 'json', code) }, name => {
         try {
           const known = profile === GROUPME_PROFILE ? groupMeEntry(name) : shardLocation(profile, name);
           if (known) selected++;
@@ -363,7 +445,11 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
         return at ? [[position, at < ownerAt ? at : ownerAt]] : [];
       }) : [];
     return { chatType, reportedChatId, participants: listed.map(member => ({ name: member.name, id: member.nativeId })),
-      reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && { directEvents: data.directEvents }),
+      reportedLatestSentAt: data.latest, ...(chatType === 'one_to_one' && !data.activityDays && { directEvents: data.directEvents }),
+      ...(data.threadTitle && { threadTitle: data.threadTitle }),
+      ...(data.activityDays && { activityDays: [...new Set(data.activityDays.values())].sort() }),
+      ...(chatType === 'one_to_one' && data.directActivityDays &&
+        { directActivityDays: [...new Set(data.directActivityDays.values())].sort() }),
       ...(members.length && { groupParticipation: { size: data.roster.length, members } }),
       ...(username && !username.includes('..') && { instagramUsernameKey: hashJSON(['instagram-dm-username', username]) }),
       ...(chatType === 'group' && data.groupName && { groupName: data.groupName }),
@@ -372,6 +458,10 @@ function project(input: RunInput, { threads, skippedJson, groupPhotos }: Awaited
   if (selfUnidentified) limitations.add('self_unidentified');
   if (skippedJson) limitations.add('other_json_unread');
   metaCheck(records.length <= MAX_PROJECTED_CHATS, 'native_meta_record_limit');
+  const events = records.reduce((sum, chat) => sum + (chat.activityDays?.length ?? 0) +
+    (chat.directActivityDays?.length ?? 0) + (chat.directEvents?.length ?? 0) +
+    (chat.groupParticipation?.members.length ?? 0), 0);
+  metaCheck(events <= MAX_NATIVE_META_INPUT_EVENTS, 'native_meta_input_limit');
   records.sort((a, b) => a.reportedChatId < b.reportedChatId ? -1 : a.reportedChatId > b.reportedChatId ? 1 : 0);
   return { records, limitations: [...limitations].sort(), selfUnidentified };
 }
@@ -413,12 +503,15 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
     }
     const projected = [];
     for (const result of extracted) {
-      const { input, avatars } = result;
+      const { input, avatars, avatarUrls: references } = result;
       const platform = PROTECTED_PROFILES[input.profile];
       const { records, limitations, selfUnidentified } = project(input, result);
+      const participants = new Set<string>();
+      if (avatars) for (const chat of records) for (const { id } of chat.participants) if (id !== null) participants.add(id);
+      const avatarUrls = [...references].filter(([id]) => participants.has(id));
       const groups = records.filter(row => row.chatType === 'group');
       const avatarsResult = cache && avatars ? await saveGroupMeAvatars(
-        new Set(records.flatMap(chat => chat.participants.flatMap(({ id }) => id === null ? [] : [id]))),
+        participants,
         avatars, cache, transport, {
           maxUntil: access.dataClass === 'private' ? Date.parse(request.authorityExpiresAt) : Infinity,
           groups: new Map(groups.flatMap(({ reportedChatId }) => {
@@ -431,14 +524,15 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
         if (photo) group.groupPhoto = photo;
       }
       const groupsWithPhoto = groups.filter(row => row.groupPhoto).length;
-      const photoCoverage = !cache ? null : avatarsResult ? { ...avatarsResult.coverage, eligibleGroups: groups.length,
+      const photoCoverage = !cache || input.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? null :
+        avatarsResult ? { ...avatarsResult.coverage, eligibleGroups: groups.length,
         savedGroups: groupsWithPhoto, missingGroups: groups.length - groupsWithPhoto } :
         { eligibleGroups: groups.length, saved: groupsWithPhoto, missing: groups.length - groupsWithPhoto };
-      projected.push({ ...result, platform, records, limitations, selfUnidentified, avatarsResult, photoCoverage });
+      projected.push({ ...result, platform, records, limitations, selfUnidentified, avatarUrls, avatarsResult, photoCoverage });
     }
     const builtAt = now().toISOString();
-    const outputs = projected.map(({ input, platform, records, limitations, selfUnidentified, canary, avatarsResult, photoCoverage }) => {
-      const file = `native-meta-${platform}.json`;
+    const outputs = projected.map(({ input, platform, records, limitations, selfUnidentified, canary, avatarUrls, avatarsResult, photoCoverage }) => {
+      const file = nativeProjectionName(input.profile);
       const projection = { schemaVersion: 1, dataClass: request.dataClass, kind: PROJECTION_KIND, source: platform,
         profile: input.profile, profileVersion: NATIVE_PROFILES[input.profile].version,
         profileStatus: canary.passed ? 'canary-passed' : 'candidate', runId, requestDigest: request.requestDigest,
@@ -446,11 +540,13 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
         expiresAt: request.retention.expiresAt, retentionBasis: request.retention.basis, coverage: 'partial',
         limitations, gaps: [
           'Native export coverage is unverified; only conversations present in this saved archive are included.',
-          platform === 'groupme' ? 'Message text, reactions, message media, links and group descriptions are not retained in this file.' :
+          platform === 'groupme' || input.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ?
+            'Message text, reactions, message media, links and descriptions are not retained in this file.' :
             'Message text, reactions, message media, links and conversation titles are not retained in this file.',
           ...canary.mutedGroupsExcluded ? [`${canary.mutedGroupsExcluded} muted GroupMe group(s) were excluded.`] : [],
           ...canary.missingNames ? ['Some GroupMe participants have no saved display name; re-run contacts:retrieve-save with a fresh GroupMe export.'] : []
-        ], records, ...(avatarsResult && { avatarPhotos: [...avatarsResult.saved].sort(([a], [b]) => a.localeCompare(b)) }) };
+        ], records, ...(platform === 'groupme' && { avatarUrls }),
+        ...(avatarsResult && { avatarPhotos: [...avatarsResult.saved].sort(([a], [b]) => a.localeCompare(b)) }) };
       const serialized = JSON.stringify(projection) + '\n';
       metaCheck(Buffer.byteLength(serialized) <= MAX_NATIVE_META_INPUT_BYTES, 'native_meta_input_limit');
       publishText(path.join(staging, file), serialized);
@@ -468,7 +564,9 @@ async function execute(request: VerifiedRunRequest, access: ArchiveAccess, now: 
       diskEncryption: { required: false, volumes: request.diskEncryption },
       access: { required: false, ...request.access }, unavailableProbes: request.unavailableProbes,
       inputs: extracted.map(({ input, canary }) => ({ profile: input.profile, accountId: input.accountId,
-        archiveSha256: input.archiveSha256, retrievedAt: input.retrievedAt, canary })), outputs,
+        archiveSha256: input.archiveSha256, retrievedAt: input.retrievedAt,
+        ...(input.additionalArchives && { additionalArchiveSha256: input.additionalArchives.map(part => part.archiveSha256) }),
+        canary })), outputs,
       ...(cache && { photoFiles: [...cache.files].sort() }) });
     fs.renameSync(staging, path.join(root, RUN_DIRECTORY));
     committed = true;
@@ -536,7 +634,7 @@ export function purgeProtectedRun(runDirectory: string, dataClass: 'private' | '
   requireValue(receipt?.kind === RECEIPT_KIND && receipt.dataClass === dataClass && Array.isArray(receipt.outputs),
     'Choose a protected native Meta run directory.', 'protected_purge_invalid');
   const files = receipt.outputs.map(output => output?.file);
-  requireValue(files.every(file => typeof file === 'string' && /^native-meta-(?:instagram|messenger|groupme)\.json$/.test(file)),
+  requireValue(files.every(file => typeof file === 'string' && /^native-meta-(?:instagram|messenger|groupme|facebook-accounts-center)\.json$/.test(file)),
     'Choose a protected native Meta run directory.', 'protected_purge_invalid');
   const photoFiles = receipt.photoFiles ?? [];
   requireValue(Array.isArray(photoFiles) && photoFiles.length <= MAX_NATIVE_PHOTOS && photoFiles.every(isNativePhotoFile),
