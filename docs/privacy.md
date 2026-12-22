@@ -204,8 +204,9 @@ unverifiable; this gate isn't a renewed policy questionnaire.
 
 Only `contacts:native-meta-run` may parse pinned native exports under its
 [contract](spec/contacts-sources.md#protected-native-meta-run): owner request,
-external local path, canary and exact purge. Six metadata fields by default;
-`profile_photos` separately authorizes bounded private group-image/avatar
+external local path, canary and exact purge. The GroupMe projection also retains
+eligible account-bound avatar references for offline planning. They stay private
+and are never fetched during metadata-only runs. `profile_photos` separately authorizes bounded private group-image/avatar
 caching. Sync, access, encryption and unavailable checks are informational.
 
 ## Missing data is not zero

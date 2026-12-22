@@ -17,6 +17,7 @@ const files: [string, unknown][] = [
   ['profile/profile.json', { id: '11', email: SECRET, phone_number: SECRET }],
   ['profile/directories.json', [SECRET]],
   ['1/conversation.json', { id: '1', name: 'Group Fixture', description: SECRET, image_url: 'http://i.groupme.com/cafe',
+    avatar_url: 'https://i.groupme.com/group-avatar.png',
     members: [{ user_id: '11', nickname: 'Owner Nick' },
     { user_id: '12', name: 'Group Account', nickname: 'Group Nick', image_url: 'https://images.example/group.png' }] }],
   ['1/message.json', [message('1', '12', { group_id: '1', image_url: 'http://i.groupme.com/a1b2',
@@ -62,6 +63,7 @@ test('GroupMe slimming keeps importable metadata only and refuses reused or nest
   const savedGroup = JSON.parse(fs.readFileSync(path.join(output, '1/conversation.json'), 'utf8'));
   assert.equal(savedGroup.name, 'Group Fixture');
   assert.equal(savedGroup.image_url, 'https://i.groupme.com/cafe');
+  assert.equal(savedGroup.avatar_url, 'https://i.groupme.com/group-avatar.png');
   assert.deepEqual(savedGroup.members[1], { user_id: '12', name: 'Group Account', nickname: 'Group Nick',
     image_url: 'https://images.example/group.png' });
   const savedDM = JSON.parse(fs.readFileSync(path.join(output, '11_12/conversation.json'), 'utf8'));

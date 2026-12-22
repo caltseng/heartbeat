@@ -15,6 +15,9 @@ to `node_modules\graphiti`; rebuild.
 
 Before acquiring new inputs, use the [import guide](../import-data.md) and
 [source cost checklist](../development.md#adding-a-collector).
+Check the owner's private pending-gate list (source and PR) before refreshing. Run
+`32a3abf9` on each listed source at its next authorized refresh, before
+publication. Fix or revert failures; clear entries only after a pass or revert.
 
 | Source | Save in a private input folder |
 | --- | --- |
@@ -98,10 +101,10 @@ Sheet directory/baseline replacements before typing the displayed approval phras
 Pin originals; verify schema/ranges; save Sheet; validate handoffs; slim GroupMe;
 bind extraction receipt; build once. Require a passing critical-field gate and
 verified manifest (CSV or saved People alone exempt). Verify locked Graphiti at
-build and publication; `rendererDigest` hashes its LF inline script with SHA-256.
+build/publication; `rendererDigest` hashes its LF inline script (SHA-256).
 Check `connections.html` before Chromium (**797 px**, **320 px**) and publication.
-Prepare recoveries, back up and remove obsolete pages, then copy verified
-photos/pages with Home last. Never publish exports or manifests.
+Prepare recoveries; back up and remove obsolete pages; copy verified
+photos/pages, Home last. Never publish exports/manifests.
 
 Old chart bookmarks redirect to `connections.html`. The sidebar shows
 "Using saved Sheet" until the helper confirms a matching sync. Store group tags
