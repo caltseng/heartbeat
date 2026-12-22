@@ -390,8 +390,23 @@ function importContactCSV({ reachOutRecordFile, ownerMissesFile, previousCoverag
   ContactImportOptions & CoverageInputs & { reachOutRecordFile?: string }) {
   const buildAt = new Date().toISOString();
   const { imported, reviewEdits } = loadWithReviewEdits(options, buildAt);
-  const result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt,
-    { ownerMissesFile, previousCoverageFiles }));
+  let result: ReturnType<typeof publishContactPreview>;
+  try {
+    result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt,
+      { ownerMissesFile, previousCoverageFiles }));
+  } catch (error) {
+    // Counts only: a failed guard otherwise hides which saved choices were not applied.
+    if (reviewEdits && errorCode(error) === 'unused_evidence_increased') {
+      const { applied, alreadyApplied, inSavedLinks, stale, ambiguous, unreadable } = reviewEdits.report;
+      const reasons = new Map<string, number>();
+      for (const choice of stale) reasons.set(choice.reason ?? 'unknown', (reasons.get(choice.reason ?? 'unknown') ?? 0) + 1);
+      process.stderr.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ` +
+        `${inSavedLinks} kept by the saved people links, ${stale.length} stale` +
+        `${reasons.size ? ` (${[...reasons].sort().map(([reason, count]) => `${reason} ${count}`).join(', ')})` : ''}, ` +
+        `${ambiguous.length} replaced by a newer choice, ${unreadable} unreadable.\n`);
+    }
+    throw error;
+  }
   return { ...result, unresolvedPeopleLinks: imported.reviewAttention.length,
     reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
     inSavedLinks: reviewEdits.report.inSavedLinks,

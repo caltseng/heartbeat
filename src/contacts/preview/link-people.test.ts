@@ -1811,6 +1811,15 @@ test('replacing a Muse export preserves historical and stable choices, including
   importContactCSV({ ...refresh, reviewEditsFile: mixedJournal, reviewedMuseFiles: [beforeMuse], output: mixed });
   assert.equal(importManifest(mixed).reviewEdits.ambiguous.length, 1);
   assert.deepEqual([f.review(mixed).people.length, f.review(mixed).activeRejections.length], [0, 1]);
+  const repeated = f.output('repeated-across-scopes');
+  importContactCSV({ ...refresh, reviewedMuseFiles: [beforeMuse], output: repeated,
+    reviewEditsFile: f.save('repeated-edits.json', { kind: 'heartbeat-edits', entries: {
+      [draftKey('unknown-history')]: JSON.stringify(legacyDecisions),
+      [draftKey(legacyScope)]: JSON.stringify(legacyDecisions)
+    } }) });
+  const repeatedEdits = importManifest(repeated).reviewEdits;
+  assert.deepEqual([repeatedEdits.choices, repeatedEdits.applied, repeatedEdits.stale.length], [2, 2, 0],
+    'an unverifiable copy of a verified choice is that same choice, not a second stale one');
 
   const ambiguousOutput = f.output('ambiguous-roster');
   const ambiguousMuse = f.save('ambiguous-roster.json', { ...f.muse, records: [

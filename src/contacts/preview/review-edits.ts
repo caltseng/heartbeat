@@ -216,6 +216,22 @@ function savedLinkDecisions(data: LinkPeopleData, legacyRejectionKeys: ReadonlyM
   };
 }
 
+// The same saved choice can sit in several draft scopes. A copy from a scope this build cannot verify is that same choice
+// when another copy with the identical legacy key, contact and kind resolves to exactly one verified identity.
+function sameAsVerifiedCopy(candidates: Map<SavedChoice, SavedChoice>) {
+  const raw = (choice: SavedChoice) => JSON.stringify([choice.kind, choice.person, choice.contact]);
+  const verified = new Map<string, SavedChoice | null>();
+  for (const [choice, candidate] of candidates) {
+    if (encodedAccounts(choice.person) || !candidate.accounts) continue;
+    const key = raw(choice), known = verified.get(key);
+    verified.set(key, known === undefined || known?.person === candidate.person ? candidate : null);
+  }
+  for (const [choice, candidate] of candidates) {
+    const twin = verified.get(raw(choice));
+    if (twin && !candidate.accounts && !candidate.unresolved) candidates.set(choice, twin);
+  }
+}
+
 function labelFor(data: LinkPeopleData | null, choice: SavedChoice) {
   return data?.rows.find(row => row.key === choice.person)?.label ??
     data?.contacts.find(contact => contact.key === choice.contact)?.name ?? 'An earlier choice';
@@ -262,6 +278,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
       resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
     if (round === 0) {
+      sameAsVerifiedCopy(candidates);
       inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys, resolve);
       ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, candidates));
       choiceCount = remaining.length;

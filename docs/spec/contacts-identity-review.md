@@ -48,6 +48,8 @@ whether the draft predates the links file.
 An older choice with no verified identity counts as kept by the supplied links
 when they reach this build holding that decision under the same legacy key and
 contact; it is never replayed, and the saved link reports its own state.
+A copy saved in another draft scope is the same choice when its legacy key,
+contact and kind match a copy that resolves to exactly one verified identity.
 Review uses reported accounts or unique exact names in the same chat.
 **Saved links to check** lists unverifiable choices, including unpinned chat slots.
 
