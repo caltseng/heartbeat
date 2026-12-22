@@ -176,6 +176,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
   let remaining = resolved.choices, applied = 0, alreadyApplied = 0, setAside = 0;
+  const appliedChoices: SavedChoice[] = [];
   let stale: { choice: SavedChoice; reason: StaleReason }[] = [], data: LinkPeopleData | null = null;
   for (let round = 0; remaining.length; round++) {
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
@@ -219,15 +220,35 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     }
     merged = peopleLinksValue(file, data.dataClass);
     imported = loadContactImport({ ...original, peopleLinksValue: merged });
-    applied += apply.length;
+    appliedChoices.push(...apply);
     remaining = stale.map(item => item.choice);
+  }
+  // A merged choice counts as applied only when the final build carries it out; the build can still hold it (for
+  // example over a reviewed Sheet conflict), and then it is reported with its reason.
+  const held: { choice: SavedChoice; reason: StaleReason }[] = [];
+  if (appliedChoices.length) {
+    const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
+    const final = graph ? prepareLinkPeople(imported, graph) : null;
+    if (final) data = final;
+    for (const choice of appliedChoices) {
+      const outcome = final ? classify(final, choice, []) : 'missing-person';
+      if (outcome === 'applied') applied++;
+      else held.push({ choice, reason: outcome === 'apply' ? 'conflict' : outcome });
+    }
   }
   const report = (choice: SavedChoice, reason?: StaleReason): ReportedChoice => ({ kind: choice.kind, person: choice.person,
     contact: choice.contact, label: labelFor(data, choice), ...(reason ? { reason } : {}) });
+  const attentionFor = (item: ReportedChoice): ReviewAttention => ({
+    kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason });
   const staleReports = stale.map(({ choice, reason }) => report(choice, reason));
-  // Stale choices are listed with the saved links to check, so the owner sees every choice that is not in effect.
-  imported.reviewAttention.push(...staleReports.map((item): ReviewAttention => ({
-    kind: item.kind === 'confirmed' ? 'Confirmation' : 'Rejection', label: item.label, reason: item.reason })));
+  const heldReports = held.map(({ choice, reason }) => report(choice, reason));
+  // Stale choices are listed with the saved links to check, so the owner sees every choice that is not in effect. The
+  // build already lists the links it held, under the person or contact name.
+  const listed = new Set(imported.reviewAttention.map(item => JSON.stringify([item.kind, item.label, item.reason])));
+  const contactName = (item: ReportedChoice) => data?.contacts.find(contact => contact.key === item.contact)?.name;
+  imported.reviewAttention.push(...staleReports.map(attentionFor), ...heldReports.map(attentionFor).filter((item, index) =>
+    ![item.label, contactName(heldReports[index])].some(label => listed.has(JSON.stringify([item.kind, label, item.reason])))));
+  staleReports.push(...heldReports);
   const reviewEdits: ReviewEditsReport = { file: REVIEW_EDITS_FILE, inputDigest: read.inputDigest, scopes: resolved.scopes,
     choices: resolved.choices.length, applied, alreadyApplied, unreadable: resolved.unreadable, businessSetAside: setAside, stale: staleReports,
     ambiguous: resolved.ambiguous.map(choice => report(choice)),

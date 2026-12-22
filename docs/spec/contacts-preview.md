@@ -59,6 +59,8 @@ matches or source reads.
 
 Compare stable Contact IDs, ignoring tags. `--reviewed-sheet` pins baseline
 fingerprint or legacy bytes. Keep supported approvals; drop unsupported links.
+A contact added since the baseline lost no reviewed evidence, so its links and
+rejections stay unless another contact owns the address.
 Never match names; reject newly duplicated reviewed-alias addresses. Data sources
 explains changes; `contact-import.json` records affirmation. Reuse reviews without
 empty Messages bindings. Preserve originals.
