@@ -176,6 +176,8 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
     socialHandleKeys: new Map<string, Set<string>>(),
+    stableSocialMembers: new Set<ChartMember>(),
+    priorNativeReviewAccounts: new Map<ChartMember, string>(),
     datedSocialHandles: new Set<string>(),
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
@@ -404,11 +406,19 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           metaChatMember(platform, row, position, index);
         const nativePeer = kind === 'one-to-one' && row.nativePeerId?.position === position ?
           participantKey(platform, row.nativePeerId.id) : null;
-        if (member && context.reviewAccounts)
-          context.reviewAccounts.set(member, reviewAccountKey(member, reported ?? nativePeer, anonymousChat));
+        const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
+        // A protected Instagram DM can lack a participant ID but still has a stable, opaque native thread reference.
+        const nativeThread = username && source.nativeProfile === 'instagram-accounts-center-v1' &&
+          row.reportedChatId && /^(?:\d+|local-[a-f0-9]{32})$/.test(row.reportedChatId) ? `native-dm:${row.reportedChatId}` : null;
+        const stableAccount = reported ?? nativePeer ?? nativeThread;
+        if (member && stableAccount) context.stableSocialMembers.add(member);
+        if (member && context.reviewAccounts) {
+          context.reviewAccounts.set(member, reviewAccountKey(member, stableAccount, anonymousChat));
+          if (nativeThread && !reported && !nativePeer)
+            context.priorNativeReviewAccounts.set(member, reviewAccountKey(member, undefined, anonymousChat));
+        }
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           savedRosterContact(context, participant.name);
-        const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
         if (nativePeer) context.nativePeerKeys.set(entryKey, `${platform}|${nativePeer}`);
         if (username) {
@@ -433,7 +443,7 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
               rosters?.some(roster => roster.positions.includes(position) && dated(roster.at, dayOf(roster.retrievedAt))) ||
               facebook && (facebook.positions.includes(position) && dated(facebook.chat.reportedLatestSentAt, dayOf(facebook.retrievedAt)) ||
                 !rosters?.length && position < facebook.prior.participantCount && dated(facebook.prior.latest, dayOf(facebook.prior.retrievedAt))) :
-              dated(chat.latest, chat.asOf))) context.datedSocialHandles.add(entryKey);
+              dated(chat.latest, latestSnapshotDay || chat.asOf))) context.datedSocialHandles.add(entryKey);
           }
         }
         if (!key) {
@@ -1400,11 +1410,12 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
   const byAccount = new Map<string, typeof entries>();
   if (peopleLinks?.stableReview) for (const entry of entries) {
-    const account = context.reviewAccounts.get(entry.member);
-    if (!account) continue;
-    const matches = byAccount.get(account) ?? [];
-    matches.push(entry);
-    byAccount.set(account, matches);
+    for (const account of [context.reviewAccounts.get(entry.member), context.priorNativeReviewAccounts.get(entry.member)]) {
+      if (!account) continue;
+      const matches = byAccount.get(account) ?? [];
+      matches.push(entry);
+      byAccount.set(account, matches);
+    }
   }
   const workspaceReview = peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest !== undefined;
   const addressOwners = workspaceReview || onSheetConflict ?
@@ -1697,7 +1708,9 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
     member?.source === 'whatsapp' && !member.phone && chat.kind === 'group' ? fullNameKey(name) : null;
   for (const [root, entries] of entriesByRoot) {
     byPerson.set(membersKey(entries), root);
-    for (const account of accountsAt(context, entries)) {
+    const accounts = new Set([...accountsAt(context, entries),
+      ...entries.map(entry => context.priorNativeReviewAccounts.get(entry.member)).filter(Boolean)]);
+    for (const account of accounts) {
       const roots = byAccount.get(account) ?? new Set<string>();
       roots.add(root);
       byAccount.set(account, roots);
@@ -2162,7 +2175,16 @@ function joinUniqueFullNames(context: ConnectionContext) {
   };
   // The last reason recorded for a root wins; counts are taken once all name joins are done.
   const recordReason = (root: string, reason: NameMatchReason) => context.nameJoinReasons.set(root, reason);
+  const handleAttributions = new Map<SavedContact, Set<string>>();
   const { handled: handleRoots, conflicts: handleConflicts } = joinSheetHandles();
+  const conflictsWithHandle = (name: string, roots: Set<string>, contact: SavedContact | null) => {
+    const attributed = handleAttributions.get(contact);
+    if (!attributed) return false;
+    const combined = new Set([...attributed, ...roots]);
+    const allowed = new Set([...combined].flatMap(root => [...facts.get(root).names]));
+    const { guards, unsafe } = evaluate(name, combined, [contact], contact, allowed);
+    return unsafe || guards.length > 0;
+  };
   // An address conflict keeps only the conflicting observations apart: the rest of the name still joins, and every
   // pair left apart cites the conflict that separated it.
   const addressConflictGuard = (guard: RootNameGuard) => guard.scope !== 'bucket' && guard.evidenceRoots.length > 0 &&
@@ -2299,6 +2321,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       }
     }
     if (!roots.size) continue;
+    if (conflictsWithHandle(name, roots, contact)) continue;
     if (roots.size < 2 && !directory.some(candidate => (candidate.sheet || whatsappContact(candidate, roots)) &&
       !bound.get([...roots][0])?.has(candidate))) continue;
     const { guards, unsafe, held, affected } = evaluate(name, roots, directory, contact);
@@ -2377,7 +2400,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       const [contact] = matches;
       if (matches.size !== 1 || !contact.sourceKey || rejectedContacts.has(contact.sourceKey) ||
         rejectedRoots.get(contact.sourceKey)?.has(root) ||
-        members.some(entry => !entry.member || context.socialHandleKeys.get(entry.key)?.size !== 1) ||
+        members.some(entry => !context.stableSocialMembers.has(entry.member) || context.socialHandleKeys.get(entry.key)?.size !== 1) ||
         !members.some(entry => context.datedSocialHandles.has(entry.key)) ||
         socialPlatforms.some(platform => [...keys].filter(key => key.startsWith(`${platform}:`)).length > 1)) continue;
       const name = fullNameKey(contact.displayName);
@@ -2398,6 +2421,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
       const { guards, unsafe } = evaluate(name, roots, [contact], contact, names);
       if (guards.length || unsafe) continue;
       joinVariant(roots, added, contact, list);
+      handleAttributions.set(contact, roots);
       nameMatches.autoJoined++;
     }
     return { handled, conflicts };
@@ -2559,7 +2583,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
         const added = new Set(offered.flatMap(offer => [...offer.roots]));
         const roots = new Set([...existing, ...added]);
         const allowed = new Set([...sheetNameKeys(contact), contactName, ...offered.map(offer => offer.name)]);
-        return { added, roots, ...evaluate(contactName, roots, [contact], contact, allowed) };
+        const result = evaluate(contactName, roots, [contact], contact, allowed);
+        return { added, roots, ...result, unsafe: result.unsafe || conflictsWithHandle(contactName, roots, contact) };
       };
       let accepted = list, result = batch(list);
       // An address conflict that cites an offered root keeps only that offer apart, never the offers or earlier joins

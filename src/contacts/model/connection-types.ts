@@ -6,7 +6,7 @@ import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
 import type { MuseGroupRoster, MuseReviewSlot } from '../links/messages-observations.ts';
-import type { FacebookThreadEvidence, NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
+import type { FacebookThreadEvidence, NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativeMetaInput, NativePeerId } from '../links/native-meta-inputs.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp' | 'groupme';
@@ -16,6 +16,7 @@ interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
   source: 'messenger' | 'instagram' | 'groupme' | 'text-messages';
+  nativeProfile?: NativeMetaInput['profile'];
   inputDigest?: string;
   retrievedAt?: string;
   retrievedDay?: string;
