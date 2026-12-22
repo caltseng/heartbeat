@@ -15,6 +15,7 @@ import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAc
 import type { SavedContact } from '../core/identity.ts';
 import { phoneResolver, capturedPhoneKey, normalized, emailKey, mailboxKey, contactLookup, comparableName, fullNameKey, displayNaming } from '../core/identity.ts';
 import { obviousNameMatch, type NameMatchReason } from '../core/name-variants.ts';
+import { instagramHandle, instagramHandleMatch, instagramPairNames } from '../core/instagram-handles.ts';
 import { localDate } from '../core/period.ts';
 import { gmailAddressNames } from '../sources/gmail-metadata.ts';
 import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsapp-metadata.ts';
@@ -174,6 +175,8 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     memberSheetOrigins: new Map<string, Set<string>>(),
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
+    // Distinct usernames shown without a display name, and those a saved display name of the same account resolved.
+    instagramHandles: { shown: new Set<string>(), named: new Set<string>(), joined: 0, suggested: 0 },
     nativePeerKeys: new Map<string, string>(),
     nameMatchedChats: new Map<string, string[]>(),
     exactNameChats: new Set<string>(),
@@ -299,8 +302,57 @@ function indexContactNames(contacts: readonly SavedContact[], aliases: ReadonlyM
   return index;
 }
 
+// Instagram shows an account without a display name by its username, and the same account can carry its display name in
+// another saved thread or file. A username takes the one display name saved for the same account ID, for the same
+// username named by a native one-to-one folder, or from a two-name group title its two username members each fit;
+// differing display names leave it unresolved.
+function instagramDisplayNames(muse: readonly MuseSource[]) {
+  const byAccount = new Map<string, Map<string, string>>();
+  const note = (account: string, name: string | null) => {
+    const key = instagramHandle(name) ? null : fullNameKey(name);
+    if (!key) return;
+    const names = byAccount.get(account) ?? new Map<string, string>();
+    if (!names.has(key)) names.set(key, name.trim());
+    byAccount.set(account, names);
+  };
+  const soleFolderPeer = (row: MuseSource['records'][number]) =>
+    row.chatType === 'one_to_one' && row.instagramUsernameKey && row.participants.length === 1 ? row.instagramUsernameKey : null;
+  for (const source of muse) if (source.source === 'instagram') for (const row of source.records) {
+    for (const participant of row.participants) {
+      const account = participantKey('instagram', participant.id);
+      if (account) note(`id|${account}`, participant.name);
+    }
+    const username = soleFolderPeer(row);
+    if (username) note(`username|${username}`, row.participants[0].name);
+    const others = row.chatType === 'group' ? row.participants.filter(participant =>
+      !(participant.id && source.selfIds?.includes(participant.id))) : [];
+    const handles = others.map(participant => instagramHandle(participant.name));
+    const pair = handles.every(Boolean) ? instagramPairNames(row.groupName, handles) : null;
+    if (pair) for (const [index, participant] of others.entries()) {
+      const name = pair.get(handles[index]), account = participantKey('instagram', participant.id);
+      note(`handle|${handles[index]}`, name);
+      if (account) note(`id|${account}`, name);
+    }
+  }
+  const unique = (account: string | null) => {
+    const names = account ? byAccount.get(account) : undefined;
+    return names?.size === 1 ? names.values().next().value : null;
+  };
+  return (participant: { name: string | null; id: string | null }, row: MuseSource['records'][number]) => {
+    const handle = instagramHandle(participant.name);
+    if (!handle) return null;
+    const account = participantKey('instagram', participant.id), folder = soleFolderPeer(row);
+    const names = new Set([account && unique(`id|${account}`), unique(`handle|${handle}`),
+      unique(`username|${hashJSON(['instagram-dm-username', handle])}`), folder && unique(`username|${folder}`)]
+      .filter((name): name is string => !!name));
+    const keys = new Set([...names].map(fullNameKey));
+    return keys.size === 1 ? names.values().next().value : null;
+  };
+}
+
 function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
   const { muse, dayOf, chats, selfLinks, photoLinks, photoByKey, add, usedLinks, usedSelf, promotedApprovals } = context;
+  const instagramName = instagramDisplayNames(muse);
   const use = <T>(matches: { key: string; value: T; promotedId?: string }[], used: Set<string>, promoted: Map<string, string | null>) => {
     for (const { key, promotedId } of matches) {
       used.add(key);
@@ -393,7 +445,13 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           trace.self.add(slot);
           return;
         }
-        if (kind === 'group') memberNames.push(participant.name);
+        const realName = platform === 'instagram' ? instagramName(participant, row) : null;
+        const shownName = realName ?? participant.name;
+        if (platform === 'instagram' && instagramHandle(participant.name)) {
+          context.instagramHandles.shown.add(participant.name.trim());
+          if (realName) context.instagramHandles.named.add(participant.name.trim());
+        }
+        if (kind === 'group') memberNames.push(shownName);
         const key = reported ?? link?.key ?? null;
         const photo = platform === 'messenger' && key ? photoByKey.get(link?.key ?? key) ?? null : null;
         const member: ChartMember | null = platform === 'groupme' ?
@@ -420,9 +478,9 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         }
         trace.entries.set(slot, entryKey);
         add(entryKey,
-          contact?.displayName ?? participant.name ?? 'Participant (ID only)', platform, chat,
+          contact?.displayName ?? shownName ?? 'Participant (ID only)', platform, chat,
           reported ? 'reported' : link ? 'confirmed' : contact?.displayName ? 'contact' : null, photo,
-          member, participant.name, contact?.displayName ?? undefined, undefined, groupDates.get(position));
+          member, shownName, contact?.displayName ?? undefined, undefined, groupDates.get(position));
       });
       if (kind === 'group') {
         chat.label = groupChatLabel(row.groupName, memberNames);
@@ -1466,7 +1524,8 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
           'A confirmed WhatsApp identity no longer matches a participant, or is your own.');
         return [find(entry.key)];
       }
-      requireValue(entry && (member.source === 'gmail' || entry.name === member.participantName),
+      const sourceName = entry?.member && 'participantName' in entry.member ? entry.member.participantName : entry?.name;
+      requireValue(entry && (member.source === 'gmail' || sourceName === member.participantName),
         'A confirmed person no longer matches its entries, or includes one of your own entries.');
       return [find(entry.key)];
     }).concat(stableEntries?.map(entry => find(entry.key)) ?? []))];
@@ -2316,8 +2375,74 @@ function joinUniqueFullNames(context: ConnectionContext) {
     if (joined) nameMatches.autoJoined++;
   }
   joinObviousVariants();
+  joinInstagramHandles();
   settleDeferredMailboxes();
   findExactSheetDuplicates();
+
+  // An Instagram account shown only by its username joins the one Sheet contact its username names: first and last
+  // name, a nickname or initial with the last name, or a saved email. Several candidates, a namesake or any conflicting
+  // evidence leave it for Review links; a last name alone never matches.
+  function joinInstagramHandles() {
+    const rows = (contacts ?? []).filter(contact => contact.sheet && contact.sourceKey && !contact.business &&
+      contact !== context.mergedOwner && !context.ownerContacts.has(contact) && ![...savedAddressKeys(contact)].some(ownerAddress));
+    if (!rows.length) return;
+    const namesOf = new Map(rows.map(contact => [contact, new Set([...sheetNameKeys(contact),
+      ...[...context.sheetAliasNames.get(contact) ?? []].map(fullNameKey).filter(Boolean)])]));
+    const primaryCounts = new Map<string, number>();
+    for (const contact of rows) {
+      const name = fullNameKey(contact.displayName);
+      if (name) primaryCounts.set(name, (primaryCounts.get(name) ?? 0) + 1);
+    }
+    const clusters = new Map<string, string[]>();
+    for (const root of facts.keys()) {
+      const current = find(root), held = clusters.get(current) ?? [];
+      held.push(root);
+      clusters.set(current, held);
+    }
+    for (const [current, roots] of clusters) {
+      const held = roots.map(root => facts.get(root));
+      const handles = new Set(roots.flatMap(root => entriesByRoot.get(root) ?? []).map(entry => instagramHandle(entry.name)));
+      const [handle] = handles;
+      if (handles.size !== 1 || !handle) continue;
+      // A dotted username such as `first.last` already reads as a name; nothing else may.
+      const handleName = fullNameKey(handle);
+      if (held.some(fact => [...fact.names].some(name => name !== handleName) || fact.blocked ||
+        [...fact.platforms].some(platform => platform !== 'instagram')) ||
+        context.sheetAnchors.has(current) || context.linkedPeople.has(current) ||
+        roots.some(root => bound.has(root) || context.linkedPeople.has(root))) continue;
+      const matches = rows.filter(contact => instagramHandleMatch(handle, namesOf.get(contact),
+        contact.addresses.filter(address => address.type === 'email').map(address => address.value)));
+      if (!matches.length) continue;
+      const [contact] = matches, contactName = fullNameKey(contact.displayName);
+      const refused = rejectedRoots.get(contact.sourceKey);
+      if (matches.length === 1 && roots.some(root => refused?.has(root))) {
+        nameMatches.keptApart.add(handle);
+        continue;
+      }
+      const suggest = () => { context.instagramHandles.suggested++; };
+      if (matches.length !== 1 || !contactName || primaryCounts.get(contactName) !== 1 || rejectedContacts.has(contact.sourceKey) ||
+        contactName === ownerName || hidden.has(contactName) || businessKeys.has(contactName) || separate.has(contactName) ||
+        context.nameGuards.has(contactName)) {
+        suggest();
+        continue;
+      }
+      const anchored = new Set([...rootsByContact.get(contact) ?? []].map(find));
+      for (const [root, key] of context.sheetAnchors) if (key === contact.sourceKey) anchored.add(find(root));
+      const existing = [...facts.keys()].filter(root => anchored.has(find(root)));
+      const added = new Set(roots), all = new Set([...existing, ...added]);
+      const allowed = new Set([...namesOf.get(contact), ...existing.flatMap(root => [...facts.get(root).names]),
+        ...handleName ? [handleName] : []]);
+      const { guards, unsafe } = evaluate(contactName, all, [contact], contact, allowed);
+      if (guards.length || unsafe) {
+        nameMatches.keptApart.add(handle);
+        suggest();
+        continue;
+      }
+      joinVariant(all, added, contact, [{ roots: added, name: handle, label: handle, reason: 'instagram-handle' }]);
+      context.instagramHandles.joined++;
+      nameMatches.autoJoined++;
+    }
+  }
 
   function findExactSheetDuplicates() {
     const buckets = new Map<string, SavedContact[]>();
@@ -3374,6 +3499,12 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
   const model = finishConnectionModel(context, attachConnectionPhotos(context, exactRoots, exactContacts),
     buildAt);
   if (creationMethods?.size) model.creationMethods = creationMethods;
+  if (context.instagramHandles.shown.size) {
+    const { shown, named, joined, suggested } = context.instagramHandles;
+    model.instagramHandles = { shown: shown.size, named: named.size, joined, suggested,
+      unresolved: model.nodes.filter(node => !node.hidden && !node.sheetContactKey &&
+        node.platforms.every(platform => platform === 'instagram') && instagramHandle(node.label)).length };
+  }
   if (model.linkEvidence) {
     if (messagesTitleNameJoins?.length) model.messagesTitleNameJoins = messagesTitleNameJoins;
     model.linkCaptureKeys = new Map((['messenger', 'instagram'] as const).map(source =>
