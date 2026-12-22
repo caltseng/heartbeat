@@ -237,10 +237,15 @@ See [Facebook photo policy](../privacy.md#owner-requested-one-round-facebook-pro
 compares label-free names, obvious variants, Sheet Name details and normalized
 addresses across saved sources. Joined people use Sheet names without changing
 explicit chat titles. **Joined automatically** offers **Not the same**;
-**Merge rows** lists possible Sheet duplicates by Contact ID. A name shared
-with another Sheet row keeps people apart, except a row that has the name only
-as an alias when the person matches one row by exact email or phone and that
-alias row's saved email or phone conflicts with it.
+**Merge rows** lists possible Sheet duplicates by Contact ID. A Sheet row's
+primary name, and its curated nicknames, outrank another row's Name details
+alias: when exactly one row has the name as its primary name, people join that
+row and the alias row is offered under **Merge rows**. A person already matched
+to the alias row by exact email or phone stays with it. An alias unique to one
+row with no primary-name row joins that row. Two rows with the same primary
+name keep people apart; so do rows sharing only an alias, unless the person
+matches one row by exact email or phone and the other row's saved email or
+phone conflicts with it.
 
 ```powershell
 npm run contacts:people-links -- --muse "<muse.private.json>" --gmail "<gmail-observations.json>" --contacts "<contacts.csv>" --self-links "<self-links.private.json>" --output "<fresh-existing-external-directory>"
