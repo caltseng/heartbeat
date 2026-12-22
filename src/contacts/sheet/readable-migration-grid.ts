@@ -19,8 +19,8 @@ export type Execute = (args: string[]) => Buffer;
 function readFailure(result: ReturnType<typeof spawnSync>): [string, string] {
   const error = (result.error as NodeJS.ErrnoException | undefined)?.code, stderr = String(result.stderr ?? '');
   if (error === 'ENOENT' || error === 'EACCES') return ['gwscli did not start; check the request gwscli path.', 'gwscli_not_launched'];
-  if (error === 'ETIMEDOUT' || result.signal) return ['The Sheet read timed out.', 'sheet_read_timeout'];
   if (error === 'ENOBUFS') return ['The Sheet read exceeded the migration size limit.', 'sheet_range_full'];
+  if (error === 'ETIMEDOUT' || !error && result.signal) return ['The Sheet read timed out.', 'sheet_read_timeout'];
   if (/sign.?in|log.?in|auth|credential|token|unauthenti|\b401\b/i.test(stderr)) {
     return ['gwscli is not signed in for this Sheet. Sign in locally, then retry the read.', 'gwscli_not_signed_in'];
   }

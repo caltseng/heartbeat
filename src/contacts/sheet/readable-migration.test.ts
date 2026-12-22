@@ -35,6 +35,7 @@ test('a failed gwscli call reports only its failure class', () => {
   assert.throws(node('process.stderr.write("Update available")'), { code: 'sheet_read_warning' });
   assert.throws(node('process.exit(3)'), (error: Error & { code?: string }) =>
     error.code === 'sheet_read_failed' && /exit 3/.test(error.message) && !/process/.test(error.message));
+  assert.throws(node('process.stdout.write(Buffer.alloc(11 * 1024 * 1024))'), { code: 'sheet_range_full' });
   assert.equal(executeMigrationCli(process.execPath, ['-e', 'process.stdout.write("{}")']).toString(), '{}');
 });
 
@@ -189,9 +190,10 @@ function harness(t: TestContext) {
   const tabs = new Map([['legacy', { properties: { title: active, sheetId: 7, gridProperties: { rowCount: 100, columnCount: 30 } }, values: people() }],
     ['household', { properties: { title: HOUSEHOLDS_TAB, sheetId: 8, gridProperties: { rowCount: 100, columnCount: 26 } }, values: households() }]]);
   const writes: GridRequest[][] = [];
-  let formula = false, landed: UncertainWrite | null = null;
+  let formula = false, landed: UncertainWrite | null = null, readFailsAfterWrite = false;
   const execute = (args: string[]) => {
     if (args[1] === 'get_spreadsheet') {
+      if (readFailsAfterWrite && writes.length) throw Object.assign(new Error('Signed out'), { code: 'gwscli_not_signed_in' });
       const ranges = args.filter(arg => arg.startsWith('--ranges='));
       return encode({ content: { sheets: [...tabs.values()].flatMap(({ properties, values }) => !ranges.length ?
         [{ properties }] : ranges.some(range => range.startsWith(`--ranges='${properties.title}'!`)) ? [{ properties, data: [{
@@ -241,8 +243,15 @@ function harness(t: TestContext) {
       inputDigest: savedRefreshBuild(refreshConfig).inputDigest, counts: { contacts: 3 } }));
   };
   return { run, tabs, writes, approve, folder, snapshotFile, refreshConfig, target, reviewEdits, formula: () => { formula = true; },
-    uncertain: (mutation: UncertainWrite) => { landed = mutation; } };
+    uncertain: (mutation: UncertainWrite) => { landed = mutation; }, readFailsAfterWrite: () => { readFailsAfterWrite = true; } };
 }
+
+test('a read failure after this run wrote is an unconfirmed write, not a clean stop', t => {
+  const h = harness(t);
+  h.readFailsAfterWrite();
+  assert.throws(() => h.run('trial'), { code: 'write_unconfirmed' });
+  assert.ok(h.writes.length > 0);
+});
 
 test('the trial leaves legacy and shared bytes untouched; cutover and rollback swap titles by ID without losing later edits', t => {
   const h = harness(t), pinned = hash(fs.readFileSync(h.snapshotFile));

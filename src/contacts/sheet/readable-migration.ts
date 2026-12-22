@@ -111,7 +111,17 @@ export function migrateReadableSheet(action: 'trial' | 'cutover' | 'rollback', r
     verifyCandidate?: (head: string) => void } = {}) {
   const { request, digest } = readRequest(requestFile);
   const folder = manualOutputLocation(output, 'private');
-  const run = migrationGrid(options.execute ?? (args => executeMigrationCli(request.gwscli, args)), request.spreadsheetId);
+  // After this run attempts a write, any later gwscli failure leaves the Sheet state uncertain, whatever its class.
+  const execute = options.execute ?? (args => executeMigrationCli(request.gwscli, args));
+  let wrote = false;
+  const run = migrationGrid(args => {
+    if (args[1] === 'update_spreadsheet') wrote = true;
+    try { return execute(args); } catch (error) {
+      requireValue(!wrote || errorCode(error) === 'write_unconfirmed',
+        'A Sheet call failed after this run wrote. Keep writers paused and inspect by ID; do not retry.', 'write_unconfirmed');
+      throw error;
+    }
+  }, request.spreadsheetId);
   const now = options.now ?? (() => new Date().toISOString());
   const pinnedBytes = privateFile(request.snapshotFile);
   const pinned = projectPreviewSheet(pinnedBytes, 'private');
