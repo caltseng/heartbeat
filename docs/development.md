@@ -36,6 +36,8 @@ npm run ci
   Use `runBrowserChecks(t)` for named boolean checks and `finishBrowserCheck(checks)` to finish.
 - CI runs four test files at once, so browser latency budgets may re-measure a missed
   sample on a fresh page (at most five samples). Keep every budget and log each sample.
+- Use trusted DevTools input throughout cumulative layout-shift checks. DOM clicks
+  and synthetic key events do not renew Chromium's recent-input window.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - Extend the [publication guard](architecture.md#automated-publication-boundary)
   (`npm run check:private`) and tests for new output locations or artifact names.
