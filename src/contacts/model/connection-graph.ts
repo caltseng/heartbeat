@@ -302,8 +302,9 @@ function indexContactNames(contacts: readonly SavedContact[], aliases: ReadonlyM
 }
 
 // Instagram shows an account without a display name by its username, and the same account can carry its display name in
-// another saved thread or file. A username takes the one display name saved for the same account ID, or for the same
-// username named by a native one-to-one folder; differing display names leave it unresolved.
+// another saved thread or file. A username takes the one display name saved for the same account ID, for the same
+// username named by a native one-to-one folder, or from a two-name group title its two username members each fit;
+// differing display names leave it unresolved.
 function instagramDisplayNames(muse: readonly MuseSource[]) {
   const byAccount = new Map<string, Map<string, string>>();
   const note = (account: string, name: string | null) => {
