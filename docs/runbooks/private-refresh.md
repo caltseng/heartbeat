@@ -27,7 +27,7 @@ publication. Fix or revert failures; clear entries only after a pass or revert.
 | Messages | Approved `--observations` batches; separately approved identities and reviewed bindings. |
 | WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
-| Instagram and Messenger | Separate originals: Instagram Accounts Center ZIP and Messenger encrypted storage ZIP. Pin supported profiles in `sources.nativeMetaRequest`; a Facebook Accounts Center ZIP isn't a substitute. Don't unzip or mix histories. |
+| Instagram and Messenger | Pin the Instagram Accounts Center ZIP and every Facebook Accounts Center Messages ZIP part in `sources.nativeMetaRequest`. Use a separate profile for optional Messenger encrypted storage. Leave originals intact. |
 | Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
