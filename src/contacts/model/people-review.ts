@@ -105,7 +105,7 @@ function reviewSourceGroups(graph: ConnectionModel) {
 function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly MuseSource[] = []) {
   const { byAccount } = reviewIndex(graph);
   const names = graph.reviewNameAccounts;
-  const legacy = new Map<string, string>();
+  const legacy = new Map<string, string>(), ambiguous = new Set<string>();
   for (const { source, records } of reviewedMuse) {
     if (source !== 'messenger' && source !== 'instagram') continue;
     for (const { reportedChatId, participants } of records) {
@@ -113,17 +113,16 @@ function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly Mu
       const counts = new Map<string, number>();
       for (const { name } of participants) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
       participants.forEach(({ name, id }, participantIndex) => {
-        if (id !== null || !name || counts.get(name) !== 1) return;
+        if (!name) return;
         const member = { source, reportedChatId, participantIndex, participantName: name };
+        if (id !== null || counts.get(name) !== 1) { ambiguous.add(legacyChatReviewKey(member)); return; }
         legacy.set(legacyChatReviewKey(member), chatReviewNameKey(member));
       });
     }
   }
-  // A slot that is unchanged in the current roster maps its v4 slot hash to the same chat and name.
-  for (const { accounts } of graph.linkEvidence?.values() ?? []) for (const [member, account] of accounts) {
-    if (!('reportedChatId' in member) || !member.reportedChatId) continue;
-    const name = chatReviewNameKey(member), slot = legacyChatReviewKey(member);
-    if (name && names?.get(name) === account && !legacy.has(slot)) legacy.set(slot, name);
+  // An unchanged ID-less native export slot carries its v4 slot hash unless the reviewed roster made it ambiguous.
+  for (const [slot, name] of graph.reviewNativeSlots ?? []) {
+    if (name && !legacy.has(slot) && !ambiguous.has(slot)) legacy.set(slot, name);
   }
   return (key: string) => {
     const name = legacy.get(key) ?? key;

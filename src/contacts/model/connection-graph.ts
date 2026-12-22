@@ -7,7 +7,7 @@ import { museTextActivityDay, museTextServiceParticipant, newestMuseTextDate, th
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
-import { memberRef, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, legacyChatReviewKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
@@ -163,7 +163,7 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(),
+    linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(), reviewNativeSlots: new Map<string, string | null>(),
     linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
       byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
     nameJoinReasons: new Map<string, NameMatchReason>(),
@@ -411,6 +411,12 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
             const previous = context.reviewNameAccounts.get(nameKey);
             context.reviewNameAccounts.set(nameKey, uniqueName &&
               (previous === undefined || previous === account) ? account : null);
+          }
+          if (nameKey && source.nativeProfile && 'reportedChatId' in member) {
+            // Native export slots are stable; only an ID-less, uniquely named slot may carry its v4 slot hash forward.
+            const legacy = legacyChatReviewKey(member), value = account === nameKey ? nameKey : null;
+            const previous = context.reviewNativeSlots.get(legacy);
+            context.reviewNativeSlots.set(legacy, previous === undefined || previous === value ? value : null);
           }
         }
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
@@ -3238,7 +3244,7 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
     ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs,
-      reviewNameAccounts: context.reviewNameAccounts } : {}),
+      reviewNameAccounts: context.reviewNameAccounts, reviewNativeSlots: context.reviewNativeSlots } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     ...(contactFallbackDays.size && { contactFallbackDays }),
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,

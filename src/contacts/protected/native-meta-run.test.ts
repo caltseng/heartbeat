@@ -456,6 +456,17 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const pinnedModel = connectionModel({ muse: pinned, observations: null, contacts, timeZone: 'UTC', collectLinkEvidence: true });
   const pinnedReview = stablePeopleReview(peopleLinks, pinnedModel, new Map(contacts.map(row => [row.sourceKey, row])));
   assert.deepEqual([pinnedReview.rejections.length, pinnedReview.attention], [1, []], 'and the rejection stays active');
+  const slotReview = (model: typeof pinnedModel, reviewedMuse?: MuseRecency[]) => stablePeopleReview(peopleLinks, model,
+    new Map(contacts.map(row => [row.sourceKey, row])), undefined, reviewedMuse).attention.map(row => row.reason);
+  const idGroup = { ...group, participants: group.participants.map((member, index) =>
+    index === unnamedSlot ? { ...member, id: 'https://www.facebook.com/id.backed' } : member) };
+  const idModel = connectionModel({ muse: mergeNativeMeta([], [{ ...facebook, records: [idGroup] }]).graph, observations: null,
+    contacts, timeZone: 'UTC', collectLinkEvidence: true });
+  assert.deepEqual(slotReview(idModel), ['missing-person'], 'a slot hash never resolves to an ID-backed native account');
+  const duplicated = { ...museGroup, reportedChatId: group.reportedChatId,
+    participants: [...group.participants, { name: group.participants[unnamedSlot].name, id: null }] };
+  assert.deepEqual(slotReview(pinnedModel, [{ ...muse, records: [duplicated] }]), ['missing-person'],
+    'a slot the reviewed roster left ambiguous stays unresolved');
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
