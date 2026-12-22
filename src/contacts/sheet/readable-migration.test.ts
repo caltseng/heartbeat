@@ -219,8 +219,11 @@ function harness(t: TestContext) {
         const { start, rows } = entry.updateCells;
         const tab = tabs.get('readable')!;
         assert.equal(start.sheetId, tab.properties.sheetId);
-        for (const [i, row] of rows.entries()) tab.values[start.rowIndex + i] = row.values.map(cell =>
-          cell.userEnteredValue ? Object.values(cell.userEnteredValue)[0] : '');
+        // Like Sheets, updateCells writes only the cells it is given and keeps everything else in the row.
+        for (const [i, row] of rows.entries()) {
+          const target = tab.values[start.rowIndex + i] ??= [];
+          row.values.forEach((cell, j) => { target[j] = cell.userEnteredValue ? Object.values(cell.userEnteredValue)[0] : ''; });
+        }
       }
       if (entry.updateSheetProperties) {
         const { sheetId, title } = entry.updateSheetProperties.properties;
@@ -228,7 +231,7 @@ function harness(t: TestContext) {
         [...tabs.values()].find(tab => tab.properties.sheetId === sheetId)!.properties.title = title;
       }
     }
-    // Like Sheets, a checkbox rule fills its empty cells with FALSE, here applied once the batch's cells are written.
+    // Like Sheets, a checkbox rule fills its empty cells with FALSE.
     for (const { setDataValidation: rule } of requests) if (rule?.rule.condition.type === 'BOOLEAN') {
       const tab = [...tabs.values()].find(entry => entry.properties.sheetId === rule.range.sheetId)!;
       const column = rule.range.startColumnIndex, end = rule.range.endRowIndex + extraCheckboxRows;

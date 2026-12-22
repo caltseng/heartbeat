@@ -59,13 +59,14 @@ const householdDigest = (grid?: Grid) => grid ? gridDigest(grid.values) : null;
 const projected = (grid: Grid): Grid => {
   const faith = grid.values[0].indexOf(CHRISTIAN_STATUS_COLUMN);
   const values = grid.values.map((row, i) => {
+    // Rows that hold only an unchecked box carry no data; Sheets fills FALSE into every checkbox cell, blank rows included.
+    if (i && isBlankRow(row, faith)) return [];
     const cells = row.map((value, j) => value == null ? '' : i && j === faith ? value :
       typeof value === 'boolean' ? value ? 'TRUE' : 'FALSE' : typeof value === 'number' ? String(value) : value);
     while (cells.at(-1) === '') cells.pop();
     return cells;
   });
-  // Rows below the contacts that hold only an unchecked box are spare grid, not data.
-  while (values.length > 1 && isBlankRow(values.at(-1)!, faith)) values.pop();
+  while (values.length > 1 && values.at(-1)!.length === 0) values.pop();
   return { ...grid, values };
 };
 const workbook = (request: Request, grid: Grid, household: Grid | undefined, at: string) =>
