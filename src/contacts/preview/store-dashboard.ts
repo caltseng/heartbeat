@@ -3,7 +3,7 @@ import { escape, hashJSON, jsonForHtml } from '../core/lib.ts';
 import { GRAPHITI_SCRIPT_ID } from '../core/renderer-pin.ts';
 import { localDate } from '../core/period.ts';
 import { requireSyntheticV2 } from '../core/v2-policy.ts';
-import { RINGS, PLATFORMS } from '../model/connection-graph.ts';
+import { ringForDay, PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
@@ -17,8 +17,8 @@ import { decisionTransferData, decisionTransferPanel, DECISION_TRANSFER_SCRIPT, 
 import { friendshipTagPanel, FRIENDSHIP_TAGS_STYLE } from './friendship-tag-panel.ts';
 import { connectionTagData, connectionTagEditor } from './connection-tag-editor.ts';
 import { rankActivity, type ActivityBasis } from './triage-activity.ts';
-import { FRIENDSHIP_TAGS_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
-import { reachOutPanel, HOME_REACH_STYLE, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
+import { FRIENDSHIP_TAGS_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT } from './friendship-tag-script.ts';
+import { reachOutPanel, workspaceReachOutData, HOME_REACH_STYLE, STORE_REACH_OUT_SCRIPT, REACH_OUT_STYLE } from './reach-out-panel.ts';
 import { contactMethods, type ReachOutCandidate, type ReachOutData, type ReachOutMember } from './reach-out.ts';
 import { formatDay, formatInstant, importSourceSection } from './source-freshness.ts';
 import { businessList, BUSINESS_ROW_SCRIPT, CHART_PREFERENCES_SCRIPT, sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
@@ -93,12 +93,18 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const participation = indexRows(p.groupDates ?? [], row => row.personId);
-  const groupDates = new Map<string, ReachOutGroup[]>();
-  for (const [personId, rows] of participation) {
-    rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
-    groupDates.set(dashboardChartKey(personId), rows.map(({ day, at, size, snapshot, platform }) =>
-      ({ day, at, size, snapshot, source: PLATFORMS[platform] })));
+  const reachLineages = p.reachOutDirect ? indexRows(p.reachOutDirect, row => row.personId) : lineages;
+  function groupDatesByKey(index: typeof participation) {
+    const dates = new Map<string, ReachOutGroup[]>();
+    for (const [personId, rows] of index) {
+      rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
+      dates.set(dashboardChartKey(personId), rows.map(({ day, at, size, snapshot, platform }) =>
+        ({ day, at, size, snapshot, source: PLATFORMS[platform] })));
+    }
+    return dates;
   }
+  const groupDates = groupDatesByKey(participation);
+  const reachGroupDates = p.reachOutGroupDates ? groupDatesByKey(indexRows(p.reachOutGroupDates, row => row.personId)) : groupDates;
   const name = (person: typeof people[number]) => person.name ?? 'Unnamed person';
   const addresses = (rows: typeof methods = []): (PreviewContact['addresses'][number] & { label?: string })[] =>
     rows.map(row => ({ type: row.kind, value: row.raw, ...(row.label && { label: row.label }) }));
@@ -125,9 +131,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       household: { id: household.id, membership: roster.filter(row => !row.isAlias).map(row => row.id).sort(),
         methods: hasAlias ? [] : contactMethods(addresses(sharedMethods.get(household.id))) }
     }) };
-    const rows = lineages.get(person.id) ?? [];
-    const sample = rows.filter(row => row.medianGap !== null)
-      .sort((a, b) => b.days - a.days || dayOrder(a, b) || a.importId.localeCompare(b.importId))[0];
+    const rows = reachLineages.get(person.id) ?? [];
     const connectionId = connectionsByContact.get(dashboardChartKey(person.id));
     const member: ReachOutMember = { id: person.id, name: name(person),
       ...(connectionId && { connectionId, connectionActions: true as const }),
@@ -137,9 +141,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
       businessTag: chartTag('', dashboardChartKey(person.id)),
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
         snapshot: row.latestObservedAt, platform: PLATFORMS[row.platform] })),
-      group: groupDates.get(dashboardChartKey(person.id)),
+      group: reachGroupDates.get(dashboardChartKey(person.id)),
       desiredMonths: person.interval ?? household?.interval ?? null,
-      cadence: sample?.medianGap != null ? { days: sample.days, medianGap: sample.medianGap, platform: PLATFORMS[sample.platform] } : undefined };
+      samples: rows.flatMap(row => row.contactDays ? [row.contactDays] : []) };
     if (person.name) candidate.members.push(member);
     candidates.set(id, candidate);
   }
@@ -147,20 +151,20 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const graph: ConnectionModel = { nodes: [], groups: [], chats: [], linkedPhotos: [],
     selfIdentified: people.some(person => person.isSelf === 1), selfHidden: 0, asOf: null, timeZone: window.timeZone };
   const groupChats = new Map<string, GraphChat>();
+  // Rings count back from the dashboard's as-of day (the day it is built for), not each source's saved day.
+  const ringDay = localDate(window.asOf, window.timeZone);
+  graph.ringDay = ringDay;
+  const ringFor = (day: string | null) => ringForDay(day, ringDay);
   for (const { person, editKey, id } of chartedPeople) {
     const rows = lineages.get(person.id) ?? [], newest = rows[0], label = name(person);
     const groups = participation.get(person.id) ?? [], day = latestDay(person.id);
     const groupLatest = groups.length > 0 && (!newest || groups[0].day > newest.latestDay);
-    const snapshotDay = groupLatest ? groups[0].snapshot :
-      newest?.latestObservedAt ? localDate(newest.latestObservedAt, window.timeZone) : null;
-    const ring = RINGS.find(band =>
-      snapshotDay !== null && day <= snapshotDay &&
-      (Date.parse(snapshotDay) - Date.parse(day)) / 86400000 <= band.maxAge) ?? RINGS.at(-1);
+    const ring = ringFor(day);
     const platforms = [...new Set([...rows, ...groups].map(row => row.platform))];
     const node: GraphNode = { id, label, editKey, sheetContactKey: editKey,
       initials: label.split(/\s+/).slice(0, 2).map(part => part[0] ?? '').join('').toUpperCase(),
       ring: ring.id, ringLabel: ring.label, kind: rows.length ? 'direct' : 'group', lastActivity: day,
-      lastNote: groupLatest ? 'Last known shared group activity.' : 'Last known one-to-one contact.',
+      lastNote: groupLatest ? 'Last contacted in a group chat.' : 'Last contacted one-to-one.',
       platforms, platformLabels: platforms.map(platform => PLATFORMS[platform]), chats: [],
       photo: null, identityNote: 'Reviewed match · Partial history' };
     for (const row of rows) {
@@ -187,8 +191,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   }
   for (const chat of groupChats.values()) {
     const day = localDate(chat.latest, window.timeZone);
-    const age = (Date.parse(chat.asOf) - Date.parse(day)) / 86400000;
-    const ring = RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
+    const ring = ringFor(day);
     chat.unlinkedMembers = Math.max(0, chat.unlinkedMembers - chat.members.length);
     graph.groups.push({ id: `thread-${chat.id}`, label: chat.label, initials: 'GC', kind: 'group', groupChat: chat.id,
       ring: ring.id, ringLabel: ring.label, lastActivity: day, lastNote: 'Latest saved shared activity in this chat.',
@@ -200,8 +203,7 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     const label = group ? 'WhatsApp group chat' : 'WhatsApp conversation';
     const day = localDate(row.latest, window.timeZone);
     const asOf = row.retrievedAt ? localDate(row.retrievedAt, window.timeZone) : null;
-    const age = asOf === null ? NaN : (Date.parse(asOf) - Date.parse(day)) / 86400000;
-    const ring = RINGS.find(band => age <= band.maxAge) ?? RINGS.at(-1);
+    const ring = ringFor(day);
     graph.chats.push({ id: row.id, platform: 'whatsapp', kind: row.kind, label,
       latest: row.latest, asOf, members: [], membersKnown: false });
     const node: GraphNode = { id: `thread-${row.id}`, label, initials: 'WA', kind: row.kind,
@@ -292,14 +294,13 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     `<section class="panel" id="connections-empty"><div class="ui-empty-state">${icon('map')}<h2>No saved chats to show</h2>
 <p>There are no saved chats in this date range. Saved contacts are still available.</p>
 <a class="ui-button" href="people.html">${icon('users')}See people</a></div>${businessList()}</section>`}
-${reachOutPanel(reach, reachDisplay)}
-${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} most recent contacts shown. <a href="activity.html">See all activity</a></p>` : ''}`;
+${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} most recent contacts shown. <a class="ui-link" href="activity.html">See all activity</a></p>` : ''}`;
   const connectionAbout = hasGraph ? connectionsAbout(graph, true) : '';
   const methodsList = (rows: typeof methods = []) => rows.length ? `<ul>${rows.map(row =>
     `<li>${escape(row.label ?? row.kind)}: ${escape(row.raw)}${contactMethods(addresses([row])).map(intent =>
-      ` <a href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
+      ` <a class="ui-link" href="${escape(intent.href)}">${escape(intent.label)}</a>`).join('')}</li>`).join('')}</ul>` : '<p>No saved method.</p>';
   const personRow = (person: typeof people[number]) =>
-    `<details ${businessAttr(person.id)}><summary>${escape(name(person))} (${escape(person.id)})</summary>
+    `<details ${businessAttr(person.id)}><summary class="ui-disclosure">${escape(name(person))} (${escape(person.id)})</summary>
 <p>Desired interval: ${person.interval == null ? 'Unset for this person' : `${person.interval} months`}</p>
 <strong>Individual methods</strong>${methodsList(personMethods.get(person.id))}</details>`;
   const visibleIds = new Set(visible.map(person => person.id));
@@ -312,21 +313,25 @@ ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} 
   activityData.sort(latestActivityOrder);
   const latestSavedDay = activityData[0] && (!latestDirect[0] || activityData[0].day > latestDirect[0].day)
     ? activityData[0].day : latestDirect[0]?.day;
+  const reachPageScripts = [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT];
+  const reachPageData = decisionData + businessData + inlineData;
   const dashboard = shell({ page: 'home', title: 'Home', selectionEditor,
     style: REACH_OUT_STYLE + HOME_REACH_STYLE + FRIENDSHIP_TAGS_STYLE,
     legacyConnectionAnchors: connectionAnchors(connectionBody, connectionAbout),
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT], data: decisionData + businessData + inlineData,
+    scripts: reachPageScripts, data: reachPageData,
     about: '', body: homePage(snapshot, chrome, latestDirect, reachOutPanel(reach, reachDisplay, { compact: true }), { latestSavedDay }) });
+  const reachOut = shell({ page: 'reach-out', title: 'Reach out', selectionEditor, style: REACH_OUT_STYLE + FRIENDSHIP_TAGS_STYLE,
+    scripts: reachPageScripts, data: reachPageData, about: '', body: reachOutPanel(reach, reachDisplay) });
   const peoplePage = shell({ page: 'people', title: 'People', selectionEditor, style: PEOPLE_STYLE + FRIENDSHIP_TAGS_STYLE, reachActions: reach,
-    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, INLINE_FRIENDSHIP_TAGS_SCRIPT],
+    scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT],
     data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
-    about: '<p>One-to-one and group chat dates are separate.</p>',
+    about: '<p>Last contact counts one-to-one chats and every shared group chat.</p>',
     body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact, groupDates })}
-<details class="panel"><summary>Households and saved contact methods</summary>
+<details class="panel"><summary class="ui-disclosure">Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel" data-person-business-group><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>
 ${(byHousehold.get(household.id) ?? []).map(personRow).join('')}
-<details><summary>Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
+<details><summary class="ui-disclosure">Shared household methods</summary>${methodsList(sharedMethods.get(household.id))}</details></section>`).join('')}
 ${visible.filter(person => person.householdId === null).map(person => `<section class="panel" data-person-business-group>${personRow(person)}</section>`).join('')}</div></details>` });
   const latestDecisions = new Map([...decisions.legacyHeads, ...decisions.heads].map(op => [JSON.stringify(op.target), op]));
   const outreach = new Map<string, Set<string>>();
@@ -350,17 +355,17 @@ at least ${row.days} one-to-one day(s) · Latest ${escape(formatDay(row.lastDay)
     data: decisionData + businessData,
     about: `<p>Partial history · ${escape(formatInstant(window.start, window.timeZone))} to before ${escape(formatInstant(window.end, window.timeZone))}</p>`,
     body: `${activitySummary(activityData, window.timeZone)}
-<details class="panel"><summary>All saved people and contact evidence</summary>
+<details class="panel"><summary class="ui-disclosure">All saved people and contact evidence</summary>
 <div class="activity-scroll"><table><thead><tr><th>Person</th><th>Latest saved direct day</th><th>Source counts and coverage</th>
 <th>Owner-reported outreach</th></tr></thead><tbody>${visible.map(person => {
     const rows = lineages.get(person.id) ?? [], states = outreach.get(person.id);
     return `<tr ${businessAttr(person.id)}><th scope="row">${escape(name(person))} <small>${escape(person.id)}</small></th><td>${escape(rows[0] ? formatDay(rows[0].latestDay) : 'Unknown')}</td>
-<td>${rows.length ? `<details><summary>Source activity</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
+<td>${rows.length ? `<details><summary class="ui-disclosure">Source activity</summary>${sourcesList(rows)}</details>` : 'Unknown'}</td>
 <td>${states ? [...states].map(escape).join('<br>') : 'Unknown'}</td></tr>`;
-  }).join('')}</tbody></table></div></details>${p.history ? `<details ${businessAttr(p.history.personId)}><summary>Recent one-to-one activity for ${escape(names.get(p.history.personId))}</summary>
+  }).join('')}</tbody></table></div></details>${p.history ? `<details ${businessAttr(p.history.personId)}><summary class="ui-disclosure">Recent one-to-one activity for ${escape(names.get(p.history.personId))}</summary>
 ${p.history.days.length ? `<ol>${p.history.days.map(row => `<li>${escape(formatDay(row.day))}: ${row.sources.map(source =>
     escape(`${PLATFORMS[source.platform]} (${source.importId})`)).join(', ')}</li>`).join('')}</ol>` : '<p>Unknown in this window.</p>'}</details>` : ''}
-${p.whatsapp?.length ? `<details><summary>WhatsApp activity</summary><p>People unknown · Partial history</p>
+${p.whatsapp?.length ? `<details><summary class="ui-disclosure">WhatsApp activity</summary><p>People unknown · Partial history</p>
 <ul>${p.whatsapp.map(row => `<li>${row.kind === 'group' ? 'Group chat' : 'Unlinked conversation'}:
 latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).join('')}</ul></details>` : ''}` });
   const sources = shell({ page: 'sources', title: 'Sources', style: DECISION_TRANSFER_STYLE, reachActions: reach,
@@ -368,22 +373,22 @@ latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).joi
     body: importSourceSection(sourceStatus, p.builtAt, window.timeZone) + transfer,
     about: '' });
   const workspaceScripts = [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, STORE_REACH_OUT_SCRIPT];
-  const chartScripts = assets ? [...workspaceScripts, INLINE_FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
+  const chartScripts = assets ? [...workspaceScripts, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT, assets.script, CONNECTIONS_SCRIPT] : [];
   const bundle = assets ? gzipSync(JSON.stringify({
     tags: tagData,
     css: assets.style,
     scripts: chartScripts.map(script => [script === assets.script ? GRAPHITI_SCRIPT_ID : null, script])
   }), { level: 9 }).toString('base64') : '';
-  const chartData = assets ? connectionData(graph, true) : null;
+  const chartData = assets ? connectionData(graph, true, false, window.asOf) : null;
   // An explicit null reuses the edit key without repeating it for every linked node.
   const compactChart = chartData && { ...chartData, nodes: chartData.nodes.map(node =>
     node.sheetContactKey && node.sheetContactKey === node.editKey ? { ...node, sheetContactKey: null } : node) };
   const connections = shell({ page: 'connections', title: 'Connections', selectionEditor: assets ? undefined : selectionEditor,
-    style: CONNECTIONS_STYLE + REACH_OUT_STYLE + FRIENDSHIP_TAGS_STYLE,
+    style: CONNECTIONS_STYLE + FRIENDSHIP_TAGS_STYLE,
     stylePins: assets ? [assets.style] : undefined,
-    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, INLINE_FRIENDSHIP_TAGS_SCRIPT],
+    scripts: assets ? [LOAD_CONNECTIONS_SCRIPTS] : [...workspaceScripts, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT],
     pins: chartScripts, body: connectionBody, about: connectionAbout,
-    data: decisionData + businessData + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(compactChart)}</script>` +
+    data: decisionData + businessData + workspaceReachOutData(reach, true) + (assets ? `${assets.notice}\n<script id="connections-data" type="application/json">${jsonForHtml(compactChart)}</script>` +
       `<script id="connections-bundle" type="application/octet-stream">${bundle}</script>` : inlineData) });
   const triage = shell({ page: 'triage', title: 'Tag', style: FRIENDSHIP_TAGS_STYLE,
     selectionEditor: connectionTagEditor(true, true, '', 'triage'),
@@ -392,7 +397,7 @@ latest observed ${escape(formatInstant(row.latest, window.timeZone))}</li>`).joi
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, FRIENDSHIP_TAGS_SCRIPT],
     data: decisionData + businessData,
     body: friendshipTagPanel(tagOptions) });
-  return { 'dashboard.html': dashboard, 'connections.html': connections, 'people.html': peoplePage, 'activity.html': activity,
+  return { 'dashboard.html': dashboard, 'reach-out.html': reachOut, 'connections.html': connections, 'people.html': peoplePage, 'activity.html': activity,
     'sources.html': sources, 'triage.html': triage,
     'link-people.html': renderLinkPeoplePage({ snapshot, sources: sourceStatus, data: null, businessData, chrome,
       storeDecisions: decisionData, reachActions: reach }) };

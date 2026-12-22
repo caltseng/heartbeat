@@ -6,6 +6,7 @@ import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
 import { readObservationBatches, readMuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
+import { readWhatsAppBatches } from '../sources/whatsapp-metadata.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
 import { readProfilePhotos, readPhotoLinks, readSelfLinks, readPeopleLinks,
   validatePeopleLinks, packReviewRejections, MAX_STABLE_PEOPLE_LINK_BYTES } from '../links/link-files.ts';
@@ -33,6 +34,7 @@ interface ContactImportOptions {
   input?: string;
   output: string;
   observationsFile?: string | string[];
+  whatsappFiles?: string[];
   messagesRunBudget?: ObservationRunBudget;
   museFiles?: string[];
   nativeMetaFiles?: string[];
@@ -47,6 +49,10 @@ interface ContactImportOptions {
   // Owner-given Gmail coverage losses to accept; never inferred.
   gmailRemovals?: GmailRemoval[];
   peopleLinksFile?: string;
+  // Already-read people links, used instead of peopleLinksFile when a build merges saved Review links choices.
+  peopleLinksValue?: PeopleLinks;
+  // The helper's edit store (heartbeat-edits.jsonl) or its exported edits; its saved Review links choices join peopleLinks.
+  reviewEditsFile?: string;
   googlePhotosFile?: string;
   closePortraitFolders?: string[];
   contactsExportedAt?: string;
@@ -64,12 +70,12 @@ interface ContactImportOptions {
 }
 
 function contactImportArgs(argv: readonly string[], extraFlags: readonly string[], invalid: string) {
-  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--muse', '--native-meta', '--photos',
+  const { flags, lists } = flagPairs(argv, ['--input', '--output', '--observations', '--whatsapp', '--muse', '--native-meta', '--photos',
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
-    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', ...extraFlags],
-  { repeatable: ['--muse', '--native-meta', '--observations', '--messages-identities', '--photos', '--photo-links',
+    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', '--review-edits', ...extraFlags],
+  { repeatable: ['--muse', '--native-meta', '--observations', '--whatsapp', '--messages-identities', '--photos', '--photo-links',
     '--exclude-critical-field', '--gmail', '--gmail-remove', '--portrait-fill'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
@@ -91,11 +97,12 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
   const options: ContactImportOptions = {
     input: flags.get('--input'), output: flags.get('--output'),
     observationsFile: observationFiles.length ? observationFiles : undefined, messagesRunBudget, museFiles: lists.get('--muse'),
+    whatsappFiles: lists.get('--whatsapp'),
     nativeMetaFiles: lists.get('--native-meta'),
     photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
     selfLinksFile: flags.get('--self-links'), gmailFile: lists.get('--gmail').length ? lists.get('--gmail') : undefined,
     gmailPreviousFile: flags.get('--gmail-previous'), gmailRemovals: lists.get('--gmail-remove').map(parseGmailRemoval),
-    peopleLinksFile: flags.get('--people-links'),
+    peopleLinksFile: flags.get('--people-links'), reviewEditsFile: flags.get('--review-edits'),
     googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
     closePortraitFolders: lists.get('--portrait-fill'),
     googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
@@ -130,7 +137,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
   for (const round of photoRounds) {
     for (const [slot, link] of round.links ?? []) {
       const previous = photoLinks.get(slot);
-      requireValue(previous === undefined || previous.key === link.key && previous.name === link.name,
+      requireValue(previous === undefined || previous.key === link.key,
         'Photo rounds contain conflicting owner-confirmed links for one participant.');
       photoLinks.set(slot, link);
     }
@@ -142,7 +149,7 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 }
 
 function readContactImport(options: ContactImportOptions) {
-  const { input, output, observationsFile, messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+  const { input, output, observationsFile, whatsappFiles = [], messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile,
     criticalFieldExclusions = [], gmailPreviousFile, gmailRemovals = [] } = options;
@@ -174,19 +181,20 @@ function readContactImport(options: ContactImportOptions) {
   const observationFiles = observationsFile === undefined ? [] : typeof observationsFile === 'string' ? [observationsFile] : observationsFile;
   const observations = observationFiles.length === 0 ? null :
     readObservationBatches(observationFiles.map(file => path.resolve(file)), 'private', messagesRunBudget);
+  const whatsapp = whatsappFiles.length ? readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file))) : null;
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
-  requireValue(museFiles.length <= 2, 'Choose at most one snapshot per Muse source.');
+  requireValue(museFiles.length <= 12, 'Choose at most twelve Muse snapshots.');
   const muse = museFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
-  requireValue(new Set(muse.map(snapshot => snapshot.source)).size === muse.length, 'Duplicate Muse source snapshot.');
+  const metaMuse = muse.filter(snapshot => snapshot.source !== 'text-messages');
+  requireValue(new Set(metaMuse.map(snapshot => snapshot.source)).size === metaMuse.length, 'Duplicate Muse source snapshot.');
+  requireValue(new Set(muse.map(snapshot => snapshot.inputDigest)).size === muse.length, 'The same Muse snapshot was supplied more than once.');
   requireValue(nativeMetaFiles.length <= 3, 'Choose at most one protected native export per platform.', 'native_meta_input_duplicate');
   const nativeMeta = nativeMetaFiles.map(file => readNativeMetaInput(path.resolve(file), 'private'));
   const { graph: graphMuse, overlap: nativeOverlap } = mergeNativeMeta(muse, nativeMeta);
   const people: Record<string, CanonicalPerson> = Object.fromEntries(snapshot.contacts.map(c => [c.personId, { mergedInto: null }]));
   const { photoRounds, photos, photoLinks, photoLinkRecords } = loadPhotoRounds(photosFile, photoLinksFile);
   const selfLinks = selfLinksFile === undefined ? null : readSelfLinks(selfLinksFile, 'private');
-  requireValue(selfLinks === null || selfLinks.ownerName !== undefined || muse.some(source => source.inputDigest === selfLinks.museInputDigest),
-    'Self links were confirmed against a different Muse snapshot.');
   const gmailFiles = gmailFile === undefined ? [] : typeof gmailFile === 'string' ? [gmailFile] : gmailFile;
   const previousGmail = gmailPreviousFile === undefined ? null : readPreviousGmailCoverage(path.resolve(gmailPreviousFile));
   const gmailRead = gmailFiles.length ? readGmailSnapshots(gmailFiles, 'private') : null;
@@ -195,7 +203,7 @@ function readContactImport(options: ContactImportOptions) {
   const gmailComparison = gmailRead ? gmailCoverageComparison(gmailRead.gmail, gmailRead.files.length === 1 ? ['gmail.original.json'] :
     gmailRead.files.map((_, index) => `gmail-${index + 1}.original.json`), previousGmail, gmailRemovals) : null;
   const gmailNames = gmailNamesFile === undefined ? null : readGmailNames(path.resolve(gmailNamesFile), 'private');
-  let peopleLinks = peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private');
+  let peopleLinks = options.peopleLinksValue ?? (peopleLinksFile === undefined ? null : readPeopleLinks(peopleLinksFile, 'private'));
   const originalPeopleLinks = peopleLinks;
   let changedSheetReview = false, translatedLegacy = false;
   requireValue(!(peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest) || snapshot.sheet,
@@ -336,7 +344,8 @@ function readContactImport(options: ContactImportOptions) {
       observations?.inputDigest, muse.map(source => source.inputDigest), nativeMeta.map(source => source.inputDigest),
       photoRounds.map(round => [round.photos.inputDigest, round.links?.inputDigest]), selfLinks?.inputDigest,
       gmail?.inputDigest, gmailNames?.inputDigest, googlePhotos?.inputDigest, memberDigest,
-      participantIdentities?.files.map(file => file.inputDigest), observations?.period.timeZone ?? timeZone]);
+      participantIdentities?.files.map(file => file.inputDigest), observations?.period.timeZone ?? timeZone,
+      ...(whatsapp ? [whatsapp.batches.map(batch => batch.inputDigest)] : [])]);
   const linkReviewEvidence = snapshot.sheet ? {
     contactsInputDigest: snapshot.inputDigest, gmailInputDigest: gmail?.inputDigest ?? null,
     sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
@@ -370,9 +379,9 @@ function readContactImport(options: ContactImportOptions) {
       primary.avatarPhotos = new Map([...primary.avatarPhotos ?? [], ...additions]);
     }
   }
-  const sources = dashboardSources({ snapshot, observations, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
+  const sources = dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
-  return { folder, bytes, snapshot, observations, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
+  return { folder, bytes, snapshot, observations, whatsapp, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailComparison, gmailNames, peopleLinks, originalPeopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, sheetReviewReceipt: sheetReview?.receipt, migratedPeopleLinks,
     memberLinks, originalMemberLinks, migratedMemberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence,
@@ -391,6 +400,7 @@ function loadContactImport(options: ContactImportOptions) {
   if (receipt && (migratingPeople || receipt.needsAttention.some(item => item.kind !== 'Legacy alias'))) {
     baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,
       peopleLinksFile: migratingPeople ? options.peopleLinksFile : undefined,
+      peopleLinksValue: migratingPeople ? options.peopleLinksValue : undefined,
       sheetAliasesFile: imported.translatedLegacy ? options.sheetAliasesFile : undefined,
       friendshipTagCatalogueFile: undefined, friendshipTagProposalsFile: undefined });
     // The original persisted review may already predate Gmail mailbox equivalence.

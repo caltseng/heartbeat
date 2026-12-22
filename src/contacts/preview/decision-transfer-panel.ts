@@ -11,7 +11,7 @@ export function decisionTransferPanel(workbookId: string, acknowledgements: Deci
   preview?: Parameters<typeof decisionTransferData>[2]) {
   const data = decisionTransferData(workbookId, acknowledgements, preview);
   if (preview && (preview.dataClass !== 'synthetic' || preview.tab === null)) return data;
-  return `<details class="panel decision-transfer"><summary>${preview ? 'Workbook backup' : 'Backup'}</summary>
+  return `<details class="panel decision-transfer"><summary class="ui-disclosure">${preview ? 'Workbook backup' : 'Backup'}</summary>
 <button class="ui-button" id="decision-transfer-export" type="button">Download backup</button>
 <p id="decision-transfer-download-status" role="status"></p>
 <p id="decision-transfer-status" role="status"></p>
@@ -109,15 +109,31 @@ x.operations.push(op);
 if(Object.keys(x.entries).length+x.operations.length>maxRows||bytes(x)>maxBytes)return null;
 localStorage.setItem(journal+op.id,JSON.stringify(op));update();return op.id;
 }catch(e){update();return null;}}
+function chartValue(state){
+let chart=ack.chart;
+for(const op of state?.applied??[])if(op.target[0]==='chart'){
+const {before,after}=JSON.parse(op.value);chart=applyChartEdit(chart,before,after);}
+return chart;}
 const bridge={
+businessUndoScope:journal,
+saveChart(before,after,expected){
+return saveOperation(['chart'],'chart',JSON.stringify({before,after}),null,null,expected);},
+businessRevision(tags){
+const state=readStorage(),target=['chart'];
+if(state.conflicts.has(key(target)))throw new Error('Conflicting chart choices');
+const head=previous(target,state.next),chart=chartValue(state);
+const ops=[...accepted.values(),...state.applied];
+for(let i=ops.length-1;i>=0;i--){
+const op=ops[i];if(op.target[0]!=='chart')continue;
+const {before,after}=JSON.parse(op.value);
+if(['business','person'].some(field=>tags.some(tag=>before[field].includes(tag)!==after[field].includes(tag))))return {head,chart,revision:op.id};
+}
+return {head,chart,revision:null};},
 ownsStorageKey:key=>key.startsWith(journal),
 get(target){let state;try{state=readStorage();}catch(e){update();}
 const head=visibleHead(target,state?.next??storedHeads);
 if(target[0]!=='chart')return head;
-let chart=ack.chart;
-for(const op of state?.applied??[])if(op.target[0]==='chart'){
-const {before,after}=JSON.parse(op.value);chart=applyChartEdit(chart,before,after);}
-return {...head,value:JSON.stringify(chart)};},
+return {...head,value:JSON.stringify(chartValue(state))};},
 all(requireReadable=false){let heads=storedHeads;try{heads=readStorage().next;}catch(e){update();if(requireReadable)throw e;}
 return [...new Map([...legacyHeads,...heads]).values()];},
 draftIsCurrent(id,expected){

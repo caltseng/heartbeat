@@ -6,7 +6,7 @@ const DIALOG = `<dialog class="app-dialog" id="app-sheet-merge" aria-labelledby=
 <button type="button" class="ui-icon-button" data-close aria-label="Close merge review" title="Close">${icon('x')}</button></div>
 <p class="muted" role="status"></p><div class="app-merge-review" hidden>
 <p data-rows></p><p>The other row stays in your Sheet and no longer appears as a separate contact.</p>
-<label class="app-merge-confirm"><input type="checkbox" name="samePerson" required> These rows are for the same contact.</label>
+<label class="app-merge-confirm"><input class="ui-check" type="checkbox" name="samePerson" required> These rows are for the same contact.</label>
 <fieldset hidden><legend>Which Christian status should this contact keep?</legend><div data-choices></div></fieldset>
 <div class="app-household-actions"><button type="submit" class="ui-button ui-primary">Merge rows</button>
 <button type="button" class="ui-button" data-close>Cancel</button></div></div></form></dialog>`;
@@ -126,7 +126,7 @@ function setupSheetMerges(){
    const [keep,alias]=plan.names.map((name,i)=>name+' (row '+plan.rows[i]+')');
    dialog.querySelector('[data-rows]').textContent='Keep '+keep+' and combine the details from '+alias+'.';
    choices.replaceChildren(...(plan.statuses||[]).map((value,i)=>{
-    const label=el('label'),input=el('input');input.type='radio';input.name='christian';input.value=String(value);input.required=true;
+    const label=el('label'),input=el('input');input.className='ui-check';input.type='radio';input.name='christian';input.value=String(value);input.required=true;
     label.append(input,document.createTextNode('Row '+plan.rows[i]+': '+(value?'Christian':'Not Christian')));
     return label;
    }));

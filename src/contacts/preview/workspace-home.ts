@@ -31,7 +31,7 @@ export function homePage(snapshot: ContactSnapshot, chrome: WorkspaceChrome, act
     if (!latestSavedDay || groupDate.day > latestSavedDay) latestSavedDay = groupDate.day;
   }
   const tile = (href: string, mark: 'link' | 'sync', title: string, subtitle: string) =>
-    `<a class="ui-tile${mark === 'sync' ? ' ui-tile-warm' : ''}" href="${href}">
+    `<a class="ui-link ui-tile${mark === 'sync' ? ' ui-tile-warm' : ''}" href="${href}">
 <span class="ui-tile-icon">${icon(mark)}</span><span><strong class="ui-ellipsis" title="${escape(title)}">${escape(title)}</strong><small>${subtitle}</small></span>${icon('chev')}</a>`;
   return `${reach}
 <div class="home-grid home-section">
@@ -44,8 +44,8 @@ ${snapshot.sheet ? `<div id="home-tag-stats" hidden><div class="home-tag-numbers
 <button type="button" class="ui-button">${icon('users')}Group details</button></div></div>
 <p class="ui-empty" id="home-tag-empty" hidden></p>` :
     `<p class="ui-empty">${icon('tag')}Tagging is available with a saved Sheet.</p>`}</section>
-<section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently in touch</h2><a href="activity.html">Activity</a></div>
-<p class="home-recent-description">${hasGroupDates ? 'One-to-one and shared group activity' : 'One-to-one chats'}${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
+<section class="panel" aria-labelledby="home-recent-heading"><div class="home-panel-heading">${icon('clock')}<h2 id="home-recent-heading">Recently in touch</h2><a class="ui-link" href="activity.html">Activity</a></div>
+<p class="home-recent-description">${hasGroupDates ? 'One-to-one and group chats' : 'One-to-one chats'}${latestSavedDay ? `, as of ${shortDay.format(new Date(latestSavedDay))}` : ''}</p>
 <div id="home-recent"></div><p class="ui-empty" id="home-recent-empty" hidden>${icon('clock')}No recent contact with saved people yet.</p></section>
 </div>
 <section class="home-section" aria-labelledby="home-attention-heading"><h2 id="home-attention-heading">Needs a look</h2>

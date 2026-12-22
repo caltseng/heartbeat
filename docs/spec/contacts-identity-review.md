@@ -14,16 +14,13 @@ mailboxes, contradictions and owner aliases.
 Full names fold case, accents, punctuation and parentheticals, even without IDs
 or across Muse/native copies. Distinct profiles, shared chats, competing Sheet
 IDs, address/household conflicts, rejections and owner exceptions block joins.
-An address conflict keeps only the conflicting mailbox or number apart: the
-rest of the name still joins, and each pair left apart cites that conflict.
+An address conflict keeps only that mailbox, number or name variant apart,
+citing the conflict; the rest still joins and joined accounts or chats never detach.
 Sender names that shorten or vary a saved mailbox's name don't conflict with it.
-When several name variants match one Sheet contact, a variant whose address
-conflicts stays apart and cites that conflict; the others still join, so it
-never detaches accounts or chats already joined to the contact.
 Overlapping chats retain IDs; Instagram folder usernames are hashed.
 
-**Unlink**, export and rebuild to reverse an approval without undoing exact
-address matches. Inferred matches say “matched by name”.
+**Unlink** and rebuild to reverse an approval without undoing exact
+address matches. Exact-name joins keep attribution without a display hedge.
 Bulk confirmation rechecks each draft. Gmail Triage uses owner-sent
 dates; Wrapped and tags are unchanged.
 
@@ -43,6 +40,10 @@ Heartbeat verifies, preserves the original and writes reusable
 `preview\people-links.json`. Unplaceable choices stay inactive. Keep both files
 private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 (16 MiB; older files 1 MiB).
+
+`--review-edits <heartbeat-edits.jsonl>` applies every saved choice from any
+draft scope over `--people-links`; the newest per pair wins. Manifest
+`reviewEdits` and **Saved links to check** list stale or ambiguous ones.
 
 ### Merging duplicate Sheet rows
 

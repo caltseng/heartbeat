@@ -16,6 +16,11 @@ export const sourceIcons = (Object.keys(PLATFORMS) as Platform[]).map(platform =
 }));
 
 export function groupMemberCount(chat: GraphChat): { text: string; wording: string } {
+  if (chat.memberDatesOnly) {
+    const size = chat.groupActivity?.size;
+    return size == null ? { text: '?', wording: 'Member count unknown' } :
+      { text: String(size), wording: `${size} ${size === 1 ? 'member' : 'members'} in last Web capture` };
+  }
   const unlinked = chat.unlinkedMembers;
   const total = chat.members.length + (unlinked ?? 0);
   if (!total && (unlinked === null || (unlinked === undefined && chat.membersKnown === false)))
@@ -35,7 +40,10 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
   const { badgesFor, avatarFor, shortLabel } = {
     badgesFor(record: GraphNode) { return icons.filter(({ platform }) => record.platforms.includes(platform)); },
     shortLabel(label: string, thread = false) {
-      const short = Array.from(thread ? label : label.split(/\s+/)[0]);
+      const [surname, given] = label.split(',', 2);
+      const afterComma = given?.trim();
+      const suffix = /^(?:jr\.?|sr\.?|i{2,3}|iv|v)(?:\s|$)/i;
+      const short = Array.from(thread ? label : (afterComma && !suffix.test(afterComma) ? afterComma : surname.trim()).split(/\s+/)[0]);
       const limit = thread ? 28 : 12;
       return short.length > limit ? short.slice(0, limit - 1).join('') + '…' : short.join('');
     },
@@ -82,7 +90,7 @@ export function connectionNetwork(records: readonly GraphNode[], bands: readonly
       label,
       pickerLabel: `${label}${record.nameMissing ? ' (No name yet)' : ''} — ${[
         line === 'group' ? 'group chat' : line === 'text' ? 'unlinked chat' : record.platformLabels.join(' / '),
-        record.lastActivity ? `active ${dateFormat.format(new Date(record.lastActivity))}` : 'activity date unknown',
+        record.lastActivity ? `Contacted ${dateFormat.format(new Date(record.lastActivity))}` : 'Contact date unknown',
         rosterLabel
       ].filter(Boolean).join(', ')}`,
       // An address with no name anywhere shows whole, never cut to a local part that reads like a name.
@@ -108,32 +116,49 @@ export function mountConnections(api: { mountNetwork: typeof mountNetwork }, hos
     onMember: (groupId: string, memberId: string) => void;
     onViewChange: () => void;
   }) {
+  // Keep the approved tints; darker tones of the same hues keep rims visible on every band.
+  const recencyPaint = new Map([
+    ['today', { tint: '#2f5b4c', rim: '#2f5b4c' }],
+    ['week', { tint: '#4f8a73', rim: '#35634f' }],
+    ['fortnight', { tint: '#86b39c', rim: '#48685a' }],
+    ['month', { tint: '#c9a66b', rim: '#765724' }],
+    ['older', { tint: '#cbbfb2', rim: '#6c5f51' }],
+    ['unknown', { tint: '#e3ddd4', rim: '#66625b' }]
+  ]);
   const view = api.mountNetwork(host, snapshot, {
     name: 'Connections',
-    layout: { nodeRadius: 28, gap: 40 },
+    layout: { mode: 'packed-rings', nodeRadius: 28, gap: 40 },
     describeObservation() {
-      return 'People and chats with the most recent activity are closest to the center.';
+      return 'People and chats with the most recent contact dates are closest to the center.';
     },
     showDetails: false,
     showPicker: false,
     motion: { level: 'off' },
     bandLabels: 'on-ring',
-    nodeLabels: 'anchored',
+    nodeLabels: 'anchored-priority-groups',
     memberFan: 'focus',
     focusPreview: 'stationary',
     stableCamera: true,
     centerEdges: 'focused',
+    personFocusConnectors: 'straight',
     onViewChange: handlers.onViewChange,
     selectionLabel(selection) {
       return selection.kind === 'node' ? selection.record.pickerLabel ?? selection.record.label : undefined;
     },
     nodeShape: 'circle',
     presentNode(node) {
+      const paint = node.bandId && recencyPaint.get(node.bandId);
       return { label: node.mapLabel, showLabel: node.group ? node.mapLabel !== undefined : undefined,
         initials: node.initials, avatar: node.avatar, avatarFit: 'cover', badges: node.badges,
+        ...(paint && { stroke: paint.rim, strokeWidth: 2.5 }),
         group: node.group && { ...node.group, showCountCaption: false } };
     },
-    presentRing(ring) { return { stroke: '#cbbfb2', strokeWidth: 1.5, label: ring.kind === 'band' ? ring.band.label : undefined }; },
+    presentRing(ring) {
+      const band = ring.kind === 'band' ? ring.band : undefined;
+      const paint = band && recencyPaint.get(band.id);
+      return { stroke: '#cbbfb2', strokeWidth: 1.5, label: band?.label,
+        ...(paint && { fill: { color: paint.tint, opacity: .35 } }) };
+    },
     onSelectionChange({ selection, reason }) {
       const id = selection?.kind === 'node' ? selection.record.id : undefined;
       handlers.onSelection(id && id !== 'you' ? id : null, reason === 'update');
@@ -159,31 +184,40 @@ export function contactPhotoFor(model: ConnectionModel, local = false) {
   return (sourceKey: string) => urls.get(model.contactPhotos?.get(sourceKey));
 }
 
-function exactGroupDatesForChart(model: ConnectionModel) {
-  if (!model.exactGroupActivityByChat?.size) return [];
-  const byContact = new Map<string, [chatId: string, at: string, size: number, snapshot: string | null][]>();
+export function detachedGroupDates(model: ConnectionModel) {
+  type GroupDate = [chatId: string, at: string, snapshot: string | null];
+  const byContact = new Map<string, GroupDate[]>(), byNode = new Map<string, GroupDate[]>();
+  const add = (index: Map<string, GroupDate[]>, key: string, date: GroupDate) => {
+    const dates = index.get(key) ?? [];
+    dates.push(date);
+    index.set(key, dates);
+  };
   for (const chat of model.chats) {
-    const evidence = model.exactGroupActivityByChat.get(chat.id);
-    if (chat.kind !== 'group' || chat.unresolved || !evidence) continue;
-    for (const [key, at] of evidence.members) {
-      const dates = byContact.get(key) ?? [];
-      dates.push([chat.id, at, evidence.size, evidence.snapshot]);
-      byContact.set(key, dates);
-    }
+    if (chat.unresolved || (chat.kind !== 'group' && chat.kind !== 'shared-email')) continue;
+    const evidence = model.exactGroupActivityByChat?.get(chat.id);
+    const saved = evidence ?? (chat.memberDatesOnly ? chat.groupActivity : undefined);
+    if (saved) for (const [key, at] of saved.members)
+      add(evidence ? byContact : byNode, key, [chat.id, at, saved.snapshot]);
   }
+  if (!byContact.size && !byNode.size) return [];
   return model.nodes.flatMap(node => {
+    if (node.isOwner) return [];
     const key = node.sheetContactKey ?? model.groupContactKeys?.get(node.id);
-    const dates = key && !node.isOwner ? byContact.get(key) : undefined;
-    return dates ? [[node.id, dates] as const] : [];
+    const dates = [...byNode.get(node.id) ?? [], ...(key ? byContact.get(key) ?? [] : [])];
+    return dates.length ? [[node.id, dates] as const] : [];
   });
 }
 
-export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false) {
+export function connectionData(model: ConnectionModel, storeBacked = false, localPhotos = false, buildAt = model.buildAt) {
   const photos = connectionPhotoURLs(model, localPhotos);
-  const exactGroupDates = exactGroupDatesForChart(model);
+  const groupDates = detachedGroupDates(model);
   return { nodes: model.nodes, groups: model.groups, chats: model.chats, namedGroupChats: [...(model.namedGroupChats ?? [])],
     timeZone: model.timeZone, photos: [...photos], storeBacked,
-    ...(exactGroupDates.length ? { exactGroupDates } : {}),
+    ...(model.creationMethods?.size ? { creationMethods: [...model.creationMethods] } : {}),
+    ...(model.ringDay && { ringDay: model.ringDay }),
+    ...(buildAt && { buildAt }),
+    ...(model.contactFallbackDays?.size && { contactFallbackDays: [...model.contactFallbackDays] }),
+    ...(groupDates.length ? { groupDates } : {}),
     ...(model.rejectedSheetLinks?.length ? { rejectedSheetLinks: model.rejectedSheetLinks } : {}) };
 }
 

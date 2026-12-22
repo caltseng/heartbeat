@@ -13,7 +13,7 @@ const LINK_PEOPLE_FILE = 'link-people.html';
 const LINK_PEOPLE_EXPORT = 'people-links.json';
 
 function linkPeopleNotice(count: number): string {
-  return count ? `<p class="notice" data-review-notice><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
+  return count ? `<p class="notice" data-review-notice><strong>${count} ${count === 1 ? 'link needs' : 'links need'} a look.</strong> <a class="ui-link review-links-action" href="${LINK_PEOPLE_FILE}">Review links</a></p>` : '';
 }
 
 function linkPeoplePanel(data: LinkPeopleData, spreadsheetId: string, trackingScope: string) {
@@ -40,22 +40,22 @@ ${data.reviewAttention.length ? `<section class="panel" aria-labelledby="saved-l
 <div class="link-actions"><button class="ui-icon-button" type="button" id="link-undo" aria-label="Undo" title="Undo" disabled>${icon('undo')}</button>
 <button class="ui-button" type="button" id="link-export" aria-describedby="link-download-privacy" disabled>Download reviewed links</button></div></div>
 <p id="link-download-privacy" class="muted">May contain private contact details.</p>
-<p id="link-group-scope" class="muted" hidden>Group members · <a href="${LINK_PEOPLE_FILE}">Show all people</a></p>
+<p id="link-group-scope" class="muted" hidden>Group members · <a class="ui-link" href="${LINK_PEOPLE_FILE}">Show all people</a></p>
 <p id="link-status" class="muted" role="status">Loading choices…</p>
 <p id="link-hidden-drafts" class="muted" hidden></p>
-<details class="link-disclosure" id="link-exact-preview" hidden><summary>Preview exact matches</summary>
+<details class="link-disclosure" id="link-exact-preview" hidden><summary class="ui-disclosure">Preview exact matches</summary>
 <p id="link-exact-count"></p><ul id="link-exact-list"></ul>
 <div class="link-actions"><button class="ui-button ui-primary" type="button" id="link-confirm-exact" disabled>Confirm all exact matches</button>
 <button class="ui-button" type="button" id="link-undo-all" disabled>Undo all exact matches</button></div></details>
 <p id="link-undo-note" class="muted" hidden>To undo a batch, restore any people or contacts marked as a business first.</p></section>
-<details class="panel link-disclosure" id="link-skipped" hidden><summary>For later</summary><ul id="link-skipped-list"></ul></details>
-<details class="panel link-disclosure" id="link-linked" hidden><summary id="link-linked-summary">Linked</summary>
+<details class="panel link-disclosure" id="link-skipped" hidden><summary class="ui-disclosure">For later</summary><ul id="link-skipped-list"></ul></details>
+<details class="panel link-disclosure" id="link-linked" hidden><summary class="ui-disclosure" id="link-linked-summary">Linked</summary>
 <ul id="link-linked-list" class="link-linked-list"></ul></details>
 <div id="link-rows" class="link-rows" aria-busy="true"><div class="panel link-loading" aria-hidden="true"><span></span><span></span></div></div>
-<details class="panel link-disclosure" id="link-auto" hidden><summary>Joined automatically</summary>
+<details class="panel link-disclosure" id="link-auto" hidden><summary class="ui-disclosure">Joined automatically</summary>
 <p class="muted">These names obviously match one Sheet contact, so Connections joined them. Nothing was written to the Sheet.</p>
 <ul id="link-auto-list"></ul></details>
-<details class="panel link-disclosure" id="link-not-tracking" hidden><summary>People you don't track</summary><ul id="link-not-tracking-list"></ul></details>
+<details class="panel link-disclosure" id="link-not-tracking" hidden><summary class="ui-disclosure">People you don't track</summary><ul id="link-not-tracking-list"></ul></details>
 <template id="link-empty"><p class="ui-empty">${icon('link')}No saved people need link review.</p></template>
 </div>`,
     data: `<script id="link-people-data" type="application/json">${jsonForHtml(packLinkPeopleData({ ...data, sheetUrl, trackingScope }))}</script>`,
@@ -238,12 +238,13 @@ function valid(next){
   for(const d of next){
     const row=d&&rowByKey.get(d.person),i=d&&contactByKey.get(d.contact);
     if(dismissal(d)){
-      if(!row||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>suggestionLimit+searchLimit||
+      if(!row||row.rejectionOnly||row.confirmedMatch||!Number.isInteger(d.count)||d.count<0||d.count>suggestionLimit+searchLimit||
         d.count>pending.length||pending.slice(pending.length-d.count).some(r=>r.person!==d.person||r.kind!=='rejected')||
         pending.some(r=>r.person===d.person&&(dismissal(r)||r.kind==='confirmed')))return false;
       pending.push(d);continue;
     }
     if(!row||i===undefined||!['confirmed','rejected'].includes(d.kind)||
+      (row.rejectionOnly&&d.kind!=='rejected')||
       (row.inferredTarget!==undefined&&row.inferredTarget!==i)||
       (d.batch!==undefined&&(d.kind!=='confirmed'||!Number.isSafeInteger(d.batch)||d.batch<1))||
       baseline.some(r=>same(r,row,data.contacts[i]))||pending.some(r=>r.person===d.person&&
@@ -493,7 +494,7 @@ function render(edits=readChoices()){
       for(const text of row.warnings){const warning=el('p',text);warning.className='link-warning';observed.append(warning);}
       comparison.append(observed,list);card.append(comparison);rows.append(card);
     }
-    const footer=el('footer'),connection=el('a','View in Connections');
+    const footer=el('footer'),connection=el('a','View in Connections');connection.className='ui-link';
     connection.href='connections.html#connection='+encodeURIComponent(row.id);footer.append(connection);
     const inferred=data.contacts[row.inferredTarget];
     const separated=inferred&&!business(edits,inferred)&&decisions.some(d=>d.kind==='rejected'&&same(d,row,inferred));
@@ -528,14 +529,14 @@ function render(edits=readChoices()){
     none.dataset.none='';none.disabled=!canSave;
     if(suggestions.length)footer.prepend(none);
     if(!fixed&&!unmatched&&data.sheetUrl){
-      const add=el('a','Add to Sheet as new contact');
+      const add=el('a','Add to Sheet as new contact');add.className='ui-link';
       add.href=data.sheetUrl;add.target='_blank';add.rel='noopener noreferrer';
       add.title='Open your Sheet to add a row if you have edit access';footer.append(add);
     }
     if(fixed){card.append(footer);continue;}
     const more=el(unmatched?'div':'details'),label=el('label','Search by name, contact ID, email or phone');
     more.className='link-disclosure link-other';
-    const input=el('input');input.type='search';input.autocomplete='off';label.append(input);
+    const input=el('input');input.className='ui-input';input.type='search';input.autocomplete='off';label.append(input);
     const matches=el('ol'),matchStatus=el('p');matches.className='link-choices';matchStatus.setAttribute('role','status');
     let searchMatches=[];
     shownSearchMatches=()=>more.open?searchMatches:[];
@@ -586,7 +587,7 @@ function render(edits=readChoices()){
         more.hidden=false;find.setAttribute('aria-expanded','true');
       }
     }else{
-      more.prepend(el('summary','Search your Sheet'));card.append(more,footer);
+      const summary=el('summary','Search your Sheet');summary.className='ui-disclosure';more.prepend(summary);card.append(more,footer);
     }
     if(previousSearch?.id===row.id||prefill&&row.id===activeId&&!previousSearch){
       activeSearch={id:row.id,input,more};

@@ -12,7 +12,7 @@ const dialog=$('tag-group-dialog'),list=$('tag-group-list'),view=$('tag-groups')
 const find=$('tag-group-find'),add=$('tag-group-add'),choices=$('tag-group-choices'),members=$('tag-group-members');
 const apply=$('tag-group-apply'),notice=$('tag-group-status'),issue=$('tag-group-issue'),groupUndo=$('tag-group-undo');
 if(!find)return null;
-const editButton=(text,run)=>{const b=document.createElement('button');b.type='button';b.className='tag-button';
+const editButton=(text,run)=>{const b=document.createElement('button');b.type='button';b.className='ui-button tag-button';
 b.textContent=text;b.addEventListener('click',run);return b;};
 let group=null,chosen=new Map(),manual=new Map(),custom=new Map(),edits=null,initial=null,rule=null,opener=null;
 let chartGroup=null,linkable=null,liveContact=null;
@@ -67,7 +67,7 @@ if(!chosen.has(key)&&!key.includes(term))continue;
 const button=editButton(tag,()=>{
 if(!chosen.delete(key))choose(tag,key);else issue.textContent='';drawChoices(key);drawMembers();
 });
-button.className='tag-choice';button.dataset.tagKey=key;button.setAttribute('aria-pressed',String(chosen.has(key)));
+button.className='ui-chip tag-choice';button.dataset.tagKey=key;button.setAttribute('aria-pressed',String(chosen.has(key)));
 if(!inline&&chosen.has(key))styleTagChoiceCheck(button);
 markInheritedChoice(button,inherited.get(key));choices.append(button);
 if(key===focus)button.focus({preventScroll:true});}
@@ -82,7 +82,7 @@ const mine=tagsOf(member),want=pending(member,tags);
 const reason=baseReason(member,edits)||(!tags.length?(inline?'':'Choose tags above'):!want.length?'Already has these tags':
 !validTags([...mine,...want])||resolve([...mine,...want]).effective.length>Math.max(MAX,resolve(mine).effective.length)?'Tag limit reached':'');
 const row=document.createElement('li'),item=document.createElement('label'),box=document.createElement('input');
-box.type='checkbox';box.disabled=!!reason;box.dataset.memberIndex=String(index);
+box.className='ui-check';box.type='checkbox';box.disabled=!!reason;box.dataset.memberIndex=String(index);
 box.checked=!reason&&(manual.get(index)??(!rule||newcomer(member,rule)));
 if(!reason)eligible++;
 box.addEventListener('change',()=>{manual.set(index,box.checked);updateCount();});

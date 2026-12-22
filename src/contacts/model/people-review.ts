@@ -129,7 +129,8 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
         return [...current].find(([ref]) => originals.has(ref))?.[1] ?? current.values().next().value;
       });
       if (retainsAddress && contact && members.some(member => !retainsAddress(anchor.sourceKey,
-        member.source === 'gmail' ? member.address : 'participantName' in member ? member.participantName : null))) {
+        member.source === 'gmail' ? member.address : member.source === 'whatsapp' ? member.phone :
+          'participantName' in member ? member.participantName : null))) {
         problems.push('conflict');
         return [];
       }
@@ -153,9 +154,11 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
     return active.map(({ accounts, members }) => ({ ...confirmation, displayName,
       members: [...anchors, ...members], identity: { accounts } }));
   });
+  const titleAccounts = new Set(graph.messagesTitleNameJoins?.map(join => join.account));
   const rejections = (links.rejections ?? []).filter(rejection => {
     const contact = byContact.get(rejection.contact);
-    const reason = !contact ? 'missing-contact' : rejection.accounts ?
+    const titleSlot = rejection.accounts?.length === 1 && titleAccounts.has(rejection.accounts[0]);
+    const reason = !contact ? 'missing-contact' : titleSlot ? undefined : rejection.accounts ?
       (rejection.together ?? [rejection.accounts]).map(identityProblem).find(Boolean) : 'missing-person';
     if (reason) attention.push({ kind: 'Rejection',
       label: rejection.label ?? contact?.displayName ?? 'Saved contact', reason });

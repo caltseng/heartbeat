@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { openEditStore, type EditStore } from './edit-store.ts';
+import { openEditStore, replayEditJournal, type EditStore } from './edit-store.ts';
 import { tempFolder } from '../dev/fixtures.ts';
 import { EDIT_STORE_IMPORT_PATH, EDIT_STORE_IMPORT_VERSION, EDIT_STORE_MAX_VALUE_BYTES, EDIT_STORE_PATH,
   isSharedEditKey } from '../model/triage-sync-protocol.ts';
@@ -270,4 +270,18 @@ test('the page script is plain JavaScript and sends only shared edit keys to the
   for (const key of ['heartbeat.triageSync.v1', 'heartbeat.editStore.moved.v1', 'heartbeat.dismissedNotes.v1', 'other.key'])
     assert.equal(isSharedEditKey(key), false, key);
   for (const key of [TAG, REACH, CHART, 'heartbeat.linkPeople.v1']) assert.equal(isSharedEditKey(key), true, key);
+});
+
+test('the store keeps last-write order through compaction, and a read-only replay never touches the journal', t => {
+  const file = path.join(tempFolder(t, 'edit-store-synthetic-'), 'heartbeat-edits.jsonl');
+  const store = openEditStore(file);
+  store.write(`${LINKS}:older`, '[1]', null);
+  store.write(`${LINKS}:newer`, '[2]', null);
+  store.write(`${LINKS}:older`, '[3]', '[1]');
+  assert.deepEqual(Object.keys(store.snapshot().entries), [`${LINKS}:newer`, `${LINKS}:older`]);
+  const journal = fs.readFileSync(file, 'utf8');
+  assert.deepEqual([...replayEditJournal(journal + '{"rev":9,"key"').entries.keys()], [`${LINKS}:newer`, `${LINKS}:older`],
+    'a line still being appended is skipped');
+  assert.equal(fs.readFileSync(file, 'utf8'), journal);
+  assert.deepEqual(Object.keys(openEditStore(file).snapshot().entries), [`${LINKS}:newer`, `${LINKS}:older`]);
 });

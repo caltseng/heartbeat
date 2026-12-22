@@ -2,46 +2,93 @@ import { localDate } from '../core/period.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel } from '../model/connection-types.ts';
 
-export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true }
-export interface GroupContactDate extends ContactDate { groupName?: string }
+export interface ContactDate { day: string; at?: string | null; source: string; nameMatched?: true; exactName?: true; sourceLocalDay?: true }
+export interface GroupContactDate extends ContactDate { groupName?: string | null; email?: true }
 
-export function contactDateLines(direct: ContactDate | undefined, group: GroupContactDate, today: string): string[] {
-  const rows = [{ word: 'Last in a group chat', row: group }];
-  if (direct) {
-    const groupIsNewer = group.day > direct.day ||
-      group.day === direct.day && group.at && direct.at && Date.parse(group.at) > Date.parse(direct.at);
-    rows.splice(groupIsNewer ? 1 : 0, 0, { word: 'Last one-to-one', row: direct });
-  }
-  return rows.map(({ word, row }) => {
-    const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric',
-      ...(row.day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) }).format(new Date(row.day));
-    return `${word} ${date} · ${row.source}${row.groupName ? ` · ${row.groupName}` : ''}${row.nameMatched ? ' · matched by name' : ''}`;
-  });
+// One line naming the newest contact in any chat, group or email. Serialized into page scripts, so it stays self-contained.
+export function contactDateLines(direct: ContactDate | undefined | null, group: GroupContactDate | undefined | null,
+  today: string, plain = false): string[] {
+  const groupIsNewer = !!group && (!direct || group.day > direct.day ||
+    group.day === direct.day && !!group.at && !!direct.at && Date.parse(group.at) > Date.parse(direct.at));
+  const row: GroupContactDate | undefined | null = groupIsNewer ? group : direct ?? group;
+  if (!row) return [];
+  const date = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short',
+    ...((!plain || row.sourceLocalDay || row.day.slice(0, 4) === today.slice(0, 4)) && { day: 'numeric' }),
+    ...(row.day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }) }).format(new Date(row.day));
+  const where = !groupIsNewer && direct ? `on ${row.source}` : row.groupName ? `in ${row.groupName}` :
+    row.email ? 'in a group email' : `in ${/^[aeiou]/i.test(row.source) ? 'an' : 'a'} ${row.source} group`;
+  return [`${plain ? 'Last contacted' : 'Contacted'} ${date} ${where}${!plain && row.nameMatched && !row.exactName ? ' · matched by name' : ''}`];
 }
 
-export function savedGroupDates(graph: ConnectionModel, asOf: string) {
+type SavedGroupDate = GroupContactDate & { size: number | null; at: string | null; snapshot: string | null };
+
+// Every group chat and group email counts as contact with each member: their own date when the chat records one,
+// otherwise the chat's latest date. `finishConnectionModel` rings people by the same rule.
+export function savedGroupDates(graph: ConnectionModel, asOf: string, whatsappGraph = graph) {
+  const zone = graph.timeZone ?? 'UTC';
+  const asOfDay = localDate(asOf, zone);
+  const asOfInstant = Date.parse(asOf);
   const nodes = new Map(graph.nodes.map(node => [node.id, node]));
-  const byContact = new Map<string, (GroupContactDate & { size: number; at: string; snapshot: string | null })[]>();
-  for (const chat of graph.chats) {
-    if (chat.kind !== 'group' || chat.unresolved) continue;
-    const exact = graph.exactGroupActivityByChat?.get(chat.id);
+  const whatsappNodes = whatsappGraph === graph ? nodes : new Map(whatsappGraph.nodes.map(node => [node.id, node]));
+  const chats = whatsappGraph === graph ? graph.chats :
+    [...graph.chats.filter(chat => chat.platform !== 'whatsapp'), ...whatsappGraph.chats.filter(chat => chat.platform === 'whatsapp')];
+  const byContact = new Map<string, SavedGroupDate[]>();
+  const add = (key: string, row: SavedGroupDate) => {
+    const rows = byContact.get(key) ?? [];
+    rows.push(row);
+    byContact.set(key, rows);
+  };
+  const contactKey = (identity: string, whatsapp: boolean) => {
+    const node = (whatsapp ? whatsappNodes : nodes).get(identity);
+    const source = whatsapp ? whatsappGraph : graph;
+    return { node, key: !node || node.isOwner ? null : node.sheetContactKey ??
+      (whatsapp ? source.whatsappContactKeysByNode?.get(identity) : undefined) ?? source.groupContactKeys?.get(identity) ?? null };
+  };
+  for (const chat of chats) {
+    if (chat.kind !== 'group' && chat.kind !== 'shared-email' || chat.unresolved) continue;
+    const whatsapp = chat.platform === 'whatsapp';
+    const source = whatsapp ? whatsappGraph : graph;
+    const exact = source.exactGroupActivityByChat?.get(chat.id);
     const activity = exact ?? chat.groupActivity;
-    if (!activity) continue;
-    const { size, snapshot, members } = activity;
-    for (const [identity, at] of members) {
-      if (Date.parse(at) > Date.parse(asOf)) continue;
-      const node = exact ? null : nodes.get(identity);
-      const key = exact ? identity : !node || node.isOwner ? null : node.sheetContactKey ?? graph.groupContactKeys?.get(identity);
+    const whatsappSizes = source.whatsappGroupSizes?.get(chat.id);
+    const where = { source: PLATFORMS[chat.platform],
+      ...(chat.kind === 'shared-email' ? { email: true as const } : source.namedGroupChats?.has(chat.id) && { groupName: chat.label }) };
+    const dated = new Set<string>();
+    for (const [identity, at] of activity?.members ?? []) {
+      const { node, key } = exact ? { node: undefined, key: identity } : contactKey(identity, whatsapp);
       if (!key) continue;
-      const day = localDate(at, graph.timeZone ?? 'UTC');
-      if (snapshot && day > snapshot) continue;
-      const rows = byContact.get(key) ?? [];
-      rows.push({ day, at, snapshot, size, source: PLATFORMS[chat.platform],
-        ...(graph.namedGroupChats?.has(chat.id) && { groupName: chat.label }),
-        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }) });
-      byContact.set(key, rows);
+      const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
+      if (!Number.isFinite(Date.parse(at))) continue;
+      const day = dayOnly ? at : localDate(at, zone);
+      dated.add(key);
+      if (day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
+      const size = whatsapp ? whatsappSizes?.get(identity) ?? null : activity.size;
+      add(key, { day, at: dayOnly ? null : at, snapshot: activity.snapshot, size, ...where,
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+        ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
+    }
+    if (chat.memberDatesOnly) continue;
+    let at = chat.latest;
+    if (at !== null && !/^\d{4}-\d\d-\d\d$/.test(at) && Date.parse(at) > asOfInstant) {
+      at = source.contactFallbackDays?.get(chat.id) ?? at;
+    }
+    if (at === null || !Number.isFinite(Date.parse(at))) continue;
+    const dayOnly = /^\d{4}-\d\d-\d\d$/.test(at);
+    const day = dayOnly ? at : localDate(at, zone);
+    const museAt = chat.latestMuseAt;
+    if (museAt ? Date.parse(museAt) > asOfInstant : day > asOfDay || !dayOnly && Date.parse(at) > asOfInstant) continue;
+    const size = activity?.size ?? chat.members.length + (chat.unlinkedMembers ?? 0);
+    for (const identity of new Set(chat.members)) {
+      const { node, key } = contactKey(identity, whatsapp);
+      if (!key || dated.has(key)) continue;
+      dated.add(key);
+      add(key, { day, at: museAt ?? (dayOnly ? null : at), snapshot: chat.asOf, size, ...where,
+        ...(museAt && { sourceLocalDay: true as const }),
+        ...(node?.nameMatchedChats?.includes(chat.id) && { nameMatched: true as const }),
+        ...(node?.exactNameMatchedChats?.includes(chat.id) && { exactName: true as const }) });
     }
   }
-  for (const rows of byContact.values()) rows.sort((a, b) => b.at.localeCompare(a.at) || a.size - b.size);
+  for (const rows of byContact.values()) rows.sort((a, b) => b.day.localeCompare(a.day) ||
+    (b.at ? Date.parse(b.at) : 0) - (a.at ? Date.parse(a.at) : 0) || (a.size ?? Infinity) - (b.size ?? Infinity));
   return byContact;
 }

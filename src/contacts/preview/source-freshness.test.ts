@@ -48,7 +48,7 @@ test('source summary and cards show retrieval age without implying freshness', (
   assert.match(old, /Last refresh <time[^>]+>Nov 26, 2026<\/time>/);
   assert.match(old, /Nov 26, 2026, 6:00 PM UTC \(<span data-age="2026-11-26T18:00:00.000Z">10 days before this page was built<\/span>\)/);
   assert.match(old, /<strong>Partial<\/strong> coverage/);
-  assert.match(old, /<details class="source-disclosure"><summary>Technical details<\/summary>/);
+  assert.match(old, /<details class="source-disclosure"><summary class="ui-disclosure">Technical details<\/summary>/);
   assert.doesNotMatch(old, /Dec 6, 2026/, 'the build time never stands in for the retrieval time');
   const missing = cards.match(/<article[^>]*id="source-missing"[^]*?<\/article>/)[0];
   assert.match(missing, /data-source-state="unknown">Save date unknown/);
@@ -56,7 +56,7 @@ test('source summary and cards show retrieval age without implying freshness', (
   assert.match(missing, /Coverage unknown/);
   assert.doesNotMatch(missing, /data-age|Dec 6, 2026/);
   const summary = freshnessSummary(sources, built);
-  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a href="sources.html">Sources<\/a><\/p>$/);
+  assert.match(summary, /^<p class="source-summary">Data from 2 sources · oldest dated save <span data-age="2026-11-26T18:00:00.000Z">10 days[^<]*<\/span> · <a class="ui-link" href="sources.html">Sources<\/a><\/p>$/);
   assert.match(freshnessSummary([sources[1]], built), /Data from 1 source · retrieval dates unknown/);
   assert.doesNotMatch(freshnessSummary([sources[1]], built), /data-age=/);
 });
@@ -75,7 +75,7 @@ test('combined saves show every constituent retrieval, not one newest time for a
   const summary = freshnessSummary([combined], built);
   assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
-  assert.match(card, /<summary>Technical details<\/summary>[^]*?<ul class="lineage">/);
+  assert.match(card, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<ul class="lineage">/);
   assert.ok(combined.retrievals);
   const unavailable: FreshnessSource['retrievals'][number] = { label: 'Unavailable batch', retrievedAt: null };
   assert.deepEqual(sourceProvenance({ ...combined, retrievals: [...combined.retrievals, { ...unavailable, usable: false }] })
@@ -177,13 +177,17 @@ test('saved cards and available imports have actionable steps and honest counts 
   assert.doesNotMatch(visible, /Saved batch|end exclusive|Never imported/);
   for (const [html, id] of cards) {
     assert.match(html, /<ol class="import-steps"><li>[^<]+/);
-    const saved = id === 'email' || id === 'text-messages';
-    assert.match(html, saved ? /<summary>How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    if (id === 'text-messages') {
+      assert.match(html, /<summary class="ui-disclosure">Use the browser<\/summary>[^]*?<code>--observations<\/code>/);
+      assert.match(html, /<summary class="ui-disclosure">Use Muse on your device<\/summary>[^]*?<code>--muse [^<]+<\/code>/);
+    } else {
+      assert.match(html, id === 'email' ? /<summary class="ui-disclosure">How to refresh<\/summary>/ : /data-source-state="missing">Never imported/);
+    }
   }
   assert.match(visible, /17 email records/);
   assert.match(visible, /2 usable saves/);
   assert.match(visible, /Last refresh <time[^>]+>Nov 23, 2026<\/time>/);
-  assert.match(section, /<summary>Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
+  assert.match(section, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?Saved batch 1[^]*?Saved batch 2[^]*?<\/details>/);
   assert.match(section, /href="[^"]+\/docs\/import-data\.md"/);
 });
 
@@ -219,8 +223,8 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.ok(order.every((at, index) => at >= 0 && (index === 0 || at > order[index - 1])), `hero order: ${order}`);
   assert.match(dashboard, /class="connections-heading"/);
   assert.doesNotMatch(dashboard, /class="source-summary"/);
-  assert.match(dashboard, /<summary>About this data<\/summary>[^]*Reading the chart/);
-  assert.match(pages.sources, /<summary>About this data<\/summary>[^]*Synthetic capture gap/);
+  assert.match(dashboard, /<summary class="ui-disclosure">About this data<\/summary>[^]*Reading the chart/);
+  assert.match(pages.sources, /<summary class="ui-disclosure">About this data<\/summary>[^]*Synthetic capture gap/);
   assert.doesNotMatch(pages.activity, /Synthetic capture gap/);
   for (const absent of ['class="cards', 'id="data-sources"', 'id="contact-search"', 'id="timeline"', 'id="naming-coverage"']) {
     assert.ok(!dashboard.includes(absent), absent);
@@ -228,12 +232,12 @@ test('the graph is the Connections hero; capture counts, sources and people live
   for (const [name, html] of Object.entries(pages)) {
     const nav = html.match(/<nav id="app-nav"[^]*?<\/nav>/)[0];
     assert.equal([...nav.matchAll(/aria-current="page"/g)].length, 1, name);
-    assert.deepEqual([...nav.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
-      ['dashboard.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
+    assert.deepEqual([...nav.matchAll(/<a class="ui-link" href="([^"]+)"/g)].map(match => match[1]),
+      ['dashboard.html', 'reach-out.html', 'connections.html', 'people.html', 'link-people.html', 'activity.html', 'sources.html']);
     assert.ok(!nav.includes('triage.html'), 'no triage link without a selected Sheet');
-    assert.equal(html.match(/<summary>About this data<\/summary>/g)?.length ?? 0, name === 'dashboard' ? 0 : 1, name);
+    assert.equal(html.match(/<summary class="ui-disclosure">About this data<\/summary>/g)?.length ?? 0, ['dashboard', 'reachOut'].includes(name) ? 0 : 1, name);
     assert.equal(html.match(/<p class="source-summary">/g)?.length ?? 0, ['dashboard', 'connections'].includes(name) ? 0 : 1, name);
-    if (name === 'people' || name === 'activity') assert.match(html, /class="source-summary"><a href="sources\.html">Sources<\/a><\/p>/);
+    if (name === 'people' || name === 'activity') assert.match(html, /class="source-summary"><a class="ui-link" href="sources\.html">Sources<\/a><\/p>/);
     const hasFooter = !['dashboard', 'sources'].includes(name);
     assert.equal(html.match(/<p class="footer">Last updated <time/g)?.length ?? 0, hasFooter ? 1 : 0, name);
     if (hasFooter) assert.match(html, /<p class="footer">Last updated <time[^>]*>Nov 26, 2026<\/time>/);
@@ -243,7 +247,7 @@ test('the graph is the Connections hero; capture counts, sources and people live
   assert.match(pages.sources, /id="source-text-messages"[^]*?Last refresh unknown/);
   assert.match(pages.sources, /id="source-muse"[^]*?Last refresh <time datetime="2026-11-21T12:00:00.000Z">/);
   // The unknown-period metric counts requestedWindowMembership === 'unknown' in plain words, not as failures or zeros.
-  assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary>About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
+  assert.match(pages.activity, /class="panel activity-summary"[^]*Cy Fixture[^]*<summary class="ui-disclosure">About this data<\/summary>[^]*id="unknown-count"[^>]*>—</);
   assert.match(pages.activity, /id="boundary-count"/);
 });
 
@@ -274,14 +278,15 @@ test('activity buckets use the saved time zone and the directory retains named, 
   const day = (value: string) => summary.split(`data-activity-day="${value}"`)[1].split('data-activity-day=')[0];
   assert.match(day('2026-12-01'), /1 other conversation with dated activity \(not direct contact\)<\/span><small>Gmail<\/small>/);
   assert.doesNotMatch(day('2026-12-01'), /data-person=/);
-  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><\/span><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
+  assert.match(day('2026-11-30'), /Monday, Nov 30, 2026<\/time><\/h2>[^]*<button type="button" class="ui-row activity-person" data-person="[^"]+">[^]*<strong title="Zed Fixture">Zed Fixture<\/strong><small>Gmail · Direct chat<\/small><\/span><time datetime="2026-12-01T02:30:00Z" title="Nov 30, 2026, 6:30 PM PST">6:30 PM PST<\/time>/);
   assert.match(day('2026-11-29'), /Cy Fixture<\/strong><small>Messenger · Direct chat<\/small>/);
   assert.match(day('2026-10-20'), /1 other conversation/);
   assert.match(day('2026-10-15'), /<strong title="Zed Fixture">Zed Fixture<\/strong>[^]*datetime="2026-10-15T12:00:00Z"/);
   assert.doesNotMatch(summary, /<strong[^>]*>Ada Fixture/);
   assert.match(summary, /data-activity-filter="gmail" aria-pressed="false">Gmail<\/button>[^]*data-activity-filter="messenger"/);
   assert.equal(pages.people.match(/<li data-contact /g)?.length, 603);
-  assert.match(pages.people, /<li data-contact data-business-tag="[^"]+" data-named="1" data-name="Zed Fixture"[^]*<\/time> · Gmail/);
+  // The Dec 1 group email with Ada is newer than Zed's last direct email, so it is Zed's last contact.
+  assert.match(pages.people, /<li data-contact data-business-tag="[^"]+" data-named="1" data-name="Zed Fixture"(?:(?!<\/li>)[^])*title="Contacted Dec 1 in [^"]+"/);
   assert.match(pages.people, /data-name="Cy Fixture">(?:(?!<\/li>)[^])*<\/time> · Messenger/);
   assert.match(pages.people, /<option value="Gmail">Gmail<\/option>[^]*<option value="Fixture friend">Fixture friend<\/option>/);
   assert.ok(pages.people.indexOf('data-name="Ada Fixture"') < pages.people.indexOf('data-name="+15550101001"'));
@@ -438,7 +443,7 @@ test('Recently in touch lists up to five saved people and dates the latest saved
         direction: 'sent', from: 'owner@example.invalid', to: [`${label}@example.invalid`], cc: [] })) };
   const pages = renderWorkspace({ snapshot, observations: null, suggestions: [], gmail, timeZone: 'UTC' });
   assert.match(pages.activity, /5 other conversations with dated activity \(not direct contact\)|unlinked5@example\.invalid/);
-  assert.match(pages.dashboard, /id="home-recent-heading">Recently in touch<\/h2><a href="activity\.html">Activity<\/a>/);
+  assert.match(pages.dashboard, /id="home-recent-heading">Recently in touch<\/h2><a class="ui-link" href="activity\.html">Activity<\/a>/);
   assert.match(pages.dashboard, /class="home-recent-description">One-to-one chats, as of Nov 22<\/p>/);
   const empty = renderWorkspace({ snapshot, observations: null, suggestions: [], timeZone: 'UTC' }).dashboard;
   assert.match(empty, /class="home-recent-description">One-to-one chats<\/p>/);
@@ -535,16 +540,177 @@ frame.src=${JSON.stringify(pathToFileURL(activity).href)};document.body.append(f
 `);
 });
 
-function taggedSheet() {
+function taggedSheet(tags = ['Choir']) {
   const sheet = { schemaVersion: 1, kind: 'google-sheets-contacts', dataClass: 'synthetic', spreadsheetId: 'fixture-sheet',
     selectedTab: 'Fixture People', retrievedAt: built, asOf: built, tabs: [{ title: 'Fixture People', values: [
       ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers', 'Postal addresses',
         'Source CSV rows', 'Household (review)', 'friendship_tags'],
       ['a', 'Ada Fixture', [], [{ label: 'Home', value: 'ada@example.invalid' }], [], [], [], '', []],
-      ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', ['Choir']]
+      ['b', 'Bo Fixture', [], [{ label: 'Home', value: 'bo@example.invalid' }], [], [], [], '', tags]
     ] }] };
   return projectPreviewSheet(Buffer.from(JSON.stringify(sheet)), 'synthetic', built);
 }
+
+test('the person menu saves a business choice across pages and Recent saves can undo it', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-person-business-');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  const pages = renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' });
+  const urls = Object.fromEntries(['people', 'connections'].map(name => {
+    const file = path.join(folder, name + '.html');
+    fs.writeFileSync(file, name === 'people' ? pages.people : pages.connections);
+    return [name, pathToFileURL(file).href];
+  }));
+  runChecks(path.join(folder, 'reader.html'), `
+(async()=>{
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+document.body.append(frame);
+const urls=${JSON.stringify(urls)},checks={};
+async function open(page){
+ await new Promise(resolve=>{frame.onload=resolve;frame.src=urls[page];});
+ return frame.contentDocument;
+}
+const bo=doc=>[...doc.querySelectorAll('.contact-select')].find(button=>button.textContent.includes('Bo Fixture'));
+const menu=doc=>doc.querySelector('[aria-label="More actions for Bo Fixture"]');
+const choice=doc=>menu(doc).parentElement.querySelector('[data-workspace-edit]');
+let doc=await open('people');
+bo(doc).click();menu(doc).click();
+checks.mark=choice(doc).textContent==='Mark as business'&&choice(doc).checkVisibility()&&
+ menu(doc).parentElement.querySelector('[aria-label="Exclude Bo Fixture from reach-out suggestions"]').checkVisibility();
+choice(doc).click();
+await Promise.resolve();
+checks.removed=!bo(doc)?.checkVisibility()&&!doc.querySelector('.app-side .app-selection');
+doc=await open('connections');
+await frame.contentWindow.heartbeatConnectionsReady;
+const chart=JSON.parse(doc.getElementById('connections-data').textContent);
+const id=chart.nodes.find(node=>node.label==='Bo Fixture').id;
+const show=doc.getElementById('business-filter');
+const openGraph=()=>frame.contentWindow.heartbeatOpenGraphPerson(id);
+checks.chartFiltered=!openGraph();
+show.click();openGraph();menu(doc).click();
+checks.opposite=choice(doc).textContent==='Not a business'&&choice(doc).checkVisibility();
+doc=await open('people');
+doc.querySelector('[data-business-saves]').click();
+const recent=doc.querySelector('#app-saves[open]');
+recent.querySelector('[aria-label="Undo: Bo Fixture marked as business"]').click();
+await Promise.resolve();
+checks.undone=bo(doc)?.checkVisibility()&&recent.querySelector('[role="status"]').textContent==='Business choice undone.';
+recent.querySelector('[data-close]').click();
+bo(doc).click();menu(doc).click();
+checks.restoredLabel=choice(doc).textContent==='Mark as business';
+choice(doc).click();
+const preferences=frame.contentWindow.heartbeatChartPreferences;
+const stale=preferences.recentBusinessSaves()[0];
+preferences.directoryChoice(stale.tag,null).change(false);
+preferences.directoryChoice(stale.tag,null).change(true);
+checks.staleUndo=!preferences.undoBusinessSave(stale)&&preferences.directoryChoice(stale.tag,null).active;
+finishBrowserCheck(checks);
+})().catch(error=>finishBrowserCheck({error:String(error)}));
+`);
+});
+
+test('store-backed business Undo survives unrelated decisions and refuses newer choices for the same person', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'store-business-undo-'), file = path.join(folder, 'people.html');
+  const workbookId = 'synthetic-business-undo';
+  const tags = ['Alice', 'Bob'].map(id => chartTag('', dashboardChartKey(id)));
+  const pages = renderStoreDashboard('synthetic', {
+    workbookId, builtAt: built, window: resolvePeriod({ preset: '30d', timeZone: 'UTC', asOf: built }),
+    people: ['Alice', 'Bob'].map<DashboardProjection['people'][number]>(id =>
+      ({ id, name: `${id} Fixture`, householdId: null, interval: null, isSelf: 0 })),
+    households: [], methods: [], tags: [], catalogue: [], sources: [], direct: [],
+    decisions: { workbookId, generation: 1, epoch: 1, entries: {}, operations: [], heads: [], legacyHeads: [], priorTargets: 0,
+      orphans: 0, chart: { hide: [], show: [], business: [], person: [], combine: [],
+        lines: { direct: true, text: true, group: false } } },
+    history: null, sourceDigest: hash('synthetic business undo'), peopleTab: 'Fixture people'
+  });
+  fs.writeFileSync(file, pages['people.html']);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');
+frame.onload=()=>{
+ const p=frame.contentWindow.heartbeatChartPreferences;
+ const [alice,bob]=${JSON.stringify(tags)};
+ const choice=tag=>p.directoryChoice(tag,null);
+ choice(alice).change(true,'Alice Fixture');
+ const first=p.recentBusinessSaves()[0];
+ choice(bob).change(true,'Bob Fixture');
+ const independent=p.undoBusinessSave(first)&&!choice(alice).active&&choice(bob).active;
+ choice(alice).change(true,'Alice Fixture');
+ const stale=p.recentBusinessSaves()[0];
+ choice(alice).change(false);
+ choice(alice).change(true);
+ const staleUndo=!p.undoBusinessSave(stale)&&choice(alice).active;
+ choice(alice).change(false,'Alice Fixture');
+ const racingSave=p.recentBusinessSaves()[0];
+ const bridge=frame.contentWindow.heartbeatDecisions,revision=bridge.businessRevision;
+ bridge.businessRevision=tags=>{
+   const stamp=revision(tags);
+   bridge.businessRevision=revision;
+   choice(alice).change(true);
+   choice(alice).change(false);
+   return stamp;
+ };
+ finishBrowserCheck({independent,staleUndo,concurrentUndo:!p.undoBusinessSave(racingSave)&&!choice(alice).active});
+};
+frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);
+`);
+});
+
+test('the People sheet fits and Edit tags remains clickable at 1113px and 320px', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-person-sheet-');
+  const page = path.join(folder, 'people.html');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['bo@example.invalid'], cc: [] }] };
+  const longTags = ['North', 'South'].map(direction =>
+    `NeighborhoodEmergencyPreparednessAndMutualAidVolunteers-${direction}`);
+  fs.writeFileSync(page, renderWorkspace({ snapshot: taggedSheet(['Choir', ...longTags]),
+    observations: null, suggestions: [], gmail, timeZone: 'UTC' }).people);
+  runChecks(path.join(folder, 'reader.html'), `
+const checks={};
+async function run(width) {
+ const frame=document.createElement('iframe');frame.style.cssText='width:'+width+'px;height:844px;border:0';
+ await new Promise(resolve=>{
+   frame.onload=resolve;frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+ });
+ const doc=frame.contentDocument;
+ [...doc.querySelectorAll('.contact-select')].find(button=>button.textContent.includes('Bo Fixture')).click();
+ const panel=doc.querySelector('#app-mobile-details[open]');
+ const edit=panel.querySelector('#connection-edit-tags'),editor=panel.querySelector('#connection-tag-editor');
+ await Promise.all(panel.getAnimations().map(animation=>animation.finished));
+ checks['fits '+width]=panel.scrollWidth===panel.clientWidth;
+ edit.scrollIntoView({block:'nearest',inline:'nearest'});
+ const bounds=panel.getBoundingClientRect(),box=edit.getBoundingClientRect();
+ checks['clickable '+width]=box.width>0&&box.left>=bounds.left&&box.right<=bounds.left+panel.clientWidth&&
+   edit.contains(doc.elementFromPoint(box.left+box.width/2,box.top+box.height/2));
+ edit.click();
+ const choir=editor.querySelector('[aria-label="Choir"]');
+ checks['editor '+width]=!editor.hidden&&panel.scrollWidth===panel.clientWidth&&
+   choir.textContent==='Choir'&&choir.getAttribute('aria-pressed')==='true'&&
+   getComputedStyle(choir.querySelector('svg')).visibility==='visible';
+ const choices=[...editor.querySelectorAll('.tag-choice > span')];
+ checks['long labels '+width]=${JSON.stringify(longTags)}.every(tag=>{
+   const label=choices.find(choice=>choice.textContent===tag);
+   if(!label||label.scrollWidth!==label.clientWidth||label.clientHeight<=choir.querySelector('span').clientHeight)return false;
+   const suffix=doc.createRange();
+   suffix.setStart(label.firstChild,tag.lastIndexOf('-')+1);
+   suffix.setEndAfter(label.firstChild);
+   const bounds=label.getBoundingClientRect();
+   const iconWidth=label.previousElementSibling.getBoundingClientRect().width;
+   return iconWidth===choir.querySelector('svg').getBoundingClientRect().width&&
+     [...suffix.getClientRects()].every(rect=>rect.left>=bounds.left-1&&rect.right<=bounds.right+1);
+ });
+ frame.remove();
+}
+(async()=>{for(const width of [1113,320])await run(width);finishBrowserCheck(checks);})().catch(error=>finishBrowserCheck({[String(error)]:false}));
+`);
+});
 
 test('Home and its open inspector reflect confirmed tags, not drafts or older Sheet read-backs', t => {
   const runChecks = runBrowserChecks(t);
@@ -610,6 +776,47 @@ const close=panel.querySelector('[data-close]');close.focus();
 put([]);win.dispatchEvent(new win.StorageEvent('storage',{key}));
 checks.removal=tags.textContent==='No tags yet'&&doc.activeElement===close;
 finishBrowserCheck(checks);
+};
+frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
+`);
+});
+
+test('Connections offers a first tag for an observed-only person and refreshes the open panel after save and Undo', t => {
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'workspace-create-tag-'), page = path.join(folder, 'connections.html');
+  const gmail: GmailSource = { account: 'owner@example.invalid', retrievedAt: built, coverage,
+    observations: [{ timestamp: '2026-12-05T18:00:00.000Z', direction: 'sent',
+      from: 'owner@example.invalid', to: ['new@example.invalid'], cc: [] }] };
+  fs.writeFileSync(page, renderWorkspace({ snapshot: taggedSheet(), observations: null, suggestions: [], gmail, timeZone: 'UTC' }).connections);
+  runChecks(path.join(folder, 'reader.html'), `
+const frame=document.createElement('iframe');frame.style.cssText='width:1440px;height:900px;border:0';
+frame.onload=async()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow,checks={};
+ const $=id=>doc.getElementById(id),refresh=()=>doc.dispatchEvent(new win.Event('heartbeat-created-contacts'));
+ let rows=[],confirm;
+ win.heartbeatCreatedContacts=()=>rows;
+ win.heartbeatCreateContact=(candidate,tag)=>new Promise(resolve=>{
+  checks.observed=candidate.email==='new@example.invalid'&&tag==='Choir';
+  confirm=()=>{
+   const contact={id:'new-fixture',key:'sheet-fixture-key',name:'New Fixture',tags:[tag]};
+   rows=[{...contact,candidateKey:candidate.key,connection:candidate.connection}];
+   refresh();resolve({state:'saved',contact});
+  };
+ });
+ const peer=JSON.parse($('connections-data').textContent).nodes.find(node=>node.label==='new@example.invalid');
+ const find=$('connection-search');find.value=peer.label;find.dispatchEvent(new win.Event('input'));
+ doc.querySelector('[data-network-node="'+peer.id+'"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+ const edit=$('connection-edit-tags');
+ checks.entry=!edit.hidden&&edit.getAttribute('aria-label')==='Add tags';
+ if(!checks.entry){finishBrowserCheck(checks);return;}
+ edit.click();$('connection-tag-choices').querySelector('[aria-label="Choir"]').click();
+ checks.optimistic=$('connection-tags').textContent==='Choir'&&!!confirm;
+ confirm();await new Promise(resolve=>setTimeout(resolve));
+ checks.saved=$('connection-tags').textContent==='Choir'&&edit.getAttribute('aria-label')==='Edit tags';
+ rows=[];refresh();
+ checks.undone=$('connection-tags').textContent==='No tags yet'&&edit.getAttribute('aria-label')==='Add tags';
+ finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
 `);

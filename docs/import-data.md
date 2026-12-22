@@ -23,7 +23,7 @@ Email names, addresses, dates and direct or multi-recipient activity; no photos.
 
 ## Google Messages (texts)
 
-Captured dates, directions, names and phone numbers for direct and group texts; no message photos.
+Dates, names and phone numbers for direct and group texts. Browser saves can also include direction.
 
 1. Open messages.google.com/web in the approved browser panel. If pairing is needed, use Google Messages > account menu > Device pairing on Android.
 2. Capture approved metadata from the inbox, chat history and Details: displayed dates, direction, chat names and phone numbers where available. Skip unread chats unless you approve changing read markers.
@@ -64,11 +64,12 @@ Names, dates, direct and group chats, and available group photos.
 
 ## WhatsApp
 
-Chat names, dates and direct or group labels; no photos in the text export.
+Chat names, people, phone numbers and dates for direct and group chats. No messages or media are imported.
 
-1. On the primary iPhone, open each chat > tap its name > Export Chat > Without Media.
-2. Save each TXT in your private import folder. The export still contains message text.
-3. For synthetic files only, prepare the import with `npm run contacts:whatsapp -- --txt "<chat.txt>" --manifest "<reviewed-ledger.json>" --output "<handoff.json>"`; private import is not enabled.
+1. Open web.whatsapp.com in the approved browser panel. On your phone, use Linked Devices to scan the QR code if needed.
+2. Use the WhatsApp Web helper in the setup guide. Choose already-read chats only and save each batch outside Git.
+3. Refresh Heartbeat with the saved batches. Keep earlier batches when adding new ones.
+4. If Web capture does not work, see the separately approved iPhone fallback in the setup guide. The TXT contains messages; keep it private.
 
 ## Muse
 
@@ -79,6 +80,18 @@ Saved Instagram and Messenger chat names, latest dates and direct or group label
 3. Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --muse "<saved-recency.json>" --output "<fresh-private-dir>"`.
 
 <!-- End of dashboard source cards -->
+
+On your phone, [use Muse instead of the browser](spec/contacts-manual-retrieval.md#google-messages-via-muse).
+
+## WhatsApp setup
+
+[Web helper and iPhone export steps](spec/contacts-sources.md#whatsapp-019020).
+
+```powershell
+npm run contacts:csv -- --sheet "<selected-sheet.json>" --whatsapp "<batch.json>" --output "<fresh-private-dir>"
+```
+
+Repeat `--whatsapp` for each batch.
 
 ## Google Takeout (no Gmail API calls)
 

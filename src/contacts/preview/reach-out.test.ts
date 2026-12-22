@@ -14,11 +14,10 @@ import { connectionModel } from '../model/connection-graph.ts';
 import type { Observations } from '../links/messages-observations.ts';
 import { tempFolder, runBrowserChecks } from '../dev/fixtures.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
-import { renderDashboard, renderWorkspace } from './contact-dashboard.ts';
+import { renderWorkspace } from './contact-dashboard.ts';
 import { renderStoreDashboard } from './store-dashboard.ts';
 import { prepareReachOut, reachOutQueue, latestReachOut, isReachOutDecision, reachOutAge, snoozeUntil, chartTag } from './reach-out.ts';
 import { REACH_OUT_SCRIPT, STORE_REACH_OUT_SCRIPT } from './reach-out-panel.ts';
-import { FRESHNESS_SCRIPT } from './source-freshness.ts';
 import { sheetBusinessChoices } from './chart-preferences.ts';
 
 const now = '2026-12-18T12:00:00.000Z', today = '2026-12-18';
@@ -32,7 +31,7 @@ function snapshot(contacts: PreviewContact[]): ContactSnapshot {
   return { schemaVersion: 1, dataClass: 'synthetic', source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     namespace: 'sheet:synthetic', inputDigest: hash(JSON.stringify(contacts)), importedAt: now, contacts, ignoredRows: 0,
     sheet: { spreadsheetId: 'synthetic-sheet', selectedTab: 'Contacts', retrievedAt: now, asOf: now,
-      households: { home: { label: 'Fixture household', people: contacts.filter(c => c.sheet.householdId === 'home').map(c => c.personId) } },
+      households: { home: { label: 'Fixture household', people: contacts.filter(c => c.sheet?.householdId === 'home').map(c => c.personId) } },
       friendshipTagsColumn: true, identityFingerprint: hash('synthetic identity') } };
 }
 function fixture(contacts = [contact('a'), contact('b', ['Old friends']), contact('c')]) {
@@ -68,7 +67,7 @@ function fixture(contacts = [contact('a'), contact('b', ['Old friends']), contac
     prepareReachOut({ snapshot: saved, graph, observations, selfLinks }) };
 }
 
-test('directory backfill follows cadence and reconnects without borrowing group or shared-mail evidence', () => {
+test('Reach out requires saved contact evidence and counts group chats and group emails', () => {
   const people = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map(id => contact(id));
   const f = fixture(people);
   f.addTexts(people[0], ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22', '2026-10-22']);
@@ -79,15 +78,116 @@ test('directory backfill follows cadence and reconnects without borrowing group 
   f.addChat(people[5], 'one-to-one', '2027-01-01', 'messenger');
   const before = JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]);
   const queue = reachOutQueue(f.prepare(), {}, today);
-  assert.deepEqual(queue.slice(0, 2).map(row => [row.members[0].id, row.category]), [
-    [people[0].sourceKey, 'regular'], [people[1].sourceKey, 'reconnect']
-  ]);
-  assert.equal(queue.length, 5);
-  assert.ok(queue.slice(2).every(row => row.category === 'directory' && row.reason === 'No recent contact found in saved sources.'));
-  assert.match(queue[0].reason, /Usually every 7 days by text/);
-  assert.match(queue[0].evidence, /Last known one-to-one contact.*2026-10-22/);
+  assert.deepEqual(queue.map(row => row.category), ['regular', 'reconnect', 'reconnect', 'reconnect']);
+  assert.equal(queue[0].members[0].id, people[0].sourceKey);
+  assert.equal(queue[1].members[0].id, people[1].sourceKey);
+  assert.deepEqual(new Set(queue.slice(2, 4).map(row => row.members[0].id)), new Set([people[2].sourceKey, people[3].sourceKey]));
+  assert.ok(queue.slice(2, 4).every(row => row.evidence.startsWith('Last contacted Oct 1 in ')));
+  assert.equal(queue[0].reason, 'Usually every week');
+  assert.match(queue[0].evidence, /^Last contacted Oct 22 on /);
   assert.doesNotMatch(JSON.stringify(queue), /overdue|neglect|meaningful|2026-12-18/);
   assert.equal(JSON.stringify([f.saved, f.graph.nodes, f.graph.chats, f.observations]), before);
+});
+
+test('Reach out mixes a lapsed regular with strong long-lost ties before large-group-only contacts', t => {
+  const [regular, direct, tagged, weak, fresh, stale, small] = [...'abcdefg'].map(id =>
+    contact(id, id === 'c' ? ['Saved circle'] : []));
+  const f = fixture([regular, direct, tagged, weak, fresh, stale, small]);
+  const weeks = ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22'];
+  f.addTexts(regular, weeks);
+  f.addTexts(fresh, weeks);
+  f.addTexts(stale, ['2019-10-01', '2019-10-08', '2019-10-15', '2019-10-22']);
+  f.addChat(direct, 'one-to-one', '2022-10-03', 'instagram');
+  const group = (person: PreviewContact, day: string, size: number, label?: string) => {
+    const chat = f.addChat(person, 'group', day, 'instagram');
+    chat.groupActivity = { size, snapshot: today, members: [[chat.members[0], day]] };
+    if (label) {
+      chat.label = label;
+      f.graph.namedGroupChats = new Set([...(f.graph.namedGroupChats ?? []), chat.id]);
+    }
+    return chat;
+  };
+  group(regular, '2026-10-29', 5, 'Fixture family chat');
+  group(fresh, '2026-12-17', 50);
+  const weakChat = group(weak, '2016-01-03', 50);
+  f.graph.nodes.find(node => node.sheetContactKey === weak.sourceKey).nameMatchedChats = [weakChat.id];
+  group(tagged, '2017-12-03', 50);
+  group(small, '2021-12-03', 5);
+  const data = f.prepare();
+  for (const storeBacked of [false, true]) {
+    const queueData = { ...data, storeBacked };
+    const rows = reachOutQueue(queueData, {}, today, {}, { limit: Infinity });
+    const ids = (result: typeof rows) => result.map(row => row.members[0].id);
+    assert.deepEqual(ids(rows.slice(0, 3)), [regular, stale, direct].map(person => person.sourceKey));
+    assert.deepEqual(rows.slice(0, 3).map(row => [row.category, row.longLost]),
+      [['regular', false], ['reconnect', true], ['reconnect', true]]);
+    assert.equal(rows[0].reason, 'Usually every week');
+    assert.equal(rows[0].evidence, 'Last contacted Oct 29 in Fixture family chat');
+    assert.ok(ids(rows).includes(tagged.sourceKey));
+    assert.ok(ids(rows).includes(small.sourceKey));
+    assert.ok(!ids(rows).includes(weak.sourceKey) && !ids(rows).includes(fresh.sourceKey));
+    const remaining = reachOutQueue(queueData, {
+      [rows[0].id]: { kind: 'reached-out', on: today, until: '2027-01-18' },
+      [rows[1].id]: { kind: 'snoozed', on: today, until: '2026-12-25' }
+    }, today, { business: [chartTag(tagged.displayName, tagged.sourceKey)] },
+    { paused: new Set([direct.sourceKey]), excluded: new Set([storeBacked ? small.sourceKey : small.id]) });
+    assert.deepEqual(ids(remaining), [weak.sourceKey]);
+    assert.equal(remaining[0].evidence, 'Last contacted Jan 2016 in an Instagram group');
+    const weakWithRegular = reachOutQueue(queueData, {}, today, {},
+      { limit: 3, paused: new Set([direct, tagged, stale, small].map(person => person.sourceKey)) });
+    assert.deepEqual(ids(weakWithRegular), [regular.sourceKey, weak.sourceKey]);
+  }
+  const runChecks = runBrowserChecks(t);
+  if (!runChecks) return;
+  const folder = tempFolder(t, 'reach-out-mix-synthetic-');
+  const pages = renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: f.observations, suggestions: [] });
+  const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
+  for (const [name, html] of [['dashboard.html', pages.dashboard], ['connections.html', pages.connections], ['reach-out.html', pages.reachOut]]) {
+    fs.writeFileSync(path.join(folder, name), html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+      .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
+  }
+  runChecks(path.join(folder, 'browser.html'), `
+const frame=document.createElement('iframe'),checks={};
+let phase=0,width=1440;
+const url=(file)=>new URL(file,location.href).href;
+const load=(file)=>{frame.src=url(file);};
+frame.style.cssText='height:844px;border:0;width:1440px';
+frame.onload=()=>{
+ const doc=frame.contentDocument,win=frame.contentWindow;
+ if(phase===0){
+  const cards=[...doc.querySelectorAll('.reach-out-item')];
+  const link=doc.getElementById('home-reach-all');
+  checks['preview'+width]=cards.length===3&&cards[0].textContent.includes('Usually every week; Last contacted Oct 29 in Fixture family chat')&&
+   cards.slice(1).some(card=>card.textContent.includes('Last contacted Oct 2019'))&&link.getAttribute('href')==='reach-out.html';
+  phase++;link.click();
+ }else if(phase===1){
+  const headings=[...doc.querySelectorAll('.reach-out-section:not([hidden]) h3')].map(heading=>heading.textContent);
+  const nav=doc.querySelector('#app-nav [aria-current="page"]');
+  if(width===390)doc.querySelector('.app-menu').click();
+  checks['tab'+width]=win.location.pathname.endsWith('/reach-out.html')&&nav?.textContent.trim()==='Reach out'&&
+   !!nav.querySelector('svg')&&nav.checkVisibility()&&headings[0]==='People you usually contact'&&headings[1]==='People to reconnect with';
+  phase++;doc.querySelector('#app-nav [href="connections.html"]').click();
+ }else if(phase===2){
+  checks['connections'+width]=!doc.querySelector('.reach-out-panel')&&
+   doc.querySelector('#app-nav [aria-current="page"]').textContent.trim()==='Connections';
+  phase++;win.location.hash='reach-out-heading';
+ }else{
+  if(win.location.pathname.endsWith('/connections.html'))return;
+  checks['redirect'+width]=win.location.href===url('reach-out.html#reach-out-heading');
+  const card=()=>doc.querySelector('.reach-out-item');
+  for(const selector of ['[data-reach-out-done]','[data-reach-out-snooze="week"]','[data-reach-out-exclude]']){
+   const id=card().dataset.reachOutId;
+   card().querySelector(selector).click();
+   const undo=doc.getElementById('reach-out-undo');
+   checks[width+selector]=!undo.hidden&&!doc.querySelector('.reach-out-item[data-reach-out-id="'+id+'"]');
+   undo.click();
+   checks[width+selector+'undo']=!!doc.querySelector('.reach-out-item[data-reach-out-id="'+id+'"]');
+  }
+  if(width===390){finishBrowserCheck(checks);return;}
+  width=390;phase=0;frame.style.width='390px';load('dashboard.html');
+ }
+};
+load('dashboard.html');document.body.append(frame);`);
 });
 
 test('Reach out groups one inherited Sheet household without repeating multi-household survivors', () => {
@@ -101,7 +201,7 @@ test('Reach out groups one inherited Sheet household without repeating multi-hou
   assert.deepEqual(candidates.find(row => row.label === null).members.map(member => member.id), [ambiguous.sourceKey]);
 });
 
-test('Reach out uses participation dates without counting group messages as one-to-one cadence', () => {
+test('Reach out uses group chat dates without counting group messages as one-to-one cadence', () => {
   const people = [...'abcdef'].map(id => contact(id, ['Fixture friends']));
   const [small, large, recent, groupOnly, rosterOnly, newerDirect] = people;
   const f = fixture(people);
@@ -117,23 +217,23 @@ test('Reach out uses participation dates without counting group messages as one-
   group(recent, '2026-12-10', 45);
   group(groupOnly, '2026-10-01', 5);
   group(groupOnly, '2026-12-18', 5);
-  f.addChat(rosterOnly, 'group', '2026-12-17');
+  f.addChat(rosterOnly, 'group', '2026-12-17').asOf = today;
   f.addChat(newerDirect, 'one-to-one', '2026-12-10T19:00:00.000Z', 'instagram').asOf = today;
   group(newerDirect, '2026-10-01', 4);
   const data = f.prepare();
   for (const storeBacked of [false, true]) {
     const queue = reachOutQueue({ ...data, storeBacked }, {}, today, {}, { limit: 10, viewedAt: Date.parse(now) });
-    assert.deepEqual(queue.map(row => row.members[0].id), [groupOnly, large, rosterOnly].map(person => person.sourceKey));
-    assert.match(queue[0].evidence, /group chat.*2026-10-01/);
-    assert.match(queue[1].evidence, /group chat.*2026-11-13/);
-    assert.equal(queue[1].members[0].direct[0].day, '2021-12-01');
-    assert.doesNotMatch(queue[2].evidence, /2026-12-17/);
+    assert.deepEqual(queue.map(row => row.members[0].id), [large, groupOnly].map(person => person.sourceKey));
+    assert.match(queue[0].evidence, /^Last contacted Nov 13 in /);
+    assert.match(queue[1].evidence, /^Last contacted Oct 1 in /);
+    assert.equal(queue[0].members[0].direct[0].day, '2021-12-01');
+    assert.ok(!queue.some(row => row.members[0].id === rosterOnly.sourceKey), 'a recent group chat without member dates counts');
     const decisions = { [queue[1].id]: { kind: 'snoozed' as const, on: '2026-12-08', until: '2026-12-22' } };
     assert.ok(!reachOutQueue({ ...data, storeBacked }, decisions, today).some(row => row.id === queue[1].id));
   }
 });
 
-test('workspace lists and inspector keep a recent named group and older one-to-one date separate', t => {
+test('workspace lists and inspector show one unhedged line for a recent named group over an older one-to-one date', t => {
   const [friend, groupOnly] = ['friend', 'peer'].map(id => contact(id));
   const f = fixture([friend, groupOnly]);
   const direct = f.addChat(friend, 'one-to-one', '2021-12-04T18:00:00.000Z', 'instagram');
@@ -147,8 +247,9 @@ test('workspace lists and inspector keep a recent named group and older one-to-o
   f.graph.namedGroupChats = new Set([chat.id]);
   f.graph.nodes.find(node => node.id === direct.members[0]).platforms = ['instagram', 'messenger'];
   const pages = renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [], timeZone: 'UTC' });
-  assert.match(pages.dashboard, /One-to-one and shared group activity/);
-  assert.match(pages.people, /Last in a group chat Nov 13 · Messenger · Fixture Book Club[^]*?Last one-to-one Dec 4, 2021 · Instagram/);
+  assert.match(pages.dashboard, /One-to-one and group chats/);
+  assert.match(pages.people, /Contacted Nov 13 in Fixture Book Club/);
+  assert.doesNotMatch(pages.people, /not necessarily|not one-to-one|Last one-to-one/);
   const runChecks = runBrowserChecks(t);
   if (!runChecks) return;
   const folder = tempFolder(t, 'heartbeat-group-contact-'), file = path.join(folder, 'dashboard.html');
@@ -159,42 +260,20 @@ frame.onload=()=>{
 const doc=frame.contentDocument,rows=[...doc.querySelectorAll('#home-recent button')];
 rows[0].click();
 const details=[...doc.querySelectorAll('.app-last-talk .contact-date-line')].map(line=>line.textContent);
-finishBrowserCheck({home:rows.length===2&&rows[0].textContent.includes('Fixture Book Club')&&
-  rows[1].textContent.includes('Last in a group chat')&&!rows[1].textContent.includes('Last one-to-one'),
-  inspector:details.length===2&&details[0].startsWith('Last in a group chat')&&details[1].startsWith('Last one-to-one')});
+finishBrowserCheck({home:rows.length===2&&rows[0].textContent.includes('Contacted Nov 13 in Fixture Book Club')&&
+  rows[1].textContent.includes('Contacted Oct 1 in a Messenger group'),
+  inspector:details.length===1&&details[0]==='Contacted Nov 13 in Fixture Book Club'});
 };
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
-test('directory backfill rotates by week without reshuffling survivors after removal', () => {
-  const people = [...'abcdefghijkl'].map(id => contact(id));
-  const f = fixture(people), links: SelfLinks = new Map();
-  links.ownerName = 'a fixture'; links.hiddenNames = ['b fixture'];
-  people[2].business = 'label';
-  people[3].addresses = [];
-  f.addChat(people[4], 'one-to-one', '2026-11-25');
-  const data = f.prepare(links), paused = new Set([people[5].sourceKey]), excluded = new Set(['g']);
-  const queue = (date: string, candidates = data.candidates, limit = 5, excludedIds = excluded) =>
-    reachOutQueue({ ...data, candidates }, {}, date, {}, { paused, excluded: excludedIds, limit });
-  const rows = queue(today);
-  assert.deepEqual(new Set(rows.map(row => row.members[0].exclusionId)), new Set(['h', 'i', 'j', 'k', 'l']));
-  assert.deepEqual(rows, queue(today, [...data.candidates].reverse()));
-  assert.notDeepEqual(rows.map(row => row.id), queue('2026-12-25').map(row => row.id));
-  assert.deepEqual(queue(today, data.candidates, 5, new Set(['g', rows[0].members[0].exclusionId])), rows.slice(1));
-});
-
-test('sparse/separate samples never create cadence; unknown dates need owner tags and rotate deterministically', () => {
-  const people = Array.from({ length: 12 }, (_, i) => contact(`tag-${i}`, ['Saved circle']));
+test('separate samples never create cadence and a tag alone is not saved contact history', () => {
+  const people = ['sampled', 'tagged'].map(id => contact(id, ['Saved circle']));
   const f = fixture(people);
   f.addTexts(people[0], ['2026-10-01', '2026-10-08'], 'one');
   f.addTexts(people[0], ['2026-10-15', '2026-10-22'], 'two');
   const data = f.prepare(), rows = reachOutQueue(data, {}, today);
-  assert.equal(rows.length, 5);
-  assert.ok(rows.every(row => row.category === 'reconnect'));
-  assert.ok(rows.some(row => row.evidence === 'No known one-to-one date.'));
-  assert.deepEqual(rows, reachOutQueue({ ...data, candidates: [...data.candidates].reverse() }, {}, today),
-    'queue order must not depend on source row ordering');
-  assert.notDeepEqual(rows.map(row => row.id), reachOutQueue(data, {}, '2026-12-25').map(row => row.id));
+  assert.deepEqual(rows.map(row => [row.category, row.members[0].id]), [['reconnect', people[0].sourceKey]]);
 });
 
 test('a usual-contact prompt explains the actual median, including an even number of observed intervals', () => {
@@ -202,22 +281,24 @@ test('a usual-contact prompt explains the actual median, including an even numbe
   f.addTexts(person, ['2026-10-01', '2026-10-02', '2026-10-04', '2026-10-14', '2026-11-03']);
   const rows = reachOutQueue(f.prepare(), {}, today);
   assert.equal(rows[0].category, 'regular');
-  assert.match(rows[0].reason, /Usually every 6 days by text/);
+  assert.equal(rows[0].reason, 'Usually every 6 days');
 });
 
 test('explicit households stay together with individual safe methods; self, hidden and business stay out', () => {
   const people = [contact('a', ['Friends'], 'home'), contact('b', [], 'home'), contact('self', ['Friends']),
-    contact('hidden', ['Friends']), contact('business', ['Friends']), contact('unknown')];
+    contact('hidden', ['Friends']), contact('business', ['Friends']), contact('separate')];
   people[4].business = 'label';
   const f = fixture(people), links: SelfLinks = new Map();
   links.ownerName = 'self fixture'; links.hiddenNames = ['hidden fixture'];
+  for (const person of people) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
   const data = f.prepare(links), rows = reachOutQueue(data, {}, today);
   assert.equal(rows.length, 2); assert.equal(rows[0].label, 'Fixture household');
   assert.deepEqual(rows[0].members.map(m => m.id), people.slice(0, 2).map(p => p.sourceKey));
   assert.ok(rows[0].members.every(member => member.methods.every(method => /^(mailto:|sms:\+|tel:\+)/.test(method.href))));
   assert.ok(rows[0].members[0].methods.some(method => method.href === 'mailto:a@example.invalid'));
   const hidden = { hide: [chartTag(people[0].displayName, people[0].sourceKey)] };
-  assert.ok(reachOutQueue(data, {}, today, hidden).every(row => row.category === 'directory'));
+  assert.deepEqual(reachOutQueue(data, {}, today, hidden).flatMap(row => row.members.map(m => m.id)).sort(),
+    [people[1].sourceKey, people[5].sourceKey].sort());
   assert.deepEqual(reachOutQueue(data, { [rows[0].id]: { kind: 'snoozed', on: today, until: '2027-01-18' } }, today), rows.slice(1));
   const changed = snapshot([...people].reverse());
   changed.contacts.find(p => p.id === 'a').displayName = 'Renamed Fixture';
@@ -278,8 +359,11 @@ test('reach-out uses exact chart classification before a directory name fallback
   links.businessNames = ['linked fixture', 'directory fixture'];
   links.personNames = ['linked@example.invalid'];
   // The chart node has already applied the person rule on the linked mailbox.
-  f.addChat(linked, 'one-to-one', null, 'gmail');
-  const rows = reachOutQueue(f.prepare(links), {}, today);
+  f.addChat(linked, 'one-to-one', '2026-10-01', 'gmail');
+  const data = f.prepare(links);
+  data.candidates.find(row => row.members[0].id === directory.sourceKey).members[0].direct =
+    [{ day: '2026-10-01', platform: 'Gmail', snapshot: null }];
+  const rows = reachOutQueue(data, {}, today);
   assert.deepEqual(rows.flatMap(row => row.members.map(member => member.id)), [linked.sourceKey]);
 });
 
@@ -313,7 +397,7 @@ test('a legacy household exclusion ignores the excluded member and any duplicate
   people[1].addresses.push({ type: 'email', value: 'fixturefamily@googlemail.com' });
   const f = fixture(people);
   f.addChat(people[0], 'one-to-one', '2026-11-25');
-  f.addChat(people[1], 'group', '2026-11-25');
+  f.addChat(people[1], 'group', '2026-09-01');
   const data = f.prepare();
   assert.equal(reachOutQueue(data, {}, today).length, 0, 'recent direct evidence still affects the unmodified household');
   const excluded = new Set(['a']);
@@ -331,7 +415,9 @@ test('a legacy household exclusion ignores the excluded member and any duplicate
 
 test('snoozing a household narrowed by a chart filter does not pause its other members', () => {
   const a = contact('a', ['Friends'], 'home'), b = contact('b', ['Friends'], 'home');
-  const data = fixture([a, b]).prepare();
+  const f = fixture([a, b]);
+  for (const person of [a, b]) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
+  const data = f.prepare();
   const [full] = reachOutQueue(data, {}, today);
   const tag = chartTag(a.displayName, a.sourceKey);
   for (const filters of [{ business: [tag] }, { hide: [tag] }]) {
@@ -343,6 +429,36 @@ test('snoozing a household narrowed by a chart filter does not pause its other m
   }
 });
 
+test('an undated household member does not inherit a one-person snooze when new history arrives', () => {
+  const a = contact('a', [], 'home'), b = contact('b', [], 'home'), f = fixture([a, b]);
+  f.addChat(a, 'one-to-one', '2026-10-01', 'instagram');
+  const data = f.prepare(), [row] = reachOutQueue(data, {}, today);
+  assert.deepEqual(row.members.map(member => member.id), [a.sourceKey]);
+  assert.notEqual(row.id, data.candidates[0].id);
+  f.addChat(b, 'one-to-one', '2026-10-01', 'instagram');
+  const decision = { kind: 'snoozed', on: today, until: '2027-01-18' } as const;
+  const [remaining] = reachOutQueue(f.prepare(), { [row.id]: decision }, today);
+  assert.deepEqual(remaining.members.map(member => member.id), [b.sourceKey]);
+  assert.deepEqual(reachOutQueue(f.prepare(), { [data.candidates[0].id]: decision }, today), []);
+});
+
+test('a partially dated legacy household uses individual decisions for every shown member', () => {
+  const people = ['a', 'b', 'undated'].map(id => contact(id, [], 'home')), f = fixture(people);
+  for (const person of people.slice(0, 2)) f.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
+  const data = f.prepare(), shown = reachOutQueue(data, {}, today);
+  assert.deepEqual(shown.flatMap(row => row.members.map(member => member.id)).sort(),
+    people.slice(0, 2).map(person => person.sourceKey).sort());
+  assert.ok(shown.every(row => row.members.length === 1 && row.id === row.members[0].legacyPersonId));
+  assert.match(renderWorkspace({ snapshot: f.saved, graph: f.graph, observations: null, suggestions: [] }).people,
+    /undated Fixture/, 'a household member without dates remains in People');
+  const decision = { kind: 'snoozed', on: today, until: '2027-01-18' } as const;
+  f.addChat(people[2], 'one-to-one', '2026-10-01', 'instagram');
+  const updated = f.prepare();
+  const remaining = reachOutQueue(updated, Object.fromEntries(shown.map(row => [row.id, decision])), today);
+  assert.deepEqual(remaining.flatMap(row => row.members.map(member => member.id)), [people[2].sourceKey]);
+  assert.deepEqual(reachOutQueue(updated, { [data.candidates[0].id]: decision }, today), [], 'the old household key is still honored');
+});
+
 test('legacy CSV direct links use exact participants, and saved graph rows do not turn one latest date into history', () => {
   const f = fixture([contact('a'), contact('b')]);
   f.saved.contacts.forEach(c => { delete c.sheet; });
@@ -350,12 +466,12 @@ test('legacy CSV direct links use exact participants, and saved graph rows do no
   const text = f.addTexts(a, ['2026-10-01']);
   f.graph.nodes[0].sheetContactKey = undefined; f.graph.nodes[0].editKey = undefined;
   f.addChat(b, 'one-to-one', null);
-  assert.equal(reachOutQueue(f.prepare(), {}, today).length, 2);
-  assert.equal(reachOutQueue(f.prepare(), {}, today)[0].reason, 'It has been a while.');
+  assert.equal(reachOutQueue(f.prepare(), {}, today).length, 1);
+  assert.match(reachOutQueue(f.prepare(), {}, today)[0].evidence, /^Last contacted /);
   f.observations.threads[0].participants[0].isSelf = null;
-  assert.ok(reachOutQueue(f.prepare(), {}, today).every(row => row.category === 'directory'), 'unknown self cannot identify a peer');
+  assert.deepEqual(reachOutQueue(f.prepare(), {}, today), [], 'unknown self cannot identify a peer');
   f.graph.chats.find(c => c.id === text.id).kind = 'group';
-  assert.ok(reachOutQueue(f.prepare(), {}, today).every(row => row.category === 'directory'));
+  assert.deepEqual(reachOutQueue(f.prepare(), {}, today), []);
 });
 
 test('CSV business choices survive an unrelated export edit without excluding a namesake', () => {
@@ -363,7 +479,9 @@ test('CSV business choices survive an unrelated export edit without excluding a 
     'Name,E-mail 1 - Value', 'Shared Fixture,a@example.invalid', 'Shared Fixture,b@example.invalid', extra
   ].join('\n')), 'synthetic', now);
   const before = build('Other Fixture,other@example.invalid'), after = build('Renamed Fixture,other@example.invalid');
-  const graph = fixture([]).graph;
+  const evidence = fixture(after.contacts);
+  for (const person of after.contacts) evidence.addChat(person, 'one-to-one', '2026-10-01', 'instagram');
+  const graph = evidence.graph;
   const previous = sheetBusinessChoices(before, graph), current = sheetBusinessChoices(after, graph);
   const [oldContact] = before.contacts, [business, namesake] = after.contacts;
   assert.notEqual(oldContact.sourceKey, business.sourceKey);
@@ -376,7 +494,7 @@ test('CSV business choices survive an unrelated export edit without excluding a 
   assert.ok(visible.includes(namesake.sourceKey));
 });
 
-test('explicit self phones and unknown source zones do not become reach-out candidates', () => {
+test('explicit self phones stay out and valid UTC-only history can prompt a reconnect', () => {
   const people = [contact('owner', ['Saved circle']), contact('peer')], f = fixture(people);
   f.addChat(people[1], 'one-to-one', '2026-10-01T12:00:00Z', 'messenger');
   f.observations.threads.push({ threadUiId: 'owner-slot', kind: 'direct', idKind: 'local',
@@ -385,17 +503,21 @@ test('explicit self phones and unknown source zones do not become reach-out cand
   const unknown = f.prepare();
   for (const storeBacked of [false, true]) {
     const queue = { ...unknown, storeBacked };
-    assert.equal(reachOutQueue(queue, {}, today, {}, { viewedAt: Date.parse(now) })[0].category, 'directory');
+    const rows = reachOutQueue(queue, {}, today, {}, { viewedAt: Date.parse(now) });
+    assert.deepEqual(rows.map(row => [row.members[0].id, row.category, row.evidence]),
+      [[people[1].sourceKey, 'reconnect', 'Local contact date unknown']]);
   }
   f.graph.timeZone = 'America/Los_Angeles';
   const rows = reachOutQueue(f.prepare(), {}, today);
   assert.equal(rows.length, 1); assert.equal(rows[0].members[0].id, people[1].sourceKey);
   f.graph.chats[0].asOf = '2026-09-01';
-  assert.equal(reachOutQueue(f.prepare(), {}, today)[0].category, 'directory', 'future-to-snapshot evidence is not used');
+  assert.match(reachOutQueue(f.prepare(), {}, today)[0].evidence, /Oct 1/, 'contact after the source snapshot still counts');
 });
 
 test('civil-date snoozes expire in the injected zone, clamp month ends and do not rewrite source activity', () => {
-  const f = fixture([contact('b', ['Old friends'])]), data = f.prepare(), id = reachOutQueue(data, {}, today)[0].id;
+  const f = fixture([contact('b', ['Old friends'])]);
+  f.addChat(f.saved.contacts[0], 'one-to-one', '2026-09-01', 'instagram');
+  const data = f.prepare(), id = reachOutQueue(data, {}, today)[0].id;
   assert.equal(snoozeUntil('2027-01-31', 'month'), '2027-02-28');
   assert.equal(snoozeUntil('2027-01-31', 'quarter'), '2027-04-30');
   assert.equal(snoozeUntil('2026-10-31', 'week'), '2026-11-07');
@@ -448,35 +570,39 @@ test('last contact does not use an invalid or not-yet-observed timestamp', () =>
   }
 });
 
-test('browser reach-out cards display linked shared activity without changing the selected queue', t => {
-  const runChecks = runBrowserChecks(t); if (!runChecks) return;
-  const [a, b, c, d, e, g] = [contact('a', [], 'home'), contact('b', [], 'home'), ...[...'cdeg'].map(id => contact(id))];
-  const f = fixture([a, b, c, d, e, g]);
+test('browser reach-out cards count group chats and group emails without per-member dates', t => {
+  const [a, b, c, d, e, g, h] = [contact('a', [], 'home'), contact('b', [], 'home'), ...[...'cdegh'].map(id => contact(id))];
+  const f = fixture([a, b, c, d, e, g, h]);
   f.addChat(a, 'one-to-one', '2026-11-06', 'gmail');
-  f.addChat(c, 'one-to-one', '2026-11-06', 'messenger');
-  const olderGroup = f.addChat(b, 'group', null, 'messenger');
+  for (const person of [c, d, g]) f.addChat(person, 'one-to-one', '2021-11-06', 'instagram');
+  const olderGroup = f.addChat(b, 'group', '2026-09-02', 'messenger');
   delete olderGroup.memberDatesUnknown;
-  const sharedEmail = f.addChat(b, 'shared-email', null, 'gmail');
-  const newerShared = f.addChat(c, 'shared-email', null, 'gmail');
-  const unknownRoster = f.addChat(d, 'group', null, 'messenger');
-  const knownGroup = f.addChat(g, 'group', null, 'messenger');
+  f.addChat(b, 'shared-email', '2026-10-13', 'gmail');
+  // A recent group email, a Messages group with unknown member dates and a latest-only Messenger group.
+  f.addChat(c, 'shared-email', '2026-11-26', 'gmail');
+  f.addChat(d, 'group', '2026-11-26');
+  const recentMessenger = f.addChat(h, 'group', '2026-11-26T18:00:00Z', 'messenger');
+  delete recentMessenger.memberDatesUnknown;
+  const knownGroup = f.addChat(g, 'group', '2026-10-01T18:00:00Z', 'messenger');
   delete knownGroup.memberDatesUnknown;
   f.addChat(e, 'one-to-one', '2026-11-14T13:00:00Z', 'messenger');
   const imported = f.addChat(e, 'one-to-one', '2026-11-14T17:00:00Z', 'instagram');
   imported.asOf = '2026-11-08';
-  const before = reachOutQueue(f.prepare(), {}, today);
-  olderGroup.latest = '2026-10-02';
-  sharedEmail.latest = '2026-11-13';
-  newerShared.latest = unknownRoster.latest = '2026-11-26';
-  knownGroup.latest = '2026-11-13';
   f.graph.latestSnapshotDays = new Map([[imported.id, '2026-11-15']]);
-  assert.deepEqual(reachOutQueue(f.prepare(), {}, today), before);
-  const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
+  const queue = reachOutQueue(f.prepare(), {}, today, {}, { limit: 10, viewedAt: Date.parse(now) });
+  assert.deepEqual(new Set(queue.map(row => row.members[0].id)), new Set([a, e, g].map(person => person.sourceKey)));
+  assert.equal(queue.find(row => row.members[0].id === g.sourceKey).evidence, 'Last contacted Oct 1 in a Messenger group');
   const pages = renderWorkspace({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] });
-  assert.match(pages.people, /Latest known one-to-one activity: Nov 14, 2026[^"]+Instagram/);
-  assert.match(pages.people, /Shared activity \(not one-to-one\): Nov 13, 2026[^"]+Gmail/);
+  assert.match(pages.people, /Last contacted: Nov 14, 2026[^"]+Instagram/);
+  assert.match(pages.people, /Contacted Oct 13 in a group email/);
+  assert.match(pages.people, /Contacted Nov 26 in a group email/);
+  assert.match(pages.people, /Contacted Nov 26 in a Google Messages group/);
+  assert.match(pages.people, /Contacted Nov 26 in a Messenger group/);
+  assert.doesNotMatch(pages.people, /not one-to-one|not necessarily|5 years ago/);
+  const runChecks = runBrowserChecks(t); if (!runChecks) return;
+  const folder = tempFolder(t, 'reach-out-activity-synthetic-'), file = path.join(folder, 'dashboard.html');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  fs.writeFileSync(file, pages.connections.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
+  fs.writeFileSync(file, pages.reachOut.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
     .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');
@@ -487,33 +613,30 @@ const ages=id=>[...card(id).querySelectorAll('.reach-out-age')].map(el=>el.textC
 const details=card('b').querySelector('.reach-out-evidence');
 const shared=details.querySelectorAll('.reach-out-date')[1];
 finishBrowserCheck({
-  selection: JSON.stringify(rows.map(row=>row.dataset.reachOutId))===${JSON.stringify(JSON.stringify(before.map(row => row.id)))},
-  household: ages('a')==='Last one-to-one contact 6 weeks ago via Gmail',
+  recentGroupsLeave: ['c','d','h'].every(id=>!card(id)),
+  household: ages('a')==='Last contacted Nov 6 on Gmail',
   details: details.querySelector('summary').textContent==='Contact dates'&&
-    shared.textContent==='b Fixture: Last in a group chat: Nov 13, 2026 via Gmail'&&
-    shared.querySelector('time').dateTime==='2026-11-13',
-  groupOnly: ages('g')==='Last in a group chat 5 weeks ago via Messenger',
-  directWins: ages('c')==='Last contacted 6 weeks ago via Messenger'&&!card('c').querySelector('.reach-out-evidence').textContent.includes('Gmail'),
-  nativeImport: ages('e')==='Last contacted 4 weeks ago via Instagram'&&
-    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14T17:00:00Z',
-  unknown: ages('d')==='No saved messages found'&&!card('d').querySelector('.reach-out-evidence time')
+    shared.textContent==='b Fixture: Last contacted Oct 13 in a group email',
+  groupOnly: ages('g')==='Last contacted Oct 1 in a Messenger group',
+  nativeImport: ages('e')==='Last contacted Nov 14 on Instagram'&&
+    card('e').querySelector('.reach-out-evidence time').dateTime==='2026-11-14T17:00:00Z'
 });};
 frame.src=${JSON.stringify(pathToFileURL(file).href)};document.body.append(frame);`);
 });
 
 test('browser reach-out decisions persist across compatible builds, remain explicit, undo and surface storage failures', t => {
   const runChecks = runBrowserChecks(t); if (!runChecks) return;
-  const people = ['a', 'b', 'c', 'd', 'e', 'f'].map(id => contact(id));
+  const people = [...'abcdefghi'].map(id => contact(id));
   people[0].displayName = '<Fixture & Friend>';
   people[0].sheet.friendshipTags = ['Saved friends'];
   const f = fixture(people), folder = tempFolder(t, 'reach-out-browser-synthetic-');
   f.addChat(people[0], 'one-to-one', '2026-10-01');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:06Z', 'messenger');
   f.addChat(people[1], 'one-to-one', '2026-10-03T00:05:00Z', 'gmail');
-  f.addChat(people[2], 'group', '2026-11-26');
+  for (const person of people.slice(2)) f.addChat(person, 'one-to-one', '2026-10-02', 'instagram');
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}static now(){return NativeDate.parse(${JSON.stringify(now)});}};`;
   const writePage = (file: string, input = f) => {
-    const html = renderDashboard({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] });
+    const html = renderWorkspace({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [] }).reachOut;
     fs.writeFileSync(path.join(folder, file), html.replace(REACH_OUT_SCRIPT, clock + REACH_OUT_SCRIPT)
       .replace(scriptHash(REACH_OUT_SCRIPT), scriptHash(clock + REACH_OUT_SCRIPT)));
   };
@@ -522,22 +645,25 @@ test('browser reach-out decisions persist across compatible builds, remain expli
   const recent = fixture([contact('recent')]);
   recent.addChat(recent.saved.contacts[0], 'one-to-one', '2026-11-25');
   writePage('recent.html', recent);
-  const unzoned = fixture([contact('utc', ['Saved friends'])]);
+  const unzoned = fixture([contact('utc', ['Saved friends']), contact('muse')]);
   unzoned.graph.timeZone = null;
   unzoned.addChat(unzoned.saved.contacts[0], 'one-to-one', '2026-10-03T00:05:06Z', 'gmail');
+  const muse = unzoned.addChat(unzoned.saved.contacts[1], 'one-to-one', '2026-10-04');
+  muse.latestFromMuse = true;
+  muse.latestMuseAt = '2026-10-04T00:05:06+02:00';
   writePage('unzoned.html', unzoned);
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),checks={};let phase=0,first=null,second=null,key=null,baseline=null,excluded=null;
 frame.style.cssText='width:1280px;height:1000px;border:0';
 frame.onload=async()=>{const doc=frame.contentDocument,win=frame.contentWindow;
 const data=JSON.parse(doc.getElementById('reach-out-data').textContent),list=doc.getElementById('reach-out-list');
-const rows=()=>[...list.children],ids=()=>rows().map(row=>row.dataset.reachOutId);
+const rows=()=>[...list.querySelectorAll('.reach-out-item')],ids=()=>rows().map(row=>row.dataset.reachOutId);
 const stored=()=>Object.keys(win.localStorage).filter(k=>k.startsWith(data.namespace));
-const panel=doc.querySelector('.reach-out-panel'),chart=doc.querySelector('.graph-panel');
-const below=()=>chart.nextElementSibling===panel;
+const panel=doc.querySelector('.reach-out-panel');
+const hasPanel=()=>panel.parentElement===doc.querySelector('main');
 if(phase===0){
-checks.noInitialWrite=stored().length===0;checks.five=rows().length===5;
-checks.graphRemainsFirst=below();
+checks.noInitialWrite=stored().length===0;checks.initialCount=rows().length===${people.length};
+checks.reachOutPage=hasPanel();
 checks.compact=rows().every(row=>row.getBoundingClientRect().height<356);
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
 const business=id=>rowFor(id).querySelector('[data-reach-out-business]');
@@ -555,7 +681,7 @@ win.Storage.prototype.setItem=()=>{throw new Error('Synthetic quota failure');};
 mark.click();
 checks.businessFailure=rowFor('a').querySelector('.reach-out-details').open&&
 doc.getElementById('reach-out-status').textContent.includes('Could not save the business choice')&&
-!doc.getElementById('business-list').children.length;
+!JSON.parse(win.localStorage.getItem('heartbeat.chartEdits.v1')||'{"business":[]}').business.length;
 win.Storage.prototype.setItem=save;
 const chartKey='heartbeat.chartEdits.v1',chartEdits=()=>JSON.parse(win.localStorage.getItem(chartKey));
 const writeFromAnotherTab=value=>{
@@ -565,50 +691,50 @@ win.dispatchEvent(new win.StorageEvent('storage',{key:chartKey,newValue:raw}));
 };
 writeFromAnotherTab({hide:[],show:[],combine:[],business:[],person:[],lines:{direct:false}});
 business('a').click();
-checks.businessRemoved=!rowFor('a')&&doc.getElementById('business-list').textContent.includes('<Fixture & Friend>')&&
+checks.businessRemoved=!rowFor('a')&&chartEdits().business.length===1&&
 stored().length===0&&chartEdits().lines.direct===false;
 const otherTag='other-tab-business-tag',beforeLine=chartEdits();
 win.localStorage.setItem(chartKey,JSON.stringify({...beforeLine,business:[...beforeLine.business,otherTag]}));
-doc.querySelector('[data-line-filter][value="direct"]').click();
+const beforeToggle=win.heartbeatChartPreferences.read();
+win.heartbeatChartPreferences.write(beforeToggle,{...beforeToggle,lines:{...beforeToggle.lines,direct:true}});
 checks.chartLinePreservesBusiness=chartEdits().business.includes(otherTag)&&chartEdits().lines.direct===true;
 writeFromAnotherTab({...chartEdits(),lines:{direct:false,text:false}});
 doc.getElementById('reach-out-undo').click();
-checks.businessUndo=!!rowFor('a')&&!doc.getElementById('business-list').children.length&&chartEdits().lines.text===false&&
+checks.businessUndo=!!rowFor('a')&&chartEdits().lines.text===false&&
 chartEdits().business.length===1&&chartEdits().business[0]===otherTag;
 business('a').click();
 phase=6;win.location.reload();return;}
 if(phase===6){
 const rowFor=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
-const businessList=doc.getElementById('business-list');
-businessList.closest('details').open=true;
-const unmark=businessList.querySelector('button');
-checks.businessReload=!rowFor('a')&&unmark?.checkVisibility()&&businessList.textContent.includes('<Fixture & Friend>');
-unmark.click();
+const chartKey='heartbeat.chartEdits.v1',savedChart=JSON.parse(win.localStorage.getItem(chartKey));
+checks.businessReload=!rowFor('a')&&savedChart.business.length===2;
+const tag=data.candidates.find(c=>c.members.some(m=>m.exclusionId==='a')).members[0].businessTag;
+win.localStorage.setItem(chartKey,JSON.stringify({...savedChart,business:savedChart.business.filter(value=>value!==tag)}));
+win.dispatchEvent(new win.StorageEvent('storage',{key:chartKey}));
 await Promise.resolve();
-checks.businessUnmarked=!!rowFor('a')&&!businessList.children.length;
+checks.businessUnmarked=!!rowFor('a');
 const inferred=rowFor('a').querySelector('.reach-out-date'),exact=rowFor('b').querySelector('.reach-out-date');
 checks.dayPrecision=inferred.textContent.includes('Oct 1, 2026 (day only)')&&inferred.querySelector('time').dateTime==='2026-10-01';
 checks.exactZone=/Oct 2, 2026.*5:05:06.*(PDT|GMT-7)/.test(exact.textContent)&&exact.querySelector('time').dateTime==='2026-10-03T00:05:06Z';
-checks.relativeNotExact=rowFor('b').querySelector('.reach-out-age').textContent==='Last contacted 11 weeks ago via Messenger'&&
+checks.plainDate=rowFor('b').querySelector('.reach-out-age').textContent==='Last contacted Oct 2 on Messenger'&&
 rows().every(row=>row.querySelector('.reach-out-age').getBoundingClientRect().height>0&&row.querySelector('.reach-out-date').closest('details')?.open===false);
-checks.unknown=rows().filter(row=>!row.querySelector('.reach-out-date time')).length===3&&
-rows().filter(row=>!row.querySelector('.reach-out-date time')).every(row=>row.querySelector('.reach-out-age').textContent==='No saved messages found');
-first=rows()[0].dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
+checks.savedDates=rows().every(row=>row.querySelector('.reach-out-date time'));
+first=rowFor('a').dataset.reachOutId;key=data.namespace+first;baseline=JSON.stringify(JSON.parse(doc.getElementById('reach-out-data').textContent));
 const clickExclude=id=>doc.querySelector('[data-reach-out-exclude="'+id+'"]').click();
 clickExclude('a');
-checks.exclusionNoPause=!ids().includes(first)&&rows().length===5&&!win.localStorage.getItem(key)&&
+checks.exclusionNoPause=!ids().includes(first)&&rows().length===${people.length - 1}&&!win.localStorage.getItem(key)&&
 !doc.querySelector('#reach-out-save, #reach-out-save-status');
 doc.getElementById('reach-out-undo').click();
 checks.excludeUndo=ids().includes(first)&&doc.getElementById('reach-out-excluded').children.length===0;
-const method=rows()[0].querySelector('[data-reach-out-method]');
+const method=rowFor('a').querySelector('[data-reach-out-method]');
 method.addEventListener('click',e=>e.preventDefault());method.click();
 checks.intentNotDone=stored().length===0&&ids().includes(first)&&/^(mailto:|tel:|sms:)/.test(method.getAttribute('href'));
-rows()[0].querySelector('.reach-out-snooze summary').click();
-checks.snoozeChoices=[...rows()[0].querySelectorAll('[data-reach-out-snooze]')]
+rowFor('a').querySelector('.reach-out-snooze summary').click();
+checks.snoozeChoices=[...rowFor('a').querySelectorAll('[data-reach-out-snooze]')]
   .filter(el=>el.checkVisibility()).map(el=>el.textContent).join('|')==='1 week|1 month|3 months';
-rows()[0].querySelector('[data-reach-out-snooze="week"]').click();
+rowFor('a').querySelector('[data-reach-out-snooze="week"]').click();
 const snoozed=JSON.parse(win.localStorage.getItem(key));
-checks.snoozed=snoozed.kind==='snoozed'&&snoozed.until==='2026-12-25'&&!ids().includes(first)&&rows().length===5;
+checks.snoozed=snoozed.kind==='snoozed'&&snoozed.until==='2026-12-25'&&!ids().includes(first)&&rows().length===${people.length - 1};
 second=rows()[0].dataset.reachOutId;rows()[0].querySelector('[data-reach-out-done]').click();
 const done=JSON.parse(win.localStorage.getItem(data.namespace+second));
 checks.reportedOnly=done.kind==='reached-out'&&done.on==='2026-12-18'&&done.until==='2027-01-18'&&
@@ -647,27 +773,30 @@ checks.hidden=!ids().includes(hiddenId);
 win.localStorage.setItem('heartbeat.chartEdits.v1',JSON.stringify({hide:data.candidates.flatMap(c=>c.members.flatMap(m=>m.filters.map(f=>f.tag))),
 combine:[],business:[],person:[],show:[]}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
-checks.allHiddenAfterGraph=rows().length===0&&below();
+checks.allHidden=rows().length===0&&hasPanel();
 win.localStorage.removeItem('heartbeat.chartEdits.v1');
 win.dispatchEvent(new win.StorageEvent('storage',{key:'heartbeat.chartEdits.v1'}));
-checks.unhiddenAfterGraph=rows().length>0&&below();
+checks.unhidden=rows().length>0&&hasPanel();
 for(const candidate of data.candidates)win.localStorage.setItem(data.namespace+candidate.id,
 JSON.stringify({kind:'snoozed',on:'2026-12-18',until:'2026-12-25'}));
 win.dispatchEvent(new win.StorageEvent('storage',{key:data.namespace+data.candidates[0].id}));
-checks.allSnoozedAfterGraph=rows().length===0&&below();
+checks.allSnoozed=rows().length===0&&hasPanel();
 phase=3;win.location.reload();return;}
 if(phase===3){
-checks.allSnoozedReload=rows().length===0&&below()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
+checks.allSnoozedReload=rows().length===0&&hasPanel()&&doc.getElementById('reach-out-decisions').children.length===data.candidates.length;
 [...doc.getElementById('reach-out-decisions').querySelectorAll('button')]
 .find(button=>/<Fixture & Friend>|Renamed Fixture/.test(button.getAttribute('aria-label'))).click();
-checks.returnAfterGraph=rows().length===1&&below();
+checks.returned=rows().length===1&&hasPanel();
 phase=4;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'recent.html')).href)};return;}
 if(phase===4){
-checks.recentOnlyAfterGraph=rows().length===0&&below()&&doc.getElementById('reach-out-empty').hidden===false;
+checks.recentOnly=rows().length===0&&hasPanel()&&doc.getElementById('reach-out-empty').hidden===false;
 phase=5;frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'unzoned.html')).href)};return;}
-const utc=rows()[0]?.querySelector('.reach-out-date time');
+const dateRow=id=>rows().find(row=>row.querySelector('[data-reach-out-exclude="'+id+'"]'));
+const utc=dateRow('utc')?.querySelector('.reach-out-date time');
 checks.utcFallback=utc?.dateTime==='2026-10-03T00:05:06Z'&&utc.textContent.includes('Oct 3, 2026, 12:05:06 AM UTC')&&
-rows()[0].querySelector('.reach-out-age').textContent==='Last contact age unknown via Gmail';
+dateRow('utc').querySelector('.reach-out-age').textContent.includes('Local contact date unknown');
+const muse=dateRow('muse')?.querySelector('.reach-out-date time');
+checks.museReportedDay=muse?.dateTime==='2026-10-04'&&muse.textContent==='Oct 4, 2026';
 finishBrowserCheck(checks);
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
@@ -696,9 +825,11 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   f.addChat(people[0], 'one-to-one', '2026-10-02T00:05:06Z', 'messenger');
   f.addChat(people[1], 'one-to-one', '2026-11-12');
   f.addChat(people[2], 'one-to-one', '2026-10-06');
+  f.addChat(people[3], 'one-to-one', '2026-10-09');
   f.addChat(people[3], 'one-to-one', '2026-02-30');
   f.addChat(people[3], 'one-to-one', '2026-11-19T00:05:06', 'messenger');
   f.addChat(people[3], 'one-to-one', '2026-12-19').asOf = '2026-12-20';
+  for (const person of people.slice(4)) f.addChat(person, 'one-to-one', '2026-09-01', 'instagram');
   const photo = 'fixture.png', bytes = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPYkhcAAANMAXNaBvWFAAAAAElFTkSuQmCC', 'base64');
   f.graph.nodes[0].photo = photo;
@@ -708,7 +839,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
   assert.ok(household, 'Fixture must have a household');
   const householdSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${household.id}"]`);
   const file = path.join(tempFolder(t, 'reach-out-layout-synthetic-'), 'dashboard.html');
-  fs.writeFileSync(file, renderDashboard({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] }));
+  fs.writeFileSync(file, renderWorkspace({ snapshot: f.saved, observations: null, graph: f.graph, suggestions: [] }).reachOut);
   await withBrowser(async browser => {
     const { sessionId } = await openPage(browser, 'data:text/html,', 1280, 900);
     const evaluate = async <T>(expression: string): Promise<T> => {
@@ -729,18 +860,20 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     const url = pathToFileURL(file).href;
     await browser.navigate(url, sessionId);
     const ages = () => evaluate<string[]>(`[...document.querySelector(${householdSelector}).querySelectorAll('.reach-out-age')].map(el=>el.textContent)`);
-    assert.deepEqual(await ages(), ['Last one-to-one contact 5 weeks ago via Google Messages']);
+    assert.deepEqual(await ages(), ['Last contacted Nov 12 on Google Messages']);
     assert.deepEqual(await evaluate(`(async () => {
       const card=document.querySelector(${householdSelector});
       const photo=card.querySelector('.reach-out-portrait img');await photo.decode();
-      const unknown=document.querySelector('.reach-out-item:last-child'),portraits=[...card.querySelectorAll('.reach-out-portrait')];
+      const noMethods=[...document.querySelectorAll('.reach-out-item')].find(el=>el.getAttribute('aria-label')==='d Fixture');
+      const portraits=[...card.querySelectorAll('.reach-out-portrait')];
       return [photo.naturalWidth>0, card.querySelectorAll('.reach-out-portrait').length,
         card.querySelectorAll('.reach-out-portrait img').length,
         portraits.every(el=>getComputedStyle(el).borderRadius==='50%'), portraits[1].textContent,
         Math.round(portraits[0].getBoundingClientRect().right-portraits[1].getBoundingClientRect().left),
         [...card.querySelectorAll('.reach-out-date time')].map(el=>el.dateTime),
-        unknown.querySelector('.reach-out-age').textContent,unknown.querySelector('.reach-out-people').getAttribute('href')];
-    })()`), [true, 2, 1, true, 'BF', 5, ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12'], 'No saved messages found', 'people.html']);
+        noMethods.querySelector('.reach-out-age').textContent,noMethods.querySelector('.reach-out-people').getAttribute('href')];
+    })()`), [true, 2, 1, true, 'BF', 5, ['2026-10-01', '2026-10-02T00:05:06Z', '2026-11-12',
+      '2026-09-01', '2026-09-01', '2026-09-01'], 'Last contacted Oct 9 on Google Messages', 'people.html']);
     const single = f.prepare().candidates.find(c => c.members[0].exclusionId === 'c');
     assert.ok(single, 'Fixture must have a single-person card with methods');
     const singleSelector = JSON.stringify(`.reach-out-item[data-reach-out-id="${single.id}"]`);
@@ -776,12 +909,12 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       // The headless browser hides scrollbars; reserve the app panel's Windows scrollbar space.
       await evaluate(`document.documentElement.style.paddingInlineEnd=${JSON.stringify(width <= 797 ? '17px' : '')}`);
       const layout = () => evaluate(`(() => {
-        const list=document.getElementById('reach-out-list'),cards=[...list.children];
+        const list=document.getElementById('reach-out-list'),cards=[...list.querySelectorAll('.reach-out-item')];
         const r=el=>el.getBoundingClientRect();
         const within=(outer,inner)=>inner.left>=outer.left-1&&inner.right<=outer.right+1&&inner.width>0;
         const viewport=document.documentElement.clientWidth;
-        const outOfBounds=cards.flatMap(card=>[...card.querySelectorAll('h3, button, select, summary, a')]
-          .filter(el=>r(el).height&&(!within(r(card),r(el))||(!el.matches('h3')&&
+        const outOfBounds=cards.flatMap(card=>[...card.querySelectorAll('h4, button, select, summary, a')]
+          .filter(el=>r(el).height&&(!within(r(card),r(el))||(!el.matches('h4')&&
             (el.scrollWidth>el.clientWidth+1||r(el).height<${target}||r(el).width<${target}))))
           .map(el=>el.getAttribute('aria-label')||el.textContent));
         return {width:window.innerWidth, columns:new Set(cards.map(c=>r(c).left)).size, cards:cards.length,
@@ -811,7 +944,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
       assert.deepEqual(controls, { alignedMethods: true, alignedControls: true,
         names: [`Mark reached out to ${punctuatedName}`, `Snooze ${punctuatedName}`, `More options for ${punctuatedName}`] },
       `${width}px compact controls`);
-      assert.deepEqual(await evaluate(`(() => [${householdSelector},${singleSelector},'.reach-out-item:last-child'].map(selector=>{
+      assert.deepEqual(await evaluate(`(() => [${householdSelector},${singleSelector},'.reach-out-item[aria-label="d Fixture"]'].map(selector=>{
         const card=document.querySelector(selector);
         const controls=[...card.querySelectorAll('a, button, summary')];
         return controls.filter(el=>{
@@ -867,7 +1000,7 @@ test('browser reach-out cards fit narrow, app-panel and desktop widths and work 
     await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
       `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:['2026-12-24T12:00:00Z']));}};` }, sessionId);
     await browser.navigate(url, sessionId);
-    assert.deepEqual(await ages(), ['Last one-to-one contact 6 weeks ago via Google Messages']);
+    assert.deepEqual(await ages(), ['Last contacted Nov 12 on Google Messages']);
     assert.equal(await evaluate(`(() => {
       const card=()=>document.querySelector(${householdSelector});
       card().querySelector('.reach-out-more summary').click();
@@ -913,9 +1046,9 @@ test('browser reach-out household card exposes scoped controls and keeps the dec
     history: null, sourceDigest: hash('synthetic household'), peopleTab: 'Fixture people'
   });
   const clock = `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};`;
-  for (const [name, script] of [['dashboard.html', STORE_REACH_OUT_SCRIPT], ['connections.html', FRESHNESS_SCRIPT]] as const)
-    fs.writeFileSync(path.join(folder, name), pages[name].replace(script, clock + script)
-      .replace(scriptHash(script), scriptHash(clock + script)));
+  for (const name of ['dashboard.html', 'reach-out.html'] as const)
+    fs.writeFileSync(path.join(folder, name), pages[name].replace(STORE_REACH_OUT_SCRIPT, clock + STORE_REACH_OUT_SCRIPT)
+      .replace(scriptHash(STORE_REACH_OUT_SCRIPT), scriptHash(clock + STORE_REACH_OUT_SCRIPT)));
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe');frame.style.cssText='width:797px;height:900px;border:0';
 const done='[data-reach-out-done]';
@@ -925,9 +1058,8 @@ const homeBoth=homeDone.textContent==='Mark both reached out';
 home.querySelector('.reach-out-more summary').click();
 home.querySelector('fieldset input').click();
 const homeNarrowed=homeDone.textContent==='Mark reached out (1)'&&homeDone.getAttribute('aria-label')==='Mark reached out to B Fixture';
-frame.onload=async()=>{
+frame.onload=()=>{
 const doc=frame.contentDocument,win=frame.contentWindow;
-await win.heartbeatConnectionsReady;
 const bridge=win.heartbeatDecisions;
 const card=()=>doc.querySelector('.reach-out-item'),find=selector=>card().querySelector(selector);
 const visible=el=>el?.checkVisibility()&&el.getBoundingClientRect().height>=32;
@@ -959,35 +1091,16 @@ const householdDetails=[...details.querySelectorAll('li')].every(el=>el.checkVis
 details.innerText.includes('Email (Home): a@example.invalid')&&details.innerText.includes('Email (Home): alternate@example.invalid')&&
 details.innerText.includes('Shared household methods')&&details.innerText.includes('Email (Household): home@example.invalid')&&
 details.innerText.includes('B Fixture')&&details.innerText.includes('No saved phone or email.');
-const map=doc.querySelector('#connections-map .gn-map'),older=doc.getElementById('older-filter');
-const control=label=>[...doc.querySelectorAll('#connections-map .gn-controls button')].find(b=>b.textContent===label);
-const camera=()=>{
-  const scene=map.querySelector('[data-network-node="you"]').parentElement;
-  const {a,d,e,f}=scene.getScreenCTM(),{left,top}=scene.ownerSVGElement.getBoundingClientRect();
-  return [a,d,e-left,f-top];
-};
-if(!older.checked)older.click();
-control('Fit map').click();
-const fitted=camera();control('Zoom in').click();
-const zoomed=camera();
-map.dispatchEvent(new win.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
-const panned=camera(),unchanged=()=>camera().every((value,i)=>Math.abs(value-panned[i])<0.01);
-const movedCamera=zoomed[0]>fitted[0]&&panned[2]!==zoomed[2];
 find('button[aria-label="Mark as business: A Fixture"]').click();
-const businessCamera=unchanged();
 const chart=()=>JSON.parse(bridge.get(['chart']).value);
-const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(excludeB)&&
-doc.getElementById('business-list').textContent.includes('A Fixture');
+const businessOnlyA=chart().business.length===1&&!find(excludeA)&&!!find(excludeB);
 undo();
 const businessUndo=chart().business.length===0&&!!find(excludeA)&&!!find(excludeB);
 more();scope(1);win.dispatchEvent(new win.Event('focus'));snooze();find(later).click();
-const snoozeCamera=unchanged();
 const snoozed=bridge.get(target('a'))?.action==='snooze'&&JSON.parse(bridge.get(target('a')).value).until==='2027-03-18'&&!bridge.get(target('b'));
 undo();more();scope(0);find(done).click();
-const reachedCamera=unchanged();
 const reached=bridge.get(target('b'))?.action==='reached_out'&&bridge.get(target('a'))?.value===null;
 undo();more();find(excludeA).click();
-const excludeCamera=unchanged();
 const exclusion=['reach-exclusion','a'];
 const excludedOnlyA=bridge.get(exclusion)?.action==='exclude'&&!bridge.get(['reach-exclusion','b'])&&!!find(excludeB)&&!find(excludeA);
 const excludedMethodsHidden=!find('.reach-out-method-links a');
@@ -1003,17 +1116,21 @@ doc.querySelector('[data-reach-out-restore="a"]').click();
 doc.dispatchEvent(new win.Event('visibilitychange'));
 const restoredScope=[...card().querySelectorAll('fieldset input')].map(input=>input.checked).join(',')==='false,true';
 finishBrowserCheck({homeBoth,homeNarrowed,labels,collapsed,startsClean,both,guarded,perPerson,unloadedSource,householdDetails,businessOnlyA,businessUndo,snoozed,reached,excludedOnlyA,excludedMethodsHidden,restored,
-  narrowedScope,remainingCanBeChosen,restoredScope,movedCamera,businessCamera,snoozeCamera,reachedCamera,excludeCamera});
+  narrowedScope,remainingCanBeChosen,restoredScope});
 };
-frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'connections.html')).href)};
+frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'reach-out.html')).href)};
 };
 frame.src=${JSON.stringify(pathToFileURL(path.join(folder, 'dashboard.html')).href)};document.body.append(frame);`);
 });
 
 test('Reach out keeps its transitions and can recover from a Sources backup', async t => {
   if (!findBrowser()) { t.skip('No Chromium browser found; set HEARTBEAT_BROWSER to run browser regressions.'); return; }
-  const f = fixture([...'abcdef'].map(id => contact(id)));
-  for (const person of f.saved.contacts) f.addChat(person, 'one-to-one', null);
+  const f = fixture([...'abcdefg'].map(id => contact(id)));
+  for (const person of f.saved.contacts) f.addChat(person, 'one-to-one', '2024-10-01', 'instagram');
+  f.graph.linkEvidence = new Map();
+  for (const [index, node] of f.graph.nodes.entries()) f.graph.linkEvidence.set(node.id, {
+    members: [{ source: 'gmail', address: `${index}@example.invalid` }], accounts: new Map(), profiles: []
+  });
   // Use one origin for cross-page storage; file URL storage is browser-dependent.
   const pagesByPath = new Map<string, string>();
   const server = http.createServer((req, res) => {
@@ -1031,9 +1148,10 @@ test('Reach out keeps its transitions and can recover from a Sources backup', as
   const address = server.address();
   assert.ok(address && typeof address === 'object');
   const page = (name: string, value?: unknown, input = f) => {
-    const pages = renderWorkspace({ snapshot: input.saved, observations: null, graph: input.graph, suggestions: [],
+    const pages = renderWorkspace({ snapshot: input.saved, observations: input.observations.messages.length ? input.observations : null,
+      graph: input.graph, suggestions: [],
       reachOutRecord: value === undefined ? undefined : { value } });
-    pagesByPath.set(`/${name}`, name === 'sources.html' ? pages.sources : pages.dashboard);
+    pagesByPath.set(`/${name}`, name === 'sources.html' ? pages.sources : name.startsWith('reach-out') ? pages.reachOut : pages.dashboard);
     return `http://127.0.0.1:${address.port}/${name}`;
   };
   const url = page('first.html');
@@ -1046,7 +1164,16 @@ test('Reach out keeps its transitions and can recover from a Sources backup', as
       return result.value;
     };
     const setup = `
-const list=document.getElementById('reach-out-list'),panel=list.closest('section'),rows=()=>[...list.children];
+const list=document.getElementById('reach-out-list'),panel=list.closest('section'),rows=()=>[...list.querySelectorAll('.reach-out-item')];
+const firstAction=card=>card?.querySelector('a[href],button:not(:disabled),summary');
+const rect=el=>JSON.stringify(el.getBoundingClientRect().toJSON());
+const unchanged=snapshots=>snapshots.every(([card,observer,bounds])=>card.isConnected&&!observer.takeRecords().length&&
+  !observer.changed&&rect(card)===bounds);
+const snapshot=except=>rows().filter(card=>card!==except).map(card=>{
+  const observer=new MutationObserver(()=>{observer.changed=true;});
+  observer.observe(card,{childList:true,attributes:true,characterData:true,subtree:true});
+  return [card,observer,rect(card)];
+});
 const mark=()=>rows()[0].querySelector('[data-reach-out-done]'),undo=document.getElementById('reach-out-undo');
 const snooze=card=>{
   card.querySelector('.reach-out-snooze summary').click();
@@ -1057,34 +1184,236 @@ const hasSave=()=>!!document.querySelector('#reach-out-save, #reach-out-save-sta
 const settle=()=>Promise.allSettled(panel.getAnimations({subtree:true}).map(a=>a.finished));
 const fits=()=>document.documentElement.scrollWidth===document.documentElement.clientWidth&&list.scrollWidth===list.clientWidth;
 `;
-    for (const [width, reduced] of [[797, false], [320, true]] as const) {
-      await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+    for (const [width, height, reduced] of [[1440, 900, false], [390, 844, false], [320, 900, true]] as const) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
       await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion',
         value: reduced ? 'reduce' : 'no-preference' }] }, sessionId);
       await browser.navigate(url, sessionId);
       assert.deepEqual(await evaluate(`(async()=>{${setup}
-const done=mark(),old=rows()[0].dataset.reachOutId,prior=new Set(rows().map(el=>el.dataset.reachOutId));
+const card=rows()[1],done=card.querySelector('[data-reach-out-done]'),old=card.dataset.reachOutId;
+const peers=snapshot(card),bounds=rect(card),scroll=window.scrollY,main=document.querySelector('main'),mainScroll=main.scrollTop;
 const style=getComputedStyle(done);
 const primary=style.borderTopStyle==='solid'&&style.borderTopWidth!=='0px'&&
-done.getBoundingClientRect().height>=44&&!!done.querySelector('svg[aria-hidden="true"]')&&done.textContent==='Mark reached out';
+done.getBoundingClientRect().height>=(innerWidth<900?44:36)&&
+!!done.querySelector('svg[aria-hidden="true"]')&&done.textContent==='Mark reached out';
+const seeAll=document.getElementById('home-reach-all').getBoundingClientRect();
+const touchTarget=innerWidth>=900||seeAll.width>=44&&seeAll.height>=44;
 const noSaveBefore=!hasSave();
 done.click();
 const noSaveAfter=!hasSave();
-const replacement=rows().find(el=>!prior.has(el.dataset.reachOutId));
-const replacementFocused=!!replacement&&document.activeElement===replacement&&rows().length===3;
+const replacement=rows()[1];
+const swappedInPlace=!card.isConnected&&replacement.dataset.reachOutId!==old&&rect(replacement)===bounds&&rows().length===3;
+const replacementFocused=document.activeElement===firstAction(replacement);
 const announcement=status.getAttribute('aria-live')==='polite'&&/Nice work!.*Next suggestion/.test(status.textContent);
-const animated=!!panel.querySelector('.reach-out-exiting .reach-out-sparks')&&replacement.classList.contains('reach-out-entering');
+const ghost=panel.querySelector('.reach-out-exiting');
+const animated=!!ghost?.querySelector('.reach-out-sparks')&&replacement.classList.contains('reach-out-entering');
+const confined=!ghost||rect(ghost)===bounds;
 const overflowFree=fits();
 await settle();
 const cleaned=!panel.querySelector('.reach-out-exiting,.reach-out-entering,.reach-out-sparks');
+const stationary=unchanged(peers)&&window.scrollY===scroll&&main.scrollTop===mainScroll;
 undo.click();
 const returned=rows().find(el=>el.dataset.reachOutId===old);
-const undoFocus=returned===document.activeElement&&status.textContent.startsWith('Undone');
+const undoFocus=firstAction(returned)===document.activeElement&&status.textContent.startsWith('Undone');
 const undoAnimated=returned.classList.contains('reach-out-entering');
 await settle();
-return {primary,noSaveBefore,noSaveAfter,replacementFocused,announcement,animated,overflowFree,cleaned,undoFocus,undoAnimated,afterFits:fits()};
-})()`), { primary: true, noSaveBefore: true, noSaveAfter: true, replacementFocused: true, announcement: true, animated: !reduced, overflowFree: true,
-        cleaned: true, undoFocus: true, undoAnimated: !reduced, afterFits: true }, `${width}px`);
+return {primary,touchTarget,noSaveBefore,noSaveAfter,swappedInPlace,replacementFocused,announcement,animated,confined,overflowFree,cleaned,stationary,
+undoFocus,undoAnimated,undoInPlace:rows()[1]===returned&&rect(returned)===bounds&&unchanged(peers),afterFits:fits()};
+})()`), { primary: true, touchTarget: true, noSaveBefore: true, noSaveAfter: true, swappedInPlace: true, replacementFocused: true,
+        announcement: true, animated: !reduced, confined: true, overflowFree: true, cleaned: true, stationary: true,
+        undoFocus: true, undoAnimated: !reduced, undoInPlace: true, afterFits: true }, `${width}px`);
+      if (reduced) continue;
+      assert.deepEqual(await evaluate(`(async()=>{${setup}
+const data=JSON.parse(document.getElementById('reach-out-data').textContent);
+const outcomes={};
+for(const action of ['snooze','exclude','business','not tracking']){
+  const card=rows()[1],id=card.dataset.reachOutId,peers=snapshot(card),bounds=rect(card);
+  const candidate=data.candidates.find(row=>row.id===id);
+  const storageKey=data.trackingScope+candidate.members[0].trackingKeys[0];
+  function changeTracking(value){
+    if(value)localStorage.setItem(storageKey,value);else localStorage.removeItem(storageKey);
+    window.dispatchEvent(new StorageEvent('storage',{key:storageKey,newValue:value,storageArea:localStorage}));
+  }
+  if(action==='not tracking'){
+    firstAction(card).focus({preventScroll:true});
+    changeTracking(JSON.stringify({label:card.getAttribute('aria-label'),members:candidate.members[0].trackingKeys}));
+  }else if(action==='snooze')snooze(card);
+  else {
+    card.querySelector('.reach-out-more summary').click();
+    card.querySelector('[data-reach-out-'+action+']').click();
+  }
+  const replacement=rows()[1];
+  const swapped=!card.isConnected&&replacement.dataset.reachOutId!==id&&rect(replacement)===bounds&&
+    document.activeElement===firstAction(replacement)&&unchanged(peers);
+  if(action==='not tracking')changeTracking(null);else undo.click();
+  await settle();
+  outcomes[action]=swapped&&rows()[1].dataset.reachOutId===id&&rect(rows()[1])===bounds&&unchanged(peers);
+}
+return outcomes;
+})()`), { snooze: true, exclude: true, business: true, 'not tracking': true }, `Home actions ${width}px`);
+    }
+    const mixed = fixture([...['j', 'k', 'l'].map(id => contact(id, ['Fixture friends'])),
+      ...['m', 'n', 'o'].map(id => contact(id, [], 'home'))]);
+    for (const [index, person] of mixed.saved.contacts.entries())
+      mixed.addChat(person, 'one-to-one', index < 3 ? '2022-10-01' : '2024-10-01', 'instagram');
+    const mixedHome = page('mixed.html', undefined, mixed);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, sessionId);
+    await browser.navigate(mixedHome, sessionId);
+    assert.deepEqual(await evaluate(`(()=>{${setup}
+const card=rows()[1],bounds=rect(card),peers=snapshot(card);
+card.querySelector('[data-reach-out-done]').click();
+const household=rows()[1],box=household.getBoundingClientRect();
+const tools=[...household.querySelectorAll('.home-reach-tools > details > summary,[data-reach-out-done]')];
+return {
+  replacement:!card.classList.contains('home-reach-household')&&household.classList.contains('home-reach-household'),
+  sameBounds:rect(household)===bounds,
+  stationary:unchanged(peers),
+  toolsFit:tools.length===3&&tools.every(el=>{const r=el.getBoundingClientRect();
+    return r.top>=box.top&&r.bottom<=box.bottom&&r.left>=box.left&&r.right<=box.right;})
+};
+})()`), { replacement: true, sameBounds: true, stationary: true, toolsFit: true },
+    'mobile: a larger household fits the former single-person slot');
+    const all = page('reach-out.html');
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
+      await browser.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }, sessionId);
+      await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, sessionId);
+      await browser.navigate('about:blank', sessionId);
+      await browser.navigate(all, sessionId);
+      assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows()[3],id=card.dataset.reachOutId;
+card.scrollIntoView({block:'center'});
+const main=document.querySelector('main'),scroll=window.scrollY,mainScroll=main.scrollTop;
+const bounds=rect(card),peers=snapshot(card),height=list.getBoundingClientRect().height;
+snooze(card);
+await settle();
+const preserved=!card.isConnected&&rows().length===peers.length&&unchanged(peers)&&
+  window.scrollY===scroll&&main.scrollTop===mainScroll;
+undo.click();
+await settle();
+const restored=rows()[3].dataset.reachOutId===id&&rect(rows()[3])===bounds&&
+  firstAction(rows()[3])===document.activeElement&&unchanged(peers);
+const tail=rows().at(-1);
+// The tab ends at the list, so keep scroll clamping from moving the peers while it collapses.
+window.scrollTo(0,0);main.scrollTop=0;
+const others=snapshot(tail);
+snooze(tail);
+const collapsing=list.getAnimations().length>0;
+await settle();
+const collapsedRows=rows().length===others.length,collapsedPeers=unchanged(others),shrunk=list.getBoundingClientRect().height<height;
+undo.click();
+await settle();
+return {scrolled:innerWidth>=900||scroll>0||mainScroll>0,preserved,restored,collapsing,collapsedRows,collapsedPeers,shrunk,allRestored:rows().length===peers.length+1};
+})()`), { scrolled: true, preserved: true, restored: true, collapsing: true, collapsedRows: true, collapsedPeers: true, shrunk: true, allRestored: true }, `See all ${width}px`);
+    }
+    const dated = Array.from({ length: 41 }, (_, index) => {
+      const person = contact(`person-${index}`);
+      person.addresses[1].value = `+12025550${String(index).padStart(3, '0')}`;
+      return person;
+    });
+    const curated = fixture([...dated, contact('undated', ['Fixture friends'])]);
+    for (const [index, person] of dated.entries()) {
+      if (index < 21) curated.addTexts(person, ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+      else curated.addChat(person, 'one-to-one', '2022-10-01', 'instagram');
+    }
+    const clock = await browser.send('Page.addScriptToEvaluateOnNewDocument', { source:
+      `const NativeDate=Date;Date=class extends NativeDate{constructor(...a){super(...(a.length?a:[${JSON.stringify(now)}]));}};` }, sessionId);
+    await browser.navigate(page('reach-out-curated.html', undefined, curated), sessionId);
+    assert.deepEqual(await evaluate(`(async()=>{${setup}
+const more=document.getElementById('reach-out-show-more'),initial=rows();
+const usual=cards=>cards.filter(card=>card.querySelector('.reach-out-age').textContent.startsWith('Usually')).length;
+const firstPage=initial.length===18&&usual(initial)===9&&!more.hidden;
+const initialPeers=snapshot(),main=document.querySelector('main'),scroll=window.scrollY,mainScroll=main.scrollTop;
+more.click();
+await settle();
+const secondPage=rows().length===36&&usual(rows().slice(18))===9&&!more.hidden;
+const revealFocus=document.activeElement===firstAction(rows()[18]);
+window.scrollTo(0,scroll);main.scrollTop=mainScroll;
+const appended=unchanged(initialPeers)&&initial.every((card,i)=>rows()[i]===card);
+const card=rows()[21],id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
+snooze(card);await settle();
+const replaced=rows().length===36&&!card.isConnected&&rect(rows()[21])===bounds&&
+  firstAction(rows()[21])===document.activeElement&&unchanged(peers);
+undo.click();await settle();
+const restored=rows()[21].dataset.reachOutId===id&&rect(rows()[21])===bounds&&
+  firstAction(rows()[21])===document.activeElement&&unchanged(peers);
+more.click();await settle();
+const final=rows(),unique=new Set(final.map(row=>row.dataset.reachOutId));
+const exhausted=final.length===41&&unique.size===41&&more.hidden&&
+  final.every(row=>!row.textContent.includes('undated Fixture'));
+return {firstPage,secondPage,revealFocus,appended,replaced,restored,exhausted,fit:fits()};
+})()`), { firstPage: true, secondPage: true, revealFocus: true, appended: true, replaced: true, restored: true,
+      exhausted: true, fit: true }, 'curated pages append after stable slots and keep replacements and Undo in place');
+    const uneven = fixture([dated[0], ...dated.slice(21, 39)]);
+    uneven.addTexts(dated[0], ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+    for (const person of dated.slice(21, 39)) uneven.addChat(person, 'one-to-one', '2022-10-01', 'instagram');
+    await browser.navigate(page('reach-out-uneven.html', undefined, uneven), sessionId);
+    assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows()[0],id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
+const more=document.getElementById('reach-out-show-more');
+const title=card.previousElementSibling.querySelector('h3'),before=title.textContent;
+snooze(card);await settle();
+const replacement=rows()[0];
+const filled=rows().length===18&&replacement.dataset.reachOutId!==id&&rect(replacement)===bounds&&
+  firstAction(replacement)===document.activeElement&&unchanged(peers)&&more.hidden;
+const updatedHeading=before==='People you usually contact'&&title.textContent==='People to reconnect with';
+undo.click();await settle();
+return {filled,updatedHeading,restored:rows().length===18&&rows()[0].dataset.reachOutId===id&&
+  rect(rows()[0])===bounds&&unchanged(peers)&&!more.hidden&&title.textContent===before};
+})()`), { filled: true, updatedHeading: true, restored: true }, 'a suggestion from the other category replaces the last regular in its slot');
+    await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: clock.identifier }, sessionId);
+    const aliases = ['u', 'v', 'w', 'x'].map(id => contact(id));
+    for (const person of aliases.slice(0, 2)) person.addresses.push({ type: 'email', value: 'shared@example.invalid' });
+    const shared = fixture(aliases);
+    for (const person of aliases)
+      shared.addChat(person, 'one-to-one', person.id === 'x' ? '2024-10-02' : '2024-10-01', 'instagram');
+    await browser.navigate(page('shared-methods.html', undefined, shared), sessionId);
+    assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows().find(el=>el.getAttribute('aria-label')==='u Fixture');
+const peer=rows().find(el=>el.getAttribute('aria-label')==='v Fixture');
+const peers=snapshot(card).filter(([el])=>el!==peer),box=rect(peer);
+const primary=peer.querySelector('[data-reach-out-done]'),details=peer.querySelector('.reach-out-details');
+const alias=()=>peer.querySelector('a[href="mailto:shared@example.invalid"]');
+const safe=()=>peer.querySelector('a[href="mailto:v@example.invalid"]');
+const before=!!alias()&&details.textContent.includes('shared@example.invalid');
+card.querySelector('.reach-out-more summary').click();
+card.querySelector('[data-reach-out-exclude]').click();
+await settle();
+const preserved=peer.isConnected&&rect(peer)===box&&peer.contains(primary)&&peer.contains(details)&&unchanged(peers);
+const filtered=!alias()&&!!safe()&&!details.textContent.includes('shared@example.invalid');
+undo.click();
+await settle();
+return {before,preserved,filtered,restored:!!alias()&&details.textContent.includes('shared@example.invalid')&&
+  rect(peer)===box&&peer.contains(primary)&&unchanged(peers)};
+})()`), { before: true, preserved: true, filtered: true, restored: true },
+    'a shared method is filtered without replacing or moving its eligible peer');
+
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+    for (const crossSection of [false, true]) {
+      const household = (crossSection ? ['t', 'y'] : ['p', 'q', 'r']).map(id => contact(id, [], 'home'));
+      const peer = contact('s'), split = fixture([...household, peer]);
+      for (const [index, person] of household.entries()) {
+        if (crossSection && index > 0) split.addChat(person, 'one-to-one', '2024-10-01');
+        else split.addTexts(person, ['2026-10-01', '2026-10-08', '2026-10-15', '2026-10-22']);
+      }
+      split.addChat(peer, 'one-to-one', crossSection ? '2026-09-01' : '2024-10-01');
+      await browser.navigate(page(`reach-out-household-${crossSection}.html`, undefined, split), sessionId);
+      assert.deepEqual(await evaluate(`(async()=>{${setup}
+const card=rows().find(el=>el.querySelector('select')),id=card.dataset.reachOutId,bounds=rect(card),peers=snapshot(card);
+const scope=card.querySelector('select'),member=scope.options[1];
+scope.value=member.value;scope.dispatchEvent(new Event('change'));
+snooze(card);
+await settle();
+const replacement=rows()[0],preserved=rows().length===peers.length+1&&!card.isConnected&&
+  rect(replacement)===bounds&&replacement.dataset.reachOutId!==id&&
+  firstAction(replacement)===document.activeElement&&unchanged(peers);
+const survivor=!${crossSection}||replacement.getAttribute('aria-label')==='y Fixture';
+undo.click();
+await settle();
+return {preserved,survivor,restored:rows().length===peers.length+1&&rows()[0].dataset.reachOutId===id&&
+  rect(rows()[0])===bounds&&unchanged(peers)&&!list.querySelector('.reach-out-vacancy:not([hidden])')};
+})()`), { preserved: true, survivor: true, restored: true }, crossSection
+        ? 'a survivor from a different section takes the original slot'
+        : 'a split household does not move later sections or leave a gap on Undo');
     }
     await browser.navigate(url, sessionId);
     const first = await evaluate(`(async()=>{${setup}
@@ -1127,7 +1456,9 @@ decision().click();
     assert.equal(await evaluate(`(()=>{${setup}
 return rows().some(el=>el.dataset.reachOutId===${JSON.stringify(first)});
 })()`), true);
-    await browser.navigate(page('one.html', undefined, fixture([contact('last')])), sessionId);
+    const last = fixture([contact('last')]);
+    last.addChat(last.saved.contacts[0], 'one-to-one', '2024-10-01', 'instagram');
+    await browser.navigate(page('one.html', undefined, last), sessionId);
     assert.equal(await evaluate(`(()=>{${setup}
 const empty=document.getElementById('reach-out-empty');
 const preferences=window.heartbeatChartPreferences,data=JSON.parse(document.getElementById('reach-out-data').textContent);
@@ -1147,19 +1478,17 @@ if(action==='business'&&preferences.read().business.includes(exactTag))return fa
 }
 return true;
 })()`), true);
-    const last = fixture([contact('last')]);
-    last.addChat(last.saved.contacts[0], 'one-to-one', null);
     for (const [target, count] of [[url, 3], [page('business-last.html', undefined, last), 0]] as const) {
       await browser.navigate(target, sessionId);
       assert.equal(await evaluate(`(()=>{${setup}
 const before=new Set(rows().map(el=>el.dataset.reachOutId)),old=rows()[0].dataset.reachOutId;
 rows()[0].querySelector('.reach-out-more summary').click();
 rows()[0].querySelector('[data-reach-out-business]').click();
-const first=rows().find(el=>!before.has(el.dataset.reachOutId))||document.getElementById('reach-out-heading');
+const first=firstAction(rows().find(el=>!before.has(el.dataset.reachOutId)))||document.getElementById('reach-out-heading');
 const replaced=rows().length===${count}&&!rows().some(el=>el.dataset.reachOutId===old)&&
 document.activeElement===first&&status.textContent.includes(${JSON.stringify(count ? 'Next suggestion' : 'No eligible suggestions')});
 undo.click();
-return replaced&&document.activeElement.dataset.reachOutId===old&&status.textContent.startsWith('Undone');
+return replaced&&document.activeElement.closest('.reach-out-item')?.dataset.reachOutId===old&&status.textContent.startsWith('Undone');
 })()`), true, count ? 'Home fills the vacated card' : 'Home can undo the last card');
     }
   });

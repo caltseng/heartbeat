@@ -18,7 +18,8 @@ contacts. Home and the sidebar count saved tags, not drafts.
 | Page | File | What it's for |
 | --- | --- | --- |
 | Home | `dashboard.html` | Reach out, tagging progress, **Recently in touch** and what needs a look |
-| [Connections](connections.md) | `connections.html` | See who you've been in touch with and browse more **Reach out** suggestions |
+| [Reach out](connections.md#reach-out) | `reach-out.html` | Browse suggestions and manage snoozes and exclusions |
+| [Connections](connections.md) | `connections.html` | See who you've been in touch with |
 | [People](people.md) | `people.html` | Search and sort everyone in your contacts |
 | [Tag](tag-triage.md) | `triage.html` | Choose where you know each person from |
 | [Review links](link-people.md) | `link-people.html` | Match chat people to saved contacts |

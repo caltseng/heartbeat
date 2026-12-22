@@ -1,5 +1,5 @@
 interface SavedContact { displayName: string | null; addresses: { type: string; value: string }[]; business?: 'label' | 'company';
-  sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null } }
+  sourceKey?: string; idKind?: 'local' | 'provider'; sheet?: { householdId: string | null; fields?: Record<string, unknown> } }
 
 // Exact, conservative address and name keys shared by importers, review and the connection graph. Nothing here merges people.
 // An unnamed source entry (null or missing name) has no address key; it is kept, just never joined by name.
@@ -86,7 +86,10 @@ function phoneResolver<T extends SavedContact>(contacts: readonly T[]) {
     const matches = phones.map(each);
     const contact = matches[0];
     return contact && matches.every(match => match === contact) && contact.displayName?.trim() ? contact : null;
-  }, { each });
+  }, { each, ambiguous: (phone: string) => {
+    const key = capturedPhoneKey(phone);
+    return key !== null && index.get(key) === null;
+  } });
 }
 
 export type { SavedContact };

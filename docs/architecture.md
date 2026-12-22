@@ -21,22 +21,10 @@ flowchart LR
   helper -->|approved writes| sheet
 ```
 
-1. **Sheet and sources.** The Sheet owns people, households and tags. Other
-   sources add dated metadata, never message text ([import guide](import-data.md)).
-2. **Private imports.** Keep exports, Sheet files and metadata unchanged in
-   private folders. See [commands](#commands) for approved routes.
-3. **Build.** `contacts:csv` builds once; `contacts:refresh` validates end to end.
-   Both match activity to Sheet contacts by exact address or reviewed links
-   and write pages and `contact-import.json`.
-4. **Gates.** Before publishing, pass critical-field coverage, latest activity
-   and duplicate checks ([build gates](spec/README.md#build-gates)).
-   `contacts:refresh` also checks pages in Chromium at 797 and 320 pixels.
-5. **Publish.** Refresh copies pages to dashboard folders, `dashboard.html`
-   last, with rollback available.
-6. **Helper.** `contacts:triage-sync` saves every page edit in private
-   `heartbeat-edits.jsonl` (other copies are read-only), writes tags to the
-   Sheet through `gwscli` and returns other choices as files
-   (`people-links.json`, reach-out decisions) for the next build.
+The Sheet owns people, households and tags; other [sources](import-data.md) supply
+dated metadata. Builds match activity by exact address or reviewed links. See
+the [build gates](spec/README.md#build-gates), [refresh and rollback runbook](runbooks/private-refresh.md)
+and [Sheet helper contract](spec/contacts-identity-review.md#sheet-helper).
 
 ## Module map
 
@@ -85,7 +73,8 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `contacts:google` | `sources/google.ts` | Mock Google People import ([Google](spec/contacts-sources.md#google-identities-011012)) |
 | `contacts:messenger` | `sources/messenger.ts` | Messenger shards ([Messenger](spec/contacts-sources.md#messenger-017018)) |
 | `contacts:text-xml` | `sources/text-xml.ts` | Text message XML ([texts](spec/contacts-sources.md#text-messages-015016)) |
-| `contacts:whatsapp` | `sources/whatsapp.ts` | WhatsApp TXT exports ([WhatsApp](spec/contacts-sources.md#whatsapp-019020)) |
+| `contacts:whatsapp` | `sources/whatsapp.ts` | Synthetic WhatsApp events |
+| `contacts:whatsapp-days` | `sources/whatsapp-metadata.ts` | Private WhatsApp days ([WhatsApp](spec/contacts-sources.md#whatsapp-019020)) |
 | `contacts:collect` | `review/collect.ts` | Imports metadata into a collection ([technical](spec/contacts-technical-spec.md)) |
 | `contacts:review` | `review/identity-review.ts` | Identity review ([review](spec/contacts-identity-review.md)) |
 | `contacts:operate` | `review/operations.ts` | Status, refresh, resync, retain, delete, recover ([operations](spec/contacts-source-operations.md)) |
@@ -124,22 +113,11 @@ Removed: `contacts:retrieve-recurring` ([disabled](privacy.md#recurring-metadata
 
 ## Where private files live
 
-Paths only; contents never go in Git, chat, issues or CI.
-
-- **Inputs, configs and outputs:** choose private folders outside Git
-  checkouts and synced, shared or agent-app storage: saved Sheet
-  workbooks, exports, `refresh.json`, `triage-sync.json`, request files,
-  `people-links.json`, reach-out decisions and every build folder.
-- **Refresh state:** run directory for `private-refresh-receipt.json` and step
-  files; target for published pages.
-- **Sheet helper:** `triage-sync-receipts.jsonl` and `heartbeat-edits.jsonl`
-  beside its config.
-- **Browser storage:** an edit cache, helper key and view preferences.
-- **In the repository:** `.private/` and `.tmp/` are ignored;
-  `.private/contacts/` holds synthetic data only.
-
-`npm run check:private` blocks commits with known private file names and folders.
-The [data schema](spec/contacts-data-schema.md) lists saved fields and files.
+Use local, out-of-Git paths under the [privacy policy](privacy.md).
+See the [data inventory](spec/contacts-data-schema.md#saved-files-and-browser-state)
+for files, browser storage and helper state, and the
+[refresh runbook](runbooks/private-refresh.md) for run folders and receipts.
+Ignored `.private/contacts/` is synthetic-only.
 
 ## Synthetic SQLite foundation
 
@@ -172,12 +150,11 @@ and graph generations. `graph.svg` is reserved, not emitted.
 ## Failure and recovery
 
 Follow [atomic collection recovery](spec/contacts-technical-spec.md#storage-atomicity-and-recovery)
-and [managed recovery](spec/contacts-source-operations.md#interrupted-operation-recovery).
-Unmanaged stores: preserve snapshot/request/handoffs, remove only the exact
-verified stale lock, then resume at the matching cursor/period. Never edit
-history or use temporary JSON as a snapshot. Uncertain review writes: verify
-revision/digest and lock ownership before reinspection/rebind. Rebuild stale
-reports from pinned inputs. No recurring retention job.
+or [managed recovery](spec/contacts-source-operations.md#interrupted-operation-recovery).
+For unmanaged stores, preserve inputs and history, remove only verified stale
+locks and resume at the matching cursor/period. Never use temp JSON as a snapshot.
+Verify revision/digest and lock ownership after uncertain review writes; rebuild
+stale reports from pinned inputs.
 
 ## Automated publication boundary
 
@@ -187,11 +164,10 @@ files (including forced adds), not payloads/access. Add destinations via
 
 ## Summaries and map
 
-Synthetic summaries, [opportunities](spec/contacts-opportunities.md) and
-[graphs](spec/contacts-local-graph.md) share one immutable
-[aggregate](spec/contacts-aggregation.md) without recounting.
-Graphiti owns layout, camera, inputs and typed selection; Heartbeat owns
-evidence, identity, filters and decisions. Connections hash-pins assets and embeds
-the MIT notice from the unmodified, commit/SHA-512-pinned
-[Graphiti pack](https://github.com/caltseng/graphiti/actions/runs/50677895546/artifacts/17387231366).
+Synthetic summaries, [opportunities](spec/contacts-opportunities.md), and
+[graphs](spec/contacts-local-graph.md) share an immutable [aggregate](spec/contacts-aggregation.md).
+Graphiti owns layout and interaction; Heartbeat owns evidence, identity, filters, and
+decisions. Connections wraps crowded recency rings into lanes and embeds assets
+and the MIT notice from the
+[commit/SHA-512-pinned Graphiti pack](https://github.com/caltseng/graphiti/actions/runs/50844191078/artifacts/17455638012).
 [Decision log](decisions.md).

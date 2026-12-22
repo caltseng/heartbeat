@@ -271,7 +271,7 @@ if(view.legacy)actions.append(button('Move to Heartbeat',true,offer));
 const open=el('a','ui-button'+(view.legacy?'':' ui-primary'),'Open in Heartbeat');open.href=HELPER+'/'+page;open.target='_blank';open.rel='noopener';actions.append(open);}
 else if(view.mode==='key'||view.mode==='expired'){
 text.textContent=view.mode==='key'?'Connect to make changes.':'Reconnect to make changes.';
-const input=el('input');input.type='password';input.autocomplete='off';input.placeholder='Connection key';input.setAttribute('aria-label','Connection key');
+const input=el('input');input.className='ui-input';input.type='password';input.autocomplete='off';input.placeholder='Connection key';input.setAttribute('aria-label','Connection key');
 actions.append(input,button('Connect',true,()=>{const value=input.value.trim();
 if(!/^[A-Za-z0-9_-]{20,}$/.test(value)){text.textContent='Invalid connection key.';return;}
 token=value;try{setItem.call(localStorage,KEY,value);}catch(e){}location.reload();}));}

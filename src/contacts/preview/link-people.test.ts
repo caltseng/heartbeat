@@ -199,7 +199,9 @@ function fixture(t: TestContext, sharedEmail = false, identityVariants = false) 
   const options = { sheetFile, gmailFile, museFiles: [museFile], nativeMetaFiles, selfLinksFile, timeZone: 'UTC' };
   const output = (name: string) => { const dir = path.join(folder, name); fs.mkdirSync(dir); return dir; };
   const first = output('first');
-  importContactCSV({ ...options, output: first });
+  // Rings count from the build day, so build the fixture on its own snapshot day.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(now) });
+  try { importContactCSV({ ...options, output: first }); } finally { t.mock.timers.reset(); }
   const page = (dir: string, name: string) => fs.readFileSync(path.join(dir, 'preview', name), 'utf8');
   const data = <T>(dir: string, file: string, id: string): T => {
     const match = page(dir, file).match(new RegExp(`<script id="${id}" type="application/json">([^]*?)</script>`));
@@ -321,8 +323,8 @@ test('saved review ranks observed days and evidence without joining namesakes or
   assert.ok(rows.every(row => row.label !== owner && row.label !== 'Owner Fixture'));
   assert.ok(contacts.every(contact => contact.id !== 'owner'));
   assert.equal(f.triage()[0].id, 'older');
-  assert.ok(f.reach().includes('same-b'));
-  assert.ok(f.reach().includes('groupme-direct'), 'unconfirmed GroupMe activity does not reach the Sheet contact');
+  assert.ok(!f.reach().includes('same-b'), 'an unresolved namesake has no saved contact history');
+  assert.ok(!f.reach().includes('groupme-direct'), 'unconfirmed GroupMe activity does not reach the Sheet contact');
   assert.equal(f.graph().nodes.find(node => node.id === first.id).sheetContactKey, undefined);
   const groupMe = rows.find(row => row.label === 'GroupMe Direct');
   assert.deepEqual(groupMe.members, [{ source: 'groupme', userId: '12' }]);
@@ -711,9 +713,9 @@ test('default full-name matching joins across saved sources without confusing na
     'group-only, direct and obvious-nickname name matches count, but prior exact Gmail activity does not');
   const activity = (dir: string, id: string) => f.triage(dir).find(contact => contact.id === id).activity;
   assert.deepEqual(activity(output, 'group'),
-    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true });
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: true, days: 0, nameMatched: true, exactName: true });
   assert.deepEqual(activity(output, 'mailbox'),
-    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true });
+    { day: '2026-11-24', asOf: '2026-11-26', source: 'Messenger', group: false, days: 5, nameMatched: true, exactName: true });
   assert.equal(activity(output, 'same-a'), null, 'namesake does not gain activity');
   const triage = f.data<{ suggestionGroups?: { name: string | null; members: string[] }[]; contacts: { id: string; shared?: number[] }[] }>(
     output, 'triage.html', 'friendship-tag-data');
@@ -722,7 +724,7 @@ test('default full-name matching joins across saved sources without confusing na
   const reachMembers = (directory: string) => f.data<ReachOutData>(directory, 'dashboard.html', 'reach-out-data').candidates
     .flatMap(candidate => candidate.members);
   const reach = reachMembers(output).find(member => member.exclusionId === 'mailbox');
-  assert.deepEqual(reach.direct.filter(row => row.nameMatched).map(({ day, platform }) => [day, platform]).sort(), [
+  assert.deepEqual(reach.direct.filter(row => row.nameMatched && row.platform !== 'Gmail').map(({ day, platform }) => [day, platform]).sort(), [
     ['2026-11-19', 'GroupMe'],
     ['2026-11-23', 'Instagram'], ['2026-11-24', 'Messenger']
   ]);
@@ -735,12 +737,13 @@ test('default full-name matching joins across saved sources without confusing na
   assert.equal(groupReach.connectionId, named('Group Fixture')[0].id, 'a name match can still point to the chart');
   assert.equal(groupReach.connectionActions, undefined, 'a name-only chart match cannot expose saved methods or actions');
   assert.deepEqual(groupReach.direct, []);
-  assert.ok(f.reach(output).includes('group'), 'name-matched group activity stays in the reconnect queue');
+  assert.ok(!f.reach(output).includes('group'), 'recent name-matched group chat activity counts as contact');
   assert.ok(!f.reach(output).includes('mailbox'), 'recent direct name-matched activity counts in the reconnect queue');
   const person = f.page(output, 'people.html').match(/<li data-contact [^>]*data-name="Harper Meadow">[^]*?<\/li>/)?.[0];
   assert.ok(person);
   assert.match(person, /data-contact-day="2026-11-24"/);
-  assert.match(person, /Latest known one-to-one activity: Nov 24, 2026 · Messenger · matched by name/);
+  assert.match(person, /(?:Last contacted: Nov 24, 2026 · Messenger|Contacted Nov 24 on Messenger)/);
+  assert.doesNotMatch(person, /matched by name|Possible contact/);
   assert.ok(person.includes(`data-connection="${named('Harper Meadow')[0].id}"`));
 
   const contact = f.target('mailbox');
@@ -809,7 +812,7 @@ test('an unexplained name collision writes only local diagnostics and publishes 
     separateNames: original.separateNames.filter(name => name !== 'Group Fixture'), hiddenNames: ['Group Fixture'] });
   assert.throws(() => importContactCSV({ ...f.options, selfLinksFile, output }),
     (error: Error & { code?: string }) => error.code === 'unexplained_duplicate_people' && !error.message.includes('Group Fixture'));
-  assert.deepEqual(fs.readdirSync(output), ['duplicate-coverage.failed.json']);
+  assert.deepEqual(fs.readdirSync(output).sort(), ['coverage-ledger.json', 'duplicate-coverage.failed.json']);
   const report: FieldCoverageReport['duplicates'] = JSON.parse(fs.readFileSync(path.join(output, 'duplicate-coverage.failed.json'), 'utf8'));
   assert.ok(report.pairs.some(pair => pair.name === 'group fixture' && pair.reason === null));
 });
@@ -1208,9 +1211,9 @@ document.body.append(frame);`, served('activity.html')));
   assert.deepEqual(f.triage(next).find(row => row.id === 'groupme-shared').activity,
     { day: '2026-11-22', asOf: '2026-11-26', source: 'GroupMe', group: true, days: 0 });
   assert.ok(!f.reach(next).includes('same-b'), 'recent direct contact leaves the reconnect queue');
-  assert.ok(f.reach(next).includes('group'), 'shared group activity does not count as recent direct contact');
+  assert.ok(!f.reach(next).includes('group'), 'recent group chat activity counts as contact');
   assert.ok(!f.reach(next).includes('groupme-direct'), 'confirmed GroupMe DM counts as recent contact');
-  assert.ok(f.reach(next).includes('groupme-shared'), 'confirmed GroupMe group activity does not count as direct contact');
+  assert.ok(!f.reach(next).includes('groupme-shared'), 'recent GroupMe group chat activity counts as contact');
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('same-b') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('native') && node.confirmed));
   assert.ok(f.graph(next).nodes.some(node => node.sheetContactKey === f.target('groupme-direct') && node.confirmed));
@@ -1231,16 +1234,16 @@ frame.onload=()=>{
   const inspect=button=>{button.click();return d.getElementById('selected-activity').textContent;};
   const direct=person(${personIndex('same-b')}),shared=person(${personIndex('group')});
   finishBrowserCheck({day:direct.querySelector('time').dataset.contactDay,direct:inspect(direct),shared:inspect(shared),
-    sharedTooltip:shared.querySelector('[data-shared-day]').parentElement.title,
+    sharedTooltip:shared.querySelector('.contact-date-line')?.title,
     sharedHasContactDate:!!shared.querySelector('time'),unknown:inspect(person(${personIndex('same-a')}))});
 };
 frame.src=${JSON.stringify(peopleURL)};document.body.append(frame);`));
-  assert.deepEqual(selected, {
-    day: '2026-11-24', direct: 'Latest known one-to-one activity: Nov 24, 2026 · Gmail',
-    shared: 'Shared activity (not one-to-one): Nov 24, 2026 · Messenger',
-    sharedTooltip: 'Shared activity (not one-to-one): Nov 24, 2026 · Messenger', sharedHasContactDate: false,
-    unknown: 'No known activity date.'
-  });
+  const { direct: directText, shared: sharedText, sharedTooltip, ...rest } = selected as Record<string, unknown>;
+  assert.deepEqual(rest, { day: '2026-11-24', sharedHasContactDate: false, unknown: 'No known activity date.' });
+  assert.match(String(directText), /^(?:Last contacted: Nov 24, 2026 · Gmail|Contacted Nov 24 on Gmail)$/);
+  assert.match(String(sharedText), /^Contacted (?:Nov 24 in |in a group chat: Nov 24, 2026 · Messenger)/);
+  assert.doesNotMatch(String(sharedText), /not one-to-one/);
+  assert.match(String(sharedTooltip), /^Contacted Nov 24 in /, 'the People row shows the group chat date as contact');
   assert.deepEqual(f.review(next).rejections, result.file.rejections);
 });
 
@@ -1728,4 +1731,69 @@ test('rejecting a suggestion preserves untouched legacy GroupMe approvals withou
   importContactCSV({ ...options, peopleLinksFile: f.save('extended-groupme-links.json', extension), output: extended });
   assert.deepEqual(f.review(extended).reviewAttention,
     [{ kind: 'Confirmation', label: 'GroupMe Direct', reason: 'conflict' }]);
+});
+
+const draftKey = (scope: string) => `heartbeat.linkPeople.v1:${scope}`;
+const importManifest = (output: string) => JSON.parse(fs.readFileSync(path.join(output, 'preview', 'contact-import.json'), 'utf8'));
+
+test('a build applies Review links choices saved in the helper edit store under any draft scope, never undone ones', t => {
+  const f = fixture(t), review = f.review(), contact = f.target('same-a');
+  const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
+  assert.ok(row && !row.confirmedMatch);
+  const store = path.join(f.folder, 'heartbeat-edits.jsonl');
+  const line = (rev: number, scope: string, drafts: unknown[]) =>
+    JSON.stringify({ rev, key: draftKey(scope), value: JSON.stringify(drafts) }) + '\n';
+  // Accepted on an older build's page; a newer link to another contact was saved and then undone.
+  fs.writeFileSync(store, line(1, 'older-build', [{ person: row.key, contact, kind: 'confirmed' }]) +
+    line(2, review.draftScope, [{ person: row.key, contact: f.target('same-b'), kind: 'confirmed' }]) +
+    line(3, review.draftScope, []));
+  const journal = fs.readFileSync(store);
+  const output = f.output('with-edits');
+  importContactCSV({ ...f.options, reviewEditsFile: store, output });
+  assert.deepEqual(fs.readFileSync(store), journal, 'builds only read the edit store');
+  const after = f.review(output);
+  const linked = after.rows.find(candidate => candidate.identity.person === row.identity.person);
+  assert.equal(linked?.confirmedMatch, 'review');
+  assert.equal(after.contacts[linked.inferredTarget].key, contact);
+  assert.notEqual(after.draftScope, review.draftScope, 'the page opens without drafts for choices the build applied');
+  const { reviewEdits } = importManifest(output);
+  assert.deepEqual([reviewEdits.applied, reviewEdits.alreadyApplied, reviewEdits.stale, reviewEdits.ambiguous], [1, 0, [], []]);
+  const reviewed = path.join(output, 'preview', 'people-links.reviewed.json');
+  assert.equal(JSON.parse(fs.readFileSync(reviewed, 'utf8')).people.length, 1);
+
+  const again = f.output('again');
+  importContactCSV({ ...f.options, peopleLinksFile: reviewed, reviewEditsFile: store, output: again });
+  const rebuilt = importManifest(again).reviewEdits;
+  assert.deepEqual([rebuilt.applied, rebuilt.alreadyApplied, rebuilt.stale], [0, 1, []]);
+  assert.equal(f.review(again).rows.find(candidate => candidate.identity.person === row.identity.person)?.confirmedMatch, 'review');
+});
+
+test('a saved Review links choice replaces an older file entry for the same pair; stale and replaced choices are reported', t => {
+  const f = fixture(t), review = f.review(), contact = f.target('same-a');
+  const row = review.rows.find(row => row.label === 'same.fixture@example.invalid');
+  const older = linkPeopleFile(review, [{ person: row.key, contact, kind: 'rejected' }], now);
+  assert.equal(older.rejections.length, 1);
+  const peopleLinksFile = f.save('older-links.json', older);
+  // The helper's exported edits keep entries oldest first.
+  const reviewEditsFile = f.save('exported-edits.json', { kind: 'heartbeat-edits', importVersion: 2, revision: 2, imported: [],
+    entries: {
+      [draftKey('first')]: JSON.stringify([{ person: row.key, contact, kind: 'rejected' }]),
+      [draftKey('second')]: JSON.stringify([{ person: row.key, contact, kind: 'confirmed' },
+        { person: 'no-longer-observed', contact: f.target('older'), kind: 'confirmed' }])
+    } });
+  const output = f.output('conflict');
+  importContactCSV({ ...f.options, peopleLinksFile, reviewEditsFile, output });
+  const after = f.review(output);
+  assert.equal(after.rows.find(candidate => candidate.identity.person === row.identity.person)?.confirmedMatch, 'review');
+  const reviewed = JSON.parse(fs.readFileSync(path.join(output, 'preview', 'people-links.reviewed.json'), 'utf8'));
+  assert.deepEqual([reviewed.people.length, reviewed.rejections], [1, []], 'the newer link replaced the older Not the same');
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(output, 'preview', 'people-links.original.json'), 'utf8')), older);
+  const { reviewEdits, ownerConfirmedPeople } = importManifest(output);
+  assert.equal(ownerConfirmedPeople.file, 'people-links.reviewed.json');
+  assert.equal(reviewEdits.applied, 1);
+  assert.deepEqual(reviewEdits.stale.map(({ kind, contact, reason }: { kind: string; contact: string; reason: string }) =>
+    ({ kind, contact, reason })), [{ kind: 'confirmed', contact: f.target('older'), reason: 'missing-person' }]);
+  assert.deepEqual(reviewEdits.ambiguous.map(({ kind, person }: { kind: string; person: string }) => ({ kind, person })),
+    [{ kind: 'rejected', person: row.key }]);
+  assert.deepEqual(after.reviewAttention, [{ kind: 'Confirmation', label: 'Older Fixture', reason: 'missing-person' }]);
 });

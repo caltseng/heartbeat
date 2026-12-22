@@ -7,7 +7,7 @@ import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, 
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
-import { withHelperUI } from '../preview/helper-ui.ts';
+import { withCreatedContacts, withFaithData, withHelperUI, type FaithData } from '../preview/helper-ui.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN, isFormattedChristianStatus,
   isLegacyChristianStatus, isMergedRow, parseChristianStatus, parseFriendshipTags } from '../model/sheet-tables.ts';
@@ -18,7 +18,8 @@ import { planFriendshipTags, friendshipTagReadback } from './friendship-tags.ts'
 import { openEditStore, EDIT_STORE_FILE, type EditStore } from './edit-store.ts';
 import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type HelperSession,
   type HelperSecrets } from './helper-auth.ts';
-import { createSaveLog, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
+import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
 import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
@@ -61,9 +62,10 @@ interface Dependencies {
 type CardState = 'saved' | 'pending' | 'conflict' | 'retry' | 'not-sent' | 'next-batch';
 interface CardResult { contactId: string; state: CardState; message: string; requiresReview?: true;
   observedAt?: number; notWritten?: true; businessBlocked?: true; retryOnReconnect?: true; columnApproval?: string;
-  current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean } }
+  christianDefaultWritten?: true;
+  current?: { tags?: string[]; christianStatus?: boolean; christianStatusNative?: boolean; christianStatusBlank?: true } }
 interface Change { contactId: string; before: string[]; after: string[]; inheritedAfter?: string[];
-  christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; expectedTags?: string[] };
+  christianStatus?: { before: boolean; after: boolean; onlyIfBlank?: true; restoreBlank?: true; expectedTags?: string[] };
   notBusiness?: true; verifyOnly?: true }
 
 function hasDefaultBasis(change: Change, tags: string[], beforeWrite = false): boolean {
@@ -172,37 +174,53 @@ function changeSet(value: unknown, config: SyncConfig): Change[] {
     const status = c.christianStatus as Record<string, unknown> | undefined;
     requireValue(status === undefined || status !== null && typeof status === 'object' &&
       typeof status.before === 'boolean' && typeof status.after === 'boolean' && status.before !== status.after &&
-      (status.onlyIfBlank === undefined ? status.expectedTags === undefined :
-        status.onlyIfBlank === true && !status.before && status.after && Array.isArray(status.expectedTags)),
-    'Christian status changes must be distinct booleans; defaults need the Sheet tag baseline.', 'invalid_changes');
+      (status.onlyIfBlank !== undefined ?
+        status.onlyIfBlank === true && status.restoreBlank === undefined && !status.before && status.after && Array.isArray(status.expectedTags) :
+        status.restoreBlank !== undefined ?
+          status.restoreBlank === true && status.before && !status.after && Array.isArray(status.expectedTags) :
+          status.expectedTags === undefined),
+    'Christian status changes must be distinct booleans; marking or restoring a blank status needs the Sheet tag baseline.', 'invalid_changes');
     return { contactId: c.contactId, before: parseFriendshipTags(c.before), after: parseFriendshipTags(c.after),
       ...(Array.isArray(c.inheritedAfter) ? { inheritedAfter: c.inheritedAfter as string[] } : {}),
       ...(c.notBusiness === true ? { notBusiness: true as const } : {}),
       ...(c.verifyOnly === true ? { verifyOnly: true } : {}),
       ...(status ? { christianStatus: { before: status.before as boolean, after: status.after as boolean,
-        ...(status.onlyIfBlank === true ? { onlyIfBlank: true as const, expectedTags: parseFriendshipTags(status.expectedTags) } : {}) } } : {}) };
+        ...(status.onlyIfBlank === true ? { onlyIfBlank: true as const, expectedTags: parseFriendshipTags(status.expectedTags) } :
+          status.restoreBlank === true ? { restoreBlank: true as const, expectedTags: parseFriendshipTags(status.expectedTags) } : {}) } } : {}) };
   });
 }
 
 const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((tag, index) => tag === b[index]);
 
+interface CurrentRow { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean; enteredStatus: EnteredCell }
+
 // Current explicit tags and status cell for each stable Contact ID in a fresh read.
-function currentRows(values: unknown[][]) {
+function currentRows(values: unknown[][], entered?: EnteredCell[][]) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
   const marker = headers.indexOf(MERGED_INTO_COLUMN);
-  const rows = new Map<string, { tags: string[]; tagsNative: boolean; status: unknown; statusColumn: boolean }>();
-  for (const cells of values.slice(1)) {
+  const rows = new Map<string, CurrentRow>();
+  for (const [index, cells] of values.slice(1).entries()) {
     if (typeof cells[id] !== 'string' || cells[id] === '' || isMergedRow(cells, marker)) continue;
     rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags]),
-      tagsNative: tags >= 0, status: status < 0 ? '' : cells[status] ?? '', statusColumn: status >= 0 });
+      tagsNative: tags >= 0, status: status < 0 ? '' : cells[status] ?? '', statusColumn: status >= 0,
+      enteredStatus: entered?.[index + 1]?.[status] ?? null });
   }
   return rows;
 }
-const currentOf = (row: { tags: string[]; status: unknown }) => ({ tags: row.tags,
+const currentStatusOf = (row: CurrentRow) => ({
   christianStatus: isStatusCell(row.status) || isFormattedChristianStatus(row.status) ? parseChristianStatus(row.status) : false,
-  christianStatusNative: typeof row.status === 'boolean' });
+  christianStatusNative: typeof row.status === 'boolean' && (row.enteredStatus === null || row.enteredStatus === row.status),
+  ...(row.statusColumn && row.status === '' && (row.enteredStatus === null || row.enteredStatus === '') ?
+    { christianStatusBlank: true as const } : {}) });
+const currentOf = (row: CurrentRow) => ({ tags: row.tags, ...(row.statusColumn ? currentStatusOf(row) : {}) });
 const isStatusCell = (value: unknown) => value === '' || typeof value === 'boolean' || isLegacyChristianStatus(value);
+type StatusChange = NonNullable<Change['christianStatus']>;
+const matchesStatus = (row: CurrentRow, faith: StatusChange) => row.statusColumn && (faith.restoreBlank ?
+  row.status === '' && row.enteredStatus === null : row.status === faith.after && (!faith.onlyIfBlank || row.enteredStatus === true));
+const guardedBaseline = (row: CurrentRow, faith: StatusChange) => faith.restoreBlank ?
+  row.status === true && row.enteredStatus === true :
+  row.status === '' && (row.enteredStatus === null || row.enteredStatus === '');
 
 function columnName(index: number): string {
   let name = '';
@@ -229,7 +247,7 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
     const start = { sheetId, rowIndex: Number(match[2]) - 1, columnIndex };
     const userEnteredValue = typeof value === 'boolean' ? { boolValue: value } : { stringValue: value };
     args.push(`--requests=${JSON.stringify({ updateCells: { start, fields: 'userEnteredValue',
-      rows: [{ values: [{ userEnteredValue }] }] } })}`);
+      rows: [{ values: [value === '' ? {} : { userEnteredValue }] }] } })}`);
   };
   if (plan.updates.length) {
     if (plan.header.expected === '') add(plan.header.range, plan.header.value, plan.columnIndex, true);
@@ -282,13 +300,16 @@ function gridCells(rows: GridRow[], columns: number, guarded: Set<string>): unkn
 // One updateCells request per exact cell; each must sit inside its tab's checked range.
 function cellArgs(spreadsheetId: string, cells: { sheetId: number; row: number; column: number; value: unknown; rows: number;
   columns: number }[], addSheet: { sheetId: number; title: string } | null,
-  exact?: { sheetId: number; width: number }): string[] {
+  exact?: { sheetId: number; width: number; height?: number }): string[] {
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${spreadsheetId}`];
   if (addSheet) args.push(`--requests=${JSON.stringify({ addSheet: { properties: addSheet } })}`);
   if (exact) {
     const width = Math.max(exact.width, ...cells.map(cell => cell.column + 1));
     if (width > exact.width) args.push(`--requests=${JSON.stringify({ appendDimension: {
       sheetId: exact.sheetId, dimension: 'COLUMNS', length: width - exact.width } })}`);
+    const height = Math.max(...cells.map(cell => cell.row + 1));
+    if (exact.height !== undefined && height > exact.height) args.push(`--requests=${JSON.stringify({ appendDimension: {
+      sheetId: exact.sheetId, dimension: 'ROWS', length: height - exact.height } })}`);
   }
   for (const cell of cells) {
     const value = cell.value ?? (exact ? null : '');
@@ -436,9 +457,11 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function sync(body: unknown, approval?: string): Promise<CardResult[]> {
     const changes = changeSet(body, config);
+    // Effective values alone cannot distinguish a formula from the cell the suggestion wrote.
+    const exactStatus = changes.some(change => change.christianStatus?.expectedTags !== undefined);
     let first: Awaited<ReturnType<typeof read>>, businesses: Set<string>;
     try {
-      first = await read(checkedGridId);
+      first = await read(checkedGridId, exactStatus);
       businesses = new Set(projectPreviewSheet(first.bytes, 'private', first.retrievedAt).contacts
         .filter(contact => contact.business).map(contact => contact.id));
     }
@@ -451,7 +474,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         message: 'The Sheet could not be read; retrying.' }));
     }
     const { bytes: preflight, sheetId, width, height, values, retrievedAt } = first, observedAt = Date.parse(retrievedAt);
-    const rows = currentRows(values), results = new Map<string, CardResult>(), plannable: Change[] = [];
+    const rows = currentRows(values, first.entered), results = new Map<string, CardResult>(), plannable: Change[] = [];
     const draft = (list: Change[]) => Buffer.from(JSON.stringify({ schemaVersion: list.some(c => c.christianStatus) ? 3 : 1,
       dataClass: 'private', kind: 'friendship-tag-changes', spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab,
       idColumn: 'Contact ID', sheetInputDigest: hash(preflight), lastEditedAt: null, changes: list }));
@@ -466,28 +489,32 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           message: BUSINESS_CONFLICT_MESSAGE });
         continue;
       }
+      const guarded = change.christianStatus?.expectedTags ? change.christianStatus : null;
+      if (guarded && !matchesStatus(row, guarded) && !guardedBaseline(row, guarded)) {
+        results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
+          ...(change.verifyOnly ? { requiresReview: true as const } : {}), current: currentOf(row),
+          message: 'The Sheet Christian status no longer matches this draft.' });
+        continue;
+      }
       if (change.verifyOnly) {
         const tags = !sameTags(change.before, change.after), faith = change.christianStatus;
-        const current = currentOf(row);
-        const tagsKnown = tags && row.tagsNative, faithKnown = faith && current.christianStatusNative;
-        if (faith?.onlyIfBlank && row.status === '' && (!tags || sameTags(row.tags, change.before)) &&
+        const status = currentStatusOf(row);
+        const tagsKnown = tags && row.tagsNative;
+        const faithKnown = faith && (status.christianStatusNative || faith.restoreBlank && status.christianStatusBlank === true);
+        const current = { ...(tagsKnown ? { tags: row.tags } : {}),
+          ...(faithKnown || faith && status.christianStatusBlank ? status : {}) };
+        if (guarded && guardedBaseline(row, guarded) && (!tags || sameTags(row.tags, change.before)) &&
           hasDefaultBasis(change, row.tags, true)) {
           results.set(change.contactId, { contactId: change.contactId, state: 'not-sent', notWritten: true,
             message: 'The Sheet still shows the original values. Retry saving this draft.' });
         } else if (!hasDefaultBasis(change, row.tags)) {
-          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current,
-            message: 'The Sheet tags no longer match the Christian default draft. Check the Sheet and helper receipt.' });
-        } else if (tagsKnown && !sameTags(row.tags, change.after) || faithKnown && row.status !== faith.after) {
-          results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
-            current: { ...(tagsKnown ? { tags: row.tags } : {}),
-              ...(faithKnown ? { christianStatus: current.christianStatus, christianStatusNative: true } : {}) },
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true, current: currentOf(row),
+            message: 'The Sheet tags no longer match this Christian status draft. Check the Sheet and helper receipt.' });
+        } else if (tagsKnown && !sameTags(row.tags, change.after) || faith && faithKnown && !matchesStatus(row, faith)) {
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', current,
             message: 'Review the current Sheet value before retrying.' });
         } else if (tags && !tagsKnown || faith && !faithKnown) {
-          const blankStatus = faith && row.statusColumn && row.status === '';
-          results.set(change.contactId, { contactId: change.contactId, state: 'conflict',
-            current: { ...(tagsKnown ? { tags: row.tags } : {}),
-              ...(faithKnown || blankStatus ? { christianStatus: current.christianStatus,
-                christianStatusNative: current.christianStatusNative } : {}) },
+          results.set(change.contactId, { contactId: change.contactId, state: 'conflict', current,
             message: 'This write could not be confirmed. Review the Sheet values before retrying.' });
         } else {
           results.set(change.contactId, { contactId: change.contactId, state: 'saved', observedAt, message: 'Saved to Sheet and read back.' });
@@ -499,10 +526,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       if (row.tagsNative && sameTags(row.tags, c.after)) { c.before = c.after; delete c.inheritedAfter; }
       if (sameTags(change.before, change.after) && !hasDefaultBasis(change, row.tags)) {
         results.set(change.contactId, { contactId: change.contactId, state: 'conflict', requiresReview: true,
-          current: currentOf(row), message: 'The Sheet tags no longer match the Christian default draft.' });
+          current: currentOf(row), message: 'The Sheet tags no longer match this Christian status draft.' });
         continue;
       }
-      if (c.christianStatus && row.status === c.christianStatus.after) delete c.christianStatus;
+      if (c.christianStatus && matchesStatus(row, c.christianStatus)) delete c.christianStatus;
       if (sameTags(c.before, c.after) && !c.christianStatus) {
         results.set(c.contactId, { contactId: c.contactId, state: 'saved', observedAt, message: 'Saved to Sheet.' });
         continue;
@@ -588,22 +615,22 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       } catch { /* The write receipt already holds every prior value. */ }
       return done();
     };
-    let report: ReturnType<typeof friendshipTagReadback>, afterValues: unknown[][], verifiedAt: number;
+    let report: ReturnType<typeof friendshipTagReadback>, readRows: ReturnType<typeof currentRows>, verifiedAt: number;
+    const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
     const moved = new Set<string>();
     const movedMessage = 'Sheet rows or columns changed while saving; another cell may have been overwritten. Check the helper receipt.';
     try {
-      const { bytes: after, values, retrievedAt } = await read(sheetId);
-      afterValues = values;
+      const { bytes: after, values, retrievedAt, entered } = await read(sheetId, exactStatus);
+      readRows = currentRows(values, entered);
       verifiedAt = Date.parse(retrievedAt);
-      const idColumn = plan.headerRow.expected.indexOf(plan.idColumn);
       // Value readback follows identity, so separately verify the coordinates sent to gwscli.
       for (const column of [plan, plan.christianStatus]) {
         if (!column) continue;
-        const header = afterValues[0]?.[column.columnIndex];
+        const header = values[0]?.[column.columnIndex];
         const matchesHeader = header === column.column ||
           (!confirmed && column.header.expected === '' && (header === '' || header == null));
         for (const { contactId, row } of column.updates) {
-          if (!matchesHeader || afterValues[0]?.[idColumn] !== plan.idColumn || afterValues[row - 1]?.[idColumn] !== contactId)
+          if (!matchesHeader || values[0]?.[idColumn] !== plan.idColumn || values[row - 1]?.[idColumn] !== contactId)
             moved.add(contactId);
         }
       }
@@ -616,7 +643,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           'The write could not be verified; it may have applied. Check the Sheet and helper receipt before retrying.' });
       return finish();
     }
-    const readRows = currentRows(afterValues), states = new Map<string, string[]>();
+    const states = new Map<string, string[]>();
+    const writtenStatusIds = new Set(confirmed ? plan.christianStatus?.updates.map(update => update.contactId) : []);
     const requested = new Map(changes.map(c => [c.contactId, c]));
     for (const entry of [...report.updates, ...(report.christianStatus ?? [])])
       states.set(entry.contactId, [...states.get(entry.contactId) ?? [], entry.state]);
@@ -627,8 +655,9 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       // A successful receipt covers even the fields skipped on write because preflight already matched.
       const matches = row && original && (sameTags(original.before, original.after) ||
         row.tagsNative && sameTags(row.tags, original.after)) &&
-        (!original.christianStatus || row.status === original.christianStatus.after);
-      const unchanged = row && original && row.status === '' && hasDefaultBasis(original, row.tags, true) &&
+        (!original.christianStatus || matchesStatus(row, original.christianStatus));
+      const unchanged = row && original?.christianStatus?.expectedTags && guardedBaseline(row, original.christianStatus) &&
+        hasDefaultBasis(original, row.tags, true) &&
         list.every((state): boolean => state === 'pending');
       const requiresReview = moved.has(c.contactId) || !row || !list.length ||
         !unchanged && !hasDefaultBasis(original, row.tags) ||
@@ -639,7 +668,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
           'The Sheet changed while saving; the prior value is in the helper receipt.',
           ...(row ? { current: currentOf(row) } : {}) } :
         applied ?
-          { contactId: c.contactId, state: 'saved', observedAt: verifiedAt, message: 'Saved to Sheet and read back.' } :
+          { contactId: c.contactId, state: 'saved', observedAt: verifiedAt, message: 'Saved to Sheet and read back.',
+            ...(c.christianStatus?.onlyIfBlank && writtenStatusIds.has(c.contactId) ? { christianDefaultWritten: true as const } : {}) } :
           { contactId: c.contactId, state: 'not-sent', notWritten: true, message: confirmed ?
             'The Sheet does not show this change. Keep the draft and retry.' :
             declined });
@@ -648,7 +678,6 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       syncedAt = new Date(verifiedAt).toISOString();
     const savedIds = new Set(plannable.filter(c => results.get(c.contactId)?.state === 'saved').map(c => c.contactId));
     if (savedIds.size) {
-      const header = afterValues[0] ?? [], idColumn = header.indexOf('Contact ID');
       const cells: SavedCell[] = [], names = new Map<string, string>();
       for (const column of [plan, plan.christianStatus]) if (column) for (const update of column.updates) {
         if (!savedIds.has(update.contactId)) continue;
@@ -663,7 +692,32 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return finish();
   }
 
+  let faith: FaithData | null | undefined;
+  // Paired pages only; built from the private Sheet snapshot this helper already holds.
+  function faithData() {
+    if (faith !== undefined) return faith;
+    try {
+      const { sheet, contacts } = projectPreviewSheet(config.sheetBytes, 'private');
+      faith = { spreadsheetId: config.spreadsheetId, selectedTab: config.selectedTab, column: sheet.christianStatusColumn === true,
+        contacts: sheet.christianStatusColumn ? Object.fromEntries(contacts.map(contact => [contact.id, [
+          contact.sheet.christianStatus === true, contact.sheet.christianStatusNative === true,
+          contact.sheet.christianStatusBlank === true] as [boolean, boolean, boolean]])) : {} };
+    } catch { faith = null; }
+    return faith;
+  }
+
   const saves = createSaveLog();
+  const pendingCreates = new Map<string, Omit<SaveEntry, 'id' | 'state'>>();
+  // Contacts created during this helper run, added to the pages it serves until a rebuild includes them from the Sheet.
+  const createdRows = new Map<string, Record<string, unknown>>();
+  const shortText = (value: unknown) => typeof value === 'string' && value.length <= 512 && !/[\u0000-\u001f\u007f]/.test(value) ?
+    value : undefined;
+  function rememberCreated(contact: { id: string }, body: unknown) {
+    const v = body as Record<string, unknown>;
+    createdRows.delete(contact.id);
+    createdRows.set(contact.id, { ...contact, candidateKey: shortText(v.candidateKey), connection: shortText(v.connection) });
+    for (const id of [...createdRows.keys()].slice(0, Math.max(0, createdRows.size - MAX_SAVES))) createdRows.delete(id);
+  }
   const range = (tab: SavedTab) => tab === 'selected' ? { rows: config.range.rows, columns: config.range.columns } :
     { rows: 1001, columns: 26 };
 
@@ -705,16 +759,16 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
 
   async function writeAndRead(cells: SavedCell[], sheetIds: Partial<Record<SavedTab, number>>,
     addSheet: { sheetId: number; title: string } | null, values: (cell: SavedCell) => unknown,
-    exact?: { width: number; merge: NonNullable<SaveEntry['merge']>; state: 'before' | 'after'; beforeSend?: () => void }) {
+    exact?: { width: number; height?: number; merge?: NonNullable<SaveEntry['merge']>; state?: 'before' | 'after'; beforeSend?: () => void }) {
     const argumentsFor = (value: typeof values) => cellArgs(config.spreadsheetId, cells.map(cell =>
       ({ sheetId: sheetIds[cell.tab], row: cell.row, column: cell.column, value: value(cell), ...range(cell.tab) })),
-    addSheet, exact && { width: exact.width, sheetId: sheetIds.selected });
+    addSheet, exact && { width: exact.width, height: exact.height, sheetId: sheetIds.selected });
     const args = argumentsFor(values);
     requireValue(cells.every(cell => Number.isSafeInteger(sheetIds[cell.tab])), 'A planned write has no tab.', 'unsafe_write');
     const commandFits = (args: string[]) => args.map(arg => arg.replace(/["\\]/g, '\\$&')).join(' ').length < COMMAND_LINE_LIMIT;
     requireValue(!exact || commandFits(args) && (!exact.beforeSend ||
       commandFits(argumentsFor(cell => cell.prior))),
-    'The combined rows are too large to safely save and undo.', 'invalid_merge');
+    'The contact changes are too large to safely save and undo.', exact?.merge ? 'invalid_merge' : 'invalid_contact');
     requireValue(receipt !== null, 'Writing needs a private receipt file for prior values.', 'invalid_input');
     receipt({ kind: 'helper-cell-write', at: now(), spreadsheetId: config.spreadsheetId, sheetIds, addSheet,
       cells: cells.map(cell => ({ ...cell, value: values(cell) })) });
@@ -729,9 +783,10 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const selected = live.values;
     const table = addSheet || sheetIds.households !== undefined ? readHouseholdTable() : null;
     const tabValues = (tab: SavedTab) => tab === 'selected' ? selected : table?.values ?? [];
-    const applied = exact ? matchesMerge(live, cells, exact.merge, exact.state, values) :
+    const applied = exact?.merge ? matchesMerge(live, cells, exact.merge, exact.state ?? 'after', values) : exact ?
+      cells.every(cell => (live.entered?.[cell.row]?.[cell.column] ?? null) === (values(cell) ?? null)) :
       cells.every(cell => sameCell(tabValues(cell.tab)[cell.row]?.[cell.column], values(cell)));
-    if (exact) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
+    if (exact?.merge) rememberAliases(projectPreviewSheet(live.bytes, 'private', live.retrievedAt).sheet);
     try { receipt({ kind: 'helper-cell-readback', at: now(), applied }); } catch { /* The write receipt holds the prior values. */ }
     return { applied, declined, selected, table };
   }
@@ -856,17 +911,61 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     return { state: 'saved', message: 'Saved to your Sheet and read back.', contact: after, saveId: save.id };
   }
 
+  async function createContact(body: unknown) {
+    const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
+    requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,
+      'The helper is connected to a different Sheet.', 'wrong_target');
+    const live = await read(checkedGridId, true);
+    const plan = planCreateContact(body, live.values, exactGrid(live).entered, config.range.rows);
+    if (plan.kind === 'conflict') return { state: 'conflict', message: plan.message };
+    const contact = { ...plan.contact, key: JSON.stringify(['google-sheets', `sheet:${hash(config.spreadsheetId)}`, 'identity', plan.contact.id]) };
+    const id = plan.contact.id;
+    const previous = saves.getCreated(id);
+    if (previous?.state === 'undone')
+      return { state: 'conflict', message: 'This save was undone. Choose a tag again to start a new save.' };
+    if (plan.kind === 'unchanged') {
+      const pending = pendingCreates.get(id);
+      const save = previous ?? (pending?.sheetIds.selected === live.sheetId &&
+        createdRowUnchanged(pending, exactGrid(live).entered, live.values) ? saves.add(pending) : undefined);
+      pendingCreates.delete(id);
+      rememberCreated(contact, body);
+      return { state: 'saved', message: 'Already saved in the Sheet.', contact, saveId: save?.id };
+    }
+    if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
+    requireValue(plan.cells.every(cell => cell.column < config.range.columns),
+      'The Sheet range has no room for the contact columns.', 'invalid_contact');
+    const sheetIds = { selected: live.sheetId };
+    const entry = { at: now(), kind: 'created-contact' as const, summary: `Added ${plan.contact.name}`, cells: plan.cells, sheetIds };
+    const outcome = await writeAndRead(plan.cells, sheetIds, null, cell => cell.written, {
+      width: live.width, height: live.height, beforeSend: () => {
+        requireValue(pendingCreates.has(id) || pendingCreates.size < MAX_SAVES,
+          'Too many contact saves are awaiting read-back. Retry an earlier save first.', 'invalid_contact');
+        pendingCreates.set(id, entry);
+      }
+    });
+    if (!outcome.applied) return { state: 'pending', message: outcome.declined ??
+      'The new contact could not be checked. Retry this save.' };
+    pendingCreates.delete(id);
+    const save = saves.add(entry);
+    syncedAt = now();
+    rememberCreated(contact, body);
+    return { state: 'saved', message: 'Added to your Sheet.', contact, saveId: save.id };
+  }
+
   async function undo(body: unknown) {
     const id = (body as { id?: unknown } | null)?.id;
     const entry = saves.get(id) ?? mergeLog.entries.find(save => save.id === id);
     if (!entry) return { state: 'conflict', message: 'This save is no longer listed.' };
     if (!canWrite) return { state: 'pending', message: 'The Sheet helper cannot save changes right now.' };
-    const selected = await read(checkedGridId, entry.merge !== undefined);
+    const created = entry.kind === 'created-contact';
+    const selected = await read(checkedGridId, created || entry.merge !== undefined);
     const table = entry.sheetIds.households !== undefined || entry.cells.some(cell => cell.tab === 'households') ? readHouseholdTable() : null;
     if (selected.sheetId !== entry.sheetIds.selected || entry.sheetIds.households !== undefined && table?.sheetId !== entry.sheetIds.households)
       return { state: 'conflict', message: 'The Sheet tab was replaced since this save. Nothing was undone.' };
     if (entry.merge && !matchesMerge(selected, entry.cells, entry.merge, 'after', cell => cell.written))
       return { state: 'conflict', message: 'The Sheet rows or their linked duplicates changed. Nothing was undone.' };
+    if (created && !createdRowUnchanged(entry, exactGrid(selected).entered, selected.values))
+      return { state: 'conflict', message: 'The new contact row has changed. Nothing was undone.' };
     const marker = selected.values[0].indexOf(MERGED_INTO_COLUMN);
     if (!entry.merge && marker >= 0) {
       const aliases = projectPreviewSheet(selected.bytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
@@ -879,13 +978,17 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
     const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
-      entry.merge && { width: selected.width, merge: entry.merge, state: 'before' });
+      entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
+      created ? { width: selected.width } : undefined);
     const message = applied ? 'Undone and read back.' : declined ?? 'The Sheet does not show the undo. Check the Sheet.';
     if (!entry.merge) {
       entry.state = applied ? 'undone' : 'undo-failed';
       entry.message = message;
     }
-    return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}) };
+    const removedContactId = applied && created ? entry.cells.find(cell => cell.key)?.key?.value : undefined;
+    if (typeof removedContactId === 'string') createdRows.delete(removedContactId);
+    return { state: applied ? 'saved' : 'conflict', message, ...(entry.merge ? { aliasRevision, mergedIds } : {}),
+      ...(applied && created ? { removedContactId } : {}) };
   }
 
   const session = dependencies.session;
@@ -943,7 +1046,13 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       bytes = readPrivateFile(path.join(path.dirname(path.resolve(config.triageFile)), name), MAX_PAGE_BYTES,
         'Published page unavailable.');
     } catch { plain(404); return; }
-    if (!photo) bytes = Buffer.from(withHelperUI(bytes.toString('utf8')));
+    if (!photo) {
+      const html = bytes.toString('utf8'), faithPage = name === 'triage.html' ? html : withFaithData(html, faithData());
+      // Christian status in new rows goes only where the page already carries private status.
+      const rows = [...createdRows.values()].map(row => faithPage !== html || name === 'triage.html' ? row :
+        Object.fromEntries(Object.entries(row).filter(([field]) => field !== 'christianStatus')));
+      bytes = Buffer.from(withHelperUI(withCreatedContacts(faithPage, rows)));
+    }
     const type = photo ? ({ png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' } as Record<string, string>)[photo[2]] :
       'text/html; charset=utf-8';
     res.writeHead(200, { 'content-type': type, 'content-length': bytes.length, ...headers,
@@ -1028,7 +1137,8 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return;
     }
     if (url.pathname.startsWith('/v1/sheet-merges/') && !sameOrigin) { send(403, { error: 'forbidden' }); return; }
-    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit' || req.url === '/v1/contact-methods') {
+    if (req.url === '/v1/households/check' || req.url === '/v1/households/commit' || req.url === '/v1/contact-methods' ||
+      req.url === '/v1/contacts/create') {
       if (!sameOrigin) { send(403, { error: 'forbidden' }); return; }
     }
     if (req.method === 'GET' && req.url === '/v1/households/check') {
@@ -1052,6 +1162,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       },
       '/v1/households': editHousehold,
       '/v1/contact-methods': addContactMethod,
+      '/v1/contacts/create': createContact,
       '/v1/households/check': async body => {
         const target = body as { spreadsheetId?: unknown; selectedTab?: unknown } | null;
         requireValue(target?.spreadsheetId === config.spreadsheetId && target.selectedTab === config.selectedTab,

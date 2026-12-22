@@ -54,6 +54,7 @@ export function avatarTone(name: string) {
 
 export const WORKSPACE_PAGES = [
   { page: 'home', file: 'dashboard.html', label: 'Home', icon: 'home' },
+  { page: 'reach-out', file: 'reach-out.html', label: 'Reach out', icon: 'msg' },
   { page: 'connections', file: 'connections.html', label: 'Connections', icon: 'map' },
   { page: 'people', file: 'people.html', label: 'People', icon: 'users' },
   { page: 'triage', file: `triage.html${QUICK_TAG_HASH}`, label: 'Tag', icon: 'tag' },
@@ -103,7 +104,7 @@ export function workspaceChrome(snapshot: ContactSnapshot, activity: ActivityRow
     const key = contact.sourceKey;
     const name = contactName(contact, addressNames).name ?? contact.addresses[0]?.value ?? 'Unnamed contact';
     return { key, id: contact.id, name, initials: initials(name), photo: photoFor?.(key), tags: contact.sheet?.friendshipTags ?? [],
-      taggable: !!contact.sheet && !untaggableIds?.has(contact.id), business: chartTag('', key), connection: connectionsByContact?.get(key),
+      taggable: !!contact.sheet && !untaggableIds?.has(contact.id), unsaved: !contact.sheet, business: chartTag('', key), connection: connectionsByContact?.get(key),
       groupDate: groupDates?.get(key)?.[0], contact: packContactInfo(contact),
       chats: (direct.get(key) ?? []).map(row => ({ day: row.day, at: row.at, source: PLATFORMS[row.platform], nameMatched: row.nameMatched })) };
   }) };
@@ -124,11 +125,11 @@ export function workspaceHeader(page: WorkspacePage, hasSheet: boolean, reviewCo
     const contents = `${icon(entry.icon)}${entry.label}${suffix}`;
     return `${entry.page === 'activity' ? '<li class="app-nav-label">Data</li>' : ''}<li>${disabled ?
       `<span class="app-nav-unavailable" aria-disabled="true" title="Tagging needs a saved Sheet">${contents}</span>` :
-      `<a href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
+      `<a class="ui-link" href="${entry.file}"${entry.page === page ? ' aria-current="page"' : ''}>${contents}</a>`}</li>`;
   }).join('');
   const brand = dashboardBrand();
   return `<header class="app-sidebar"><div class="app-brand-row">
-<a class="app-brand" href="dashboard.html"><picture>
+<a class="ui-link app-brand" href="dashboard.html"><picture>
 <source media="(max-width: 899px)" srcset="${brand.icon}" width="274" height="252">
 <img src="${brand.wordmark}" width="486" height="90" alt="Heartbeat home">
 </picture></a><span class="app-mobile-title">${current}</span>
@@ -141,11 +142,13 @@ ${search}<button type="button" class="ui-icon-button app-menu" aria-label="Toggl
     '<button id="workspace-save-ack" class="ui-button" type="button" aria-describedby="workspace-save-warning" hidden>Acknowledge</button>' : ''}</div></header>`;
 }
 
-export const workspaceFind = () => `<button type="button" class="app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const workspaceFind = () => `<button type="button" class="ui-button app-find" data-find>${icon('search')}Find anyone <kbd>Ctrl K</kbd></button>`;
+export const workspaceHeadActions = () => `<div class="app-head-actions">${workspaceFind()}
+<button type="button" class="ui-icon-button ui-ghost" data-business-saves aria-label="Recent saves" title="Recent saves" hidden>${icon('clock')}</button></div>`;
 export const pageHeading = (title: string, subtitle: string) =>
   `<div class="app-page-heading"><h1>${escape(title)}</h1>${subtitle ? `<p class="muted">${escape(subtitle)}</p>` : ''}</div>`;
 export const PORTRAIT_STYLE = `[data-portrait-hidden] > img{display:none!important}
-.portrait-action:not([hidden]){display:flex;align-items:center;gap:var(--space-2)}`;
+.portrait-action:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}`;
 export const PORTRAIT_SCRIPT = `(()=>{
 const prefix='heartbeat.wrongPhoto.v1:';
 const portraitKeys=new Map(JSON.parse(document.getElementById('workspace-data').textContent).portraitKeys);
@@ -200,8 +203,13 @@ export const workspaceDetails = (page: WorkspacePage, editor = '') => `<aside cl
 </aside><dialog class="app-dialog" id="app-search" aria-labelledby="app-search-title">
 <div class="app-dialog-heading"><h2 id="app-search-title">Find anyone</h2>
 <button type="button" class="ui-icon-button" data-close aria-label="Close search" title="Close">${icon('x')}</button></div>
-<input type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
+<input class="ui-input" type="search" id="app-query" aria-label="Search by name" placeholder="Search by name" autocomplete="off">
 <div id="app-results"></div><p class="muted" id="app-search-status" role="status"></p></dialog>
+<dialog class="app-dialog" id="app-saves" aria-labelledby="recent-saves-title">
+<div class="app-dialog-heading"><h2 id="recent-saves-title">Recent saves</h2>
+<button type="button" class="ui-icon-button" data-close aria-label="Close recent saves" title="Close">${icon('x')}</button></div>
+<ul class="recent-save-list" aria-label="Business choices"></ul>
+<p class="recent-save-status muted" role="status"></p></dialog>
 <dialog class="app-dialog app-sheet" id="app-mobile-details" aria-label="Selection details"></dialog>
 <div id="app-inspector-cache" hidden>${selectionPanel({
     id: page === 'people' ? 'contact-inspector' : 'workspace-selection',
@@ -213,19 +221,19 @@ ${editor || '<section class="app-tags" hidden></section>'}
 <section class="app-platforms" hidden></section><section class="app-chats" hidden></section>
 <section class="app-members" hidden></section>
 <div class="app-selection-extra" hidden><p id="selected-household" hidden></p>
-<p id="selected-activity" hidden></p><details><summary>Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
+<p id="selected-activity" hidden></p><details><summary class="ui-disclosure">Contact reference</summary><p id="selected-person" class="muted"></p></details></div>
 <a id="selected-connection" class="ui-button app-selection-link" hidden>View in Connections</a>`
   })}</div>`;
 
 export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[], timeZone: string, snapshot: ContactSnapshot,
   legacyConnectionAnchors?: string[]) {
   // Keep the offline search index compact; it travels with every standalone page.
-  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, business, connection, chats, groupDate, contact }) => {
+  const people = chrome.people.map(({ key, id, name, initials, photo, tags, taggable, unsaved, business, connection, chats, groupDate, contact }) => {
     const saved = contact && (contact[0].length || contact[1].length) ? contact : null;
     return [key === dashboardChartKey(id) ? null : key, id, name, initials, tags, +taggable, business,
       chats.map(({ day, source, nameMatched, at }) => groupDate?.day === day && at ? [day, source, nameMatched ?? null, at] :
         nameMatched ? [day, source, nameMatched] : [day, source]), connection ?? null, photo ?? null,
-      ...(groupDate || saved ? [groupDate ?? null] : []), ...(saved ? [saved] : [])];
+      ...(groupDate || saved || unsaved ? [groupDate ?? null] : []), ...(saved || unsaved ? [saved] : []), ...(unsaved ? [1] : [])];
   });
   return `<script id="workspace-data" type="application/json">${jsonForHtml({
     people, groups: chrome.groups, reviewCount: chrome.reviewCount, review: chrome.reviewItems, timeZone, legacyConnectionAnchors,
@@ -241,6 +249,12 @@ export function workspaceData(chrome: WorkspaceChrome, sources: SourceAttention[
 export const WORKSPACE_SCRIPT = `(()=>{
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const data=JSON.parse($('#workspace-data').textContent);
+if(document.body.dataset.workspacePage==='connections'){
+ const redirectReachOut=()=>{
+  if(location.hash==='#reach-out-heading')location.replace('reach-out.html'+location.hash);
+ };
+ redirectReachOut();window.addEventListener('hashchange',redirectReachOut);
+}
 if(document.body.dataset.workspacePage==='home'){
  const anchors=new Set(data.legacyConnectionAnchors);
  const redirect=()=>{const hash=location.hash;if(hash.startsWith('#connection=')||anchors.has(hash.slice(1)))location.replace('connections.html'+hash);};
@@ -257,13 +271,26 @@ function personTags(person){
  return confirmedSheetTags(saved,retrieved)??person.tags;
 }
 const dashboardChartKey=${dashboardChartKey.toString()};
-const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,groupDate,contact])=>
- ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,chats:chats.map(([day,source,nameMatched,at])=>({day,source,nameMatched,at})),connection,photo,groupDate:groupDate??undefined,
+const people=data.people.map(([key,id,name,initials,tags,taggable,business,chats,connection,photo,groupDate,contact,unsaved])=>
+ ({key:key??dashboardChartKey(id),id,name,initials,tags,taggable,business,unsaved,chats:chats.map(([day,source,nameMatched,at])=>({day,source,nameMatched,at})),connection,photo,groupDate:groupDate??undefined,
   contact:window.heartbeatContactInfo?.unpack(contact)??null}));
 const avatarTone=${avatarTone.toString()};
 const menu=$('.app-menu'), sidebar=$('.app-sidebar'), search=$('#app-search'), query=$('#app-query');
 const side=$('.app-side'), sheet=$('#app-mobile-details'), cache=$('#app-inspector-cache');
 const wide=matchMedia('(min-width:1360px)'), narrow=matchMedia('(max-width:899px)');
+// Fragment links and sticky headings clear the whole mobile header, including a wrapped save-status row.
+function syncWorkspaceTop(){
+ if(!sidebar)return;
+ if(!narrow.matches){document.documentElement.style.removeProperty('--workspace-top');return;}
+ if(!sidebar.classList.contains('app-nav-open'))
+  document.documentElement.style.setProperty('--workspace-top',sidebar.offsetHeight+'px');
+}
+syncWorkspaceTop();
+if(sidebar&&window.ResizeObserver)new ResizeObserver(syncWorkspaceTop).observe(sidebar);
+narrow.addEventListener('change',syncWorkspaceTop);
+if(narrow.matches&&location.hash)addEventListener('load',()=>{
+ let target=null;try{target=document.getElementById(decodeURIComponent(location.hash.slice(1)));}catch{}
+ target?.scrollIntoView();},{once:true});
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const contactDateLines=${contactDateLines.toString()};
 const today=new Intl.DateTimeFormat('en-US',{year:'numeric',timeZone:data.timeZone||'UTC'}).format(new Date());
@@ -279,6 +306,35 @@ const sourceMarks={Gmail:['@','gmail'],Messenger:['M','messenger'],Instagram:['I
 let selection=null, inspector=null, inspectorReturn=null, searchReturn=null, readable=true, loadingPeople=!!connectionsReady, edits;
 let selectionExtra=null, selectionPath=[], shownMembers=[];
 function el(tag,value,cls){const node=document.createElement(tag);if(value)node.textContent=value;if(cls)node.className=cls;return node;}
+const recentSaves=$('#app-saves'),recentButton=$('[data-business-saves]');
+const recentList=recentSaves.querySelector('.recent-save-list'),recentStatus=recentSaves.querySelector('.recent-save-status');
+let recentReturn=null;
+function drawBusinessSaves(){
+ const preferences=window.heartbeatChartPreferences,saves=preferences?.recentBusinessSaves()??[];
+ if(recentButton)recentButton.hidden=!saves.length;
+ if(!recentSaves.open)return;
+ recentList.replaceChildren(...saves.map(save=>{
+   const item=el('li','','recent-save'),title=el('strong',save.name+(save.on?' marked as business':' marked not a business'),'ui-ellipsis');
+   title.title=title.textContent;
+   const undo=el('button','','ui-icon-button ui-ghost');undo.type='button';undo.title='Undo';
+   undo.setAttribute('aria-label','Undo: '+title.textContent);undo.dataset.workspaceEdit='';
+   undo.innerHTML=${JSON.stringify(icon('undo'))};
+   undo.onclick=()=>{
+     if(!preferences.undoBusinessSave(save)){recentStatus.textContent='Could not undo the business choice. It may have changed.';return;}
+     recentStatus.textContent='Business choice undone.';recentSaves.querySelector('[data-close]').focus();
+   };
+   item.append(title,undo);return item;
+ }));
+}
+window.heartbeatOpenRecentSaves=from=>{
+ recentReturn=from;recentStatus.textContent='';recentSaves.showModal();drawBusinessSaves();
+ recentSaves.dispatchEvent(new Event('heartbeat-recent-saves-open'));
+};
+if(recentButton)recentButton.onclick=()=>window.heartbeatOpenRecentSaves(recentButton);
+recentSaves.querySelector('[data-close]').onclick=()=>recentSaves.close();
+recentSaves.addEventListener('close',()=>{returnFocus(recentReturn);recentReturn=null;});
+document.addEventListener('heartbeat-business-saves',drawBusinessSaves);
+drawBusinessSaves();
 function avatar(item,node=el('span','','ui-avatar')){
 node.classList.add('ui-tone-'+(item.tone??avatarTone(item.name)));node.textContent=item.initials??Array.from(item.name)[0]??'';
 if(item.photo){const img=el('img');img.alt='';img.hidden=true;img.onload=()=>{img.hidden=false;};img.src=item.photo;node.append(img);window.heartbeatPortrait.mark(node,item.key);}
@@ -387,7 +443,7 @@ function showSelection(item,from,extra=null,returning=false){
  const summary=detail.querySelector('.app-last-talk');
  if(!group&&item.groupDate)summary.replaceChildren(...contactDateLines(last,item.groupDate,today).map(line=>el('span',line,'contact-date-line')));
  else summary.textContent=last?.day?
-  (group?'Last active ':'Last talked ')+date.format(new Date(last.day))+' on '+last.source:
+  (group?'Last active ':'Contacted ')+date.format(new Date(last.day))+' on '+last.source:
   group?'No saved activity date':'No saved contact date';
  const methods=detail.querySelector('.app-methods'), actionStatus=detail.querySelector('.app-action-status');
  methods.replaceChildren();actionStatus.textContent='';
@@ -406,8 +462,13 @@ function showSelection(item,from,extra=null,returning=false){
   const chips=tagRow.querySelector('.app-tags');
   chips.replaceChildren(...(group?[]:item.tags.map(tag=>{const chip=el('span',tag,'ui-chip');chip.title=tag;return chip;})));
   if(!chips.childElementCount)chips.textContent='No tags yet';
+  const methods=item.contact?.methods??[];
+  const one=type=>{const found=methods.filter(method=>method.type===type&&method.links.length);return found.length===1?found[0].value:undefined;};
+  const email=one('email'),phone=one('phone');
+  const candidate=!group&&item.unsaved&&(email||phone)?{key:item.key,name:item.name,email,phone,connection:item.connection}:null;
   window.heartbeatShowConnectionTags?.(group?null:item.id,group?null:
-    document.body.dataset.workspacePage==='triage'?item.id:item.key,!group&&item.taggable);
+    document.body.dataset.workspacePage==='triage'?item.id:item.key,!group&&(item.taggable||!!candidate),
+    null,[],false,null,null,null,candidate);
  }else drawTags(detail.querySelector('.app-tags'),group?null:item);
  const history=group?[item]:[...item.chats,...[...groupChats.get(item.key)??[]].map(id=>groups.get(id))]
   .sort((a,b)=>(b.day??'').localeCompare(a.day??''));
@@ -518,7 +579,18 @@ if(loadingPeople||!readable)visiblePeople=[];
 else{
  edits=pref?.read();const blocked=tag=>!!tag&&!!pref?.businessState(edits,tag,null).active;
  const merged=window.heartbeatSheetMerged?.ids;
- visiblePeople=people.filter(person=>!blocked(person.business)&&!merged?.has(person.id))
+const added=(window.heartbeatCreatedContacts?.()??[]).filter(row=>!people.some(person=>person.id===row.id));
+const matched=new Set();
+const current=people.map(person=>{
+ const row=person.unsaved&&added.find(row=>!matched.has(row.id)&&(row.candidateKey===person.key||
+   row.connection&&row.connection===person.connection&&people.filter(other=>other.connection===row.connection).length===1));
+ if(!row)return person;
+ matched.add(row.id);
+ return {...person,id:row.id,tags:row.tags,taggable:true,unsaved:false};
+});
+for(const row of added)if(!matched.has(row.id))current.push({id:row.id,key:row.key,name:row.name,tags:row.tags,taggable:true,
+ chats:[],connection:row.connection,initials:row.name.split(/\\s+/).slice(0,2).map(part=>part[0]).join('').toUpperCase()});
+visiblePeople=current.filter(person=>!blocked(person.business)&&!merged?.has(person.id))
   .map(person=>sheetCache?{...person,tags:personTags(person)}:person);
 }
 }catch{visiblePeople=[];readable=false;}
@@ -558,9 +630,10 @@ else if(selection?.members){
 if(search.open)drawSearch();drawHome();}
 const recentData=$('#home-recent-data');if(recentData)recent=JSON.parse(recentData.textContent);
 refresh();document.addEventListener('heartbeat-chart-identities',refresh);
-const finishLoadingPeople=()=>{loadingPeople=false;refresh();};
+const finishLoadingPeople=()=>{loadingPeople=false;refresh();drawBusinessSaves();};
 connectionsReady?.then(finishLoadingPeople,finishLoadingPeople);
 document.addEventListener('heartbeat-sheet-readback',refresh);
+document.addEventListener('heartbeat-created-contacts',refresh);
 window.addEventListener('storage',refresh);window.addEventListener('focus',refresh);
 document.addEventListener('heartbeat-portraits',()=>{if(selection)window.heartbeatPortrait.action(detail,selection.members?null:selection.key,selection.photo);});
 const initialInspector=$('[data-workspace-inspector]:not([hidden])');
