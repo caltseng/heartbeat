@@ -75,6 +75,12 @@ test('combined saves show every constituent retrieval, not one newest time for a
   const summary = freshnessSummary([combined], built);
   assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
+  const whatsapp = source('whatsapp', '2026-12-05T00:00:00.000Z', { family: 'whatsapp', museExportDay: '2026-12-05',
+    museRetrievedAt: '2026-12-05T00:00:00.000Z', retrievals: [
+      { label: 'Native batch', retrievedAt: '2026-11-01T00:00:00.000Z' },
+      { label: 'Daily Muse export', retrievedAt: '2026-12-05T00:00:00.000Z' }] });
+  assert.match(freshnessSummary([whatsapp], built), /oldest <span data-age="2026-12-05T00:00:00.000Z">/,
+    'a daily export dates its platform even when an older native batch is still retained');
   assert.match(card, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<ul class="lineage">/);
   assert.ok(combined.retrievals);
   const unavailable: FreshnessSource['retrievals'][number] = { label: 'Unavailable batch', retrievedAt: null };
@@ -110,8 +116,10 @@ test('daily Muse attention uses the newest save per platform and keeps archive e
   assert.match(recent, /Archived Messenger[^]*Oct 1, 2026/, 'old saves stay in Technical details');
   assert.match(card([archived, current], 'muse', '2026-12-06T18:00:00.001Z'), /data-source-state="stale"/);
   assert.match(card([archived, current, stale]), /data-source-state="stale"[^]*Sync the Muse folder from Drive/);
-  assert.match(card([native, current], 'messenger'), /data-source-state="recent"[^]*Download a messages export/,
-    'a current daily export keeps an older native save of the same platform from needing a refresh');
+  assert.match(card([native, current], 'messenger'), /data-source-state="covered">Covered by Muse[^]*Download a messages export/,
+    'a daily export dates the platform, so its older native card defers to the Muse card');
+  assert.match(card([native, current], 'messenger', '2026-12-30T00:00:00Z'), /data-source-state="covered"/,
+    'the native card stays neutral while the Muse card carries the stale-export warning');
 });
 
 const now = '2026-11-26T12:00:00.000Z';

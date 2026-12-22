@@ -75,8 +75,8 @@ ${row.nextAction ? `<p class="source-next">${escape(row.nextAction)}</p>` : ''}<
 function freshnessSummary(sources: FreshnessSource[], builtAt: string, href = 'sources.html'): string {
   const usable = sources.filter(source => source.usable !== false);
   const newest = newestMuseExports(usable);
-  const stamps = [...usable.filter(source => !newest.has(source.family)), ...newest.values()]
-    .flatMap(usableRetrievalTimes), times = sortedTimes(stamps);
+  const stamps = [...usable.filter(source => !newest.has(source.family)).flatMap(usableRetrievalTimes),
+    ...[...newest.values()].map(row => row.retrievedAt)], times = sortedTimes(stamps);
   const age = times.length ? ` · oldest ${times.length < stamps.length ? 'dated save ' : ''}${ageSpan(times[0], builtAt)}` :
     usable.length ? ' · retrieval dates unknown' : '';
   return `<p class="source-summary">${usable.length ? `Data from ${countLabel(usable.length, 'source')}` : 'No saved sources'}${age} · <a class="ui-link" href="${href}">Sources</a></p>`;
