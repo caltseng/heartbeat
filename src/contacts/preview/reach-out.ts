@@ -58,7 +58,20 @@ interface ReachOutDisplay {
 }
 interface ReachOutDecision { kind: 'snoozed' | 'reached-out'; on: string; until: string }
 type ReachOutDecisions = Record<string, ReachOutDecision>;
-interface ChartExclusions { hide?: string[]; show?: string[]; business?: string[]; person?: string[]; activeBusinessTags?: ReadonlySet<string> }
+interface ChartExclusions {
+  hide?: string[]; show?: string[]; business?: string[]; person?: string[]; activeBusinessTags?: ReadonlySet<string>;
+  hideNumbers?: boolean;
+}
+
+// Saved per browser and shared by Connections, People, Home and Reach out; off unless the owner turns it on.
+const SHOW_NUMBERS_KEY = 'heartbeat.showUnsavedNumbers.v1';
+
+// A name that is only a phone number: nobody saved a name for this person in the Sheet or any source.
+// Serialized into page scripts, so it must not call imports.
+function rawPhoneLabel(label: unknown): boolean {
+  const value = typeof label === 'string' ? label.normalize('NFKC').replace(/\p{Cf}/gu, '').trim() : '';
+  return /^\+?[\d\s().\-\u2010-\u2015\u2212/]+$/u.test(value) && (value.match(/\d/g) || []).length >= 5;
+}
 interface ReachOutRow {
   id: string; label: string; members: ReachOutMember[]; category: 'regular' | 'reconnect';
   reason: string; evidence: string;
@@ -282,7 +295,7 @@ function isReachOutDay(value: unknown): value is string {
 }
 
 function isReachOutInstant(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
+  return typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,6})?(?:Z|[+-]\d\d:\d\d)$/.test(value) &&
     isReachOutDay(value.slice(0, 10)) && Number.isFinite(Date.parse(value));
 }
 
@@ -444,7 +457,8 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
   });
   for (const candidate of candidates) {
     const members = visibleReachOutMembers(candidate, exclusions)
-      .filter(member => !excluded?.has(reachOutExclusionId(member, data.storeBacked)) && !paused?.has(member.id))
+      .filter(member => !excluded?.has(reachOutExclusionId(member, data.storeBacked)) && !paused?.has(member.id) &&
+        !(exclusions.hideNumbers && rawPhoneLabel(member.name)))
       .map(member => blockedMethods.size ? { ...member, methods: safeReachOutMethods(member.methods, blockedMethods) } : member);
     if (!members.length) continue;
     const evidenceByMember = members.map(member => {
@@ -518,6 +532,6 @@ function reachOutQueue(data: ReachOutData, decisions: ReachOutDecisions, today: 
 
 export { indexDirectContacts, prepareReachOut, reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   latestReachOutGroup, reachOutRecency, reachOutRhythm, reachOutTie, reachOutReason,
-  isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag };
+  isReachOutDay, isReachOutInstant, isReachOutDecision, reachOutAge, snoozeUntil, chartTag, rawPhoneLabel, SHOW_NUMBERS_KEY };
 export { contactMethods };
 export type { ReachOutData, ReachOutDisplay, ReachOutCandidate, ReachOutMember, ReachOutDecision, ReachOutDecisions, ChartExclusions };

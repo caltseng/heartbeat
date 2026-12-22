@@ -16,7 +16,8 @@
         "sheetRequest": { "type": "string", "minLength": 1, "maxLength": 1024 },
         "nativeMetaRequest": { "type": "string", "minLength": 1, "maxLength": 1024 },
         "manualRuns": { "type": "array", "uniqueItems": true, "maxItems": 32, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
-        "groupMeParts": { "type": "array", "uniqueItems": true, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } }
+        "groupMeParts": { "type": "array", "uniqueItems": true, "maxItems": 64, "items": { "type": "string", "minLength": 1, "maxLength": 1024 } },
+        "museDirectory": { "type": "string", "minLength": 1, "maxLength": 1024 }
       }
     },
     "recipe": {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { readMuseRecency } from './messages-observations.ts';
+import { readMuseRecencyFiles } from './messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput } from './native-meta-inputs.ts';
 import { gmailPeople, participantKey } from '../model/connection-identity.ts';
 import { readSelfLinks } from './link-files.ts';
@@ -18,12 +18,11 @@ function peopleLinkCandidates(options: { muse: string[]; nativeMeta?: string[]; 
   const folder = manualOutputLocation(path.resolve(options.output), dataClass);
   requireValue(fs.readdirSync(folder).length === 0, 'Choose a fresh empty review directory.', 'existing_output');
   const nativeFiles = options.nativeMeta ?? [];
-  requireValue(options.muse.length <= 2 && nativeFiles.length <= 3 && options.muse.length + nativeFiles.length >= 1,
-    'Choose one or two Muse snapshots and/or protected native exports.');
-  const museSnapshots = options.muse.map(file => readMuseRecency(path.resolve(file), dataClass));
+  requireValue(nativeFiles.length <= 3 && options.muse.length + nativeFiles.length >= 1,
+    'Choose saved Muse recency files and/or protected native exports.');
+  const museSnapshots = readMuseRecencyFiles(options.muse, dataClass);
   requireValue(museSnapshots.every(source => source.source !== 'text-messages'), 'Review Google Messages identities in the contact dashboard.');
   requireValue(museSnapshots.every(source => source.source !== 'whatsapp'), 'Review WhatsApp identities in the contact dashboard.');
-  requireValue(new Set(museSnapshots.map(source => source.source)).size === museSnapshots.length, 'Duplicate Muse source snapshot.');
   const native = nativeFiles.map(file => readNativeMetaInput(path.resolve(file), dataClass));
   // Native chats use the same Muse merge as the dashboard, so candidate slots match the chart's participant slots.
   const selfLinks = options.selfLinks === undefined ? null : readSelfLinks(options.selfLinks, dataClass);

@@ -27,7 +27,7 @@ publication. Fix or revert failures; clear entries only after a pass or revert.
 | WhatsApp | [Approved batches](../spec/contacts-sources.md#whatsapp-019020) (repeat `--whatsapp`). |
 | GroupMe | Every numbered original ZIP (`sources.groupMeParts`). |
 | Instagram and Messenger | Pin the Instagram Accounts Center ZIP and every Facebook Accounts Center Messages ZIP part in `sources.nativeMetaRequest`. Use a separate profile for optional Messenger encrypted storage. Leave originals intact. |
-| Muse | Approved saved recency files (`--muse`); keep source roles distinct from native exports. |
+| Muse | [Daily Drive folder](#daily-muse-from-drive) or approved files (repeat `--muse`); keep separate from native exports. |
 
 Sheet reads preserve typed status and original grids, excluding formula diagnostics.
 Set `cli.spreadsheetFlag: "spreadsheetId"`, pin SHA-256 of exact
@@ -70,6 +70,11 @@ extraction. Maintain authority/retention; approve photos separately.
 Run `npm run contacts:gmail-gwscli` with `--sheet` and `--saved-gmail`
 ([people-only queries](../spec/contacts-sources.md#official-gwscli-metadata-retrieval));
 continue with `--seed-from` into an empty sibling folder. `--gmail` takes their parent.
+
+### Daily Muse from Drive
+
+Set `sources.museDirectory` to the synced local folder ([Daily Muse exports](../import-data.md#daily-muse-exports)).
+Resumed runs reuse the `muse` checkpoint; start a fresh refresh for newer saves.
 
 ### Gmail from Takeout
 

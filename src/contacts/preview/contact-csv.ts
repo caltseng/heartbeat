@@ -212,6 +212,8 @@ function contactImportManifest(preview: ContactPreview) {
         rule: 'a correlated Details name is identity evidence for one participant slot of a retained conversation in its run; it never titles a chat, dates a message or links on its own: only an owner-reviewed details-name binding of a direct conversation with one non-owner participant links it to a Sheet contact, after exact numbers' } : null,
       museSources: muse.map((source, index) => ({ source: source.source, file: originals[index],
         inputDigest: source.inputDigest, retrievedAt: source.retrievedAt, records: source.records.length, coverage: 'partial',
+        ...(source.retrievedDay && { retrievedDay: source.retrievedDay }),
+        droppedDirectGroupNames: source.droppedDirectGroupNames ?? 0,
         ...(source.source === 'whatsapp' && { gaps: source.gaps }),
         ...(source.source === 'text-messages' && { gaps: source.gaps,
           scanned: textCoverage.get(index)?.scanned ?? null, readGaps: textCoverage.get(index)?.readGaps ?? [],

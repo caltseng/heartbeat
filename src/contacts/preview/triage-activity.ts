@@ -140,9 +140,9 @@ function triageActivity(snapshot: ContactSnapshot, graph: ConnectionModel, obser
     const datedMuseText = museDate && (museDate.length === 10 ? !buildDay || museDate <= buildDay :
       Date.parse(museDate) <= buildInstant);
     for (const member of onlyMember ? [onlyMember] : chat.members) {
-      // A Facebook group shared with a peer source dates each member from the roster that listed them.
+      // Reconciled groups date each member from the roster that listed them.
       const activity = chat.sharedGroupActivity ? memberChatActivity(chat, member, asOf) : { at: day, snapshot: asOf };
-      const memberDay = chat.sharedGroupActivity ? dayOf(activity?.at ?? null) : day;
+      const memberDay = activity && 'sourceLocalDay' in activity && activity.sourceLocalDay ? activity.at?.slice(0, 10) : dayOf(activity?.at ?? null);
       const memberAsOf = activity?.snapshot;
       if (!memberAsOf || !memberDay || memberDay > memberAsOf) continue;
       const id = (whatsapp ? whatsappPeople : people).get(member);
