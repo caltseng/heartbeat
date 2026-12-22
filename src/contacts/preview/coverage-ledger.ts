@@ -2,16 +2,18 @@ import path from 'node:path';
 import { comparableName, phoneResolver } from '../core/identity.ts';
 import { object, readPrivateJSON, publish, requireValue } from '../core/lib.ts';
 import { localDate } from '../core/period.ts';
+import { compareMuseInstants, museSources } from '../links/messages-observations.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, Platform } from '../model/connection-types.ts';
 import { messagesOwner } from '../model/connection-identity.ts';
 import { sheetModelContacts } from '../model/preview-sheet.ts';
-import { usableRetrievalTimes } from '../model/source-coverage.ts';
+import { newestMuseExports, usableRetrievalTimes } from '../model/source-coverage.ts';
 import { detachedGroupDates } from './connection-network.ts';
 import type { ReviewEditsReport } from './review-edits.ts';
 
 export const COVERAGE_LEDGER = 'coverage-ledger.json';
 const DAY = 86_400_000;
+export const MUSE_REFRESH_AFTER = 2 * DAY;
 const sources = {
   messages: ['Google Messages', 'Refresh Google Messages.'],
   messenger: ['Messenger', 'Download the standard Facebook messages export.'],
@@ -30,6 +32,7 @@ export interface CoverageLedger {
   builtAt: string;
   sources: { source: Platform; label: string; asOf: string | null; daysStale: number | null;
     known: number | null; captured: number | null; completeness: 'missing' | 'partial' | 'complete' | 'unknown';
+    muse?: { retrievedAt: string | null; date: string | null; stale: boolean | null };
     nextAction: string | null; ownerMisses: { resolved: number; unresolved: number } }[];
   unusedEvidence: Counts;
 }
@@ -157,17 +160,23 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
     ...observations.messages.map(row => row.threadUiId),
     ...observations.threads?.map(row => row.threadUiId) ?? [],
     ...observations.groupThreads?.map(row => row.threadUiId) ?? []
-  ]).size : 0;
+  ]).size : graphMuse.some(row => row.source === 'text-messages')
+    ? graph.chats.filter(chat => chat.platform === 'messages').length : 0;
   const gmailThreads = gmail?.observations.every(row => row.providerThreadId)
     ? new Set(gmail.observations.map(row => row.providerThreadId)).size : null;
+  const newestMuse = newestMuseExports(input.sources);
   const rows = platforms.map((source): CoverageLedger['sources'][number] => {
     const [label, action] = sources[source];
     const family = source === 'messages' ? 'text-messages' : source === 'gmail' ? 'email' : source;
     const relevant = input.sources.filter(row => row.family === family);
     const usable = relevant.filter(row => row.usable !== false);
-    const asOfDates = usable.flatMap(row => row.retrievals?.length
+    const daily = newestMuse.get(family);
+    // A daily Muse export keeps the platform current, so older saves of that platform do not date it.
+    const otherSaves = daily ? [] : usable;
+    const asOfDates = otherSaves.flatMap(row => row.retrievals?.length
       ? usableRetrievalTimes(row).map(day)
       : [[day(row.asOf), day(row.retrievedAt)].filter(date => date !== null).sort()[0] ?? null]);
+    if (daily) asOfDates.push(daily.museExportDay);
     const asOf = asOfDates.length && asOfDates.every(date => date !== null) ? asOfDates.sort()[0] : null;
     const daysStale = asOf === null ? null : Math.max(0, Math.floor((Date.parse(day(builtAt)!) - Date.parse(asOf)) / DAY));
     const whatsappChats = source === 'whatsapp' ? usable.find(row => row.source === 'whatsapp')?.savedCount?.value : undefined;
@@ -179,8 +188,14 @@ export function buildCoverageLedger(input: Pick<LoadedContactImport, 'observatio
       : usable.every(row => row.coverage.completeness === 'complete') ? 'complete' : 'unknown';
     const known = completeness === 'complete' ? captured : null;
     const ownerMisses = missesBySource.get(source)!;
-    const nextAction = completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved ? action : null;
-    return { source, label, asOf, daysStale, known, captured, completeness, nextAction, ownerMisses };
+    const nextAction = (!daily || ownerMisses.unresolved) &&
+      (completeness !== 'complete' || daysStale === null || daysStale >= 14 || ownerMisses.unresolved) ? action : null;
+    const retrievedAt = daily?.retrievedAt ?? null;
+    const muse = museSources.some(platform => platform === family) ? { retrievedAt,
+      date: daily?.museExportDay ?? null,
+      stale: retrievedAt === null ? null :
+        compareMuseInstants(retrievedAt, new Date(buildInstant - MUSE_REFRESH_AFTER).toISOString()) < 0 } : undefined;
+    return { source, label, asOf, daysStale, known, captured, completeness, nextAction, ownerMisses, ...(muse && { muse }) };
   });
   return { schemaVersion: 1, builtAt, sources: rows, unusedEvidence: counts };
 }

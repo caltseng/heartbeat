@@ -1,6 +1,6 @@
 import type { ContactSnapshot } from './contact-data.ts';
 import type { ConnectionOptions } from './connection-types.ts';
-import type { Observations, MuseRecency } from '../links/messages-observations.ts';
+import { compareMuseInstants, type Observations, type MuseRecency } from '../links/messages-observations.ts';
 import { NATIVE_EXPORT_LABELS, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { nativeProjectionName } from '../protected/run-request.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
@@ -82,6 +82,9 @@ interface FreshnessSource {
   usable?: boolean;
   hasFailedSave?: boolean;
   viaMuse?: boolean;
+  museExportDay?: string;
+  // Newest Muse export when the source also combines other saves; the 48-hour refresh rule uses it.
+  museRetrievedAt?: string;
   asOf: string | null;
   coverage: { start: string | null; end: string | null; completeness: string; basis: string };
   // Separately retrieved constituents (merged batches or combined snapshot sources), present only when there are several.
@@ -119,6 +122,9 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
   let textFile = 0;
   const latestWhatsAppBatches = new Set([...(whatsapp?.chats.values() ?? [])]
     .map(({ observations }) => observations.at(-1)?.batch));
+  // The newest Drive export is a successful save even when it re-observes nothing or lists no chats.
+  const newestWhatsAppReport = whatsapp?.reports.reduce<typeof whatsapp.reports[number] | undefined>((newest, report) =>
+    !newest || compareMuseInstants(report.retrievedAt, newest.retrievedAt) > 0 ? report : newest, undefined);
   return [
     { source: snapshot.source, family: contactFamily, label: snapshot.sheet ? 'Selected Sheet snapshot (offline; not live sync)' :
       snapshot.connector === 'google-contacts-csv-snapshot-v1' ? 'Contacts CSV' : 'Google People snapshot',
@@ -138,7 +144,10 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
         'Only saved chats, people and dates; activity in Muse gaps is unknown' : 'Only saved chats, participants and dates' },
       retrievals: [...whatsapp.batches.map(({ batch }, index) => ({ label: `Saved batch ${index + 1}`, retrievedAt: batch.retrievedAt,
         ...(!latestWhatsAppBatches.has(batch) && { superseded: true as const }) })),
-      ...whatsapp.reports.map(({ retrievedAt }, index) => ({ label: `Muse phone file ${index + 1}`, retrievedAt }))],
+      // Older Muse files stay chat evidence, but only the newest Drive export answers whether WhatsApp needs a refresh.
+      ...whatsapp.reports.map((report, index) => ({ label: `Muse phone file ${index + 1}`, retrievedAt: report.retrievedAt,
+        ...(report !== newestWhatsAppReport && { superseded: true as const }) }))],
+      ...(newestWhatsAppReport && { museExportDay: newestWhatsAppReport.retrievedDay, museRetrievedAt: newestWhatsAppReport.retrievedAt }),
       savedCount: { value: whatsapp.chats.size, unit: 'chat record' as const }
     }] : []),
     ...muse.flatMap((source, index): FreshnessSource[] => source.source === 'whatsapp' ? [] : [{ source: source.source === 'text-messages' ? museNames[index] : source.source,
@@ -146,6 +155,7 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
       label: source.source === 'text-messages' ? `Google Messages via Muse${multipleTextSaves ? ` (file ${++textFile})` : ''}` :
         source.source === 'messenger' ? 'Messenger via Muse' : 'Instagram via Muse',
       retrievedAt: source.retrievedAt, asOf: null, savedCount: { value: source.records.length, unit: 'chat record' },
+      ...(source.retrievedDay && { museExportDay: source.retrievedDay }),
       coverage: { ...partial, basis: source.requestedPeriod ? `Requested period: ${source.requestedPeriod}; native coverage unverified` : partial.basis } }]),
     ...nativeMeta.map((source): FreshnessSource => ({ source: nativeProjectionName(source.profile).slice(0, -'.json'.length), family: source.source,
       label: source.profile === FACEBOOK_ACCOUNTS_CENTER_PROFILE ? 'Messenger via Facebook Accounts Center' : NATIVE_EXPORT_LABELS[source.source],
@@ -167,6 +177,17 @@ function dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta =
 function usableRetrievalTimes(source: FreshnessSource) {
   return source.retrievals?.length ? source.retrievals.filter(row => row.usable !== false && !row.superseded)
     .map(row => row.retrievedAt) : [source.retrievedAt];
+}
+
+export function newestMuseExports(sources: readonly FreshnessSource[]) {
+  const newest = new Map<FreshnessSource['family'], FreshnessSource & { retrievedAt: string; museExportDay: string }>();
+  for (const source of sources) {
+    const { family, museExportDay } = source, retrievedAt = source.museRetrievedAt ?? source.retrievedAt;
+    if (source.usable === false || !museExportDay || !retrievedAt || !Number.isFinite(Date.parse(retrievedAt))) continue;
+    const prior = newest.get(family);
+    if (!prior || compareMuseInstants(retrievedAt, prior.retrievedAt) > 0) newest.set(family, { ...source, retrievedAt, museExportDay });
+  }
+  return newest;
 }
 
 // Display groupings, counts, and usability do not change the saved provenance.

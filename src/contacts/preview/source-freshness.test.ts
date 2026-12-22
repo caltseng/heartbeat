@@ -75,6 +75,12 @@ test('combined saves show every constituent retrieval, not one newest time for a
   const summary = freshnessSummary([combined], built);
   assert.match(summary, /oldest dated save <span data-age="2026-11-20T00:00:00.000Z">/);
   assert.doesNotMatch(summary, /2026-12-05|Messages source 3/);
+  const whatsapp = source('whatsapp', '2026-12-05T00:00:00.000Z', { family: 'whatsapp', museExportDay: '2026-12-05',
+    museRetrievedAt: '2026-12-05T00:00:00.000Z', retrievals: [
+      { label: 'Native batch', retrievedAt: '2026-11-01T00:00:00.000Z' },
+      { label: 'Daily Muse export', retrievedAt: '2026-12-05T00:00:00.000Z' }] });
+  assert.match(freshnessSummary([whatsapp], built), /oldest <span data-age="2026-12-05T00:00:00.000Z">/,
+    'a daily export dates its platform even when an older native batch is still retained');
   assert.match(card, /<summary class="ui-disclosure">Technical details<\/summary>[^]*?<ul class="lineage">/);
   assert.ok(combined.retrievals);
   const unavailable: FreshnessSource['retrievals'][number] = { label: 'Unavailable batch', retrievedAt: null };
@@ -92,6 +98,28 @@ test('only dated old saves and failed imports need attention', () => {
   assert.equal(sourceCardState({ ...source, undated: false }, time - 1).kind, 'recent');
   assert.equal(sourceCardState({ ...source, saves: 0 }, time).kind, 'missing');
   assert.equal(sourceCardState({ ...source, saves: 0, failing: true }, time).kind, 'failing');
+});
+
+const daily = (family: 'text-messages' | 'messenger' | 'instagram', retrievedAt: string, label: string = family) =>
+  source(family, retrievedAt, { family, viaMuse: true, museExportDay: retrievedAt.slice(0, 10), label });
+
+test('daily Muse attention uses the newest save per platform and keeps archive evidence', () => {
+  const archived = daily('messenger', '2026-10-01T00:00:00Z', 'Archived Messenger');
+  const current = daily('messenger', '2026-12-04T18:00:00.000000Z');
+  const stale = daily('instagram', '2026-12-04T17:59:59.999000Z');
+  const native = source('native-meta-messenger', '2026-11-22T18:00:00Z', { family: 'messenger' });
+  const card = (sources: FreshnessSource[], id = 'muse', time = built) =>
+    importSourceSection(sources, time, 'UTC').match(new RegExp(`<article[^>]*id="source-${id}"[^]*?</article>`))?.[0] ?? '';
+
+  const recent = card([archived, current]);
+  assert.match(recent, /data-source-state="recent"/, 'exactly 48 hours is still current');
+  assert.match(recent, /Archived Messenger[^]*Oct 1, 2026/, 'old saves stay in Technical details');
+  assert.match(card([archived, current], 'muse', '2026-12-06T18:00:00.001Z'), /data-source-state="stale"/);
+  assert.match(card([archived, current, stale]), /data-source-state="stale"[^]*Sync the Muse folder from Drive/);
+  assert.match(card([native, current], 'messenger'), /data-source-state="covered">Covered by Muse[^]*Download a messages export/,
+    'a daily export dates the platform, so its older native card defers to the Muse card');
+  assert.match(card([native, current], 'messenger', '2026-12-30T00:00:00Z'), /data-source-state="covered"/,
+    'the native card stays neutral while the Muse card carries the stale-export warning');
 });
 
 const now = '2026-11-26T12:00:00.000Z';
@@ -128,7 +156,9 @@ test('Sources, Home and the sidebar agree on alerts and link to every affected c
   const cases = [
     [source('unknown', null)],
     [batch],
-    [batch, source('email', null, { family: 'email', usable: false })]
+    [batch, source('email', null, { family: 'email', usable: false })],
+    [daily('messenger', older), daily('messenger', current)],
+    [daily('messenger', current), daily('instagram', older)]
   ];
   const urls = cases.map((sources, index) => {
     const dir = path.join(folder, String(index));
@@ -141,7 +171,7 @@ test('Sources, Home and the sidebar agree on alerts and link to every affected c
   });
   runChecks(path.join(folder, 'browser.html'), `
 const frame=document.createElement('iframe'),pages=${JSON.stringify(urls)};
-const expected=[[],['source-messages'],['source-email','source-messages']];
+const expected=[[],['source-messages'],['source-email','source-messages'],[],['source-muse']];
 const checks={};let index=0,homeTiles=[];
 frame.onload=()=>{
  const doc=frame.contentDocument,dot=doc.querySelector('.ui-attention'),show=!!expected[index].length;
@@ -149,6 +179,7 @@ frame.onload=()=>{
   homeTiles=[...doc.querySelectorAll('#home-tiles a[href^="sources.html#"]')];
   checks['home-'+index]=dot.hidden===!show&&doc.getElementById('home-attention-empty').hidden===show&&
    JSON.stringify(homeTiles.map(tile=>new URL(tile.href).hash.slice(1)))===JSON.stringify(expected[index]);
+  if(index===4)checks['daily-platform']=homeTiles[0]?.querySelector('strong').textContent==='Instagram Muse export is stale';
   frame.src=homeTiles[0]?.href??new URL('sources.html',frame.src).href;return;
  }
  const alerts=[...doc.querySelectorAll('[data-source-state="stale"],[data-source-state="failing"]')];

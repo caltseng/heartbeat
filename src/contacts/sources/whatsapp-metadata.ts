@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { capturedPhoneKey, comparableName } from '../core/identity.ts';
 import { flagPairs, hash, manualOutputLocation, publish, readPrivateFile, readPrivateJSON, requireValue, runCLI } from '../core/lib.ts';
 import { isTimeZone, localDate } from '../core/period.ts';
-import { musePhoneRoster, museTextActivityDay, newestMuseTextDate, type MuseRecency } from '../links/messages-observations.ts';
+import { museContactAt, musePhoneRoster, museTextActivityDay, newestMuseTextDate, type MuseRecency } from '../links/messages-observations.ts';
 
 const SCHEMA = 'whatsapp-chat-days-v1';
 const MAX_CHATS = 25, MAX_PARTICIPANTS = 100, MAX_DAYS = 10000, MAX_BATCHES = 200;
@@ -153,7 +153,8 @@ function addMuseChats(chats: Map<string, ChatObservations>, reports: readonly (M
       const chat: ChatObservation['chat'] = { id: `${batch.digest}:${index}`,
         name: group ? record.groupName ?? null : record.chatName ?? null,
         kind: group ? 'group' : 'direct', participants, days: [] };
-      const row = { chat, batch, reportedAt: record.reportedLatestSentAt };
+      // Daily exports report newest activity in either direction; v1 reports only the owner's latest send.
+      const row = { chat, batch, reportedAt: museContactAt(record) };
       const key = roster(row) ?? chat.id;
       entries.set(key, [...entries.get(key) ?? [], row]);
     });

@@ -16,6 +16,7 @@ export function trackingMemberKeys(members: readonly ChartMember[], captures?: R
       const ref = memberRef(member), account = accounts?.get(ref);
       if (account === null) return [];
       if (account) return [hashJSON(['account', account])];
+      if (member.captureDigest) return [hashJSON([ref, member.participantName])];
       if (!member.reportedChatId || rosterRefs?.has(ref)) {
         // A roster position cannot identify the same person in another capture.
         const capture = captures?.get(member.source);

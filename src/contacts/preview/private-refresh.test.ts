@@ -12,6 +12,7 @@ import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts'
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
 import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
+import type { CoverageLedger } from './coverage-ledger.ts';
 import { checkRefreshBrowser } from './private-refresh-browser.ts';
 import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
 import { publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
@@ -97,6 +98,93 @@ test('a Gmail folder in the recipe passes and pins every saved copy, earlier one
   assert.deepEqual(loaded.recipe.gmailFile, files);
   assert.deepEqual(loaded.recipe.gmailRemovals, ['names']);
   assert.ok(files.every(file => loaded.inputs.includes(file)) && !loaded.inputs.includes(copies));
+});
+
+test('daily Muse refresh pins unchanged exports and recovers a verified interrupted capture', async t => {
+  const f = fixture(t), sync = f.directory('chat-recency');
+  const input = path.join(f.root, 'contacts.csv');
+  fs.writeFileSync(input, 'Name,Phone 1 - Value\nFictional Person,+12025550100\n');
+  const config = f.write('muse-refresh.json', { ...f.config, sources: { museDirectory: sync },
+    recipe: { args: ['--input', input] } });
+  const exports = [
+    { source: 'text-messages', file: 'chat-recency-2026-01-21.json', latest: 'latest.json', id: '+12025550100' },
+    { source: 'messenger', file: 'messenger-2026-01-21.json', latest: 'messenger-latest.json', id: '1100' },
+    { source: 'instagram', file: 'instagram-fixture-2026-01-21.json', latest: 'instagram-fixture-latest.json', id: '1200' },
+    { source: 'whatsapp', file: 'whatsapp-2026-01-21.json', latest: 'whatsapp-latest.json', id: null }
+  ].map(({ source, file, latest, id }) => {
+    const bytes = Buffer.from(JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'muse-reported-chat-recency',
+      source, retrievedAt: '2026-01-21T23:27:00.123456-05:00', requestedPeriod: 'This month',
+      ...(source !== 'whatsapp' && { request: 'Dates only' }),
+      coverage: 'partial', gaps: ['Named chats only.'], selfIds: [], records: [{ chatType: 'direct',
+        reportedChatId: source === 'messenger' ? 'a.a.9:9' : '900', groupName: null,
+        participants: [{ id, name: 'Fictional Person', ...(source === 'whatsapp' && { phone: '+12025550100' }) }],
+        lastActivityAt: '2026-01-21T20:01:00.987654-05:00',
+        reportedLatestSentAt: null, nativeEvidenceVerified: false }]
+    }, null, 2) + '\n');
+    for (const name of [file, latest]) fs.writeFileSync(path.join(sync, name), bytes);
+    return { source, bytes };
+  });
+  fs.writeFileSync(path.join(sync, 'other.json'), 'not an export');
+  fs.writeFileSync(path.join(sync, 'HEARTBEAT-IMPORT-NOTES.md'), 'not an export');
+  const build = path.join(f.run, 'build', 'preview'), capture = path.join(f.run, 'muse');
+  await assert.rejects(runPrivateRefresh(config, 'refresh', { approve: async () => false }), { code: 'refresh_approval_required' });
+  assert.deepEqual(fs.readdirSync(f.run), []);
+  await assert.rejects(runPrivateRefresh(config, 'refresh', { approve, browser: async () => { throw new Error('fixture interruption'); } }),
+    /stopped at browser \(refresh_step_failed\)/);
+  assert.deepEqual(f.receipts().failure, { step: 'browser', code: 'refresh_step_failed' });
+  const manifest: { exports: { source: string; inputDigest: string; retrievedDay: string; file: string }[] } =
+    read(path.join(capture, 'muse-capture.private.json'));
+  const report: { museSources: { source: string; droppedDirectGroupNames: number; file: string }[] } =
+    read(path.join(build, 'contact-import.json'));
+  assert.equal(manifest.exports.length, 4);
+  assert.equal(report.museSources.length, 4);
+  for (const { source, bytes } of exports) {
+    const saved = manifest.exports.find(item => item.source === source);
+    assert.ok(saved);
+    assert.deepEqual([saved.inputDigest, saved.retrievedDay], [hash(bytes), '2026-01-21']);
+    assert.deepEqual(fs.readFileSync(path.join(capture, saved.file)), bytes);
+    const original = report.museSources.find(item => item.source === source);
+    assert.ok(original);
+    assert.equal(original.droppedDirectGroupNames, 1);
+    assert.deepEqual(fs.readFileSync(path.join(build, original.file)), bytes);
+  }
+  fs.writeFileSync(path.join(sync, 'messenger-latest.json'), 'partial download during the next sync');
+  const stage = path.join(f.run, '.refresh-stage-muse-fixture');
+  fs.renameSync(capture, stage);
+  const receipt = f.receipts();
+  delete receipt.steps.muse;
+  fs.writeFileSync(path.join(f.run, 'private-refresh-receipt.json'), JSON.stringify(receipt));
+  const marker = path.join(stage, 'private-refresh-step.json'), markerBytes = fs.readFileSync(marker);
+  fs.unlinkSync(marker);
+  const dependencies = { approve, browser: async () => {} };
+  await assert.rejects(runPrivateRefresh(config, 'refresh', dependencies), { code: 'refresh_muse_interrupted' });
+  assert.ok(!fs.existsSync(capture), 'an unpinned stage must not be promoted or recaptured');
+  fs.writeFileSync(marker, markerBytes);
+  const copied = path.join(stage, manifest.exports[0].file), bytes = fs.readFileSync(copied);
+  fs.appendFileSync(copied, '\n');
+  await assert.rejects(runPrivateRefresh(config, 'refresh', dependencies), { code: 'refresh_checkpoint_changed' });
+  assert.ok(!fs.existsSync(capture), 'the tree digest must match before promotion');
+  fs.writeFileSync(copied, bytes);
+  await runPrivateRefresh(config, 'refresh', { approve, browser: async () => {} });
+  assert.deepEqual(read(path.join(capture, 'muse-capture.private.json')), manifest);
+  const ledger: CoverageLedger = read(path.join(f.targets[0], 'coverage-ledger.json'));
+  const messages = ledger.sources.find(source => source.source === 'messages');
+  assert.ok(messages?.muse);
+  assert.deepEqual([messages.captured, messages.muse.date, messages.muse.stale], [1, '2026-01-21', true]);
+  assert.equal(ledger.sources.find(source => source.source === 'whatsapp')?.captured, 1);
+  assert.match(fs.readFileSync(path.join(f.targets[0], 'sources.html'), 'utf8'), /Newest Muse export:[^]*data-muse-retrieved[^>]*><strong>Needs refresh\.<\/strong>/);
+});
+
+test('daily Muse refresh rejects writable destinations inside the synced folder before writing', async t => {
+  const f = fixture(t), sync = f.directory('chat-recency'), nested = path.join(sync, 'writable');
+  fs.mkdirSync(nested);
+  const setup = { ...f.config, sources: { ...f.config.sources, museDirectory: sync } };
+  for (const destinations of [{ runDirectory: nested }, { publishTargets: [nested] }]) {
+    const config = f.write('muse-overlap.json', { ...setup, ...destinations });
+    await assert.rejects(runPrivateRefresh(config, 'refresh', { approve }), { code: 'unsafe_refresh_overlap' });
+    assert.deepEqual(fs.readdirSync(nested), []);
+    assert.deepEqual(fs.readdirSync(f.run), []);
+  }
 });
 
 test('the recipe passes the helper edit store to each build without pinning it', t => {

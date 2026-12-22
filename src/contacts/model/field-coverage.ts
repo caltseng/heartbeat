@@ -1,7 +1,7 @@
 import { comparableName, displayNaming, emailKey, normalized } from '../core/identity.ts';
 import { decodeJSON, requireValue } from '../core/lib.ts';
 import { hasNameMojibake } from '../core/meta-name.ts';
-import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museTextActivityDay, museTextServiceParticipant,
+import { explicitMessageDay, listActivityDay, messageCaptureScopeParts, museContactAt, museTextActivityDay, museTextServiceParticipant,
   newestMuseTextDate, observedActivityDay, type Observations } from '../links/messages-observations.ts';
 import { localDate } from '../core/period.ts';
 import type { GraphRecency } from '../links/native-meta-inputs.ts';
@@ -9,7 +9,7 @@ import { nativeProjectionName } from '../protected/run-request.ts';
 import { gmailAddressNames, type GmailNames, type GmailSource } from '../sources/gmail-metadata.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import { whatsappChatDate, whatsappMemberDate, type WhatsAppInput } from '../sources/whatsapp-metadata.ts';
-import { gmailPeople, memberChatLatest, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
+import { gmailPeople, memberChatActivity, messagesGroupPeer, messagesOwner, messagesPersonName, messagesRosterKey, sheetAliasOwner } from './connection-identity.ts';
 import { duplicateCoverage } from './duplicate-coverage.ts';
 import type { ConnectionModel, GraphChat, GraphNode, SelfLinks } from './connection-types.ts';
 import type { ContactSnapshot } from './contact-data.ts';
@@ -197,7 +197,7 @@ function museCoverage(input: FieldCoverageInput, model: ConnectionModel, nodes: 
       }
       if (id === 'facebook-accounts-center' && facebook) return;
       const { others } = noteRoster(record.participants.slice(0, facebook?.prior?.participantCount), people);
-      const at = record.reportedLatestSentAt;
+      const at = facebook?.prior ? facebook.prior.latest : museContactAt(record);
       const afterBuild = text && at && !museTextActivityDay(at, cutoff);
       note(entry.rows.chatDate, at !== null, chat ? afterBuild ? 'afterBuild' : chat.latest !== null : null);
       note(entry.rows.chatParticipants, others > 0, chat ? hasParticipants(chat) : null);
@@ -527,7 +527,7 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
       const chat = chats.get(trace?.chats.get(`muse|${sourceIndex}|${recordIndex}`) ?? '');
       if (record.facebook) check('facebook-accounts-center', chat, record.facebook.chat.reportedLatestSentAt);
       if (record.facebook && id === 'facebook-accounts-center') return;
-      const at = record.facebook?.prior ? record.facebook.prior.latest : record.reportedLatestSentAt;
+      const at = record.facebook?.prior ? record.facebook.prior.latest : museContactAt(record);
       if (source.source !== 'text-messages') return check(id, chat, at);
       if (!chat || !at || !museTextActivityDay(at, cutoff)) return;
       const dates = textDates.get(chat) ?? [];
@@ -561,9 +561,15 @@ function latestActivityConsistency(input: FieldCoverageInput, model: ConnectionM
   let people = 0, stalePeople = 0;
   for (const node of nodes.values()) {
     const newest = (node.chats ?? []).map(id => chats.get(id)).filter(chat => chat && !chat.memberDatesUnknown && chat.asOf !== null)
-      .map(chat => chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
-        model.ringDay && chat.latest > model.ringDay) ? null :
-        activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.sharedGroupActivity ? memberChatLatest(chat, node.id) : chat.latest, zone))
+      .map(chat => {
+        if (chat.sharedGroupActivity && !chat.memberDatesOnly) {
+          const activity = memberChatActivity(chat, node.id);
+          return activity?.sourceLocalDay ? activity.at?.slice(0, 10) : activityDay(activity?.at, zone);
+        }
+        if (chat.platform === 'messages' && (chat.latestMuseAt ? Date.parse(chat.latestMuseAt) > cutoff.instant :
+          model.ringDay && chat.latest > model.ringDay)) return null;
+        return activityDay(chat.memberDatesOnly ? chat.groupActivity?.members.find(([id]) => id === node.id)?.[1] : chat.latest, zone);
+      })
       .filter(Boolean).sort().at(-1);
     if (!newest) continue;
     people++;

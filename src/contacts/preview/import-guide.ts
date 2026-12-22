@@ -107,7 +107,7 @@ export const IMPORT_GUIDE: readonly ImportGuide[] = [
     contribution: 'Saved Instagram and Messenger chat names, latest dates and direct or group labels; no photos.',
     gap: 'Muse reports only selected chats and their latest reported dates.',
     steps: [
-      'Use an existing approved Muse JSON download; new Muse capture is not needed for native exports.',
+      'Use an existing approved Muse JSON file if you are not importing from the daily Drive folder.',
       'Keep the JSON in your private import folder.',
       'Import with `npm run contacts:csv -- --sheet "<selected-sheet.json>" --muse "<saved-recency.json>" --output "<fresh-private-dir>"`.'
     ]
