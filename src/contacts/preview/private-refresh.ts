@@ -98,7 +98,7 @@ function coveragePassed(preview: string, expectSources: boolean) {
 }
 
 export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {}) {
-  const config = loadPrivateRefreshConfig(configFile);
+  const config = loadPrivateRefreshConfig(configFile, { readHistoricalInputs: mode === 'refresh' });
   const { digest, runDirectory: root, targets, museDirectory } = config;
   const writable = [root, ...targets];
   writable.forEach((location, index) => {
@@ -136,6 +136,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       'Keep committed protected runs outside refresh output directories.', 'unsafe_refresh_overlap');
     approved.push([run.file, run.native.requestDigest]);
   }
+  for (const { manifest } of config.recipe.reviewedLinkInputs) approved.push(manifest);
   for (const [file] of approved) confirmLocation(file, writable);
   const verifyApproval = () => requireValue(approved.every(([file, expected]) => fileHash(file) === expected),
     'An approved config, source request or baseline changed.', 'refresh_input_changed');
@@ -202,6 +203,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       const verifyApprovedRequest = (file: string, expected: string) => requireValue(fileHash(file) === expected &&
         hashes.find(([name]) => name === file)?.[1] === expected,
         'A source request changed during the refresh.', 'refresh_input_changed');
+      for (const { manifest } of config.recipe.reviewedLinkInputs) verifyApprovedRequest(...manifest);
       requireValue(hashes[0][1] === digest, 'The config changed during preflight.', 'refresh_input_changed');
       requireValue(state.inputDigest === null || state.inputDigest === inputDigest,
         'An original or refresh implementation changed since the last attempt; use a fresh config/run.', 'refresh_input_changed');

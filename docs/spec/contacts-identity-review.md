@@ -43,8 +43,26 @@ private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 
 `--review-edits <heartbeat-edits.jsonl>` replays choices over `--people-links`.
 When replacing a Muse export, pass the old file as `--reviewed-muse` to recover
-older slot choices; each source needs exactly one current snapshot. Their scope must match current or retained inputs, including
-whether the draft predates the links file.
+older slot choices; each reviewed Messenger or Instagram source needs exactly
+one current snapshot. If other inputs changed too, such as the Sheet, Gmail or
+text-message captures, pass `--reviewed-link-inputs <historical-inputs.json>`
+for each retained build tuple (up to 16). Each file is a JSON array of the
+original import flag/value pairs: include `--sheet`, every source used by that
+build in its original order, and the original `--people-links` if the draft
+used one. For example:
+
+```json
+["--sheet", "old-sheet.json", "--gmail", "old-gmail.json",
+ "--muse", "old-messenger.json", "--muse", "old-text.json", "--time-zone", "UTC"]
+```
+
+Paths inside the tuple are relative to that file. List each saved Gmail file
+explicitly, not a directory. Omit output, journal, refresh-gate and portrait-fill
+arguments. Keep tuples and inputs outside Git. Keep using `--reviewed-muse` in
+the current build where an old Messenger or Instagram slot needs to be matched
+to its current account; the tuple only verifies the journal's original scope.
+The current build still decides whether each verified identity resolves and
+uses only its own evidence, dates and coverage. No journal entries are changed.
 An older choice with no verified identity counts as kept by the supplied links
 when they reach this build holding that decision under the same legacy key and
 contact; it is never replayed, and the saved link reports its own state.

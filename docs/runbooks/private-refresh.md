@@ -37,6 +37,7 @@ strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`
 `sources.manualRuns` validates and saves handoffs, not batches. Use `recipe.args`
 for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.jsonl`, unpinned, always latest) and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
+Pin [historical review inputs](../spec/contacts-identity-review.md#saved-review-links-decisions) with `--reviewed-link-inputs`.
 
 ### Check reported gaps
 
@@ -66,9 +67,9 @@ extraction. Maintain authority/retention; approve photos separately.
 
 ### Gmail across run folders
 
-Run `npm run contacts:gmail-gwscli` with `--sheet` and `--saved-gmail`
-([people-only queries](../spec/contacts-sources.md#official-gwscli-metadata-retrieval));
-continue with `--seed-from` into an empty sibling folder. `--gmail` takes their parent.
+Run [`contacts:gmail-gwscli`](../spec/contacts-sources.md#official-gwscli-metadata-retrieval)
+with `--sheet` and `--saved-gmail`; `--seed-from` into an empty sibling.
+Pass their parent to `--gmail`.
 
 ### Daily Muse from Drive
 

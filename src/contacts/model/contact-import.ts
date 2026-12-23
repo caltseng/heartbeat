@@ -60,6 +60,8 @@ interface ContactImportOptions {
   peopleLinksValue?: PeopleLinks;
   // The helper's edit store (heartbeat-edits.jsonl) or its exported edits; its saved Review links choices join peopleLinks.
   reviewEditsFile?: string;
+  reviewedLinkInputsFiles?: string[];
+  reviewedLinkInputs?: ReviewedLinkInputs[];
   googlePhotosFile?: string;
   closePortraitFolders?: string[];
   contactsExportedAt?: string;
@@ -81,8 +83,9 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
-    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', '--review-edits', '--reviewed-muse', ...extraFlags],
-  { repeatable: ['--muse', '--reviewed-muse', '--native-meta', '--observations', '--whatsapp', '--messages-identities', '--photos', '--photo-links',
+    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', '--review-edits', '--reviewed-muse',
+    '--reviewed-link-inputs', ...extraFlags],
+  { repeatable: ['--muse', '--reviewed-muse', '--reviewed-link-inputs', '--native-meta', '--observations', '--whatsapp', '--messages-identities', '--photos', '--photo-links',
     '--exclude-critical-field', '--gmail', '--gmail-remove', '--portrait-fill'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
@@ -110,6 +113,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     selfLinksFile: flags.get('--self-links'), gmailFile: lists.get('--gmail').length ? lists.get('--gmail') : undefined,
     gmailPreviousFile: flags.get('--gmail-previous'), gmailRemovals: lists.get('--gmail-remove').map(parseGmailRemoval),
     peopleLinksFile: flags.get('--people-links'), reviewEditsFile: flags.get('--review-edits'),
+    reviewedLinkInputsFiles: lists.get('--reviewed-link-inputs'),
     googlePhotosFile: flags.get('--google-photos'), contactsExportedAt: flags.get('--contacts-exported-at'),
     closePortraitFolders: lists.get('--portrait-fill'),
     googlePeopleFile: flags.get('--google-people'), gmailNamesFile: flags.get('--gmail-names'), sheetFile: flags.get('--sheet'),
@@ -119,6 +123,50 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     criticalFieldExclusions: lists.get('--exclude-critical-field').map(parseCriticalFieldExclusion)
   };
   return { flags, options };
+}
+
+const historicalLinkLiterals = new Set(['--time-zone', '--messages-batch-budget', '--messages-thread-budget',
+  '--messages-observation-budget']);
+const historicalLinkExcluded = new Set(['--input', '--google-people', '--contacts-exported-at', '--output',
+  '--review-edits', '--reviewed-link-inputs', '--gmail-previous', '--gmail-remove', '--exclude-critical-field', '--portrait-fill',
+  '--friendship-tag-catalogue', '--friendship-tag-proposals']);
+
+type ReviewedLinkInputs = {
+  options: Omit<ContactImportOptions, 'reviewedLinkInputs' | 'reviewedLinkInputsFiles'>;
+  manifest: [file: string, digest: string];
+  dependencies: string[];
+};
+
+function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInputs[] {
+  requireValue(files.length <= 16, 'Choose at most 16 retained Review links input tuples.');
+  return files.map(file => {
+    const location = path.resolve(file);
+    const raw = readPrivateFile(location, 256 * 1024, 'Choose a bounded local Review links input tuple outside Git.');
+    const value: unknown = decodeJSON(raw, 'Reviewed link inputs');
+    requireValue(Array.isArray(value) && value.length <= 512 && value.length % 2 === 0 &&
+      value.every((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0),
+      'Reviewed link inputs must be a bounded array of import flag/value pairs.');
+    const dependencies: string[] = [];
+    const args = value.map((entry, index) => {
+      if (index % 2 === 0) {
+        requireValue(!historicalLinkExcluded.has(entry), 'Reviewed link inputs can only specify historical Sheet build inputs.');
+        return entry;
+      }
+      if (historicalLinkLiterals.has(value[index - 1])) return entry;
+      requireValue(!/^[\\/]{2}|[\x00-\x1f]/.test(entry) &&
+        (!entry.includes(':') || /^[a-z]:[^:]*$/i.test(entry) && path.isAbsolute(entry)),
+        'Reviewed link inputs must use local filesystem paths.');
+      const input = path.resolve(path.dirname(location), entry);
+      dependencies.push(input);
+      return input;
+    });
+    const { options } = contactImportArgs(args, [], 'Unsupported or repeated reviewed link input.');
+    requireValue(options.sheetFile !== undefined, 'Reviewed link inputs require the historical selected Sheet.');
+    for (const gmail of typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? []) {
+      requireValue(fs.lstatSync(gmail).isFile(), 'List each historical Gmail file explicitly, not a directory.');
+    }
+    return { options, manifest: [location, hash(raw)], dependencies };
+  });
 }
 
 function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLinksFile: ContactImportOptions['photoLinksFile']) {
@@ -457,6 +505,9 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
 }
 
 function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
+  for (const { options: historical } of options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles)) {
+    yield loadContactImport({ ...historical, output: options.output });
+  }
   const hasLinks = Boolean(options.peopleLinksFile || options.peopleLinksValue);
   const withoutLinks: Pick<ContactImportOptions, 'peopleLinksFile' | 'peopleLinksValue'> = {
     peopleLinksFile: undefined, peopleLinksValue: undefined
@@ -567,5 +618,5 @@ function loadReviewedContactImport(options: ContactImportOptions) {
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
-export { contactImportArgs, loadContactImport, loadLegacyJournalBaselines };
+export { contactImportArgs, loadContactImport, loadLegacyJournalBaselines, readReviewedLinkInputs };
 export type { ContactImportOptions, LoadedContactImport };
