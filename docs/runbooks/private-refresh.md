@@ -38,6 +38,9 @@ strings `TRUE`/`FALSE` via `recipe.args` (`--sheet`), not `sources.sheetRequest`
 for batches, catalogue, people-links, `--review-edits` (helper `heartbeat-edits.jsonl`, unpinned, always latest) and permitted photo manifests/links
 ([flags](../spec/contacts-preview.md)). Keep photos beside manifests; never infer links.
 Pin [historical review inputs](../spec/contacts-identity-review.md#saved-review-links-decisions) with `--reviewed-link-inputs`.
+For a page built after journal replay, include its separate immutable historical
+journal copy and byte digest in that tuple, along with its resulting reviewed
+people-links file if present. Never use the live journal as the historical copy.
 
 ### Check reported gaps
 

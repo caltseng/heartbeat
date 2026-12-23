@@ -135,6 +135,7 @@ type ReviewedLinkInputs = {
   options: Omit<ContactImportOptions, 'reviewedLinkInputs' | 'reviewedLinkInputsFiles'>;
   manifest: [file: string, digest: string];
   dependencies: string[];
+  historicalJournal?: { file: string; digest: string };
 };
 
 function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInputs[] {
@@ -147,12 +148,33 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
       value.every((entry): entry is string => typeof entry === 'string' && entry.trim().length > 0),
       'Reviewed link inputs must be a bounded array of import flag/value pairs.');
     const dependencies: string[] = [];
-    const args = value.map((entry, index) => {
+    let journalFile: string | undefined, journalDigest: string | undefined;
+    const pairs: string[] = [];
+    for (let index = 0; index < value.length; index += 2) {
+      const flag = value[index], entry = value[index + 1];
+      if (flag === '--historical-review-edits-sha256') {
+        requireValue(journalDigest === undefined && /^[a-f0-9]{64}$/.test(entry), 'Choose one valid historical journal digest.');
+        journalDigest = entry;
+        continue;
+      }
+      if (flag === '--historical-review-edits') {
+        requireValue(journalFile === undefined && !/^[\\/]{2}|[\x00-\x1f]/.test(entry) &&
+          (!entry.includes(':') || /^[a-z]:[^:]*$/i.test(entry) && path.isAbsolute(entry)),
+        'Choose one local historical journal.');
+        journalFile = path.resolve(path.dirname(location), entry);
+        dependencies.push(journalFile);
+        continue;
+      }
+      pairs.push(flag, entry);
+    }
+    requireValue((journalFile === undefined) === (journalDigest === undefined),
+      'A historical journal and its SHA-256 digest must be supplied together.');
+    const args = pairs.map((entry, index) => {
       if (index % 2 === 0) {
         requireValue(!historicalLinkExcluded.has(entry), 'Reviewed link inputs can only specify historical Sheet build inputs.');
         return entry;
       }
-      if (historicalLinkLiterals.has(value[index - 1])) return entry;
+      if (historicalLinkLiterals.has(pairs[index - 1])) return entry;
       requireValue(!/^[\\/]{2}|[\x00-\x1f]/.test(entry) &&
         (!entry.includes(':') || /^[a-z]:[^:]*$/i.test(entry) && path.isAbsolute(entry)),
         'Reviewed link inputs must use local filesystem paths.');
@@ -165,7 +187,8 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
     for (const gmail of typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? []) {
       requireValue(fs.lstatSync(gmail).isFile(), 'List each historical Gmail file explicitly, not a directory.');
     }
-    return { options, manifest: [location, hash(raw)], dependencies };
+    return { options, manifest: [location, hash(raw)], dependencies,
+      historicalJournal: journalFile && journalDigest ? { file: journalFile, digest: journalDigest } : undefined };
   });
 }
 
@@ -505,23 +528,23 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
 }
 
 function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
-  for (const { options: historical } of options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles)) {
-    yield loadContactImport({ ...historical, output: options.output });
+  for (const { options: historical, historicalJournal } of options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles)) {
+    yield { baseline: loadContactImport({ ...historical, output: options.output }), historicalJournal };
   }
   const hasLinks = Boolean(options.peopleLinksFile || options.peopleLinksValue);
   const withoutLinks: Pick<ContactImportOptions, 'peopleLinksFile' | 'peopleLinksValue'> = {
     peopleLinksFile: undefined, peopleLinksValue: undefined
   };
-  if (hasLinks) yield loadContactImport({ ...options, ...withoutLinks });
+  if (hasLinks) yield { baseline: loadContactImport({ ...options, ...withoutLinks }) };
   if (!current.reviewedMuse.length) return;
 
   const baseline = reviewedMuseOptions(options, current);
   try {
-    yield loadContactImport(baseline);
+    yield { baseline: loadContactImport(baseline) };
   } catch (error) {
     if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
   }
-  if (hasLinks) yield loadContactImport({ ...baseline, ...withoutLinks });
+  if (hasLinks) yield { baseline: loadContactImport({ ...baseline, ...withoutLinks }) };
 }
 
 function loadReviewedContactImport(options: ContactImportOptions) {

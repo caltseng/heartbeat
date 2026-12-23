@@ -1,9 +1,11 @@
+import fs from 'node:fs';
 import { hash, hashJSON, readPrivateFile, requireValue } from '../core/lib.ts';
 import { replayEditJournal } from '../sheet/edit-store.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
 import { memberGroupKey, memberRef } from '../model/connection-identity.ts';
 import { contactSnapshotGraph } from '../model/connection-graph.ts';
-import { loadContactImport, loadLegacyJournalBaselines, type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
+import { loadContactImport, loadLegacyJournalBaselines, readReviewedLinkInputs,
+  type ContactImportOptions, type LoadedContactImport } from '../model/contact-import.ts';
 import type { ConnectionModel, PeopleLinks } from '../model/connection-types.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { sheetBusinessChoices, sheetBusinessData } from './chart-preferences.ts';
@@ -168,10 +170,11 @@ function legacyChoices(data: LinkPeopleData, includeChatSlots: boolean) {
   return keys;
 }
 
-function verifiedLegacyChoices(data: LinkPeopleData, loaded: LoadedContactImport) {
+function verifiedLegacyChoices(data: LinkPeopleData, loaded: LoadedContactImport, journalDigest?: string) {
   const mailboxRefs = loaded.mailboxReviewRefs;
-  return { scope: hashJSON([data.inputs.reviewEvidenceDigest, loaded.peopleLinks?.inputDigest ?? null,
-    ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : [])]), keys: legacyChoices(data, true) };
+  return { scope: hashJSON([...(journalDigest ? ['review-accounts'] : []), data.inputs.reviewEvidenceDigest, loaded.peopleLinks?.inputDigest ?? null,
+    ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : []), ...(journalDigest ? [journalDigest] : [])]),
+    keys: legacyChoices(data, true) };
 }
 
 function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: ReturnType<typeof reviewAccountResolver>,
@@ -249,6 +252,18 @@ interface ReviewEditsLoad {
 // Loads the build inputs with every saved Review links choice merged into the people links the build applies.
 function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   { imported: LoadedContactImport & { reviewEditsDigest?: string }; reviewEdits?: ReviewEditsLoad } {
+  const tuples = options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles);
+  const historicalDigests = new Map<string, string>();
+  for (const { historicalJournal } of tuples) {
+    if (!historicalJournal) continue;
+    requireValue(!options.reviewEditsFile || fs.realpathSync(historicalJournal.file) !== fs.realpathSync(options.reviewEditsFile),
+      'The historical journal must be an immutable copy, not the current journal.');
+    const journal = readReviewEdits(historicalJournal.file);
+    requireValue(journal.inputDigest === historicalJournal.digest && journal.digest !== undefined,
+      'The historical journal does not match its pinned digest or has no Review links scope.', 'historical_journal_changed');
+    historicalDigests.set(historicalJournal.file, journal.digest);
+  }
+  options = { ...options, reviewedLinkInputs: tuples };
   if (options.reviewEditsFile === undefined) return { imported: loadContactImport(options) };
   const read = readReviewEdits(options.reviewEditsFile);
   const resolved = resolveChoices(read.entries);
@@ -258,9 +273,10 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   const hasLegacy = resolved.saved.some(choice => !encodedAccounts(choice.person));
   const verified = new Map<string, ReturnType<typeof legacyChoices>>();
   if (imported.linkReviewEvidence && hasLegacy) {
-    for (const baseline of loadLegacyJournalBaselines(original, imported)) {
+    for (const { baseline, historicalJournal } of loadLegacyJournalBaselines(original, imported)) {
       const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
-      const { scope, keys } = verifiedLegacyChoices(data, baseline);
+      const { scope, keys } = verifiedLegacyChoices(data, baseline,
+        historicalJournal && historicalDigests.get(historicalJournal.file));
       verified.set(scope, keys);
     }
   }

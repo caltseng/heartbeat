@@ -58,7 +58,18 @@ used one. For example:
 
 Paths inside the tuple are relative to that file. List each saved Gmail file
 explicitly, not a directory. Omit output, journal, refresh-gate and portrait-fill
-arguments. Keep tuples and inputs outside Git. Keep using `--reviewed-muse` in
+arguments, except for the historical proof below. Keep tuples and inputs outside Git.
+
+If that page was built after replaying a nonempty edit journal, include the
+page's resulting `people-links.reviewed.json` as `--people-links` when present,
+and append `--historical-review-edits`, the path to an immutable copy of that
+build's journal export, `--historical-review-edits-sha256`, and the lowercase
+SHA-256 of that copy's exact bytes. Both flags belong inside the tuple, not the
+current build recipe. The copy must not be the current journal. A missing,
+changed, or mismatched proof stops the build. Its contents determine only the
+historical scope; its choices are not replayed into the current build.
+
+Keep using `--reviewed-muse` in
 the current build where an old Messenger or Instagram slot needs to be matched
 to its current account; the tuple only verifies the journal's original scope.
 The current build still decides whether each verified identity resolves and
