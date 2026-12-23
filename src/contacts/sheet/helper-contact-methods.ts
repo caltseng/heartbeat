@@ -1,9 +1,9 @@
-import { requireValue } from '../core/lib.ts';
+import { errorCode, requireValue } from '../core/lib.ts';
 import { isMergedRow, MERGED_INTO_COLUMN } from '../model/sheet-tables.ts';
+import { detailColumns, isSheetMethod, readSheetDetail, readableSheet, writeSheetDetail } from '../model/sheet-readable.ts';
 import type { SavedCell } from './helper-saves.ts';
 
-// Adding an email or phone number from the shared side panel. The Sheet keeps each list as JSON text of {label, value};
-// the add is planned against a fresh read, checked against what the panel showed, written as exact cells and read back.
+// Adds are planned against fresh values and checked against what the panel showed.
 export const CONTACT_METHOD_COLUMNS = { email: 'Email addresses', phone: 'Phone numbers' } as const;
 const MAX_VALUE = 254, MAX_METHODS = 50;
 
@@ -44,28 +44,28 @@ export function contactMethodAdd(value: unknown): ContactMethodAdd {
     before: { emails: values(b.emails ?? [], 'Shown emails'), phones: values(b.phones ?? [], 'Shown phone numbers') } };
 }
 
-type Method = { label: string; value: string };
-// The Sheet's method list, or null when the cell is not a readable list; such a cell is never overwritten.
-export function readMethods(cell: unknown): Method[] | null {
-  if (cell === '' || cell === null || cell === undefined) return [];
-  if (typeof cell !== 'string') return null;
-  let parsed: unknown;
-  try { parsed = JSON.parse(cell); } catch { return null; }
-  if (!Array.isArray(parsed) || !parsed.every(item => item !== null && typeof item === 'object' && !Array.isArray(item) &&
-    typeof item.label === 'string' && typeof item.value === 'string')) return null;
-  return parsed as Method[];
+export function readMethods(header: unknown[], row: unknown[], kind: keyof typeof CONTACT_METHOD_COLUMNS) {
+  const field = CONTACT_METHOD_COLUMNS[kind], readable = readableSheet(header);
+  const [visible, retained] = detailColumns(field, readable);
+  try {
+    const list = readSheetDetail(field, row[header.indexOf(visible)], retained ? row[header.indexOf(retained)] : undefined, readable);
+    return list.every(isSheetMethod) ? list : null;
+  } catch (error) {
+    if (errorCode(error) === 'invalid_sheet') return null;
+    throw error;
+  }
 }
 
 const sameList = (a: string[], b: string[]) => a.length === b.length && a.every((value, i) => value === b[i]);
-const shown = (methods: Method[]) => methods.map(method => method.value);
+const shown = (methods: NonNullable<ReturnType<typeof readMethods>>) => methods.map(method => method.value);
 
 // One contact's saved emails and phone numbers as the panel lists them; null when the person or a list is not in the Sheet.
 export function currentMethods(contacts: unknown[][], contactId: string): ContactMethods | null {
   const header = contacts[0] ?? [], id = header.indexOf('Contact ID');
   const row = id < 0 ? undefined : contacts.findIndex((cells, index) => index > 0 && cells[id] === contactId);
   if (row === undefined || row < 1 || isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return null;
-  const emails = readMethods(contacts[row][header.indexOf(CONTACT_METHOD_COLUMNS.email)]);
-  const phones = readMethods(contacts[row][header.indexOf(CONTACT_METHOD_COLUMNS.phone)]);
+  const emails = readMethods(header, contacts[row], 'email');
+  const phones = readMethods(header, contacts[row], 'phone');
   return emails && phones ? { emails: shown(emails), phones: shown(phones) } : null;
 }
 
@@ -84,7 +84,7 @@ export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][
   if (isMergedRow(contacts[row], header.indexOf(MERGED_INTO_COLUMN))) return { kind: 'conflict',
     message: 'This row was merged. Refresh and reopen the surviving contact before adding contact info.', current: null };
   requireValue(row < contactRows, 'The Sheet range is too small for this person.', 'invalid_contact');
-  const lists = { email: readMethods(contacts[row][columns.email]), phone: readMethods(contacts[row][columns.phone]) };
+  const lists = { email: readMethods(header, contacts[row], 'email'), phone: readMethods(header, contacts[row], 'phone') };
   if (!lists.email || !lists.phone) return { kind: 'conflict', current: null,
     message: 'This person\u2019s contact info in the Sheet is not in the expected format. Edit it in the Sheet.' };
   const current = { emails: shown(lists.email), phones: shown(lists.phone) };
@@ -100,9 +100,15 @@ export function planContactMethodAdd(add: ContactMethodAdd, contacts: unknown[][
     if (target.some(same)) continue;
     requireValue(list.length < MAX_METHODS, 'This person already has the most contact methods the Sheet can hold.', 'invalid_contact');
     target.push(value);
-    const column = columns[kind];
-    cells.push({ tab: 'selected', row, column, header: CONTACT_METHOD_COLUMNS[kind], prior: contacts[row][column] ?? '',
-      written: JSON.stringify([...list, { label: '', value }]), key });
+    const field = CONTACT_METHOD_COLUMNS[kind], readable = readableSheet(header);
+    const encoded = writeSheetDetail(field, [...list, { label: '', value }], readable);
+    for (const [i, name] of detailColumns(field, readable).entries()) {
+      const column = header.indexOf(name), written = encoded[i];
+      requireValue(column >= 0, 'The Sheet is missing a contact detail column.', 'invalid_contact');
+      const prior = contacts[row][column] ?? '';
+      if (!readable && prior === written) continue;
+      cells.push({ tab: 'selected', row, column, header: name, prior, written, key });
+    }
   }
   if (!cells.length) return { kind: 'unchanged', current };
   const nameColumn = header.indexOf('Name'), name = nameColumn < 0 ? '' : contacts[row][nameColumn];

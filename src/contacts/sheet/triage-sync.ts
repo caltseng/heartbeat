@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { object, text, requireValue, hash, decodeJSON, readPrivateFile, runCLI, flagPairs, errorCode,
   CollectionError } from '../core/lib.ts';
 import { projectPreviewSheet, sheetAliasRevision } from '../model/preview-sheet.ts';
+import { LEGACY_FAITH_COLUMN, readableSheet, sheetFaith } from '../model/sheet-readable.ts';
 import { LEGACY_CHART } from '../model/decision-keys.ts';
 import { withCreatedContacts, withFaithData, withHelperUI, type FaithData } from '../preview/helper-ui.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
@@ -21,7 +22,7 @@ import { createHelperSession, isNavigation, PAIR_PATH, validSecrets, type Helper
 import { createSaveLog, MAX_SAVES, openMergeLog, sameCell, undoPlan, type SaveEntry, type SavedCell, type SavedTab } from './helper-saves.ts';
 import { createdRowUnchanged, planCreateContact } from './helper-create-contact.ts';
 import { mergeAliasState, mergeCellsMatch, mergeState, planSheetMerge, sheetMergeBusiness, withMergeCells, type EnteredCell, type MergeGrid } from './helper-merges.ts';
-import { HOUSEHOLDS_RANGE, householdEdit, planHousehold, plainHousehold, readHouseholds, sameHousehold,
+import { HOUSEHOLDS_RANGE, householdEdit, householdUndoPreservesMembership, planHousehold, plainHousehold, readHouseholds, sameHousehold,
   type HouseholdTable } from './helper-households.ts';
 import { contactMethodAdd, currentMethods, planContactMethodAdd, type ContactMethods } from './helper-contact-methods.ts';
 
@@ -108,7 +109,7 @@ function exactWebOrigin(origin: unknown): boolean {
   } catch { return false; }
 }
 
-function loadConfig(file: string): SyncConfig {
+function loadConfig(file: string): SyncConfig & { sheetFile: string } {
   const value = decodeJSON(readPrivateFile(file, MAX_CONFIG_BYTES, 'Choose a bounded, non-redirected private config.'),
     'Triage sync config');
   object(value, ['schemaVersion', 'dataClass', 'kind', 'sheetFile', 'triageFile', 'range', 'cli', 'allowedOrigins'], 'Triage sync config');
@@ -117,7 +118,8 @@ function loadConfig(file: string): SyncConfig {
   const allowedOrigins = value.allowedOrigins === undefined ? [] : value.allowedOrigins;
   requireValue(Array.isArray(allowedOrigins) && allowedOrigins.length <= 16 && allowedOrigins.every(exactWebOrigin),
     'allowedOrigins must list exact HTTP(S) origins, without paths or wildcards.');
-  const sheetBytes = readPrivateFile(text(value.sheetFile, 'saved Sheet snapshot'), MAX_SHEET_BYTES,
+  const sheetFile = path.resolve(text(value.sheetFile, 'saved Sheet snapshot'));
+  const sheetBytes = readPrivateFile(sheetFile, MAX_SHEET_BYTES,
     'Choose the bounded, non-redirected Sheet snapshot triage was built from.');
   const sheet = projectPreviewSheet(sheetBytes, 'private').sheet;
   requireValue(/^[a-zA-Z0-9_-]+$/.test(sheet.spreadsheetId), 'Expected an exact spreadsheet ID, not a URL.');
@@ -136,7 +138,7 @@ function loadConfig(file: string): SyncConfig {
   object(cli, ['schemaDigest', 'spreadsheetFlag', 'valuesPath', 'write', 'executable'], 'gwscli config');
   requireValue(cli.executable === undefined || typeof cli.executable === 'string' && path.isAbsolute(cli.executable) &&
     path.basename(cli.executable).toLowerCase() === 'gwscli.exe', 'Use the absolute path to the installed gwscli.exe.');
-  return { sheetBytes, spreadsheetId: sheet.spreadsheetId, selectedTab: sheet.selectedTab, triageFile, allowedOrigins,
+  return { sheetFile, sheetBytes, spreadsheetId: sheet.spreadsheetId, selectedTab: sheet.selectedTab, triageFile, allowedOrigins,
     // Beside the private config, which readPrivateFile already keeps outside every Git worktree.
     receiptFile: path.join(path.dirname(path.resolve(file)), RECEIPT_FILE),
     editStoreFile: path.join(path.dirname(path.resolve(file)), EDIT_STORE_FILE),
@@ -198,12 +200,13 @@ interface CurrentRow { tags: string[]; tagsNative: boolean; status: unknown; sta
 function currentRows(values: unknown[][], entered?: EnteredCell[][]) {
   const headers = values[0], id = headers.indexOf('Contact ID');
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN), status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
+  const readable = readableSheet(headers), legacyFaith = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
   const marker = headers.indexOf(MERGED_INTO_COLUMN);
   const rows = new Map<string, CurrentRow>();
   for (const [index, cells] of values.slice(1).entries()) {
     if (typeof cells[id] !== 'string' || cells[id] === '' || isMergedRow(cells, marker)) continue;
-    rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags]),
-      tagsNative: tags >= 0, status: status < 0 ? '' : cells[status] ?? '', statusColumn: status >= 0,
+    rows.set(cells[id] as string, { tags: tags < 0 ? [] : parseFriendshipTags(cells[tags], readable),
+      tagsNative: tags >= 0, status: status < 0 ? '' : sheetFaith(cells[status], cells[legacyFaith]) ?? '', statusColumn: status >= 0,
       enteredStatus: entered?.[index + 1]?.[status] ?? null });
   }
   return rows;
@@ -232,7 +235,7 @@ const plannedWidth = (plan: ReturnType<typeof planFriendshipTags>) =>
   Math.max(plan.columnIndex ?? -1, plan.christianStatus?.columnIndex ?? -1) + 1;
 
 // Only header cells of the two triage columns and their planned cells may ever be written.
-function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number) {
+function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConfig, sheetId: number, gridWidth: number, gridHeight: number) {
   const prefix = `'${config.selectedTab.replace(/'/g, "''")}'!`;
   const args = ['sheets', 'update_spreadsheet', `--spreadsheetId=${config.spreadsheetId}`];
   const width = plannedWidth(plan);
@@ -255,7 +258,15 @@ function writeArgs(plan: ReturnType<typeof planFriendshipTags>, config: SyncConf
   }
   const status = plan.christianStatus;
   if (status) {
-    if (status.header.expected === '') add(status.header.range, status.header.value, status.columnIndex, true);
+    if (status.header.expected === '') {
+      add(status.header.range, status.header.value, status.columnIndex, true);
+      if (readableSheet(plan.headerRow.expected))
+        args.push(`--requests=${JSON.stringify({ setDataValidation: {
+          range: { sheetId, startRowIndex: 1, endRowIndex: gridHeight,
+            startColumnIndex: status.columnIndex, endColumnIndex: status.columnIndex + 1 },
+          rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
+        } })}`);
+    }
     for (const update of status.updates) add(update.range, update.value, status.columnIndex, false);
   }
   return args;
@@ -556,7 +567,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     let plan = planFriendshipTags(draft(plannable), preflight);
     if (plannedWidth(plan) > config.range.columns)
       return notWritten('Widen the configured Sheet range to make room for the new column, then restart the helper. Nothing was written.');
-    let args = writeArgs(plan, config, sheetId, width);
+    let args = writeArgs(plan, config, sheetId, width, height);
     // Include Windows argv quoting overhead; leave room below the OS command line limit.
     const fits = (argv: string[]) => [executable, ...argv].reduce((length, arg) =>
       length + arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1').length + 3, 0) < COMMAND_LINE_LIMIT;
@@ -565,7 +576,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
         results.set(c.contactId, { contactId: c.contactId, state: 'next-batch', notWritten: true, message: 'Queued for the next Sheet batch.' });
       }
       plan = planFriendshipTags(draft(plannable), preflight);
-      args = writeArgs(plan, config, sheetId, width);
+      args = writeArgs(plan, config, sheetId, width, height);
     }
     if (!fits(args))
       return notWritten('This draft exceeds the Sheet helper command limit; shorten its tags before retrying.');
@@ -886,7 +897,7 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
       return { state: 'conflict', message: declined ?? 'The Sheet does not show this change. Check the Sheet before retrying.',
         household: saved ? shown(saved) : null };
     saves.add({ at: now(), kind: 'household', summary: `Household ${plan.desired.name}`, cells: plan.cells,
-      sheetIds: { selected: sheetId, households: sheetIds.households } });
+      sheetIds: { selected: sheetId, households: sheetIds.households }, householdAliasTargets: plan.aliasTargets });
     return { state: 'saved', message: 'Saved to Sheet and read back.', household: shown(saved) };
   }
 
@@ -967,16 +978,19 @@ export function createTriageSync(config: SyncConfig, dependencies: Dependencies 
     if (created && !createdRowUnchanged(entry, exactGrid(selected).entered, selected.values))
       return { state: 'conflict', message: 'The new contact row has changed. Nothing was undone.' };
     const marker = selected.values[0].indexOf(MERGED_INTO_COLUMN);
-    if (!entry.merge && marker >= 0) {
+    if (!entry.merge && (marker >= 0 || entry.householdAliasTargets?.size)) {
       const aliases = projectPreviewSheet(selected.bytes, 'private', selected.retrievedAt).sheet.aliases ?? [];
-      const touched = new Set(entry.cells.filter(cell => cell.tab === 'selected').map(cell => cell.key?.value));
-      if (entry.cells.some(cell => cell.tab === 'selected' && isMergedRow(selected.values[cell.row] ?? [], marker)) ||
+      const currentTargets = new Map(aliases.map(({ id, targetId }) => [id, targetId]));
+      const touched = new Set(entry.cells.flatMap(cell => cell.tab === 'selected' && cell.key ? [cell.key.value] : []));
+      if ([...touched].some(id => currentTargets.get(id) !== entry.householdAliasTargets?.get(id)) ||
         mergeLog.entries.some(save => save.at > entry.at && save.merge.ids.some(id => touched.has(id)) &&
           aliases.some(alias => save.merge.ids.includes(alias.id))))
         return { state: 'conflict', message: 'A row in this save has since been merged. Undo the merge first.' };
     }
     const plan = undoPlan(entry, tab => tab === 'selected' ? selected.values : table?.values ?? []);
     if (!plan.ok) return { state: 'conflict', message: (plan as { message: string }).message };
+    if (entry.kind === 'household' && table && !householdUndoPreservesMembership(table, selected.values, plan.cells))
+      return { state: 'conflict', message: 'Undo would change other household memberships. Nothing was undone.' };
     const { applied, declined } = await writeAndRead(plan.cells, entry.sheetIds, null, cell => cell.prior,
       entry.merge ? { width: selected.width, merge: entry.merge, state: 'before' } :
       created ? { width: selected.width } : undefined);

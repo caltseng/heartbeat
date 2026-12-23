@@ -81,7 +81,9 @@ const text = (value: unknown, max: number) => typeof value === 'string' && value
   value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 
 // Strict owner-prepared run request: unknown keys, extra fields, other profiles or broader scope are declined.
-export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'], now = new Date()): RunRequest {
+// Reading already-committed outputs needs unexpired retention, not live collection authority.
+export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'], now = new Date(),
+  { committedOutputs = false } = {}): RunRequest {
   check(bytes.length > 0 && bytes.length <= MAX_REQUEST_BYTES);
   let value: unknown;
   try { value = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)); }
@@ -101,7 +103,7 @@ export function parseRunRequest(bytes: Buffer, dataClass: RunRequest['dataClass'
     'protected_request_fields_declined');
   const current = now.toISOString();
   const authorityExpiresAt = moment(row.authorityExpiresAt);
-  check(authorityExpiresAt > current, 'protected_authority_expired');
+  check(committedOutputs || authorityExpiresAt > current, 'protected_authority_expired');
   check(Date.parse(authorityExpiresAt) - now.getTime() <= 30 * DAY, 'protected_authority_too_long');
   const outputRoot = canonicalPath(row.outputRoot, false);
   const retention = exact(row.retention, ['basis', 'expiresAt']);

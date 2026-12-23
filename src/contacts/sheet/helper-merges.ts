@@ -3,10 +3,11 @@ import { capturedPhoneKey, mailboxKey } from '../core/identity.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag } from '../model/decision-keys.ts';
 import { sheetBusinessEvidence } from '../model/connection-identity.ts';
-import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
+import { DETAIL_ARRAY_FIELDS, detailColumns, LEGACY_FAITH_COLUMN, readableSheet, sheetFaith, writeSheetDetail } from '../model/sheet-readable.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
-  friendshipTagKey, isBlankCell, isFormattedChristianStatus, parseChristianStatus, parseFriendshipTags, resolveSheetAliases } from '../model/sheet-tables.ts';
+  friendshipTagKey, isBlankCell, isFormattedChristianStatus, parseChristianStatus, parseFriendshipTags, resolveSheetAliases,
+  writeSheetTags } from '../model/sheet-tables.ts';
 import type { SavedCell } from './helper-saves.ts';
 
 type Pair = [string, string];
@@ -111,6 +112,8 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   limit, isBusiness, choice,
 }: { limit: number; isBusiness: (contact: PreviewContact) => boolean; choice?: boolean }) {
   const { values, entered } = grid, [headers] = values, rows = rowIndices(values);
+  const readable = readableSheet(headers), faithDetail = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
+  const faithAt = (row: unknown[], column: number) => explicitStatus(sheetFaith(row[column], row[faithDetail]));
   const active = new Map(snapshot.contacts.map(contact => [contact.id, contact]));
   const contacts = ids.map(id => active.get(id));
   requireValue(ids[0] !== ids[1] && contacts.every(Boolean),
@@ -131,7 +134,8 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
       if (header === 'Contact ID' || header === MERGED_INTO_COLUMN ||
         header === MERGE_INHERITED_PHONES_COLUMN || header === MERGE_SHARED_PHONES_COLUMN ||
         header === MERGE_ADDED_MAILBOXES_COLUMN) return count;
-      if (header === CHRISTIAN_STATUS_COLUMN) return count + Number(explicitStatus(row[column]) !== null);
+      if (header === CHRISTIAN_STATUS_COLUMN) return count + Number(faithAt(row, column) !== null);
+      if (readable && header === 'Also known as') return count;
       const value = fields[header as string];
       return count + (Array.isArray(value) ? value.length : isBlankCell(value) ? 0 : 1);
     }, 0);
@@ -142,9 +146,9 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   requireValue(exact(0, keyColumn) === 'Contact ID' && exact(keep, keyColumn) === survivor && exact(alias, keyColumn) === duplicate,
     'Both rows need plain Contact IDs.', 'invalid_merge');
   const cells: SavedCell[] = [];
-  const set = (row: number, column: number, written: Cell, header: string) => {
+  const set = (row: number, column: number, written: Cell, header: string, trackUnchanged = false) => {
     const prior = exact(row, column);
-    if (prior === written) return;
+    if (prior === written && !trackUnchanged) return;
     if (row && column < headers.length) requireValue(exact(0, column) === header, 'A Sheet header changed.', 'invalid_merge');
     cells.push({ tab: 'selected', row, column, prior, written, header,
       key: row ? { column: keyColumn, header: 'Contact ID', value: row === keep ? survivor : duplicate } : null });
@@ -191,7 +195,15 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
       if (!seen.has(key)) { seen.add(key); union.push(value); }
     }
     requireValue(union.length <= 500, 'The combined row has too many details to save without losing data.', 'invalid_merge');
-    if (union.length > a.length) set(keep, headers.indexOf(field), JSON.stringify(union), field);
+    if (union.length > a.length) {
+      const encoded = writeSheetDetail(field, union, readable);
+      const columns = detailColumns(field, readable);
+      columns.forEach((header, i) => {
+        const column = headers.indexOf(header);
+        requireValue(column >= 0, 'The Sheet has lost a contact detail column.', 'invalid_merge');
+        set(keep, column, encoded[i], header, columns.length > 1);
+      });
+    }
   }
   const name = headers.indexOf('Name');
   const addName = isBlankCell(values[keep][name]) && !isBlankCell(values[alias][name]);
@@ -205,17 +217,19 @@ export function planSheetMerge(grid: MergeGrid, snapshot: ContactSnapshot, ids: 
   }
   const tags = headers.indexOf(FRIENDSHIP_TAGS_COLUMN);
   if (tags >= 0) {
-    const prior = parseFriendshipTags(values[keep][tags]), seen = new Set(prior.map(friendshipTagKey));
-    const union = [...prior, ...parseFriendshipTags(values[alias][tags]).filter(tag => !seen.has(friendshipTagKey(tag)))];
+    const prior = parseFriendshipTags(values[keep][tags], readable), seen = new Set(prior.map(friendshipTagKey));
+    const union = [...prior, ...parseFriendshipTags(values[alias][tags], readable).filter(tag => !seen.has(friendshipTagKey(tag)))];
     parseFriendshipTags(union);
-    if (union.length > prior.length) set(keep, tags, JSON.stringify(union), FRIENDSHIP_TAGS_COLUMN);
+    if (union.length > prior.length) set(keep, tags, writeSheetTags(union, readable), FRIENDSHIP_TAGS_COLUMN);
   }
   const status = headers.indexOf(CHRISTIAN_STATUS_COLUMN);
-  const keepStatus = explicitStatus(values[keep][status]), aliasStatus = explicitStatus(values[alias][status]);
+  const keepStatus = faithAt(values[keep], status), aliasStatus = faithAt(values[alias], status);
   const christianConflict = keepStatus !== null && aliasStatus !== null && keepStatus !== aliasStatus;
   const desired = christianConflict ? choice : keepStatus ?? aliasStatus;
-  if (status >= 0 && desired !== null && desired !== undefined && desired !== keepStatus)
+  if (status >= 0 && desired !== null && desired !== undefined && desired !== keepStatus) {
     set(keep, status, desired, CHRISTIAN_STATUS_COLUMN);
+    if (faithDetail >= 0) set(keep, faithDetail, null, LEGACY_FAITH_COLUMN, true);
+  }
   const mailboxes = (id: string) => active.get(id).addresses.flatMap(({ type, value }) => {
     const key = type === 'email' ? mailboxKey(value) : null;
     return key === null ? [] : [key];

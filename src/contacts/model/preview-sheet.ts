@@ -2,16 +2,13 @@ import { hasBusinessLabel, type ContactSnapshot, type PreviewContact } from './c
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, MERGE_ADDED_MAILBOXES_COLUMN,
   MERGE_INHERITED_PHONES_COLUMN, MERGE_SHARED_PHONES_COLUMN,
   isBlankCell, parseChristianStatus, parseFriendshipTags, resolveSheetAliases, sheetRows, type SheetWorkbook } from './sheet-tables.ts';
+import { CONTACT_HEADERS, projectSheetFields, READABLE_HEADERS, readableSheet } from './sheet-readable.ts';
 import { array, object, text, instant, requireValue, hash, hashJSON, canonical, parseJSON, decodeJSON, CollectionError, isDigest } from '../core/lib.ts';
 import { exactAddressOwners, messagesOwner, observedAddress, reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
 import { capturedPhoneKey, emailKey, mailboxKey, phoneResolver, type SavedContact } from '../core/identity.ts';
 import { memberEvidenceDigest, type MessagesMemberBinding, type MessagesMemberLinks } from '../links/messages-member-links.ts';
 import { directParticipantSlot } from '../links/messages-participant-identities.ts';
 import type { ConnectionOptions, TextObservations } from './connection-types.ts';
-
-const HEADERS = ['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
-  'Postal addresses', 'Source CSV rows', 'Household (review)'];
-export const DETAIL_ARRAY_FIELDS = ['Name details', 'Email addresses', 'Phone numbers', 'Postal addresses', 'Source CSV rows'];
 
 // Unlike managed tables, preview fields retain every column and null cell for the identity fingerprint.
 function records(tabs: SheetWorkbook['tabs'], title: string, required: string[]) {
@@ -60,19 +57,17 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   }
   const namespace = `sheet:${hash(spreadsheetId)}`, seen = new Set<string>();
   const headers = tabs.find(tab => tab.title === selectedTab)?.values[0];
+  const readable = readableSheet(headers ?? []);
+  const names = new Map(Object.entries(households).map(([id, household]) => [id, household.label]));
   const friendshipTagsColumn = headers?.includes(FRIENDSHIP_TAGS_COLUMN) === true;
   const christianStatusColumn = headers?.includes(CHRISTIAN_STATUS_COLUMN) === true;
-  const all: (PreviewContact & { sheet: NonNullable<PreviewContact['sheet']> })[] = records(tabs, selectedTab, HEADERS).map(fields => {
-    for (const field of DETAIL_ARRAY_FIELDS) {
-      const parsed = typeof fields[field] === 'string' ? parseJSON(fields[field], () =>
-        new CollectionError('invalid_input', 'Sheet detail, method, address and source fields must be JSON arrays.')) : fields[field];
-      requireValue(Array.isArray(parsed) && parsed.length <= 500, 'Expected bounded Sheet JSON arrays.');
-      fields[field] = parsed;
-    }
+  const required = readable ? READABLE_HEADERS : CONTACT_HEADERS;
+  const all: (PreviewContact & { sheet: NonNullable<PreviewContact['sheet']> })[] = records(tabs, selectedTab, required).map(raw => {
+    const fields = projectSheetFields(raw, names, readable);
     const statusCell = fields[CHRISTIAN_STATUS_COLUMN];
     const christianStatus = parseChristianStatus(statusCell), christianStatusNative = typeof statusCell === 'boolean';
     delete fields[CHRISTIAN_STATUS_COLUMN];
-    const friendshipTags = friendshipTagsColumn ? parseFriendshipTags(fields[FRIENDSHIP_TAGS_COLUMN]) : [];
+    const friendshipTags = friendshipTagsColumn ? parseFriendshipTags(fields[FRIENDSHIP_TAGS_COLUMN], readable) : [];
     if (friendshipTagsColumn) fields[FRIENDSHIP_TAGS_COLUMN] = friendshipTags;
     const id = text(fields['Contact ID'], 'Sheet Contact ID');
     requireValue(id === id.trim() && !seen.has(id), 'Sheet Contact IDs must be distinct and nonblank; no people were combined.');
@@ -162,7 +157,8 @@ export function projectPreviewSheet(bytes: Buffer, dataClass: ContactSnapshot['d
   return { schemaVersion: 1, dataClass, source: 'google-sheets', connector: 'google-sheets-contacts-snapshot-v1',
     inputDigest: hash(bytes), namespace, importedAt: instant(importedAt, 'importedAt'), exportedAt: asOf,
     contacts, ignoredRows: 0, sheet: { spreadsheetId, selectedTab, retrievedAt, asOf, households, identityFingerprint,
-      friendshipTagsColumn, christianStatusColumn, ...(aliases.length ? { aliases } : {}) } };
+      friendshipTagsColumn, christianStatusColumn,
+      ...(aliases.length ? { aliases } : {}) } };
 }
 
 export function sheetContactsBy(snapshot: Pick<ContactSnapshot, 'contacts' | 'sheet'>, key: 'id' | 'sourceKey') {

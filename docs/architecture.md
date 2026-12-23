@@ -54,6 +54,8 @@ Exit **0** succeeds, **2** is partial, **1** fails without publishing.
 | `contacts:refresh` | `preview/refresh-dashboard.ts` | Validated private refresh, `--rollback`, `--convert-recipe` ([runbook](runbooks/private-refresh.md), [Sheet only](spec/contacts-preview.md#explicit-sheet-dashboard-refresh)) |
 | `contacts:retrieve-save` | `review/manual-retrieval.ts` | Saves approved metadata runs ([manual V0](spec/contacts-manual-retrieval.md)) |
 | `contacts:sheet` | `sheet/sheet.ts` | Inspects or seeds Sheet snapshots ([directory](spec/contacts-identity-review.md#sheet-backed-canonical-directory)) |
+| `contacts:readable-sheet` | `sheet/readable-migration.ts` | Trials, switches or restores the contact tab ([runbook](runbooks/readable-contact-tab.md)) |
+| `contacts:readable-pair` | `preview/readable-paired-build.ts` | Compares exact baseline and candidate builds offline ([runbook](runbooks/readable-contact-tab.md)) |
 | `contacts:friendship-tags` | `sheet/friendship-tags.ts` | Plans exact tag cell edits and reads them back ([tags](spec/contacts-identity-review.md#friendship-tags)) |
 | `contacts:triage-sync` | `sheet/triage-sync.ts` | Sheet helper on `127.0.0.1` ([helper](spec/contacts-identity-review.md#sheet-helper)) |
 | `contacts:sheet-helper` | `sheet/helper-service.ts` | Runs it as a background service ([helper](spec/contacts-identity-review.md#sheet-helper)) |

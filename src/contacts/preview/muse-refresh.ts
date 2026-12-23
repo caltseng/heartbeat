@@ -13,25 +13,33 @@ const names = {
 } as const;
 const savedName = /^muse-(?:text-messages|messenger|instagram|whatsapp)-[a-f0-9]{64}\.private\.json$/;
 
-export function captureMuseExports(sourceFolder: string, checkpoint: string): void {
+// The daily exports a refresh reads from the synced folder: each name-matched, verified and deduplicated by content.
+export function museExportFiles(sourceFolder: string) {
   const folder = manualOutputLocation(sourceFolder, 'private');
-  const manifest = [];
+  const exports = [];
   const seen = new Set<string>();
   for (const name of fs.readdirSync(folder).sort()) {
     const expected = Object.entries(names).find(([, pattern]) => pattern.test(name))?.[0];
     if (!expected) continue;
-    const { source, retrievedAt, retrievedDay, inputDigest, originalBytes, nativeEvidence } =
-      readMuseRecency(path.join(folder, name), 'private');
+    const file = path.join(folder, name);
+    const { source, retrievedAt, retrievedDay, inputDigest, originalBytes, nativeEvidence } = readMuseRecency(file, 'private');
     requireValue(source === expected && !nativeEvidence && retrievedDay !== undefined,
       'A daily Muse export does not match its saved source.', 'muse_export_source_mismatch');
     if (seen.has(inputDigest)) continue;
     seen.add(inputDigest);
+    exports.push({ path: file, source, retrievedAt, retrievedDay, inputDigest, originalBytes });
+  }
+  requireValue(exports.length > 0, 'No daily Muse exports are available. Sync muse-exports/chat-recency from Drive before refreshing.',
+    'muse_exports_missing');
+  return exports;
+}
+
+export function captureMuseExports(sourceFolder: string, checkpoint: string): void {
+  const manifest = museExportFiles(sourceFolder).map(({ source, retrievedAt, retrievedDay, inputDigest, originalBytes }) => {
     const file = `muse-${source}-${inputDigest}.private.json`;
     fs.writeFileSync(path.join(checkpoint, file), originalBytes, { flag: 'wx', mode: 0o600 });
-    manifest.push({ source, file, retrievedAt, retrievedDay, inputDigest });
-  }
-  requireValue(manifest.length > 0, 'No daily Muse exports are available. Sync muse-exports/chat-recency from Drive before refreshing.',
-    'muse_exports_missing');
+    return { source, file, retrievedAt, retrievedDay, inputDigest };
+  });
   publish(path.join(checkpoint, 'muse-capture.private.json'), { schemaVersion: 1, dataClass: 'private', exports: manifest });
 }
 
