@@ -1,7 +1,8 @@
-import { jsonForHtml } from '../core/lib.ts';
+import { escape, jsonForHtml } from '../core/lib.ts';
 import { readTrackingChoices } from './tracking-choice.ts';
 import { initials } from '../model/connection-identity.ts';
 import { LEGACY_REACH_RETURNED, TRANSFER_BYTES, TRANSFER_ROWS } from '../model/decision-keys.ts';
+import { friendshipTagKey } from '../model/sheet-tables.ts';
 import { contactIcon, CONTACT_METHOD_STYLE } from './contact-method-icon.ts';
 import { reachOutQueue, latestReachOut, reachOutActivity, reachOutExclusionId, reachOutMethodKey, safeReachOutMethods, reachOutBlockedMethods, visibleReachOutMembers,
   latestReachOutGroup, reachOutRecency, reachOutRhythm, reachOutTie, reachOutReason,
@@ -25,10 +26,15 @@ export function workspaceReachOutData(data: ReachOutData, connections = false): 
 }
 
 function reachOutPanel(data: ReachOutData, display: ReachOutDisplay = {}, { compact = false } = {}): string {
+  const tags = compact ? [] : [...new Map(data.candidates.flatMap(candidate => candidate.members.flatMap(member =>
+    [...member.tags, ...member.inheritedTags ?? []].map(tag => [friendshipTagKey(tag), tag] as const))))].sort((a, b) => a[1].localeCompare(b[1]));
   return `<section class="${compact ? 'home-reach home-section' : 'panel'} reach-out-panel" aria-labelledby="reach-out-heading">
 <div class="reach-out-heading"><h2 id="reach-out-heading" tabindex="-1">${compact ? 'Reach out' : 'Suggestions'}</h2>${compact ?
     '<span class="muted reach-out-caption">It has been a while</span><a class="ui-link" href="reach-out.html" id="home-reach-all" hidden>See all</a>' : ''
 }<div class="reach-out-heading-actions"><button class="ui-button" type="button" id="reach-out-undo" hidden>Undo</button></div></div>
+${tags.length ? `<label><span class="ui-sr">Tag</span><select class="ui-select" id="reach-out-tag-filter"><option value="">All tags</option>${tags
+    .map(([key, tag]) => `<option value="${escape(key)}">${escape(tag)}</option>`).join('')}</select></label>
+<p class="muted" id="reach-out-tag-count" role="status" hidden></p>` : ''}
 <ul id="reach-out-list" class="reach-out-list"></ul>
 ${compact ? '' : '<button class="ui-button" type="button" id="reach-out-show-more" aria-controls="reach-out-list" hidden>Show more</button>'}
 <p id="reach-out-empty" class="ui-empty" hidden>${compact ? icon('users') : ''}People you might want to contact will appear here.</p>
@@ -76,6 +82,7 @@ const embedded=data.savedDecisions||{};
 const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
 const list=$('reach-out-list');
 const compact=panel?.classList.contains('home-reach'),seeAll=$('home-reach-all'),showMore=$('reach-out-show-more');
+const tagFilter=$('reach-out-tag-filter'),tagCount=$('reach-out-tag-count'),tagKey=${friendshipTagKey.toString()};
 const undoButton=$('reach-out-undo');
 const returned=${JSON.stringify(LEGACY_REACH_RETURNED)};
 let readError='';
@@ -401,6 +408,7 @@ details.append(text('strong',member.name));savedMethods(details,member.methods);
 if(member.connectionId){const link=text('a','View in Connections','ui-link');
 link.href='connections.html#connection='+encodeURIComponent(member.connectionId);link.dataset.reachOutConnection='';details.append(link);}
 if(member.tags.length)details.append(text('p','Saved tags: '+member.tags.join(', ')+'.'));
+if(member.inheritedTags?.length)details.append(text('p','Included tags: '+member.inheritedTags.join(', ')+'.'));
 }
 if(row.household?.methods.length){
 details.append(text('strong','Shared household methods'));savedMethods(details,row.household.methods);}}
@@ -694,7 +702,17 @@ const current=target=>target[0]==='person'||JSON.stringify(byHousehold.get(targe
 const paused=new Set([...untrackedPeople,...active.filter(op=>current(op.target)&&op.state.until>(op.zone&&op.zone!==zone?day(op.zone):today))
 .flatMap(op=>op.target[0]==='person'?[op.target[1]]:op.target[3])]);
 const expanded=!compact;
-const queue=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),limit:Infinity}):[];
+const available=reachReadable?reachOutQueue(data,state,today,exclusions,{paused,excluded,viewedAt:viewedAt.getTime(),limit:Infinity}):[];
+const selectedTag=tagFilter?.value,matching=new Set();
+const queue=selectedTag?available.filter(row=>{
+const members=row.members.filter(member=>[...member.tags,...member.inheritedTags??[]].some(tag=>tagKey(tag)===selectedTag));
+for(const member of members)matching.add(member.id);
+return members.length>0;
+}):available;
+if(tagCount){
+tagCount.hidden=!selectedTag||!reachReadable;
+tagCount.textContent=matching.size+(matching.size===1?' person matches':' people match');
+}
 const changes=updateGrid(queue,today,utcToday,viewedAt.getTime(),expanded,options);
 if(seeAll){
 const moveFocus=!queue.length&&document.activeElement===seeAll;
@@ -706,6 +724,7 @@ showMore.hidden=!expanded||queue.length<=gridSlots().filter(slot=>slot.row).leng
 if(showMore.hidden&&document.activeElement===showMore)focusSlot(gridSlots().at(-1));
 }
 $('reach-out-empty').hidden=queue.length!==0||!reachReadable;
+if(tagFilter)$('reach-out-empty').textContent=selectedTag?'No reach-out suggestions match this tag.':'People you might want to contact will appear here.';
 const excludedList=$('reach-out-excluded');excludedList.replaceChildren();
 const namesByExclusion=new Map(people.map(member=>[reachOutExclusionId(member,data.storeBacked),member.name]));
 for(const op of exclusionHeads){
@@ -743,6 +762,7 @@ const open=event.target.closest('.reach-out-menu[open]');
 if(event.key==='Escape'&&open){
 event.stopPropagation();open.open=false;open.querySelector('summary').focus();}});
 showMore?.addEventListener('click',()=>render({reveal:true}));
+tagFilter?.addEventListener('change',()=>render());
 if(window.ResizeObserver){
 let width=list.clientWidth;
 new ResizeObserver(()=>{

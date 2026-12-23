@@ -5,6 +5,8 @@ import { PLATFORMS } from '../model/connection-graph.ts';
 import { initials } from '../model/connection-identity.ts';
 import type { GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot } from '../model/contact-data.ts';
+import type { createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
+import { friendshipTagKey } from '../model/sheet-tables.ts';
 import { latestActivityOrder, type ActivityRow } from './activity-summary.ts';
 import { isReachOutDay, rawPhoneLabel, reachOutAge, SHOW_NUMBERS_KEY } from './reach-out.ts';
 import { formatDay, formatInstant } from './source-freshness.ts';
@@ -23,10 +25,11 @@ function shortAge(age: string, fallback = 'Date unknown'): string {
 }
 
 function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nodesByContact: ReadonlyMap<string, GraphNode[]>,
-  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames, groupDates }: {
+  zone: string, { triageActivityByContact, connectionsByContact, photoFor, addressNames, groupDates, resolveTags }: {
     triageActivityByContact?: ReadonlyMap<string, TriageActivity>; connectionsByContact?: ReadonlyMap<string, string>;
     photoFor?: (key: string) => string | undefined; addressNames?: ReadonlyMap<string, string>;
     groupDates?: ReadonlyMap<string, readonly GroupContactDate[]>;
+    resolveTags?: ReturnType<typeof createFriendshipTagResolver>;
   } = {}): string {
   const indexed = new Map<string, ActivityRow[]>();
   for (const row of activity) if (row.contactKey) {
@@ -60,9 +63,11 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
       return label === undefined ? [] : [label];
     });
     const household = households.length ? `${households.length === 1 ? 'Household' : 'Households'}: ${households.join(' · ')}` : '';
+    const explicit = contact.sheet?.friendshipTags ?? [];
+    const tags = resolveTags?.(explicit).effective ?? explicit;
     return { contact, index, named, name, nameMissing: resolved.nameMissing, latest, group, lastDay, shared, sharedDetail, activityDetail, sources, household,
       connection: connectionsByContact ? connectionsByContact.get(contact.sourceKey) : nodes.length === 1 ? nodes[0].id : null,
-      photo: photoFor?.(contact.sourceKey), tags: contact.sheet?.friendshipTags ?? [],
+      photo: photoFor?.(contact.sourceKey), tags,
       methods: contact.addresses.map(address => address.value).join(' · ') || 'No saved phone or email' };
   }).sort((a, b) => Number(b.named) - Number(a.named) ||
     (b.lastDay ?? '').localeCompare(a.lastDay ?? '') ||
@@ -72,7 +77,7 @@ function peopleDirectory(snapshot: ContactSnapshot, activity: ActivityRow[], nod
   const filter = (id: string, label: string, empty: string, options: string[]) =>
     `<label class="people-select" for="${id}"><span class="ui-sr">${label}</span><select class="ui-select" id="${id}"><option value="">${empty}</option>${[...new Set(options)].sort((a, b) => a.localeCompare(b))
       .map(value => `<option value="${escape(value)}">${escape(value)}</option>`).join('')}</select></label>`;
-  const tagOptions = rows.flatMap(row => row.tags);
+  const tagOptions = [...new Map(rows.flatMap(row => row.tags.map(tag => [friendshipTagKey(tag), tag] as const))).values()];
   const lastContact = (row: typeof rows[number]) => {
     if (row.group) return contactDateLines(row.latest && { ...row.latest, source: PLATFORMS[row.latest.platform] }, row.group, today)
       .map(line => `<span class="contact-date-line" title="${escape(line)}">${escape(line)}</span>`).join('');
@@ -114,6 +119,7 @@ ${rows.length ? `<div class="people-columns" aria-hidden="true"><span>Name</span
 }
 
 const PEOPLE_SCRIPT = `(()=>{
+const tagKey=${friendshipTagKey.toString()};
 const $=id=>document.getElementById(id),list=document.querySelector('.contact-list');
 if(!list)return;
 const data=JSON.parse($('preview-data').textContent);
@@ -135,7 +141,7 @@ const button=el.querySelector('button');
 return {el,button,person:button.dataset.person,named:Number(el.dataset.named),name:el.dataset.name,numberOnly:el.hasAttribute('data-number-only'),
 taggable:button.dataset.taggable==='1',text:el.textContent.toLocaleLowerCase(),
 sources:[...el.querySelectorAll('[data-contact-source]')].map(chip=>chip.dataset.contactSource),
-tags:[...el.querySelectorAll('[data-contact-tag]')].map(chip=>chip.dataset.contactTag)};});
+tags:[...el.querySelectorAll('[data-contact-tag]')].map(chip=>tagKey(chip.dataset.contactTag))};});
 let selected=null;
 function update(reorder=false){
 if(reorder)for(const {el} of [...rows].sort((a,b)=>b.named-a.named||
@@ -151,7 +157,7 @@ if(!blocked&&row.numberOnly)numberCount++;
 if(blocked&&row.person===selected)window.heartbeatCloseWorkspacePerson?.();
 row.el.hidden=blocked||!showNumbers&&row.numberOnly||
 !row.text.includes(term)||!!source.value&&!row.sources.includes(source.value)||
-!!tag?.value&&!row.tags.includes(tag.value)||onlyUntagged&&(!row.taggable||row.tags.length>0);if(!row.el.hidden)count++;}
+!!tag?.value&&!row.tags.includes(tagKey(tag.value))||onlyUntagged&&(!row.taggable||row.tags.length>0);if(!row.el.hidden)count++;}
 $('contact-count').textContent=count+' contact'+(count===1?'':'s')+' shown';$('contact-count').hidden=!edits;
 $('contact-number-count').textContent=String(numberCount);
 $('contact-no-results').hidden=count>0||!edits;

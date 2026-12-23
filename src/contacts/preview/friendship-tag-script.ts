@@ -795,7 +795,7 @@ styleTagAction(skip,'skip','Skip (S)');skip.setAttribute('aria-keyshortcuts','S'
 const doneButton=button(controls,'done','Done',()=>doneContact(id));
 doneButton.className='ui-button ui-primary tag-button primary tag-done';
 doneButton.setAttribute('aria-keyshortcuts','D');
-const suggestions=suggestionsFor(id),suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
+const suggestions=suggestionsFor(id),suggested=suggestedChips(id,suggestions);
 if(!batchMode&&suggestions?.some(row=>row.confidence>=ACCEPT_CONFIDENCE)){
 const accept=button(controls,'accept-suggestions','Accept suggestions & Done (A)',()=>acceptContactSuggestions(id));
 accept.setAttribute('aria-keyshortcuts','A');controls.insertBefore(accept,doneButton);}
@@ -1050,7 +1050,7 @@ const completed=done(p.id);
 fill($('tag-draft'),mine,'No tags selected',completed?null:t=>setTags(p.id,mine.filter(x=>x!==t)));
 $('tag-new').disabled=$('tag-add').disabled=$('tag-save').disabled=$('tag-skip').disabled=completed;
 const box=$('tag-choices');box.replaceChildren();const keys=new Set(mine.map(tagKey));
-const suggested=new Map((suggestionsFor(p.id)??[]).map(row=>[tagKey(row.tag),row]));
+const suggested=suggestedChips(p.id);
 const pr=completed?null:pendingProposal(p.id);$('tag-proposal').hidden=!pr;
 if(pr){fill($('tag-proposed'),pr.proposedTags,'');$('tag-reason').textContent=pr.reason;}
 for(const t of all){const key=tagKey(t),b=document.createElement('button');b.type='button';b.className='tag-choice ui-chip';b.textContent=t;b.disabled=completed;

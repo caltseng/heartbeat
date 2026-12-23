@@ -45,6 +45,7 @@ fieldset.tag-fieldset{border:0;padding:0;margin:0;min-width:0}
 .tag-choice.inherited,.tag.inherited{background:var(--accent-soft);border-style:dashed;color:var(--muted)}
 .tag-choice.suggested[aria-pressed="false"]{background:var(--warm-soft);border-color:#c68e48}
 .tag-choice.suggested[aria-pressed="false"]::before{background:#9a531c}
+.tag-included{color:var(--text-2);font-size:var(--text-caption);font-weight:400;white-space:nowrap;margin-inline-start:var(--space-1)}
 .tag-choice[data-key-hint]::after,.quick-tags kbd{min-width:16px;text-align:center;
 padding:0 var(--space-1);border-radius:4px;background:var(--sunken);color:var(--text-2);font:inherit;font-size:var(--text-caption)}
 .tag-choice[data-key-hint]::after{content:attr(data-key-hint);margin-inline-start:auto}
