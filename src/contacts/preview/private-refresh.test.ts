@@ -16,7 +16,7 @@ import { COVERAGE_LEDGER, type CoverageLedger } from './coverage-ledger.ts';
 import { checkRefreshBrowser } from './private-refresh-browser.ts';
 import { loadPrivateRefreshConfig, refreshCoverageBaselines } from './private-refresh-config.ts';
 import { publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
-import { runPrivateRefresh } from './private-refresh.ts';
+import { runPrivateRefresh, standingSavedFiles } from './private-refresh.ts';
 
 const approve = async () => true;
 const read = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -583,4 +583,45 @@ test('new builds require Reach out and Review links but can roll back an older p
   publishRefreshTargets(publication, null);
   assert.equal(fs.readFileSync(review, 'utf8'), 'prior review page');
   assert.equal(fs.existsSync(path.join(target, 'dashboard.html')), false);
+});
+
+const ownerPrompt = async (): Promise<boolean> => assert.fail('A standing-approval run must not prompt.');
+
+test('a standing-approval refresh within the recorded bounds publishes without a prompt and records its authority', async t => {
+  const f = fixture(t), configFile = f.configFile();
+  await runPrivateRefresh(configFile, 'refresh', { approve: ownerPrompt, readSheet: f.readSheet, browser: async () => {} }, 'standing');
+  assert.equal(f.commands.length, 2);
+  assert.deepEqual([f.receipts().status, f.receipts().authority], ['published', 'standing']);
+  assert.ok(f.targets.every(target => fs.existsSync(path.join(target, 'connections.html'))));
+});
+
+test('standing approval refuses rollback and out-of-bound or uncertain inputs before any read or write', async t => {
+  const f = fixture(t), request = path.join(f.root, f.config.sources.sheetRequest), original = read(request);
+  const rejects = async (configFile: string, mode: 'refresh' | 'rollback' = 'refresh') => {
+    await assert.rejects(runPrivateRefresh(configFile, mode, { approve: ownerPrompt, readSheet: f.readSheet,
+      browser: async () => {} }, 'standing'), { code: 'refresh_standing_scope' });
+    assert.deepEqual(f.commands, []);
+    assert.deepEqual(fs.readdirSync(f.run), []);
+    assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+  };
+  await rejects(f.configFile(), 'rollback');
+  // 4,999 contact rows plus 2 household rows exceed 5,000 rows across the run.
+  f.write(path.basename(request), { ...original, budget: { ...original.budget, maxCalls: 3 }, tables: [
+    { ...original.tables[0], range: 'A1:H5001' }, { title: 'Households', range: 'A1:B4', fields: ['Household', 'Members'] }] });
+  await rejects(f.configFile());
+  f.write(path.basename(request), original);
+  const csv = path.join(f.root, 'contacts.csv');
+  fs.writeFileSync(csv, 'Name\nFictional Person\n');
+  await rejects(f.write('csv-refresh.json', { ...f.config, sources: { manualRuns: ['projected.json'] }, recipe: { args: ['--input', csv] } }));
+  const copies = f.directory('saved'), files = Array.from({ length: 257 }, (_, index) => path.join(copies, `copy-${index}.json`));
+  files.forEach(file => fs.writeFileSync(file, '{}'));
+  assert.doesNotThrow(() => standingSavedFiles(files.slice(1)));
+  assert.throws(() => standingSavedFiles(files), { code: 'refresh_standing_scope' });
+  assert.throws(() => standingSavedFiles([copies]), { code: 'refresh_standing_scope' });
+});
+
+test('the refresh CLI keeps exact owner approval for a standing-approval rollback', async t => {
+  const f = fixture(t), result = await cli(refreshCLI, ['--rollback', '--standing-approval', '--config', f.configFile()]);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /outside standing approval \(rollback keeps its exact owner approval\)/);
 });

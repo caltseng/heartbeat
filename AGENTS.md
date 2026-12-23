@@ -49,8 +49,8 @@
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
 - Use the [private refresh runbook](docs/runbooks/private-refresh.md) for local
   dashboard refreshes and publication; routine ones run under the standing
-  approval (the operating agent reviews the config and types the displayed
-  refresh phrase), and the runbook grants no new source authority.
+  approval (the operating agent reviews the config and runs it with
+  `--standing-approval`), and the runbook grants no new source authority.
 - Design, test and prioritize contact Sheet changes made through the Heartbeat
   dashboard and Sheet helper. Occasional human Sheet edits are an edge case:
   the importer and helper must tolerate them without breaking or silently

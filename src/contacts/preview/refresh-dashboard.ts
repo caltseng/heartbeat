@@ -13,10 +13,11 @@ export function main() {
       process.stdout.write('Private config created. Review its sources, replaced paths and publish targets before use.\n');
       return 0;
     }
-    const rollback = args[0] === '--rollback', index = rollback ? 1 : 0;
+    const rollback = args[0] === '--rollback', standing = args[rollback ? 1 : 0] === '--standing-approval';
+    const index = Number(rollback) + Number(standing);
     requireValue(args.length === index + 2 && args[index] === '--config',
-      'Usage: contacts:refresh -- [--rollback] --config <private refresh.json>');
-    await runPrivateRefresh(args[index + 1], rollback ? 'rollback' : 'refresh');
+      'Usage: contacts:refresh -- [--rollback] [--standing-approval] --config <private refresh.json>');
+    await runPrivateRefresh(args[index + 1], rollback ? 'rollback' : 'refresh', {}, standing ? 'standing' : 'owner');
     process.stdout.write(rollback ? 'Private dashboard recovery verified.\n' : 'Private dashboard refresh and every target verified.\n');
     return 0;
   }, error => {

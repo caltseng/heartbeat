@@ -17,7 +17,7 @@ import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.t
 import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
-import { captureMuseExports, capturedMuseFiles } from './muse-refresh.ts';
+import { captureMuseExports, capturedMuseFiles, museExportFiles } from './muse-refresh.ts';
 import { committedNativeRun, readNativeRequest, savedNativeRuns } from './committed-native.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
@@ -33,6 +33,7 @@ type Receipt = {
   targets: Record<string, 'published' | 'restored'>;
   nativeStarted?: string;
   rendererDigest?: string;
+  authority?: 'owner' | 'standing';
   status: 'running' | 'failed' | 'published' | 'rolling-back' | 'rolled-back';
   failure?: { step: string; code: string };
 };
@@ -53,8 +54,47 @@ function implementationDigest() {
   return hashJSON([treeHashes(path.join(repo, 'src', 'contacts')), ...inputs.map(parts => fileHash(path.join(repo, ...parts)))]);
 }
 
+// Bounds recorded verbatim in docs/privacy.md; MB are decimal so a borderline run fails closed.
+export const STANDING_BOUNDS = { sheetCalls: 8, sheetRows: 5000, sheetColumns: 500, sheetBytes: 10_000_000,
+  savedFiles: 256, savedBytes: 256_000_000 } as const;
+const STANDING_RECORD = ['## Standing owner approval for routine bounded runs',
+  '| Contact Sheet reads | Via `gwscli`: 8 calls, 5,000 rows, 500 columns, 10 MB. |',
+  '| Saved exports | Daily Muse and other exports already saved on this machine: 256 JSON files, 256 MB; no new setup, sync, pairing or sign-in. |',
+  '| Rebuild and publish | Rebuilds, trials, helper freeze/switch and local publication; gates unchanged. |'];
+const outsideStanding: (condition: unknown, reason: string) => asserts condition = (condition, reason) => requireValue(condition,
+  `This run is outside standing approval (${reason}); it needs exact owner approval in an owner-operated terminal.`,
+  'refresh_standing_scope');
+
+// Saved inputs must be existing local JSON files within the recorded file and byte bounds.
+export function standingSavedFiles(files: readonly string[]) {
+  const unique = [...new Set(files)];
+  let bytes = 0;
+  for (const file of unique) {
+    const stat = fs.existsSync(file) ? fs.lstatSync(file) : undefined;
+    outsideStanding(stat?.isFile() && /\.jsonl?$/i.test(file), 'a saved input is not an existing JSON file');
+    bytes += stat.size;
+  }
+  outsideStanding(unique.length <= STANDING_BOUNDS.savedFiles && bytes <= STANDING_BOUNDS.savedBytes,
+    'saved inputs exceed 256 JSON files or 256 MB');
+}
+
+function standingSheet(tables: ReturnType<typeof readSheetRefreshRequest>['tables'], budget: { maxCalls: number; maxBytes: number }) {
+  // A read returns fewer rows than its range, one of which is the header.
+  const rows = tables.reduce((sum, table) => sum + table.rows - 2, 0), columns = tables.reduce((sum, table) => sum + table.columns, 0);
+  outsideStanding(budget.maxCalls <= STANDING_BOUNDS.sheetCalls && budget.maxBytes <= STANDING_BOUNDS.sheetBytes &&
+    rows <= STANDING_BOUNDS.sheetRows && columns <= STANDING_BOUNDS.sheetColumns,
+  'the Sheet read exceeds 8 calls, 5,000 rows, 500 columns or 10 MB');
+}
+
+function standingRecorded() {
+  const policy = path.join(fs.realpathSync(REPO_ROOT), 'docs', 'privacy.md');
+  const text = fs.existsSync(policy) ? fs.readFileSync(policy, 'utf8').replace(/\r\n/g, '\n') : '';
+  outsideStanding(STANDING_RECORD.every(line => text.split('\n').includes(line)), 'the recorded owner approval was not found');
+}
+
 async function approve(mode: 'refresh' | 'rollback', digest: string) {
-  requireValue(process.stdin.isTTY, 'Run in an owner-operated terminal; an exact per-run approval is required.', 'refresh_approval_required');
+  requireValue(process.stdin.isTTY, 'Exact owner approval needs an owner-operated terminal. Routine runs within standing approval ' +
+    'use --standing-approval (see the private refresh runbook).', 'refresh_approval_required');
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
   try {
     const phrase = `${mode} ${digest.slice(0, 12)}`;
@@ -97,7 +137,8 @@ function coveragePassed(preview: string, expectSources: boolean) {
   'No passing critical-field coverage report was produced; nothing can be published.', 'refresh_coverage_missing');
 }
 
-export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {}) {
+export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'rollback', dependencies: Dependencies = {},
+  authority: 'owner' | 'standing' = 'owner') {
   const config = loadPrivateRefreshConfig(configFile, { readHistoricalInputs: mode === 'refresh' });
   const { digest, runDirectory: root, targets, museDirectory } = config;
   const writable = [root, ...targets];
@@ -141,8 +182,21 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
   const verifyApproval = () => requireValue(approved.every(([file, expected]) => fileHash(file) === expected),
     'An approved config, source request or baseline changed.', 'refresh_input_changed');
   verifyApproval();
-  requireValue(await (dependencies.approve ?? approve)(mode, hashJSON(approved)), 'Exact owner approval is required for this invocation.',
-    'refresh_approval_required');
+  const standing = authority === 'standing';
+  const standingSaved = (muse: readonly string[]) => standingSavedFiles([...config.inputs.filter(file =>
+    file !== path.resolve(configFile) && file !== config.sheetRequest), ...(sheetInput ? [sheetInput.request.sheetFile] : []),
+  ...(config.recipe.reviewEditsFile && fs.existsSync(config.recipe.reviewEditsFile) ? [config.recipe.reviewEditsFile] : []),
+  ...(savedNative?.files ?? []), ...muse]);
+  if (standing) {
+    outsideStanding(mode === 'refresh', 'rollback keeps its exact owner approval');
+    outsideStanding(!native && !config.groupMeParts.length, 'a protected extraction from raw archives');
+    standingRecorded();
+    if (sheetInput) standingSheet(sheetInput.tables, sheetInput.request.budget);
+    standingSaved(museDirectory ? museExportFiles(museDirectory).map(entry => entry.path) : []);
+  } else {
+    requireValue(await (dependencies.approve ?? approve)(mode, hashJSON(approved)), 'Exact owner approval is required for this invocation.',
+      'refresh_approval_required');
+  }
   verifyApproval();
   confirmMuseLocation();
   const lock = path.join(root, '.heartbeat-refresh.lock'), receiptFile = path.join(root, RECEIPT);
@@ -152,6 +206,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     requireValue(existing || (mode === 'refresh' && fs.readdirSync(root).length === 1),
       'Use a fresh empty run directory or the original private receipt.', 'refresh_existing_output');
     const state = receiptFor(receiptFile, digest);
+    state.authority = authority;
     const save = () => persist(receiptFile, state);
     const touched = (index: number) => Object.hasOwn(state.targets, index + 1);
     let step = mode === 'rollback' ? 'rollback' : 'inputs';
@@ -269,6 +324,8 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       if (museDirectory) {
         const capture = await checkpoint('muse', directory => captureMuseExports(museDirectory, directory));
         museFiles.push(...capturedMuseFiles(capture));
+        // The synced folder can change after preflight; bound what was actually captured.
+        if (standing) standingSaved(capturedMuseFiles(capture));
       }
 
       const sheet = sheetInput ? await checkpoint('sheet', (directory, interrupted) => {

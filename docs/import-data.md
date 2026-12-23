@@ -134,8 +134,8 @@ Rules: write every time exactly like 2026-12-21T10:31:00-08:00, with seconds and
    the JSON exports or add each daily filename to the recipe. Keep run and
    dashboard outputs in non-synced folders outside Git.
 3. After Drive finishes syncing, set `runDirectory` to a new empty folder and run
-   `npm run contacts:refresh -- --config "<private refresh.json>"`. Type the displayed
-   phrase ([standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs)), then open **Sources** to see the newest import per source.
+   `npm run contacts:refresh -- --standing-approval --config "<private refresh.json>"`
+   ([standing approval](privacy.md#standing-owner-approval-for-routine-bounded-runs)), then open **Sources** to see the newest import per source.
 
 Heartbeat reads only the known chat-recency JSON exports from that folder and
 never changes it. It imports names, participant IDs, chat types and dates, not
