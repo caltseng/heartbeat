@@ -42,11 +42,14 @@
   belongs here.
 - Never access accounts/devices/browser sessions or install bridges implicitly.
   Use synthetic tests only unless the owner separately authorizes a bounded run.
-  The owner-authorized manual V0 path is `contacts-retrieve`; follow its exact
-  per-run source/field/output approval and local handoff boundary. Recurring
+  The owner-authorized manual V0 path is `contacts-retrieve`; follow its
+  source/field/output approval and local handoff boundary. Routine bounded runs
+  use the [standing approval](docs/privacy.md#standing-owner-approval-for-routine-bounded-runs)
+  without owner prompts; new scope needs fresh approval. Recurring
   retrieval is [not implemented](docs/privacy.md#recurring-metadata-retrieval).
-- Use the [private refresh runbook](docs/runbooks/private-refresh.md) for an
-  approved local dashboard refresh; it grants no source or publish authority.
+- Use the [private refresh runbook](docs/runbooks/private-refresh.md) for local
+  dashboard refreshes and publication; routine ones run under the standing
+  approval, and the runbook grants no new source authority.
 - Design, test and prioritize contact Sheet changes made through the Heartbeat
   dashboard and Sheet helper. Occasional human Sheet edits are an edge case:
   the importer and helper must tolerate them without breaking or silently

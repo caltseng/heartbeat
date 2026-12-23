@@ -1,6 +1,6 @@
 ---
 name: contacts-retrieve
-description: Retrieve metadata to a private local handoff for a bounded, owner-approved one-off run; never import private data.
+description: Retrieve metadata to a private local handoff for a bounded, owner-approved manual run; never import private data.
 ---
 
 # Local metadata retrieval
@@ -8,9 +8,11 @@ description: Retrieve metadata to a private local handoff for a bounded, owner-a
 Follow the [privacy policy](../../../docs/privacy.md#owner-authorized-manual-v0-retrieval)
 and [manual contract](../../../docs/spec/contacts-manual-retrieval.md).
 
-1. Verify direct owner approval or its authorized relay for the exact run.
-   Relay bounds, budget and paths, not records or images. Renew approval on
-   scope changes or a separately approved resume.
+1. Routine runs within the [standing approval](../../../docs/privacy.md#standing-owner-approval-for-routine-bounded-runs)
+   proceed without owner prompts; record each in its private receipt.
+   Otherwise verify direct owner approval or its authorized relay for the
+   exact run. Relay bounds, budget and paths, not records or images. Renew
+   approval on new scope or bounds beyond the standing approval.
 2. Choose [one route per source](../../../docs/spec/contacts-manual-retrieval.md#per-source-routes).
    Check auth and capability separately. Continue other approved sources if
    one needs owner sign-in.
