@@ -1,8 +1,8 @@
 import { requireValue } from '../core/lib.ts';
 import { capturedPhoneKey, mailboxKey } from '../core/identity.ts';
-import { DETAIL_ARRAY_FIELDS } from '../model/preview-sheet.ts';
-import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isFriendshipTag } from '../model/sheet-tables.ts';
-import { CONTACT_METHOD_COLUMNS, contactMethodAdd, readMethods } from './helper-contact-methods.ts';
+import { DETAIL_ARRAY_FIELDS, detailColumns, readableSheet, writeSheetDetail } from '../model/sheet-readable.ts';
+import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, isFriendshipTag, writeSheetTags } from '../model/sheet-tables.ts';
+import { contactMethodAdd, readMethods } from './helper-contact-methods.ts';
 import type { SaveEntry, SavedCell } from './helper-saves.ts';
 import type { EnteredCell } from './helper-merges.ts';
 
@@ -23,8 +23,7 @@ export function planCreateContact(body: unknown, values: unknown[][], entered: E
   const emailKey = email ? mailboxKey(email) : null, phoneKey = phone ? capturedPhoneKey(phone) : null;
   requireValue(emailKey || phoneKey, 'This person needs a usable email or phone number.', 'invalid_contact');
   const headers = values[0];
-  const idColumn = headers.indexOf(ID), emailColumn = headers.indexOf(CONTACT_METHOD_COLUMNS.email);
-  const phoneColumn = headers.indexOf(CONTACT_METHOD_COLUMNS.phone);
+  const idColumn = headers.indexOf(ID), readable = readableSheet(headers);
   // Adding the private status column needs its own approval in Tag, so a new contact never creates it.
   requireValue(v.christianStatus === undefined || headers.includes(CHRISTIAN_STATUS_COLUMN),
     'Add the Christian column in Tag before choosing Christian here.', 'invalid_contact');
@@ -33,12 +32,18 @@ export function planCreateContact(body: unknown, values: unknown[][], entered: E
   const priorRow = values.findIndex((row, i) => i > 0 && row[idColumn] === contactId);
   const row = priorRow > 0 ? priorRow : entered.length;
   const key = { column: idColumn, header: ID, value: contactId };
-  const fields = new Map<string, string | boolean>(DETAIL_ARRAY_FIELDS.map(header => [header, '[]']));
+  const fields = new Map<string, string | boolean>();
+  for (const field of DETAIL_ARRAY_FIELDS) {
+    const value = field === 'Email addresses' ? email : field === 'Phone numbers' ? phone : null;
+    const encoded = writeSheetDetail(field, value ? [{ label: '', value }] : [], readable);
+    detailColumns(field, readable).forEach((header, i) => {
+      requireValue(headers.includes(header), 'This Sheet does not have the required contact columns.', 'invalid_contact');
+      if (encoded[i] !== null) fields.set(header, encoded[i]);
+    });
+  }
   fields.set(ID, contactId);
   fields.set('Name', v.name);
-  if (email) fields.set(CONTACT_METHOD_COLUMNS.email, JSON.stringify([{ label: '', value: email }]));
-  if (phone) fields.set(CONTACT_METHOD_COLUMNS.phone, JSON.stringify([{ label: '', value: phone }]));
-  fields.set(FRIENDSHIP_TAGS_COLUMN, JSON.stringify([v.tag]));
+  fields.set(FRIENDSHIP_TAGS_COLUMN, writeSheetTags([v.tag], readable));
   if (typeof v.christianStatus === 'boolean') fields.set(CHRISTIAN_STATUS_COLUMN, v.christianStatus);
   fields.set(SOURCE, 'Added from a Heartbeat person panel');
   const cells: SavedCell[] = [];
@@ -62,7 +67,7 @@ export function planCreateContact(body: unknown, values: unknown[][], entered: E
     return { kind: 'conflict' as const, message: 'The contact created by this save has changed. Find it in the Sheet.' };
   }
   for (const existing of values.slice(1)) {
-    const emails = readMethods(existing[emailColumn]), phones = readMethods(existing[phoneColumn]);
+    const emails = readMethods(headers, existing, 'email'), phones = readMethods(headers, existing, 'phone');
     if ((emailKey && emails?.some(method => mailboxKey(method.value) === emailKey)) ||
       (phoneKey && phones?.some(method => capturedPhoneKey(method.value) === phoneKey)))
       return { kind: 'conflict' as const, message: 'This email or phone is already in the Sheet. Link to the saved contact instead.' };

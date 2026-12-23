@@ -250,6 +250,19 @@ name keep people apart; so do rows sharing only an alias, unless the person
 matches one row by exact email or phone and the other row's saved email or
 phone conflicts with it.
 
+To link a social account, add the username as a `Name` entry in that contact's
+**Name details**, for example `{"Name":"@fixture.peer_19"}`. Use one handle per
+entry. The `@` and letter case do not matter; punctuation does. This matches
+only a saved Instagram, Messenger, or GroupMe account username or handle, never
+a display name, part of a name, or an account ID. A handle can add an unlinked
+account but cannot move or remove an existing contact link. Accounts without a reviewable
+identity or usable activity, and accounts with conflicting saved handles, stay
+unlinked. The link appears under
+**Joined automatically**, where **Not the same** reverses that match without
+removing a separate exact-name match for the same contact. If two rows claim
+the same handle, neither claim applies; **Review links → Merge rows** shows
+the conflict. Remove the handle from the wrong row if the rows are different people.
+
 Instagram shows an account without a display name by its username. A username
 takes the one display name saved for the same account: by account ID in another
 thread, by a native one-to-one folder named for that username, or from a group
@@ -257,9 +270,9 @@ titled with two names ("A and B Surname", "A Surname and B Surname" or
 "A Surname and B") whose only other members are two usernames that each fit
 exactly one of the names. A trailing surname belongs to the name it follows; a
 given name alone identifies its member without naming it, unless that member's
-username carries the other surname. Differing display
-names leave the username shown. A username still shown joins exactly one Sheet
-row automatically, under **Joined automatically** with **Not the same**, when it
+username carries the other surname. Differing display names leave the username
+shown. A username still shown joins exactly one Sheet row automatically, under
+**Joined automatically** with **Not the same**, when it
 spells that row's name or saved alias (first and last name, a nickname or
 3+ letter prefix with the last name, or first initial and last name) or equals
 a saved email's local part. A last name alone never matches. Several matching

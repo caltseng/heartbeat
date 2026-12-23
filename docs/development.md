@@ -18,7 +18,9 @@ npm run ci
   implicit-any-free. Validate parsed input shape and privacy at runtime.
 - `scripts/test.ts` discovers `*.test.ts`, runs browser tests first and accepts
   `--test-name-pattern` and `--shard`. Windows full CI needs all shards; local CI
-  is unsharded. Keep helpers outside test patterns.
+  is unsharded. The three-shard run starts Link people, Connections, and
+  Friendship tags on separate shards to spread the longest browser work.
+  Use hosted timings before changing that order. Keep helpers outside test patterns.
 - `scripts/docs.test.ts` checks Owner rules, budgets, script index and links.
   Link [privacy.md](privacy.md) instead of duplicating rules; update existing decisions.
 - Use temporary synthetic fixtures, not live endpoints, accounts, devices or
@@ -34,8 +36,12 @@ npm run ci
 - Windows CI uses preinstalled Edge (`.github/workflows/ci.yml`).
   `HEARTBEAT_BROWSER` selects the executable; never disable its sandbox.
   Use `runBrowserChecks(t)` for named boolean checks and `finishBrowserCheck(checks)` to finish.
+  For settled layout in dump-DOM fixtures, finish decorative animations explicitly:
+  the virtual time budget does not guarantee iframe animation frames.
 - CI runs four test files at once, so browser latency budgets may re-measure a missed
   sample on a fresh page (at most five samples). Keep every budget and log each sample.
+- Use trusted DevTools input throughout cumulative layout-shift checks. DOM clicks
+  and synthetic key events do not renew Chromium's recent-input window.
 - Run `npm run bench` alone (Google-photo graph: 3,000 contacts/3,000 nodes in under 1s).
 - Extend the [publication guard](architecture.md#automated-publication-boundary)
   (`npm run check:private`) and tests for new output locations or artifact names.

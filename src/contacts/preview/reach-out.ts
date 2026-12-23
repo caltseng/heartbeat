@@ -4,6 +4,7 @@ import { hashJSON, object, requireValue } from '../core/lib.ts';
 import { comparableName, contactLookup, emailKey, mailboxKey, normalized, phoneResolver } from '../core/identity.ts';
 import { localDate } from '../core/period.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
+import type { createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
 import { PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphNode, SelfLinks } from '../model/connection-types.ts';
 import { messageLineage, observedActivityDay } from '../links/messages-observations.ts';
@@ -36,6 +37,7 @@ interface ReachOutMember {
   photo?: string;
   methods: { label: string; href: string; mailbox?: string; saved?: { value: string; label?: string }[] }[];
   tags: string[];
+  inheritedTags?: string[];
   filters: ReachOutFilter[];
   businessTag?: string;
   direct: ReachOutObservation[];
@@ -154,7 +156,7 @@ function indexDirectContacts(snapshot: ContactSnapshot, graph: ConnectionModel, 
   return { chats, contactsByChat, nodesByContact, phones, activityContactsByChat, activityNodesByContact };
 }
 
-function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex, buildAt,
+function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reachOutRecord, directIndex, chartIndex, buildAt, resolveTags,
   groupDates = savedGroupDates(graph, snapshot.importedAt),
   business = sheetBusinessChoices(snapshot, graph, selfLinks) }: {
   snapshot: ContactSnapshot; graph: ConnectionModel; observations: Observations | null; selfLinks?: SelfLinks | null;
@@ -163,6 +165,7 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
   buildAt?: string;
   groupDates?: ReturnType<typeof savedGroupDates>;
   business?: SheetBusinessChoices;
+  resolveTags?: ReturnType<typeof createFriendshipTagResolver>;
 }): ReachOutData {
   const activity = directIndex ?? indexDirectContacts(snapshot, graph, observations);
   const buildInstant = buildAt ? Date.parse(buildAt) : Infinity;
@@ -263,7 +266,9 @@ function prepareReachOut({ snapshot, graph, observations, selfLinks = null, reac
       ...(photo && { photo }),
       ...(householdId !== null && { legacyPersonId: legacyReachId(snapshot.namespace, snapshot.sheet?.selectedTab ?? null,
         'person', contact.sourceKey) }),
-      tags: contact.sheet?.friendshipTags ?? [], filters, businessTag,
+      tags: contact.sheet?.friendshipTags ?? [],
+      ...(resolveTags && { inheritedTags: resolveTags(contact.sheet?.friendshipTags ?? []).inherited.map(parent => parent.tag) }),
+      filters, businessTag,
       direct: direct.filter(row => (row.sourceLocalDay || !buildDay || row.day <= buildDay) &&
         (!row.at || Date.parse(row.at) <= buildInstant)),
       group: groupDates.get(contact.sourceKey),

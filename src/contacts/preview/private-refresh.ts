@@ -6,19 +6,19 @@ import { decodeJSON, errorCode, hash, hashJSON, isDigest, manualOutputLocation, 
   releaseLock, requireValue, within, CollectionError, REPO_ROOT } from '../core/lib.ts';
 import { RENDERER_MISMATCH } from '../core/renderer-pin.ts';
 import { readNativeMetaInput } from '../links/native-meta-inputs.ts';
-import { RECEIPT_KIND, runProtectedNativeMeta } from '../protected/native-meta-run.ts';
-import { nativeProjectionName, parseRunRequest, runArchives } from '../protected/run-request.ts';
+import { runProtectedNativeMeta } from '../protected/native-meta-run.ts';
+import { runArchives } from '../protected/run-request.ts';
 import { saveManualRun, type ManualRun } from '../review/manual-retrieval.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
 import { readSheetRefreshRequest, refreshSheet, sheetReadFile } from '../sheet/refresh-sheet.ts';
 import { importContactCSV } from './contact-csv.ts';
 import { connectionAssets } from './connection-network.ts';
 import { checkRefreshBrowser, REFRESH_WIDTHS } from './private-refresh-browser.ts';
-import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines, refreshGmailFloor } from './private-refresh-config.ts';
 import { fileHash, publishableFiles, publishRefreshTargets, treeHashes, verifyRefreshRenderer } from './private-refresh-publish.ts';
 import { COVERAGE_LEDGER, readUnusedEvidence, requireUnusedEvidence } from './coverage-ledger.ts';
-import { GMAIL_COVERAGE_FILE } from '../sources/gmail-snapshots.ts';
 import { captureMuseExports, capturedMuseFiles } from './muse-refresh.ts';
+import { committedNativeRun, readNativeRequest, savedNativeRuns } from './committed-native.ts';
 
 const RECEIPT = 'private-refresh-receipt.json';
 const CHECKPOINT = 'private-refresh-step.json';
@@ -108,9 +108,7 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
   });
   confirmLocation(path.resolve(configFile), writable);
   const sheetInput = mode === 'refresh' && config.sheetRequest ? readSheetRefreshRequest(config.sheetRequest) : undefined;
-  const native = mode === 'refresh' && config.nativeMetaRequest
-    ? parseRunRequest(readPrivateFile(config.nativeMetaRequest, 64 * 1024, 'Choose a bounded protected request.'), 'private')
-    : undefined;
+  const native = mode === 'refresh' && config.nativeMetaRequest ? readNativeRequest(config.nativeMetaRequest) : undefined;
   if (native) {
     const nativeOutput = manualOutputLocation(native.outputRoot, 'private');
     requireValue(writable.every(folder => !overlap(folder, nativeOutput)),
@@ -132,6 +130,12 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
     approved.push([config.sheetRequest!, hash(sheetInput.requestBytes)], [baseline, fileHash(baseline)]);
   }
   if (native) approved.push([config.nativeMetaRequest!, native.requestDigest]);
+  const savedNative = mode === 'refresh' ? savedNativeRuns(config.nativeMetaRuns, config.nativeMetaOutputs) : undefined;
+  for (const run of savedNative?.runs ?? []) {
+    requireValue(writable.every(folder => !overlap(folder, run.native.outputRoot)),
+      'Keep committed protected runs outside refresh output directories.', 'unsafe_refresh_overlap');
+    approved.push([run.file, run.native.requestDigest]);
+  }
   for (const [file] of approved) confirmLocation(file, writable);
   const verifyApproval = () => requireValue(approved.every(([file, expected]) => fileHash(file) === expected),
     'An approved config, source request or baseline changed.', 'refresh_input_changed');
@@ -330,41 +334,32 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
           }
           requireValue(state.nativeStarted === native.requestDigest && fs.existsSync(run),
             'An interrupted protected run needs reconciliation; do not replay extraction.', 'refresh_native_interrupted');
-          const receipt = read(path.join(run, 'run-receipt.json')) as {
-            schemaVersion?: number; kind?: string; dataClass?: string; requestDigest?: string; status?: string;
-            outputs?: { file: string; sha256: string }[];
-          } | null;
-          const tree = treeHashes(run);
-          requireValue(receipt?.schemaVersion === 1 && receipt.kind === RECEIPT_KIND && receipt.dataClass === 'private' &&
-            receipt.requestDigest === native.requestDigest && receipt.status === 'committed' &&
-            Array.isArray(receipt.outputs) && receipt.outputs.length === native.inputs.length && native.inputs.every(({ profile }) => {
-              const file = nativeProjectionName(profile);
-              return receipt.outputs!.some(output => output?.file === file && isDigest(output.sha256) && tree[file] === output.sha256);
-            }),
-            'Protected output does not match this exact request.', 'refresh_native_receipt_mismatch');
+          const { tree } = committedNativeRun(native);
           publish(path.join(directory, 'private-refresh-native.json'), { outputDigest: hashJSON(tree) });
         });
         step = 'native';
         verifyNative();
-        const run = path.join(native.outputRoot, 'run');
-        for (const { profile } of native.inputs) {
-          const file = path.join(run, nativeProjectionName(profile));
-          readNativeMetaInput(file);
-          nativeFiles.push(file);
-        }
+        nativeFiles.push(...committedNativeRun(native).files);
+        nativeFiles.forEach(file => readNativeMetaInput(file));
+      }
+      const savedNativeDigest = savedNative && hashJSON(savedNative.files.map(file => fileHash(file)));
+      const verifySavedNative = () => requireValue(!savedNative ||
+        hashJSON(savedNativeRuns(config.nativeMetaRuns, config.nativeMetaOutputs).files.map(file => fileHash(file))) === savedNativeDigest,
+      'Committed protected outputs were changed or purged.', 'refresh_native_receipt_mismatch');
+      if (savedNative) {
+        savedNative.files.forEach(file => readNativeMetaInput(file));
+        nativeFiles.push(...savedNative.files);
       }
       // A CSV or People directory alone is outside the gate's covered sources.
       const expectCoverageSources = Boolean(sheet || config.recipe.sheetFile || config.recipe.observationsFile ||
         config.recipe.gmailFile || museFiles.length || nativeFiles.length);
       // The Gmail coverage last published to a target is this refresh's floor, so a smaller Gmail input can't replace it silently.
-      const publishedGmail = targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
-      const coverageBaselines = () => targets.map(target => path.join(target, COVERAGE_LEDGER))
-        .filter(file => fileHash(file, true) !== null);
+      const gmailPreviousFile = refreshGmailFloor(config);
+      const coverageBaselines = () => refreshCoverageBaselines(config);
       const build = await checkpoint('build', directory => {
         const bundle = sheet && path.join(sheet, 'refresh', 'bundle');
         importContactCSV({ ...config.recipe, output: directory, museFiles, nativeMetaFiles: nativeFiles,
-          previousCoverageFiles: coverageBaselines(),
-          ...(publishedGmail !== undefined && config.recipe.gmailPreviousFile === undefined ? { gmailPreviousFile: publishedGmail } : {}),
+          previousCoverageFiles: coverageBaselines(), gmailPreviousFile,
           ...(bundle && { sheetFile: path.join(bundle, 'sheet-snapshot.json'), reviewedSheetFile: path.join(bundle, 'baseline-sheet.original.json') }) });
         step = 'coverage';
         coveragePassed(path.join(directory, 'preview'), expectCoverageSources);
@@ -390,10 +385,12 @@ export async function runPrivateRefresh(configFile: string, mode: 'refresh' | 'r
       verifyOriginals();
       requireValue(implementationDigest() === codeDigest, 'Refresh implementation changed during verification.', 'refresh_input_changed');
       verifyNative();
+      verifySavedNative();
       state.rendererDigest = renderer.digest;
       save();
       publishRefreshTargets({ ...publication, beforeWrite: () => {
-        requireValue(!native || Date.now() < Date.parse(native.retention.expiresAt),
+        requireValue((!native || Date.now() < Date.parse(native.retention.expiresAt)) &&
+          (!savedNative?.expiresAt || Date.now() < Date.parse(savedNative.expiresAt)),
           'Protected retention expired; no further target will be updated.', 'protected_retention_expired');
         requireUnusedEvidence(readUnusedEvidence(path.join(preview, COVERAGE_LEDGER), 'private'),
           coverageBaselines().map(file => readUnusedEvidence(file, 'private')));

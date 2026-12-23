@@ -278,8 +278,10 @@ for(const id of edited)if(businesses&&!businesses.has(id)&&!unsaved.has(id)){
 const before=initialTags.get(id),after=new Map(explicit(id).map(tag=>[tagKey(tag),tag]));
 const added=[...after].filter(([key])=>!before.has(key)).map(([,tag])=>tag);
 const removed=[...before].filter(([key])=>!after.has(key)).map(([,tag])=>tag);
+const previous=new Set(resolve([...before.values()]).effective.map(tagKey));
+const included=resolve([...after.values()]).inherited.filter(({tag})=>!previous.has(tagKey(tag))).map(({tag})=>tag);
 if(added.length||removed.length)changes.push((byId.get(id).name||'Unnamed contact')+': '+
-[added.length&&added.join(', '),removed.length&&'Removed '+removed.join(', ')].filter(Boolean).join('; ')+
+[added.length&&added.join(', '),included.length&&'Included '+included.join(', '),removed.length&&'Removed '+removed.join(', ')].filter(Boolean).join('; ')+
 (awaitingDone(id)?' (not finished)':''));}
 const skipped=[...results.values()].filter(result=>result.kind==='skip').length;
 $('quick-summary').textContent=(changes.length===0?'No tag changes':changes.length===1?'Tags changed for 1 person':
@@ -359,23 +361,23 @@ if(step===null)return;
 ghost?.remove();back=step;message('');drawQuick(true);}
 function forwardQuick(businesses){
 back=historyStep(back,1,businesses);drawQuick(true);}
-function quickChips(id,suggestions){
+function quickChips(id,suggested=suggestedChips(id)){
 const name=byId.get(id).name||'Unnamed contact',mine=explicit(id),tags=new Set(mine.map(tagKey)),inherited=inheritedByKey(mine);
-const suggested=new Map((suggestions??[]).map(row=>[tagKey(row.tag),row]));
 const chips=$('quick-chips'),previous=document.activeElement?.dataset.quickTag,filter=tagKey(quickFilter.value.trim());
 chips.replaceChildren();
 for(const [i,[key,tag]] of [...tagChoices].entries()){
-if(filter?!key.includes(filter):i>=18&&!tags.has(key)&&!suggested.has(key))continue;
+if(filter?!key.includes(filter):i>=18&&!tags.has(key)&&!suggested.has(key)&&!inherited.has(key))continue;
 const b=document.createElement('button');b.type='button';b.className='tag-choice ui-chip';b.dataset.quickTag=key;
 const chosen=tags.has(key),suggestion=suggested.get(key);
 b.setAttribute('aria-pressed',String(chosen));b.setAttribute('aria-label',tag+' for '+name);
-markInheritedChoice(b,inherited.get(key));markSuggestedChoice(b,suggestion);
+markInheritedChoice(b,inherited.get(key));
 if(chosen)b.append(cloneTagIcon('check'));
 else if(suggestion)b.append($('quick-chip-sparkle').content.cloneNode(true));
 if(i<18){const k=document.createElement('kbd'),number=String(i%9+1);
 k.textContent=(i>=9?'⇧':'')+number;k.setAttribute('aria-hidden','true');b.append(k);
 b.setAttribute('aria-keyshortcuts',(i>=9?'Shift+':'')+number);}
-b.append(tag);b.addEventListener('click',()=>choose('tag',tag));chips.append(b);
+b.append(tag);markSuggestedChoice(b,suggestion);if(inherited.has(key))appendIncluded(b);
+b.addEventListener('click',()=>choose('tag',tag));chips.append(b);
 if(previous===key)b.focus({preventScroll:true});}
 if(!chips.childElementCount)chips.append(quickLine(filter?'No matching tags.':'Add tags in All tags.'));
 }
@@ -437,7 +439,8 @@ $('quick-activity').textContent=$('quick-activity').title=activity;
 const suggestions=suggestionsFor(id);
 const faithSuggestion=quickFaithSuggestion(id,suggestions);
 shownSuggestions={tags:new Set((suggestions??[]).map(row=>tagKey(row.tag))),faith:!!faithSuggestion};
-const suggestionCount=(suggestions?.length??0)+Number(!!faithSuggestion);
+const suggested=suggestedChips(id,suggestions);
+const suggestionCount=suggested.size+Number(!!faithSuggestion);
 const acceptFocused=document.activeElement===acceptButton;
 acceptButton.hidden=!suggestions?.length;
 doneButton.classList.toggle('ui-primary',acceptButton.hidden);
@@ -453,7 +456,7 @@ if(details.firstElementChild!==contact)details.replaceChildren(...(contact?[cont
 // Phones keep the first tag choice in view: contact info follows the tag picker there and leads the card body elsewhere.
 if(matchMedia('(max-width:899px)').matches)$('quick-household-offer').after(details);else $('quick-card-body').prepend(details);
 if(chatSlot.firstElementChild!==chats){if(chats)chats.open=false;chatSlot.replaceChildren(...(chats?[chats]:[]));}
-quickChips(id,suggestions);
+quickChips(id,suggested);
 fillHouseholdOffer($('quick-household-offer'),'quick',quickHousehold,()=>$('quick-name').focus({preventScroll:true}));
 const repeat=$('quick-repeat'),tags=repeatTags();repeat.disabled=!tags.length;
 repeat.title=tags.length?'Repeat last (R): '+tags.join(', '):'Tag someone first';
@@ -617,6 +620,7 @@ if(accepting)drawQuick();
 if(!quickFailures.has(id)&&!draftFailures.has(id))message(statusMessage);return;}
 if(inRound&&initialTags.has(id))edited.add(id);
 quickEdited.add(id);
+if(accepting&&visible)quickChips(id);
 kind=action.restoreBusiness?'business':'next';
 }
 quickFailures.delete(id);message('');window.heartbeatSaving?.changed();
@@ -751,7 +755,7 @@ for(const kind of ['business','done','skip','accept','repeat'])$('quick-'+kind).
 $('quick-stop').addEventListener('click',()=>{finished=true;back=null;drawQuick(true);message('');});
 $('quick-undo').addEventListener('click',undoQuick);
 document.addEventListener('click',e=>{if(quickHelp.open&&!quickHelp.contains(e.target))quickHelp.open=false;});
-quickFilter.addEventListener('input',()=>{if(!quickCard.hidden)quickChips(shown,suggestionsFor(shown));});
+quickFilter.addEventListener('input',()=>{if(!quickCard.hidden)quickChips(shown);});
 let swipe=null;
 quick.addEventListener('pointerdown',e=>{
 if(e.pointerType!=='touch'||!e.isPrimary)return;
@@ -782,7 +786,7 @@ if(quickHelp.contains(e.target))return;
 if(e.target===quickFilter){
 const match=$('quick-chips').querySelector('button');
 if(key==='enter'&&match){$('quick-name').focus({preventScroll:true});match.click();}
-else if(key==='escape'){$('quick-name').focus({preventScroll:true});quickFilter.value='';quickChips(shown,suggestionsFor(shown));}
+else if(key==='escape'){$('quick-name').focus({preventScroll:true});quickFilter.value='';quickChips(shown);}
 else return;e.preventDefault();return;}
 if(e.target.closest('select,input,textarea,[contenteditable]'))return;
 const entry=digit?[...tagChoices][Number(digit)-1+(e.shiftKey?9:0)]:null;

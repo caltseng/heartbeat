@@ -12,9 +12,9 @@ import { fakeSheetGrid, gwscliSchema, parseGwscli } from '../dev/fake-gwscli.ts'
 import { RECEIPT_KIND } from '../protected/native-meta-run.ts';
 import { ALLOWED_FIELDS, parseRunRequest, RUN_REQUEST_KIND } from '../protected/run-request.ts';
 import { slimGroupMeExport } from '../review/groupme-slim.ts';
-import type { CoverageLedger } from './coverage-ledger.ts';
+import { COVERAGE_LEDGER, type CoverageLedger } from './coverage-ledger.ts';
 import { checkRefreshBrowser } from './private-refresh-browser.ts';
-import { loadPrivateRefreshConfig } from './private-refresh-config.ts';
+import { loadPrivateRefreshConfig, refreshCoverageBaselines } from './private-refresh-config.ts';
 import { publishableFiles, publishRefreshTargets, treeHashes } from './private-refresh-publish.ts';
 import { runPrivateRefresh } from './private-refresh.ts';
 
@@ -71,7 +71,7 @@ test('schema accepts the example and conversion preserves ordered saved argument
   const source = f.directory('former'), results = f.directory('converted');
   const legacy = path.join(source, 'recipe.json'), converted = path.join(results, 'private-refresh.json');
   const args = ['--output', 'unused', '--sheet', 'old-sheet.json', '--observations', 'first.json',
-    '--observations', 'second.json', '--time-zone', 'UTC'];
+    '--observations', 'second.json', '--previous-coverage', 'coverage-floor.json', '--time-zone', 'UTC'];
   fs.writeFileSync(legacy, JSON.stringify({ args }));
   const example = read(path.join(REPO_ROOT, 'docs', 'runbooks', 'private-refresh.synthetic.example.json'));
   assert.equal(loadPrivateRefreshConfig(f.write('example.json', example)).targets.length, 2);
@@ -81,6 +81,13 @@ test('schema accepts the example and conversion preserves ordered saved argument
   const migrated = loadPrivateRefreshConfig(converted);
   assert.deepEqual(migrated.recipe.observationsFile, ['first.json', 'second.json'].map(file => path.join(source, file)));
   assert.equal(migrated.recipe.timeZone, 'UTC');
+  // An explicit saved coverage floor survives conversion, is pinned, and stays beside published ledgers.
+  const floor = path.join(source, 'coverage-floor.json'), published = path.join(f.targets[0], COVERAGE_LEDGER);
+  fs.writeFileSync(published, '{}');
+  assert.equal(migrated.previousCoverageFile, floor);
+  assert.ok(migrated.inputs.includes(floor) && migrated.savedBuildFiles.includes(floor));
+  assert.deepEqual(refreshCoverageBaselines(migrated), [floor, published]);
+  assert.deepEqual(refreshCoverageBaselines({ ...migrated, previousCoverageFile: published }), [published]);
   assert.equal(migrated.runDirectory, f.run);
   assert.equal(migrated.sheetRequest, path.join(f.root, config.sources.sheetRequest));
   assert.deepEqual(read(legacy), { args });
@@ -454,6 +461,38 @@ test('GroupMe preparation and a committed protected run can resume without repla
   assert.ok(f.receipts().steps.native);
   assert.equal(f.commands.length, 2);
   assert.deepEqual(fs.readFileSync(archive), sample);
+  assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
+});
+
+test('a refresh reuses saved committed native runs after collection authority lapses, without collecting', {
+  skip: process.platform !== 'win32' && 'protected paths are Windows-only'
+}, async t => {
+  const f = fixture(t), outputRoot = f.directory('protected'), day = 86_400_000;
+  const expiresAt = new Date(Date.now() + day).toISOString(), retrievedAt = new Date(Date.now() - 2 * day).toISOString();
+  const profile = 'groupme-export-v1', accountId = 'fixture';
+  const request = f.write('native-request.json', { schemaVersion: 1, kind: RUN_REQUEST_KIND, dataClass: 'private',
+    authorityExpiresAt: new Date(Date.now() - day).toISOString(), outputRoot, retention: { basis: 'Synthetic fixture', expiresAt },
+    allowedFields: ALLOWED_FIELDS, inputs: [{ profile, accountId, archive: path.join(f.root, 'groupme.zip'),
+      archiveSha256: 'a'.repeat(64), retrievedAt, self: { nativeIds: ['11'], names: [] } }] });
+  const parsed = parseRunRequest(fs.readFileSync(request), 'private', new Date(), { committedOutputs: true });
+  const committed = path.join(outputRoot, 'run'), output = path.join(committed, 'native-meta-groupme.json');
+  const projection = JSON.stringify({ schemaVersion: 1, dataClass: 'private', kind: 'heartbeat-native-meta-dashboard-input',
+    source: 'groupme', profile, profileVersion: '1', profileStatus: 'canary-passed', runId: randomUUID(),
+    requestDigest: parsed.requestDigest, archiveSha256: 'a'.repeat(64), accountId, retrievedAt, builtAt: retrievedAt,
+    expiresAt, retentionBasis: parsed.retention.basis, coverage: 'partial', limitations: [], gaps: ['Synthetic fixture'],
+    records: [{ chatType: 'group', reportedChatId: '1', groupName: 'Fixture Group',
+      participants: [{ id: '12', name: 'Fixture Peer' }], reportedLatestSentAt: '2026-03-02T12:00:00.000Z' }] });
+  fs.mkdirSync(committed);
+  fs.writeFileSync(output, projection);
+  fs.writeFileSync(path.join(committed, 'run-receipt.json'), JSON.stringify({ schemaVersion: 1, kind: RECEIPT_KIND,
+    dataClass: 'private', status: 'committed', requestDigest: parsed.requestDigest,
+    outputs: [{ file: 'native-meta-groupme.json', sha256: hash(projection) }] }));
+  const configFile = f.write('private-refresh.json', { ...f.config, sources: { ...f.config.sources, nativeMetaRuns: [request] } });
+  const deps = { approve, readSheet: f.readSheet, runNative: async (): Promise<never> => assert.fail('Saved runs must not collect'),
+    browser: async () => { throw new CollectionError('fixture_browser_failure', 'Synthetic pause before publication.'); } };
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', deps), { code: 'fixture_browser_failure' });
+  fs.appendFileSync(output, ' ');
+  await assert.rejects(runPrivateRefresh(configFile, 'refresh', deps), { code: 'refresh_native_receipt_mismatch' });
   assert.deepEqual(f.targets.map(target => fs.readdirSync(target)), [[], []]);
 });
 

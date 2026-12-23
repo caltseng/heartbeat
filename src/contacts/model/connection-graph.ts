@@ -22,7 +22,8 @@ import { maxDay, whatsappChatDate, whatsappMemberDate } from '../sources/whatsap
 import { chartTag } from './decision-keys.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { sheetContactsBy, sheetMemberBindings, sheetModelAliases, sheetModelContacts, type SheetModelAlias } from './preview-sheet.ts';
-import { sheetDetailNames, sheetNameKeys } from './sheet-name-details.ts';
+import { sheetDetailHandles, sheetDetailNames, sheetNameKeys } from './sheet-name-details.ts';
+import { isStableInstagramThreadId, observedSocialHandles } from '../core/social-handle.ts';
 
 // Shared by the offline browser and reports; never upgrades a calendar day to a timestamp.
 function chatChronology(chats: GraphChat[], timeZone: string | null = null) {
@@ -176,6 +177,11 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     memberSheetOrigins: new Map<string, Set<string>>(),
     nameGuards: new Map<string, RootNameGuard[]>(),
     instagramUsernameKeys: new Map<string, Set<string>>(),
+    socialHandleKeys: new Map<string, Set<string>>(),
+    stableSocialMembers: new Set<ChartMember>(),
+    priorNativeReviewAccounts: new Map<ChartMember, string>(),
+    nativeThreadRejectionAliases: new Map<ChartMember, string[]>(),
+    datedSocialHandles: new Set<string>(),
     // Distinct usernames shown without a display name, and those a saved display name of the same account resolved.
     instagramHandles: { shown: new Set<string>(), named: new Set<string>(), joined: 0, suggested: 0 },
     nativePeerKeys: new Map<string, string>(),
@@ -463,12 +469,21 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           metaChatMember(platform, row, position, index);
         const nativePeer = kind === 'one-to-one' && row.nativePeerId?.position === position ?
           participantKey(platform, row.nativePeerId.id) : null;
+        const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
+        // A protected Instagram DM can lack a participant ID but still has a stable, opaque native thread reference.
+        const standaloneThread = source.nativeProfile === 'instagram-accounts-center-v1' ? row.reportedChatId : null;
+        const nativeThreads = platform === 'instagram' && kind === 'one-to-one' ?
+          [...new Set([standaloneThread, ...row.instagramNativeThreadIds ?? []])]
+          .filter(isStableInstagramThreadId).map(id => `native-dm:${id}`) : [];
+        const stableAccount = reported ?? nativePeer ?? (username && nativeThreads.length === 1 ? nativeThreads[0] : null);
+        if (member && stableAccount) context.stableSocialMembers.add(member);
         if (member && context.reviewAccounts) {
           const nameKey = chatReviewNameKey(member);
           const uniqueName = nameCounts.get(participant.name) === 1;
-          const account = nameKey && !uniqueName && !(reported ?? nativePeer) ?
+          const accountFor = (anchor: string | null) => nameKey && !uniqueName && !anchor ?
             hashJSON([platform, 'ambiguous-roster', source.inputDigest, row.reportedChatId, row.participants, position]) :
-            reviewAccountKey(member, reported ?? nativePeer, anonymousChat);
+            reviewAccountKey(member, anchor ?? undefined, anonymousChat);
+          const account = accountFor(stableAccount), unanchored = accountFor(reported ?? nativePeer ?? null);
           context.reviewAccounts.set(member, account);
           if (nameKey) {
             const previous = context.reviewNameAccounts.get(nameKey);
@@ -477,20 +492,48 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
           }
           if (nameKey && source.nativeProfile && 'reportedChatId' in member) {
             // Native export slots are stable; only an ID-less, uniquely named slot may carry its v4 slot hash forward.
-            const legacy = legacyChatReviewKey(member), value = account === nameKey ? nameKey : null;
+            const legacy = legacyChatReviewKey(member), value = unanchored === nameKey ? account : null;
             const previous = context.reviewNativeSlots.get(legacy);
             context.reviewNativeSlots.set(legacy, previous === undefined || previous === value ? value : null);
           }
+          if (standaloneThread && stableAccount === `native-dm:${standaloneThread}`)
+            context.priorNativeReviewAccounts.set(member, unanchored);
+          if (nativeThreads.length)
+            context.nativeThreadRejectionAliases.set(member, nativeThreads.filter(key => key !== stableAccount)
+              .map(key => reviewAccountKey(member, key)));
         }
         const contact = platform === 'groupme' || member && context.mailboxReviewRefs.has(memberRef(member)) ? null :
           savedRosterContact(context, participant.name);
-        const username = platform === 'instagram' && kind === 'one-to-one' ? row.instagramUsernameKey : undefined;
         const entryKey = key ? `${platform}|${key}` : `${platform}|${chat.id}|${position}`;
         if (nativePeer) context.nativePeerKeys.set(entryKey, `${platform}|${nativePeer}`);
         if (username) {
           const usernames = context.instagramUsernameKeys.get(entryKey) ?? new Set<string>();
           usernames.add(username);
           context.instagramUsernameKeys.set(entryKey, usernames);
+        }
+        if (platform === 'instagram' || platform === 'messenger' || platform === 'groupme') {
+          const handles = observedSocialHandles(participant);
+          // Muse's Instagram contract puts the username in `name`; native exports may put a display name there.
+          const museUsername = platform === 'instagram' && !source.nativeProfile && reported &&
+            /^\d+$/.test(participant.id ?? '') ? instagramHandle(participant.name) : null;
+          if (museUsername) handles.add(museUsername);
+          const keys = context.socialHandleKeys.get(entryKey) ?? new Set<string>();
+          for (const handle of handles) keys.add(socialHandleKey(platform, handle));
+          if (username) keys.add(`instagram:${username}`);
+          if (keys.size) {
+            context.socialHandleKeys.set(entryKey, keys);
+            const dated = (at: string | null, snapshot: string | null) => {
+              const day = dayOf(at);
+              return day && snapshot && day <= snapshot;
+            };
+            const rosters = row.museGroupRosters;
+            const facebook = row.facebook;
+            if (!chat.memberDatesUnknown && (kind === 'group' && (rosters || facebook) ?
+              rosters?.some(roster => roster.positions.includes(position) && dated(roster.at, dayOf(roster.retrievedAt))) ||
+              facebook && (facebook.positions.includes(position) && dated(facebook.chat.reportedLatestSentAt, dayOf(facebook.retrievedAt)) ||
+                !rosters?.length && position < facebook.prior.participantCount && dated(facebook.prior.latest, dayOf(facebook.prior.retrievedAt))) :
+              dated(chat.latest, latestSnapshotDay || chat.asOf))) context.datedSocialHandles.add(entryKey);
+          }
         }
         if (!key) {
           capture ??= hashJSON([platform, source.retrievedAt, source.records]);
@@ -1456,11 +1499,12 @@ function joinConfirmedPeople(context: ConnectionContext, { onSheetConflict, onMa
   const byRef = new Map(entries.flatMap(e => e.member ? [[memberRef(e.member), e] as const] : []));
   const byAccount = new Map<string, typeof entries>();
   if (peopleLinks?.stableReview) for (const entry of entries) {
-    const account = context.reviewAccounts.get(entry.member);
-    if (!account) continue;
-    const matches = byAccount.get(account) ?? [];
-    matches.push(entry);
-    byAccount.set(account, matches);
+    for (const account of [context.reviewAccounts.get(entry.member), context.priorNativeReviewAccounts.get(entry.member)]) {
+      if (!account) continue;
+      const matches = byAccount.get(account) ?? [];
+      matches.push(entry);
+      byAccount.set(account, matches);
+    }
   }
   const workspaceReview = peopleLinks?.stableReview || peopleLinks?.reviewEvidenceDigest !== undefined;
   const addressOwners = workspaceReview || onSheetConflict ?
@@ -1754,7 +1798,11 @@ function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, C
     member?.source === 'whatsapp' && !member.phone && chat.kind === 'group' ? fullNameKey(name) : null;
   for (const [root, entries] of entriesByRoot) {
     byPerson.set(membersKey(entries), root);
-    for (const account of accountsAt(context, entries)) {
+    const accounts = new Set([...accountsAt(context, entries),
+      ...entries.flatMap(({ member }) => [
+        context.priorNativeReviewAccounts.get(member), ...context.nativeThreadRejectionAliases.get(member) ?? []
+      ]).filter(Boolean)]);
+    for (const account of accounts) {
       const roots = byAccount.get(account) ?? new Set<string>();
       roots.add(root);
       byAccount.set(account, roots);
@@ -1993,6 +2041,11 @@ function contactsByConnectionRoot(context: ConnectionContext, find = context.fin
   for (const [root, key] of context.sheetAnchors) bind(find(root), byKey.get(key));
   for (const entry of context.entries) bind(find(entry.key), exactContactForEntry(context, entry));
   return matches;
+}
+
+const socialPlatforms = ['instagram', 'messenger', 'groupme'] as const;
+function socialHandleKey(platform: typeof socialPlatforms[number], handle: string) {
+  return `${platform}:${hashJSON([platform === 'instagram' ? 'instagram-dm-username' : `${platform}-username`, handle])}`;
 }
 
 function joinUniqueFullNames(context: ConnectionContext) {
@@ -2286,6 +2339,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
     return matches.size === 1 ? [...matches][0] : null;
   };
   for (const [name, group] of groups) {
+    if (!group.size) continue;
     const primary = contactsByName.get(name) ?? [];
     const matchingDetails = byDetail.get(name) ?? [];
     // An alias unique to one Sheet contact uses the same guarded batch as other variants.
@@ -2398,7 +2452,88 @@ function joinUniqueFullNames(context: ConnectionContext) {
   joinObviousVariants();
   joinInstagramHandles();
   settleDeferredMailboxes();
+  joinExplicitNames(context);
+  // Handle aliases must not displace inferred or owner-confirmed links and their activity.
+  joinSheetHandles();
   findExactSheetDuplicates();
+
+  function joinSheetHandles() {
+    const claims = new Map<string, Set<SavedContact>>();
+    for (const contact of detailNames.keys()) for (const handle of sheetDetailHandles(contact.sheet.fields)) {
+      const rows = claims.get(handle) ?? new Set<SavedContact>();
+      rows.add(contact);
+      claims.set(handle, rows);
+    }
+    const byHandleKey = new Map<string, Set<SavedContact>>();
+    for (const [handle, rows] of claims) {
+      for (const platform of socialPlatforms) byHandleKey.set(socialHandleKey(platform, handle), rows);
+      const contacts = [...rows];
+      for (const [index, contact] of contacts.entries()) for (const other of contacts.slice(0, index)) {
+        nameMatches.sheetDuplicates.push({ contactKeys: [contact.sourceKey, other.sourceKey], reason: 'shared-handle', obvious: false });
+      }
+    }
+    const established = contactsByConnectionRoot(context);
+    const clusters = new Map<string, string[]>();
+    for (const root of entriesByRoot.keys()) {
+      const current = find(root), roots = clusters.get(current) ?? [];
+      roots.push(root);
+      clusters.set(current, roots);
+    }
+    const anchors = new Map<SavedContact, string[]>();
+    for (const [root, contacts] of established) for (const contact of contacts) {
+      const existing = anchors.get(contact) ?? [];
+      existing.push(root);
+      anchors.set(contact, existing);
+    }
+    const offers = new Map<SavedContact, Offer[]>();
+    for (const [current, roots] of clusters) {
+      if (established.has(current) || context.sameAsJoined.has(current) ||
+        roots.some(root => context.linkedPeople.has(root))) continue;
+      const members = roots.flatMap(root => entriesByRoot.get(root) ?? []);
+      const keys = new Set(members.flatMap(entry => [...context.socialHandleKeys.get(entry.key) ?? []]));
+      const matches = new Set([...keys].flatMap(key => [...byHandleKey.get(key) ?? []]));
+      const [contact] = matches;
+      if (matches.size !== 1 || !contact.sourceKey || rejectedContacts.has(contact.sourceKey) ||
+        roots.some(root => rejectedRoots.get(contact.sourceKey)?.has(root)) ||
+        members.some(entry => !context.stableSocialMembers.has(entry.member) || context.socialHandleKeys.get(entry.key)?.size !== 1) ||
+        !members.some(entry => context.datedSocialHandles.has(entry.key)) ||
+        socialPlatforms.some(platform => [...keys].filter(key => key.startsWith(`${platform}:`)).length > 1)) continue;
+      const name = fullNameKey(contact.displayName);
+      if (!name || hidden.has(name) || businessKeys.has(name) ||
+        roots.some(root => [...facts.get(root).names].some(observed =>
+          separate.has(observed) || hidden.has(observed) || businessKeys.has(observed)))) continue;
+      const list = offers.get(contact) ?? [];
+      list.push({ name, label: comparableName(members[0].label), reason: 'sheet-handle', roots: new Set(roots) });
+      offers.set(contact, list);
+    }
+    for (const [contact, list] of offers) {
+      const added = new Set(list.flatMap(offer => [...offer.roots]));
+      const anchored = anchors.get(contact) ?? [];
+      if (anchored.length > 1 || anchored.some(root =>
+        established.get(root)?.size !== 1 || context.reviewedSheetRoots.has(root) || context.sameAsJoined.has(root))) continue;
+      const roots = new Set([...anchored.flatMap(root => clusters.get(root) ?? []), ...added]);
+      const name = list[0].name;
+      const names = new Set([...roots].flatMap(root => [...facts.get(root).names]));
+      const { guards, unsafe } = evaluate(name, roots, [contact], contact, names);
+      if (guards.length || unsafe) continue;
+      joinVariant(roots, added, contact, list, anchored[0]);
+      nameMatches.autoJoined++;
+    }
+  }
+
+  function instagramUsernameOnly(roots: string[]) {
+    const handles = new Set(roots.flatMap(root => entriesByRoot.get(root) ?? []).map(entry => instagramHandle(entry.name)));
+    const [handle] = handles;
+    if (handles.size !== 1 || !handle) return null;
+    // A dotted username such as `first.last` already reads as a name; nothing else may.
+    const handleName = fullNameKey(handle);
+    if (roots.some(root => {
+      const fact = facts.get(root);
+      return [...fact.names].some(name => name !== handleName) || fact.blocked ||
+        [...fact.platforms].some(platform => platform !== 'instagram');
+    })) return null;
+    return handle;
+  }
 
   // An Instagram account shown only by its username joins the one Sheet contact its username names: first and last
   // name, a nickname or initial with the last name, or a saved email. Several candidates, a namesake or any conflicting
@@ -2421,15 +2556,10 @@ function joinUniqueFullNames(context: ConnectionContext) {
       clusters.set(current, held);
     }
     for (const [current, roots] of clusters) {
-      const held = roots.map(root => facts.get(root));
-      const handles = new Set(roots.flatMap(root => entriesByRoot.get(root) ?? []).map(entry => instagramHandle(entry.name)));
-      const [handle] = handles;
-      if (handles.size !== 1 || !handle) continue;
-      // A dotted username such as `first.last` already reads as a name; nothing else may.
+      const handle = instagramUsernameOnly(roots);
+      if (!handle) continue;
       const handleName = fullNameKey(handle);
-      if (held.some(fact => [...fact.names].some(name => name !== handleName) || fact.blocked ||
-        [...fact.platforms].some(platform => platform !== 'instagram')) ||
-        context.sheetAnchors.has(current) || context.linkedPeople.has(current) ||
+      if (context.sheetAnchors.has(current) || context.linkedPeople.has(current) ||
         roots.some(root => bound.has(root) || context.linkedPeople.has(root))) continue;
       const matches = rows.filter(contact => instagramHandleMatch(handle, namesOf.get(contact),
         contact.addresses.filter(address => address.type === 'email').map(address => address.value)));
@@ -2490,7 +2620,7 @@ function joinUniqueFullNames(context: ConnectionContext) {
           contact.sheet.householdId !== other.sheet.householdId;
         const prior = pairs.get(pair);
         const sharedMethod = reason === 'same-phone' || reason === 'same-email';
-        if (prior && (!sharedMethod || prior.reason === 'same-phone' || prior.reason === 'same-email')) continue;
+        if (prior && (!sharedMethod || prior.reason === 'same-phone' || prior.reason === 'same-email' || prior.reason === 'shared-handle')) continue;
         const obvious = sharedMethod && rows.length === 2 && !householdConflict && !separate.has(left) &&
           !separate.has(right) && !addressConflict(savedAddressKeys(contact), savedAddressKeys(other));
         pairs.set(pair, { contactKeys, reason, obvious });
@@ -2620,7 +2750,8 @@ function joinUniqueFullNames(context: ConnectionContext) {
         const added = new Set(offered.flatMap(offer => [...offer.roots]));
         const roots = new Set([...existing, ...added]);
         const allowed = new Set([...sheetNameKeys(contact), contactName, ...offered.map(offer => offer.name)]);
-        return { added, roots, ...evaluate(contactName, roots, [contact], contact, allowed) };
+        const result = evaluate(contactName, roots, [contact], contact, allowed);
+        return { added, roots, ...result };
       };
       let accepted = list, result = batch(list);
       // An address conflict that cites an offered root keeps only that offer apart, never the offers or earlier joins
@@ -2656,9 +2787,9 @@ function joinUniqueFullNames(context: ConnectionContext) {
       eligible(contact) && !heldApart.has(comparableName(contact.displayName)));
   }
   type Offer = { roots: Set<string>; name: string; label: string; reason: NameMatchReason };
-  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, offers: Offer[]) {
+  function joinVariant(roots: Set<string>, added: Set<string>, contact: SavedContact, offers: Offer[], establishedRoot?: string) {
     const currents = [...new Set([...roots].map(find))];
-    const root = currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
+    const root = establishedRoot ?? currents.find(key => bound.get(key)?.has(contact)) ?? currents.find(key => context.sheetAnchors.has(key)) ??
       currents.find(key => personOf.has(key)) ?? currents[0];
     const matched = new Set(context.nameMatchedChats.get(root) ?? []);
     for (const key of currents) if (key !== root) {
@@ -2675,14 +2806,19 @@ function joinUniqueFullNames(context: ConnectionContext) {
     context.textProjection.unmatched -= textNames;
     personOf.set(root, contact.displayName);
     context.sameNameJoined.add(root);
-    // The variant reason replaces any same-name reason, so the owner sees why the names differ.
-    recordReason(root, offers[0].reason);
     const variants = offers.map(({ roots, label, reason }) => {
       const joined = [...roots].flatMap(key => entriesByRoot.get(key) ?? []);
       return { label: joined.find(entry => comparableName(entry.label) === label)?.label ?? label,
         reason, refs: joined.flatMap(entry => entry.member ? [memberRef(entry.member)] : []) };
     });
-    context.nameJoinVariants.set(root, [...variants, ...currents.flatMap(key => context.nameJoinVariants.get(key) ?? [])]);
+    const existing = currents.flatMap(key => context.nameJoinVariants.get(key) ??
+      (establishedRoot === key && context.nameJoinReasons.get(key) === 'same-name' ?
+        [{ label: contact.displayName, reason: 'same-name' as const, refs: [...roots].filter(original => !added.has(original))
+          .flatMap(original => (entriesByRoot.get(original) ?? []).flatMap(entry => entry.member &&
+            context.exactNameChats.has(`${contact.sourceKey}|${entry.chat.id}`) ? [memberRef(entry.member)] : [])) }] : []));
+    context.nameJoinVariants.set(root, [...variants, ...existing]);
+    // The variant reason replaces any same-name reason, so the owner sees why the names differ.
+    recordReason(root, offers[0].reason);
   }
   // Sheet rows that are obviously one person are flagged for the owner; the Sheet itself is never changed.
   function findSheetDuplicates(sheetNames: Map<string, SavedContact[]>, byToken: Map<string, Set<string>>,
@@ -3507,7 +3643,6 @@ function connectionModel(options: ConnectionProjectionOptions, conflicts?: Revie
       exactRoots.set(context.find(key), root);
     }
     joinUniqueFullNames(context);
-    joinExplicitNames(context);
   }
   joinSheetAliasRoots(context);
   const messagesTitleNameJoins = options.exactIdentitiesOnly ? undefined : linkMessagesTitleGroups(context, titleGroups, owner);

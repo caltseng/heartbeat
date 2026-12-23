@@ -15,6 +15,7 @@ import { TRIAGE_SYNC_TOKEN_HEADER, TRIAGE_SYNC_COLUMN_APPROVAL_HEADER, TRIAGE_SY
 import { parseGwscli, gwscliHelp, gwscliOutput } from '../dev/fake-gwscli.ts';
 import { runBrowserChecks, tempFolder } from '../dev/fixtures.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
+import { LEGACY_FAITH_COLUMN, readableContactRows } from '../model/sheet-readable.ts';
 import { MERGE_ADDED_MAILBOXES_COLUMN } from '../model/sheet-tables.ts';
 import { chartTag, LEGACY_CHART } from '../model/decision-keys.ts';
 import { renderTriagePage, renderWorkspace } from '../preview/contact-dashboard.ts';
@@ -38,8 +39,8 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   afterWrite?: (values: unknown[][]) => void; signedOut?: boolean; noReceipt?: boolean; missingCommand?: string; scalarRequests?: boolean;
   approval?: () => Promise<'allow' | 'deny' | 'closed'>; formulaErrorColumn?: number; failLaunch?: boolean; triageFile?: string;
   edits?: EditStore; session?: HelperSession; missingStatusColumn?: boolean; columns?: number; gridWidth?: number; receiptFile?: string;
-  formula?: { row: number; column: number; value: string }; port?: number } = {}) {
-  const values = rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
+  formula?: { row: number; column: number; value: string }; port?: number; initialValues?: unknown[][] } = {}) {
+  const values = options.initialValues ?? rows(), writes: { range: string; values: unknown[][] }[][] = [], calls: string[][] = [];
   const columns = options.columns ?? 12;
   let gridWidth = options.gridWidth ?? (options.missingStatusColumn ? STATUS : 12);
   if (options.missingStatusColumn) for (const row of values) row.length = STATUS;
@@ -49,7 +50,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
   }
   let failReads = options.failReads ?? 0, unreachable = false;
   let gridId = SHEET_GRID_ID;
-  const baseline = workbook(rows());
+  const baseline = workbook(options.initialValues ?? rows());
   const execute = (args: string[]) => {
     calls.push(args);
     if (args[1] === options.missingCommand) throw new CollectionError('gwscli_failed', 'unknown command');
@@ -98,6 +99,7 @@ function fakeSheet(options: { mode?: WriteMode; failReads?: number; failWrite?: 
         append = operation.appendDimension.length;
         return [];
       }
+      if (operation.setDataValidation) return [];
       const { updateCells: { start: { sheetId, columnIndex: column, rowIndex: row }, rows: data, fields } } =
         operation;
       assert.equal(sheetId, SHEET_GRID_ID);
@@ -217,6 +219,48 @@ test('undo of a saved suggestion clears the native status and restores only that
       { tags: ['Work'], christianStatus: true, christianStatusNative: false });
     assert.equal(changed.writes.length, 0, 'intervening changes leave both fields alone');
   }
+});
+
+test('a readable tag and faith save preserves the prior unknown status for Undo', async () => {
+  const legacy = rows();
+  legacy[1][STATUS] = 'not_sure';
+  const values = readableContactRows(legacy, new Map()), tags = values[0].indexOf('friendship_tags'),
+    status = values[0].indexOf('christian_status'), unknown = values[0].indexOf(LEGACY_FAITH_COLUMN);
+  const width = values[0].length + 2;
+  const { helper, writes } = fakeSheet({ initialValues: values, columns: width, gridWidth: width });
+  const [guarded] = await helper.sync(body([{ ...ada,
+    christianStatus: { ...ada.christianStatus, onlyIfBlank: true, expectedTags: ada.before } }]));
+  assert.equal(guarded.state, 'conflict');
+  assert.equal(writes.length, 0);
+  const [saved] = await helper.sync(body([{ ...ada, after: ['Book, Club'] }]));
+  assert.equal(saved.state, 'saved', saved.message);
+  assert.deepEqual([values[1][tags], values[1][status], values[1][unknown]], ['Book\\, Club', true, 'not_sure']);
+  const [restored] = await helper.sync(body([{ contactId: 'contact-a', before: ['Book, Club'], after: [],
+    christianStatus: { before: true, after: false, restoreBlank: true, expectedTags: ['Book, Club'] } }]));
+  assert.equal(restored.state, 'conflict'); // A guarded inverse is only for a previously blank status.
+  assert.equal(writes.length, 1);
+});
+
+test('adding a status column to a readable tab installs its checkbox rule in the same write', async t => {
+  const legacy = rows().map(row => row.slice(0, STATUS));
+  const values = readableContactRows(legacy, new Map()), index = values[0].length;
+  const { helper, calls } = fakeSheet({ initialValues: values, columns: index + 2, gridWidth: index + 2 });
+  const port = await helper.listen();
+  t.after(() => helper.close());
+  const post = async (approval?: string) => JSON.parse((await request(port, { method: 'POST', path: '/v1/changes',
+    body: JSON.stringify(body([ada])), headers: { 'content-type': 'application/json',
+      ...(approval ? { [TRIAGE_SYNC_COLUMN_APPROVAL_HEADER]: approval } : {}) } })).body).results[0];
+  const offer = await post();
+  assert.ok(offer.columnApproval);
+  const result = await post(offer.columnApproval);
+  assert.equal(result.state, 'saved', result.message);
+  const batches = calls.filter(args => args[1] === 'update_spreadsheet' && args[2]?.startsWith('--spreadsheetId='));
+  assert.equal(batches.length, 1);
+  assert.ok(batches[0].includes(`--requests=${JSON.stringify({ setDataValidation: {
+    range: { sheetId: SHEET_GRID_ID, startRowIndex: 1, endRowIndex: 20, startColumnIndex: index, endColumnIndex: index + 1 },
+    rule: { condition: { type: 'BOOLEAN' }, strict: true, showCustomUi: true }
+  } })}`));
+  assert.deepEqual(values.map(row => row[index]), ['christian_status', true, undefined]);
 });
 
 test('single-writer saves only planned triage cells and confirms them by a newer read', async () => {

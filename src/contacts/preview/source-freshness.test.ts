@@ -712,14 +712,18 @@ test('the People sheet fits and Edit tags remains clickable at 1113px and 320px'
 const checks={};
 async function run(width) {
  const frame=document.createElement('iframe');frame.style.cssText='width:'+width+'px;height:844px;border:0';
+ frame.dataset.check='People sheet '+width+'px: loading';
  await new Promise(resolve=>{
    frame.onload=resolve;frame.src=${JSON.stringify(pathToFileURL(page).href)};document.body.append(frame);
  });
+ frame.dataset.check='People sheet '+width+'px: checking layout and Edit tags';
  const doc=frame.contentDocument;
  [...doc.querySelectorAll('.contact-select')].find(button=>button.textContent.includes('Bo Fixture')).click();
  const panel=doc.querySelector('#app-mobile-details[open]');
  const edit=panel.querySelector('#connection-edit-tags'),editor=panel.querySelector('#connection-tag-editor');
- await Promise.all(panel.getAnimations().map(animation=>animation.finished));
+ // Dump-DOM virtual time can expire without advancing the iframe's animation timeline.
+ // Measure the settled layout without waiting for a compositor frame.
+ for(const animation of panel.getAnimations())animation.finish();
  checks['fits '+width]=panel.scrollWidth===panel.clientWidth;
  edit.scrollIntoView({block:'nearest',inline:'nearest'});
  const bounds=panel.getBoundingClientRect(),box=edit.getBoundingClientRect();

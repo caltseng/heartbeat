@@ -11,6 +11,9 @@ export const MERGE_SHARED_PHONES_COLUMN = 'merge_shared_phones';
 export const MERGE_ADDED_MAILBOXES_COLUMN = 'merge_added_mailboxes';
 export const isBlankCell = (value: unknown) => value === undefined || value === null || value === '';
 export const isMergedRow = (row: unknown[], column: number) => column >= 0 && !isBlankCell(row[column]);
+// Sheets fills unchecked checkbox cells with FALSE, so a row holding only that in the status column carries no data.
+export const isBlankRow = (row: readonly unknown[], statusColumn: number) =>
+  row.every((value, i) => isBlankCell(value) || i === statusColumn && (value === false || value === 'FALSE'));
 
 // Keep every original ID resolvable; aliases are not separate people.
 export function resolveSheetAliases(rows: readonly (readonly [string, unknown])[]): Map<string, string> {
@@ -50,10 +53,15 @@ export const isFriendshipTag = (tag: unknown): tag is string => typeof tag === '
 export const FRIENDSHIP_TAG_RULE =
   `Each friendship tag must be trimmed text of 1-${MAX_FRIENDSHIP_TAG_LENGTH} characters without control characters.`;
 
-export function parseFriendshipTags(value: unknown): string[] {
+export function writeSheetTags(tags: string[], readable: boolean): string {
+  return readable ? tags.map(tag => tag.replace(/[\\,]/g, '\\$&')).join(', ') : JSON.stringify(tags);
+}
+
+export function parseFriendshipTags(value: unknown, readable = false): string[] {
   if (value === '' || value === null || value === undefined) return [];
-  const tags = typeof value !== 'string' ? value : parseJSON(value, () =>
-    new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
+  const tags = typeof value !== 'string' ? value : readable
+    ? (value.match(/(?:\\[,\\]|[^,\\]|\\)+/g) ?? []).map(tag => tag.trim().replace(/\\([,\\])/g, '$1')).filter(Boolean)
+    : parseJSON(value, () => new CollectionError('invalid_sheet', 'Sheet friendship_tags must be a JSON array of tag text.'));
   requireValue(Array.isArray(tags) && tags.length <= MAX_FRIENDSHIP_TAGS,
     `Sheet friendship_tags must be a JSON array of at most ${MAX_FRIENDSHIP_TAGS} tags.`);
   const seen = new Set<string>();
@@ -82,5 +90,5 @@ export function sheetRows(tabs: SheetWorkbook['tabs'], title: string, required: 
     requireValue(headers.filter(header => header === name).length === 1, `Missing or duplicate managed Sheet column: ${name}.`);
   }
   const cell = (row: unknown[], name: string) => row[headers.indexOf(name)] ?? '';
-  return { cell, headers, rows: tab.values.slice(1).filter(row => row.some(value => value !== '' && value !== null)) };
+  return { cell, headers, rows: tab.values.slice(1).filter(row => !isBlankRow(row, headers.indexOf(CHRISTIAN_STATUS_COLUMN))) };
 }

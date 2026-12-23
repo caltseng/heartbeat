@@ -7,6 +7,8 @@ import { ringForDay, PLATFORMS } from '../model/connection-graph.ts';
 import type { ConnectionModel, GraphChat, GraphNode } from '../model/connection-types.ts';
 import type { ContactSnapshot, PreviewContact } from '../model/contact-data.ts';
 import { chartTag, dashboardChartKey } from '../model/decision-keys.ts';
+import { createFriendshipTagResolver } from '../model/friendship-tag-data.ts';
+import { friendshipTagKey } from '../model/sheet-tables.ts';
 import type { FreshnessSource } from '../model/source-coverage.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
 import type { DashboardProjection } from '../store/dashboard-summary.ts';
@@ -90,6 +92,9 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const personMethods = indexRows(methods, method => method.personId);
   const sharedMethods = indexRows(methods, method => method.householdId);
   const personTags = indexRows(tags, tag => tag.personId);
+  const catalogue = { tags: p.catalogue.map(tag => tag.label),
+    relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
+  const resolveTags = createFriendshipTagResolver(catalogue.relationships, friendshipTagKey);
   const lineages = indexRows(direct, row => row.personId);
   for (const rows of lineages.values()) rows.sort(evidenceOrder);
   const participation = indexRows(p.groupDates ?? [], row => row.personId);
@@ -133,10 +138,11 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
     }) };
     const rows = reachLineages.get(person.id) ?? [];
     const connectionId = connectionsByContact.get(dashboardChartKey(person.id));
+    const savedTags = personTags.get(person.id)?.map(tag => tag.label) ?? [];
     const member: ReachOutMember = { id: person.id, name: name(person),
       ...(connectionId && { connectionId, connectionActions: true as const }),
       methods: contactMethods(addresses(personMethods.get(person.id))),
-      tags: personTags.get(person.id)?.map(tag => tag.label) ?? [],
+      tags: savedTags, inheritedTags: resolveTags(savedTags).inherited.map(parent => parent.tag),
       filters: [{ tag: chartTag('', dashboardChartKey(person.id)) }],
       businessTag: chartTag('', dashboardChartKey(person.id)),
       direct: rows.map(row => ({ day: row.latestDay, at: row.latestAt, coverage: row.latestCoverage,
@@ -266,8 +272,6 @@ export function renderStoreDashboard(dataClass: unknown, p: DashboardProjection)
   const decisionData = decisionTransferData(p.workbookId, decisions);
   const business = sheetBusinessChoices(snapshot, graph);
   const businessData = sheetBusinessData(business, graph);
-  const catalogue = { tags: p.catalogue.map(tag => tag.label),
-    relationships: p.catalogue.flatMap(tag => tag.parents.map(parent => ({ child: tag.label, parent }))) };
   const triageEvidence = new Map<string, ActivityBasis[]>();
   for (const row of direct) {
     const latestAsOf = row.latestObservedAt ? localDate(row.latestObservedAt, window.timeZone) : null;
@@ -326,7 +330,7 @@ ${graphPeople.length > MAX_GRAPH_PEOPLE ? `<p class="muted">${MAX_GRAPH_PEOPLE} 
     scripts: [DECISION_TRANSFER_SCRIPT, CHART_PREFERENCES_SCRIPT, BUSINESS_ROW_SCRIPT, PEOPLE_SCRIPT, STORE_INLINE_FRIENDSHIP_TAGS_SCRIPT],
     data: decisionData + businessData + inlineData + `<script id="preview-data" type="application/json">${jsonForHtml({ contacts: snapshot.contacts })}</script>`,
     about: '<p>Last contact counts one-to-one chats and every shared group chat.</p>',
-    body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact, groupDates })}
+    body: `${peopleDirectory(snapshot, latestDirect, new Map(), window.timeZone, { connectionsByContact, groupDates, resolveTags })}
 <details class="panel"><summary class="ui-disclosure">Households and saved contact methods</summary>
 <div class="directory-grid">${households.map(household => `<section class="panel" data-person-business-group><h2>${escape(household.label)}</h2>
 <p>Household desired interval: ${household.interval == null ? 'Unset' : `${household.interval} months`}</p>

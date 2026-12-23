@@ -6,7 +6,7 @@ import { LINK_PEOPLE_FILE } from './link-people-panel.ts';
 const REASON_LABELS: Record<NameMatchReason, string> = {
   'same-name': 'Same name', 'middle-name': 'Extra middle name or initial', nickname: 'Nickname',
   'first-name-prefix': 'Short first name', 'other-surname': 'Previous or middle surname', 'sheet-alias': 'Saved alias',
-  'instagram-handle': 'Instagram username'
+  'sheet-handle': 'Saved handle', 'instagram-handle': 'Instagram username'
 };
 
 // Sources page section: counts by reason, each automatic join with a one-click Not the same, and Sheet-internal duplicates.
@@ -19,7 +19,8 @@ function autoJoinSection(summary: AutoJoinSummary | undefined) {
 <small class="muted">${escape(item.text)}</small></div>${summary.draftScope ? `<button class="ui-button" type="button" data-auto-reject="${index}"
 aria-label="Not the same: ${escape(item.label)} and ${escape(item.contactName)}${item.chat ? ` in ${escape(item.chat)}` : ''}">Not the same</button>` : ''}</li>`).join('');
   const body = `<section class="panel auto-joins" id="joined-automatically"><h2>Joined automatically</h2>
-<p>When a name obviously matches exactly one Sheet contact and nothing conflicts, Connections joins them. The Sheet is never changed.
+<p>Connections joins people when an obvious name match or a saved account handle points to one Sheet contact without conflicts.
+The Sheet is never changed.
 Use Not the same to separate a pair; it applies after you export and rebuild. Unclear matches stay in <a class="ui-link" href="${LINK_PEOPLE_FILE}">Review links</a>.</p>
 ${counts ? `<ul class="auto-join-counts">${counts}</ul>` : ''}
 ${items ? `<ul class="auto-join-list">${items}</ul>` : ''}

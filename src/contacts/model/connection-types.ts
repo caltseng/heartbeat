@@ -1,11 +1,12 @@
 import type { SavedContact } from '../core/identity.ts';
 import type { NameMatchReason } from '../core/name-variants.ts';
+import type { SocialHandleEvidence } from '../core/social-handle.ts';
 import type { GmailSource, GmailNames } from '../sources/gmail-metadata.ts';
 import type { GooglePhotoSet } from '../sources/google-photos.ts';
 import type { MessagesMemberLinks } from '../links/messages-member-links.ts';
 import type { ParticipantIdentities } from '../links/messages-participant-identities.ts';
 import type { MuseGroupRoster, MuseReviewSlot } from '../links/messages-observations.ts';
-import type { FacebookThreadEvidence, NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativePeerId } from '../links/native-meta-inputs.ts';
+import type { FacebookThreadEvidence, NativeDirectEvent, NativeGroupParticipation, NativeGroupRosterParticipation, NativeMetaInput, NativePeerId } from '../links/native-meta-inputs.ts';
 
 // Shared shapes for the connection graph's inputs, owner-confirmed link files and rendered model.
 type Platform = 'messenger' | 'instagram' | 'messages' | 'gmail' | 'whatsapp' | 'groupme';
@@ -15,22 +16,23 @@ interface Photo { key: string; file: string; bytes: Buffer; digest: string }
 interface PhotoSet { inputDigest: string; photos: Photo[] }
 interface MuseSource {
   source: 'messenger' | 'instagram' | 'groupme' | 'text-messages';
+  nativeProfile?: NativeMetaInput['profile'];
   inputDigest?: string;
   retrievedAt?: string;
   retrievedDay?: string;
   selfIds?: string[];
   // Protected native exports drop owner slots at projection, so a missing owner slot is not an identification gap.
   selfOmitted?: true;
-  nativeProfile?: string;
   avatarPhotos?: ReadonlyMap<string, Photo>;
   legacyTrackingKeys?: ReadonlyMap<string, string>;
   records: { chatType: string; reportedChatId?: string | null; groupName?: string | null; chatName?: string | null;
-    participants: { name: string | null; id: string | null; phone?: string | null }[]; reportedLatestSentAt: string | null;
+    participants: (SocialHandleEvidence & { name: string | null; id: string | null; phone?: string | null })[];
+    reportedLatestSentAt: string | null;
     lastActivityAt?: string | null; latestSnapshotAt?: string; directEvents?: NativeDirectEvent[]; groupPhoto?: Photo;
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; facebook?: FacebookThreadEvidence;
-    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId;
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; instagramNativeThreadIds?: string[]; nativePeerId?: NativePeerId;
     museReviewSlots?: (MuseReviewSlot | null)[]; museGroupRosters?: MuseGroupRoster[] }[];
 }
 // Owner-confirmed participant approvals are keyed within a source chat by reported ID or exact name.
@@ -137,7 +139,7 @@ interface MessagesDirectIdentities { identities: number; linkedByReview: number 
 interface MessagesProjection { dated: number; datedByListLabel: number; boundByPhone: number; boundByName: number; unmatched: number; missingParticipants: number }
 interface GroupReviewMember { nodeId: string; contactKey?: string; rosterKeys: string[]; chartKey: string }
 type NameSeparation = 'namesake' | 'conflicting-email' | 'conflicting-phone' | 'household-conflict' | 'owner-separate';
-interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason | 'same-phone' | 'same-email'; obvious: boolean }
+interface SheetNameDuplicate { contactKeys: [string, string]; reason: NameMatchReason | 'same-phone' | 'same-email' | 'shared-handle'; obvious: boolean }
 interface NameGuard {
   reason: NameSeparation; nodeIds: ReadonlySet<string>; contactKeys: ReadonlySet<string>;
   scope: 'bucket' | 'contact' | 'pair' | 'root';

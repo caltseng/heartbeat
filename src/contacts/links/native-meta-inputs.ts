@@ -1,5 +1,6 @@
 import { hashJSON, readPrivateJSON, requireValue } from '../core/lib.ts';
 import { repairMetaName } from '../core/meta-name.ts';
+import { isStableInstagramThreadId, retainSocialHandles, type SocialHandleEvidence } from '../core/social-handle.ts';
 import { groupMePortraitUrl } from '../sources/groupme-export.ts';
 import { isNativePhotoFile, readNativePhotoCache, type NativePhoto } from '../sources/native-photo-assets.ts';
 import { FACEBOOK_ACCOUNTS_CENTER_PROFILE } from '../sources/native-meta-profiles.ts';
@@ -25,7 +26,7 @@ export type GraphRecency = Omit<MuseRecency, 'source' | 'records'> & { source: E
     groupParticipation?: NativeGroupParticipation; groupParticipationSnapshot?: string;
     unmatchedGroupParticipation?: NativeGroupRosterParticipation;
     activityDays?: string[]; facebook?: FacebookThreadEvidence;
-    nativeLocalGroupKey?: string; instagramUsernameKey?: string; nativePeerId?: NativePeerId })[];
+    nativeLocalGroupKey?: string; instagramUsernameKey?: string; instagramNativeThreadIds?: string[]; nativePeerId?: NativePeerId })[];
   inputDigest?: string; nativeProfile?: NativeMetaInput['profile']; avatarPhotos?: ReadonlyMap<string, NativePhoto>;
   legacyTrackingKeys?: ReadonlyMap<string, string> };
 export const NATIVE_EXPORT_LABELS: Record<Platform, string> = { messenger: 'Messenger native export',
@@ -34,7 +35,7 @@ export type NativeDirectEvent = [timestampMs: number, direction: 'incoming' | 'o
 export type NativeGroupParticipation = { size: number; members: [position: number, at: string][] };
 export type NativeGroupRosterParticipation = { participants: NativeChat['participants']; evidence: NativeGroupParticipation; snapshot: string };
 type NativeChat = { chatType: 'group' | 'one_to_one' | 'unknown'; reportedChatId: string;
-  participants: { name: string | null; id: string | null }[]; reportedLatestSentAt: string | null;
+  participants: (SocialHandleEvidence & { name: string | null; id: string | null })[]; reportedLatestSentAt: string | null;
   directEvents?: NativeDirectEvent[]; groupParticipation?: NativeGroupParticipation;
   groupName?: string; groupPhoto?: string; instagramUsernameKey?: string; threadTitle?: string; activityDays?: string[];
   directActivityDays?: string[] };
@@ -120,12 +121,18 @@ export function readNativeMetaInput(file: string, dataClass = 'private', now = n
     ids.add(chat.reportedChatId as string);
     check(Array.isArray(chat.participants) && chat.participants.length <= 256);
     const participants = (chat.participants as unknown[]).map(value => {
-      const member = exact(value, ['name', 'id']);
+      const keys = ['name', 'id'];
+      if (row.source !== 'instagram' && value && typeof value === 'object')
+        for (const key of ['username', 'handle']) if (Object.hasOwn(value, key)) keys.push(key);
+      const member = exact(value, keys);
       check((member.name === null || text(member.name, 256)) &&
         (member.id === null || typeof member.id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(member.id)) &&
         (member.name !== null || member.id !== null));
       const name = member.name as string | null;
-      return { name: row.source === 'groupme' ? name : repairMetaName(name), id: member.id as string | null };
+      const { username, handle } = member;
+      check((username === undefined || text(username, 128)) && (handle === undefined || text(handle, 128)));
+      return { name: row.source === 'groupme' ? name : repairMetaName(name), id: member.id as string | null,
+        ...(typeof username === 'string' && { username }), ...(typeof handle === 'string' && { handle }) };
     });
     // A one-to-one chat has exactly one non-owner participant.
     check(chat.chatType !== 'one_to_one' || participants.length === 1);
@@ -393,6 +400,7 @@ function mergeFacebookThread(peer: Peer, chat: NativeChat, positions: number[], 
     if (old.name === null && member.name !== null) match.participants[position] = { ...old, name: member.name };
     return position;
   });
+  match.participants = retainSocialHandles(match.participants, chat.participants);
   match.facebook = { chat, positions, prior, retrievedAt };
   if (isGroup(chat.chatType)) match.groupName ??= chat.threadTitle;
   const days = facebookGraphDays(chat);
@@ -565,12 +573,17 @@ export function mergeNativeMeta(muse: readonly MuseRecency[], native: readonly N
       if (match) {
         if (chat.directEvents) match.record.directEvents = [...(match.record.directEvents ?? []), ...chat.directEvents];
         if (byId && chat.groupName) byId.record.groupName ??= chat.groupName;
-        if (chat.instagramUsernameKey && match.others.length === 1) match.record.instagramUsernameKey = chat.instagramUsernameKey;
+        if (input.source === 'instagram' && chat.chatType === 'one_to_one' && match.others.length === 1) {
+          if (chat.instagramUsernameKey) match.record.instagramUsernameKey = chat.instagramUsernameKey;
+          if (isStableInstagramThreadId(chat.reportedChatId))
+            (match.record.instagramNativeThreadIds ??= []).push(chat.reportedChatId);
+        }
         const nativeId = chat.chatType === 'one_to_one' ? chat.participants[0]?.id : null;
         if (byId && nativeId && match.others.length === 1 && match.others[0].id === null) {
           // Retain conflict evidence without changing the original Muse participant slot or review identity.
           match.record.nativePeerId = { position: match.record.participants.indexOf(match.others[0]), id: nativeId };
         }
+        match.record.participants = retainSocialHandles(match.record.participants, chat.participants);
         if (byId && chat.groupPhoto) byId.record.groupPhoto = input.photos?.get(chat.groupPhoto);
         updateLatest(match, chat.reportedLatestSentAt, input.retrievedAt, byId ? nativeRosterPositions(chat.participants, byId.record.participants) : undefined);
         if (byId) counts.exactChatId++; else counts.participantIds++;

@@ -5,6 +5,7 @@ import { loadContactImport } from '../model/contact-import.ts';
 import type { ContactImportOptions } from '../model/contact-import.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { CHRISTIAN_STATUS_COLUMN, HOUSEHOLDS_TAB, type SheetWorkbook } from '../model/sheet-tables.ts';
+import { reportNotice, stderrClass } from '../core/gwscli-notice.ts';
 import { array, object, text, instant, requireValue, hash, publish, runCLI, errorCode, readPrivateFile, decodeJSON, isDigest, manualOutputLocation } from '../core/lib.ts';
 
 interface RefreshRequest {
@@ -40,8 +41,8 @@ function executeGwscli(args: string[], limits: ExecuteLimits): Buffer {
     env: { ...process.env, GWSCLI_TELEMETRY_ENABLED: '0' } });
   requireValue(!result.error && result.status === 0 && result.signal === null,
     'Official gwscli read failed; inspect authentication/schema locally. No setup or retry was attempted.', 'sheet_read_failed');
-  // Stderr can contain prompts or warnings even on a nominally successful read.
-  requireValue(result.stderr.length === 0, 'gwscli reported a prompt or warning; inspect locally.', 'sheet_read_warning');
+  // A clean exit may still print a token-refresh notice; only its class is shown, and the caller validates the JSON.
+  if (result.stderr.length > 0) reportNotice(stderrClass(result.stderr.toString()));
   return result.stdout;
 }
 
@@ -256,7 +257,7 @@ export function refreshSheet(requestFile: string, output: string, publishDashboa
 function safeCode(error: unknown) {
   const code = errorCode(error);
   return ['invalid_input', 'invalid_sheet', 'unsafe_output', 'existing_output', 'stale_sheet_review', 'sheet_alias_conflict', 'sheet_read_failed',
-    'sheet_read_warning', 'sheet_budget_exhausted', 'sheet_schema_changed', 'sheet_response_invalid'].includes(code) ?
+    'sheet_budget_exhausted', 'sheet_schema_changed', 'sheet_response_invalid'].includes(code) ?
     code : 'sheet_refresh_failed';
 }
 

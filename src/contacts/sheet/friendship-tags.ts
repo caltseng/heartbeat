@@ -4,9 +4,10 @@ import { array, object, text, requireValue, hash, decodeJSON, isDigest, readPriv
   publish, runCLI, flagPairs, errorCode } from '../core/lib.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { isGroupTagDrafts } from '../model/group-tag-drafts.ts';
+import { LEGACY_FAITH_COLUMN, readableSheet, sheetFaith } from '../model/sheet-readable.ts';
 import { CHRISTIAN_STATUS_COLUMN, FRIENDSHIP_TAGS_COLUMN, friendshipTagKey, isFormattedChristianStatus,
-  isLegacyChristianStatus, isMergedRow, MERGED_INTO_COLUMN, parseChristianStatus, parseFriendshipTags,
-  type SheetWorkbook } from '../model/sheet-tables.ts';
+  isBlankRow, isLegacyChristianStatus, isMergedRow, MERGED_INTO_COLUMN, parseChristianStatus, parseFriendshipTags,
+  writeSheetTags, type SheetWorkbook } from '../model/sheet-tables.ts';
 import { PEOPLE_TAB, projectSheet } from './sheet-directory.ts';
 
 const CHANGES_KIND = 'friendship-tag-changes', PLAN_KIND = 'friendship-tag-plan', READBACK_KIND = 'friendship-tag-readback';
@@ -15,9 +16,9 @@ type DataClass = 'private' | 'synthetic';
 
 type StatusCell = boolean | 'christian' | 'not_christian' | 'not_sure' | '';
 interface TagRow { id: string; name: string | null; row: number; cell: unknown; tags: string[];
-  statusCell: StatusCell | 'TRUE' | 'FALSE'; business: boolean }
+  statusCell: StatusCell | 'TRUE' | 'FALSE'; legacyUnknown: boolean; business: boolean }
 interface TagTable {
-  dataClass: DataClass; spreadsheetId: string; tab: string; idColumn: string; inputDigest: string;
+  dataClass: DataClass; spreadsheetId: string; tab: string; idColumn: string; inputDigest: string; readable: boolean;
   idIndex: number; tagColumn: number | null; statusColumn: number | null; headerCount: number; headerRow: string[]; retrievedAt: string | null; rows: Map<string, TagRow>; extraCells: boolean;
 }
 interface CellUpdate<T, Expected = string, Value = string> {
@@ -72,6 +73,8 @@ function tagTable(bytes: Buffer): TagTable {
   }
   const values = (value.tabs as { title: string; values: unknown[][] }[]).find(row => row.title === tab).values;
   const headers = values[0];
+  const readable = idColumn === 'Contact ID' && readableSheet(headers);
+  const legacyFaith = readable ? headers.indexOf(LEGACY_FAITH_COLUMN) : -1;
   const idIndex = headers.indexOf(idColumn), nameIndex = headers.indexOf(nameColumn), tagIndex = headers.indexOf(FRIENDSHIP_TAGS_COLUMN);
   const statusIndex = idColumn === 'Contact ID' ? headers.indexOf(CHRISTIAN_STATUS_COLUMN) : -1;
   const marker = idColumn === 'Contact ID' ? headers.indexOf(MERGED_INTO_COLUMN) : -1;
@@ -79,15 +82,16 @@ function tagTable(bytes: Buffer): TagTable {
   let extraCells = false;
   values.forEach((cells, index) => {
     if (cells.length > headers.length && cells.slice(headers.length).some(cell => cell !== '' && cell !== null)) extraCells = true;
-    if (index === 0 || isMergedRow(cells, marker) || !cells.some(cell => cell !== '' && cell !== null)) return;
+    if (index === 0 || isMergedRow(cells, marker) || isBlankRow(cells, statusIndex)) return;
     const id = cells[idIndex] as string, name = cells[nameIndex];
     const statusCell = statusIndex < 0 ? '' : cells[statusIndex] ?? '';
     requireValue(isStatusCell(statusCell) || isFormattedChristianStatus(statusCell), 'Invalid christian_status cell.');
     rows.set(id, { id, name: typeof name === 'string' && name !== '' ? name : null, row: index + 1,
-      cell: tagIndex < 0 ? undefined : cells[tagIndex], tags: tagIndex < 0 ? [] : parseFriendshipTags(cells[tagIndex]),
-      statusCell, business: businesses.has(id) });
+      cell: tagIndex < 0 ? undefined : cells[tagIndex], tags: tagIndex < 0 ? [] : parseFriendshipTags(cells[tagIndex], readable),
+      statusCell, legacyUnknown: sheetFaith('', cells[legacyFaith]) === 'not_sure',
+      business: businesses.has(id) });
   });
-  return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex,
+  return { dataClass: value.dataClass, spreadsheetId: value.spreadsheetId, tab, idColumn, inputDigest: hash(bytes), idIndex, readable,
     tagColumn: tagIndex < 0 ? null : tagIndex, statusColumn: statusIndex < 0 ? null : statusIndex,
     headerCount: headers.length, headerRow: headers.map(cellText),
     retrievedAt: typeof value.retrievedAt === 'string' ? new Date(value.retrievedAt).toISOString() : null, rows, extraCells };
@@ -166,8 +170,8 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
     const expectedStatus = changedStatus ? row.statusCell : '';
     requireValue(isStatusCell(expectedStatus),
       'Refresh typed Sheet values before changing a formatted Christian status.', 'friendship_tags_conflict');
-    requireValue(!changedStatus || (changedStatus.restoreBlank ? expectedStatus === true :
-      changedStatus.expectedTags ? expectedStatus === '' : changedStatus.before === parseChristianStatus(expectedStatus)),
+    requireValue(!changedStatus || (changedStatus.restoreBlank ? expectedStatus === true && !row.legacyUnknown :
+      changedStatus.expectedTags ? expectedStatus === '' && !row.legacyUnknown : changedStatus.before === parseChristianStatus(expectedStatus)),
       'Sheet Christian status changed since this draft; review that contact again.',
       'friendship_tags_conflict');
     return [{ row, after, tagChanged, changedStatus, expectedStatus, inherited }];
@@ -200,7 +204,7 @@ function planFriendshipTags(changesBytes: Buffer, sheetBytes: Buffer): TagPlan &
     headerRow: { range: `'${table.tab.replace(/'/g, "''")}'!1:1`, compare: 'entire-row-ignoring-trailing-blanks',
       expected: trimTrailingBlanks(table.headerRow) },
     updates: tags.map(({ row, after, inherited }) => ({ ...location(row, tagPlan.columnIndex),
-      expected: cellText(row.cell), value: JSON.stringify(after), before: row.tags, after,
+      expected: cellText(row.cell), value: writeSheetTags(after, table.readable), before: row.tags, after,
       ...(inherited.length ? { inheritedAfter: inherited } : {}) })),
     ...(statusPlan ? { christianStatus: { ...statusPlan, updates: statuses.map(({ row, expectedStatus, before, after, restoreBlank }) => ({
       ...location(row, statusPlan.columnIndex), expected: expectedStatus, value: restoreBlank ? '' as const : after, before, after,
@@ -243,7 +247,7 @@ function friendshipTagReadback(plan: unknown, planDigest: string, sheetBytes: Bu
     const contactId = text(update?.contactId, 'tag plan ID');
     requireValue(Array.isArray(update.before) && Array.isArray(update.after), 'Tag plan before/after must be tag arrays.');
     const before = parseFriendshipTags(update.before), after = parseFriendshipTags(update.after);
-    requireValue(update.value === JSON.stringify(after), 'Tag plan write value does not match its after tags; regenerate the plan.');
+    requireValue(update.value === writeSheetTags(after, table.readable), 'Tag plan write value does not match its after tags; regenerate the plan.');
     requireValue(!sameTags(before, after), 'A tag update must change the tags.');
     const row = table.rows.get(contactId);
     const state = row && table.tagColumn !== null && sameTags(row.tags, after) ? 'applied' :

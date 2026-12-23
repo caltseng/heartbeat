@@ -1,11 +1,12 @@
-import { requireValue } from '../core/lib.ts';
+import { errorCode, requireValue } from '../core/lib.ts';
 import { HOUSEHOLDS_TAB, MERGED_INTO_COLUMN, resolveSheetAliases } from '../model/sheet-tables.ts';
+import { HOUSEHOLD_NAME_COLUMN, HOUSEHOLD_REVIEW_COLUMN, readSheetHousehold, readableSheet, writeSheetHousehold } from '../model/sheet-readable.ts';
 import type { SavedCell } from './helper-saves.ts';
 
 // Household editing from the shared side panel. Names and notes live in the households tab; membership lives in the
 // selected tab's Household (review) column, which holds a household ID. Every edit is planned against a fresh read, checked
 // against what the panel showed, written as exact cells and read back.
-export const HOUSEHOLD_REVIEW_COLUMN = 'Household (review)';
+export { HOUSEHOLD_REVIEW_COLUMN };
 export const HOUSEHOLD_COLUMNS = ['household_id', 'label', 'notes'] as const;
 export const HOUSEHOLDS_RANGE = `'${HOUSEHOLDS_TAB}'!A1:Z1001`;
 const MAX_NAME = 120, MAX_NOTES = 2000, MAX_MEMBERS = 50, HOUSEHOLD_ROWS = 1001, HOUSEHOLD_COLUMNS_MAX = 26;
@@ -53,32 +54,66 @@ export function householdEdit(value: unknown): HouseholdEdit {
 }
 
 const cellText = (value: unknown) => typeof value === 'string' ? value : value === null || value === undefined ? '' : String(value);
+function membershipReader(header: unknown[], households: ReadonlyMap<string, Household>) {
+  const review = header.indexOf(HOUSEHOLD_REVIEW_COLUMN), visible = header.indexOf(HOUSEHOLD_NAME_COLUMN);
+  const readable = readableSheet(header);
+  const names = new Map([...households].map(([id, household]) => [id, household.name]));
+  return (cells: unknown[]) => cellText(readable ? readSheetHousehold(cells[visible], cells[review], names) : cells[review]).trim();
+}
 function householdAliases(contacts: unknown[][]) {
   const header = contacts[0] ?? [], id = header.indexOf('Contact ID'), marker = header.indexOf(MERGED_INTO_COLUMN);
   return resolveSheetAliases(marker < 0 ? [] : contacts.slice(1).flatMap(row =>
     typeof row[id] === 'string' && row[id] !== '' ? [[String(row[id]), row[marker]]] : []));
 }
 
-// Every household in the tab with its members from the contacts tab. Rows without an ID are ignored.
-export function readHouseholds(table: HouseholdTable, contacts: unknown[][]): Map<string, Household & { row: number }> {
+function householdDefinitions(values: unknown[][]) {
   const result = new Map<string, Household & { row: number }>();
-  const header = table.values[0] ?? [];
+  const header = values[0] ?? [];
   const id = header.indexOf('household_id'), label = header.indexOf('label'), notes = header.indexOf('notes');
-  if (id >= 0) table.values.slice(1).forEach((cells, index) => {
+  if (id >= 0) values.slice(1).forEach((cells, index) => {
     const key = cellText(cells[id]).trim();
     if (key && !result.has(key)) result.set(key, { id: key, row: index + 1, name: label < 0 ? '' : cellText(cells[label]).trim(),
       notes: notes < 0 ? '' : cellText(cells[notes]).trim(), members: [] });
   });
+  return result;
+}
+
+// Every household in the tab with its members from the contacts tab. Rows without an ID are ignored.
+export function readHouseholds(table: HouseholdTable, contacts: unknown[][]): Map<string, Household & { row: number }> {
+  const result = householdDefinitions(table.values);
   const contactHeader = contacts[0] ?? [], contact = contactHeader.indexOf('Contact ID');
   const review = contactHeader.indexOf(HOUSEHOLD_REVIEW_COLUMN);
   const aliases = householdAliases(contacts);
+  const membership = membershipReader(contactHeader, result);
   if (contact >= 0 && review >= 0) for (const cells of contacts.slice(1)) {
-    const household = result.get(cellText(cells[review]).trim()), contactId = cellText(cells[contact]);
+    const household = result.get(membership(cells)), contactId = cellText(cells[contact]);
     const member = aliases.get(contactId) ?? contactId;
     if (household && member && !household.members.includes(member)) household.members.push(member);
   }
   for (const household of result.values()) household.members.sort();
   return result;
+}
+
+export function householdUndoPreservesMembership(table: HouseholdTable, contacts: unknown[][], cells: SavedCell[]) {
+  const changes = cells.filter(cell => cell.tab === 'households' && (cell.header === 'label' || cell.header === 'household_id'));
+  if (!changes.length) return true;
+  const restored = table.values.map(row => [...row]);
+  for (const cell of changes) restored[cell.row][cell.column] = cell.prior;
+  const before = householdDefinitions(table.values), after = householdDefinitions(restored);
+  const header = contacts[0] ?? [], id = header.indexOf('Contact ID');
+  const touched = new Set(cells.filter(cell => cell.tab === 'selected').map(cell => cell.row));
+  const membershipBefore = membershipReader(header, before), membershipAfter = membershipReader(header, after);
+  const members = contacts.flatMap((row, i) => i && typeof row[id] === 'string' && row[id] && !touched.has(i)
+    ? [{ row, reference: membershipBefore(row) }] : []);
+  try {
+    return members.every(({ row, reference }) => {
+      const restoredReference = membershipAfter(row);
+      return (before.has(reference) ? reference : null) === (after.has(restoredReference) ? restoredReference : null);
+    });
+  } catch (error) {
+    if (errorCode(error) === 'invalid_sheet') return false;
+    throw error;
+  }
 }
 
 const sameHousehold = (a: { name: string; notes: string; members: string[] }, b: { name: string; notes: string; members: string[] }) =>
@@ -90,16 +125,19 @@ export const plainHousehold = (household: Household): Household =>
 export type HouseholdPlan =
   | { kind: 'conflict'; message: string; current: Household | null }
   | { kind: 'unchanged'; household: Household }
-  | { kind: 'write'; householdId: string; addSheet: { sheetId: number; title: string } | null; cells: SavedCell[]; desired: Household };
+  | { kind: 'write'; householdId: string; addSheet: { sheetId: number; title: string } | null; cells: SavedCell[];
+    desired: Household; aliasTargets: ReadonlyMap<string, string> };
 
 export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table: HouseholdTable | null,
   { newId, newSheetId, contactRows, openingContact }: {
     newId: string; newSheetId: number; contactRows: number; openingContact?: string;
   }): HouseholdPlan {
   const header = contacts[0] ?? [], contactColumn = header.indexOf('Contact ID'), review = header.indexOf(HOUSEHOLD_REVIEW_COLUMN);
-  requireValue(contactColumn >= 0 && review >= 0, `The Sheet tab needs Contact ID and ${HOUSEHOLD_REVIEW_COLUMN} columns.`,
+  const readable = readableSheet(header), visible = header.indexOf(HOUSEHOLD_NAME_COLUMN);
+  requireValue(contactColumn >= 0 && review >= 0 && (!readable || visible >= 0), 'The Sheet is missing a required household or Contact ID column.',
     'invalid_household');
   const households = readHouseholds(table ?? { sheetId: null, values: [] }, contacts);
+  const membership = membershipReader(header, households);
   const current = edit.householdId === null ? null : households.get(edit.householdId) ?? null;
   if (edit.householdId !== null && !current) return { kind: 'conflict', message: 'This household is no longer in the Sheet.', current: null };
   if (current && edit.before && !sameHousehold(current, edit.before)) {
@@ -110,7 +148,7 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   contacts.forEach((cells, index) => {
     const id = cells[contactColumn];
     if (index === 0 || typeof id !== 'string' || id === '') return;
-    const survivor = aliases.get(id), household = cellText(cells[review]).trim();
+    const survivor = aliases.get(id), household = membership(cells);
     if (!survivor) rows.set(id, index);
     else if (household) {
       const memberships = inherited.get(survivor) ?? new Set<string>();
@@ -121,6 +159,8 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   const missing = edit.members.find(id => !rows.has(id));
   if (missing) return { kind: 'conflict', message: 'A chosen person is no longer in the Sheet.', current: current && plainHousehold(current) };
   const householdId = current?.id ?? newId;
+  requireValue(!readable || ![...households.values()].some(household => household.id !== householdId && household.name === edit.name),
+    'Use a distinct household name on the readable Sheet.', 'invalid_household');
   const desired: Household = { id: householdId, name: edit.name, notes: edit.notes, members: edit.members };
   const priorCreation = edit.householdId === null ? households.get(householdId) : undefined;
   if (priorCreation) return sameHousehold(priorCreation, desired) ? { kind: 'unchanged', household: desired } :
@@ -129,7 +169,7 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   if (!edit.householdId && openingContact !== undefined) {
     const row = rows.get(openingContact);
     if (row === undefined) return { kind: 'conflict', message: 'This person is no longer in the Sheet.', current: null };
-    const existingId = cellText(contacts[row][review]).trim() || inherited.get(openingContact)?.values().next().value;
+    const existingId = membership(contacts[row]) || inherited.get(openingContact)?.values().next().value;
     if (existingId) {
       const existing = households.get(existingId);
       return { kind: 'conflict', message: 'This person already has a household. Review it before applying your draft.',
@@ -138,20 +178,32 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   }
   if (current && sameHousehold(current, desired)) return { kind: 'unchanged', household: desired };
   const cells: SavedCell[] = [];
-  const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string, headerName: string,
+  const keyed = (tab: SavedCell['tab'], row: number, column: number, prior: unknown, value: string | null, headerName: string,
     key: SavedCell['key']) => cells.push({ tab, row, column, header: headerName, prior: prior ?? '', written: value, key });
+  const setMembership = (contactId: string, row: number, id: string) => {
+    requireValue(row < contactRows, 'The Sheet range is too small for this household.', 'invalid_household');
+    const key = { column: contactColumn, header: 'Contact ID', value: contactId };
+    const [label, reference] = readable ? writeSheetHousehold(id, id ? desired.name : null) : ['', id];
+    if (cellText(contacts[row][review]) === (reference ?? '') && (!readable || cellText(contacts[row][visible]) === label)) return;
+    if (readable)
+      keyed('selected', row, visible, contacts[row][visible], label, HOUSEHOLD_NAME_COLUMN, key);
+    keyed('selected', row, review, contacts[row][review], reference ?? '', HOUSEHOLD_REVIEW_COLUMN, key);
+  };
   for (const [contactId, row] of rows) {
-    const cell = cellText(contacts[row][review]).trim(), wanted = edit.members.includes(contactId);
-    if (inherited.get(contactId)?.has(householdId)) {
-      if (wanted) continue;
+    const cell = membership(contacts[row]), wanted = edit.members.includes(contactId);
+    if (inherited.get(contactId)?.has(householdId) && !wanted) {
       return { kind: 'conflict', message: 'This membership comes from a merged row. Undo the merge before removing it.',
         current: current && plainHousehold(current) };
     }
+    if (inherited.get(contactId)?.has(householdId) && cell !== householdId) continue;
     const value = wanted ? householdId : cell === householdId ? '' : null;
-    if (value !== null && value !== cell) {
-      requireValue(row < contactRows, 'The Sheet range is too small for this household.', 'invalid_household');
-      keyed('selected', row, review, contacts[row][review], value, HOUSEHOLD_REVIEW_COLUMN,
-        { column: contactColumn, header: 'Contact ID', value: contactId });
+    if (value !== null && (value !== cell || readable && wanted && current?.name !== desired.name))
+      setMembership(contactId, row, value);
+  }
+  if (readable && current && current.name !== desired.name) {
+    for (const [row, cells] of contacts.entries()) {
+      const id = cells[contactColumn];
+      if (typeof id === 'string' && aliases.has(id) && membership(cells) === householdId) setMembership(id, row, householdId);
     }
   }
   let addSheet: { sheetId: number; title: string } | null = null, values = table?.values ?? [];
@@ -184,7 +236,7 @@ export function planHousehold(edit: HouseholdEdit, contacts: unknown[][], table:
   }
   if (!current || current.name !== desired.name) keyed('households', row, labelColumn, values[row]?.[labelColumn], desired.name, 'label', key);
   if (!current || current.notes !== desired.notes) keyed('households', row, notesColumn, values[row]?.[notesColumn], desired.notes, 'notes', key);
-  return { kind: 'write', householdId, addSheet, cells, desired };
+  return { kind: 'write', householdId, addSheet, cells, desired, aliasTargets: aliases };
 }
 
 export { sameHousehold };

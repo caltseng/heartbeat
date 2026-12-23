@@ -1,10 +1,16 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { decodeJSON, hash, manualOutputLocation, object, publish, readPrivateFile, requireValue, text } from '../core/lib.ts';
 import { contactImportArgs } from '../model/contact-import.ts';
-import { gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
+import { CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS } from '../sources/close-portrait-assets.ts';
+import { GMAIL_COVERAGE_FILE, gmailSnapshotFiles } from '../sources/gmail-snapshots.ts';
+import { COVERAGE_LEDGER } from './coverage-ledger.ts';
+import { fileHash } from './private-refresh-publish.ts';
+import { savedNativeRuns } from './committed-native.ts';
 
 const MAX_CONFIG_BYTES = 256 * 1024;
-const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses'];
+const extras = ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
+  '--previous-coverage'];
 const literalFlags = new Set(['--time-zone', '--contacts-exported-at', '--messages-batch-budget', '--messages-thread-budget',
   '--messages-observation-budget', '--exclude-critical-field', '--gmail-remove']);
 type Schema = { const?: string | number; type?: 'object' | 'array' | 'string'; required?: string[];
@@ -31,7 +37,9 @@ function validate(value: unknown, rule: Schema, label: string): void {
 }
 
 type RawConfig = { schemaVersion: 1; kind: 'heartbeat-private-refresh'; runDirectory: string; publishTargets: string[];
-  sources: { sheetRequest?: string; nativeMetaRequest?: string; manualRuns?: string[]; groupMeParts?: string[]; museDirectory?: string };
+  sources: { sheetRequest?: string; nativeMetaRequest?: string; nativeMetaRuns?: string[]; nativeMetaOutputs?: string[];
+    manualRuns?: string[];
+    groupMeParts?: string[]; museDirectory?: string };
   recipe: { args: string[] } };
 
 function resolveConfig(value: RawConfig, file: string, digest: string) {
@@ -45,26 +53,25 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
   };
   const optionalPath = (value: unknown, label: string) => value === undefined ? undefined : resolve(value, label);
   const resolvePaths = (value: string[], label: string) => value.map(item => resolve(item, label));
-  const inputs: string[] = [];
-  // The helper's edit store keeps changing between runs, so it is read fresh by each build rather than pinned.
-  const unpinned = new Set(['--review-edits']);
   // Leave non-path operands and repeated flag order to the importer.
   const args = value.recipe.args.map((item, index) => {
     if (index % 2 === 0 || literalFlags.has(value.recipe.args[index - 1])) return item;
-    const file = resolve(item, 'Recipe input');
-    if (!unpinned.has(value.recipe.args[index - 1])) inputs.push(file);
-    return file;
+    return resolve(item, 'Recipe input');
   });
   const { options, flags } = contactImportArgs(args, extras, 'Unsupported or repeated refresh recipe argument.');
   const { output, nativeMetaFiles, ...buildOptions } = options;
   // A Gmail directory passes every saved copy in it, so earlier copies stay in the build; each is pinned like any original.
   const gmailInputs = typeof options.gmailFile === 'string' ? [options.gmailFile] : options.gmailFile ?? [];
   const gmailFiles = gmailSnapshotFiles(gmailInputs);
-  if (gmailFiles.length) {
-    buildOptions.gmailFile = gmailFiles;
-    const listed = new Set(gmailInputs), kept = inputs.filter(file => !listed.has(file));
-    inputs.splice(0, inputs.length, ...new Set([...kept, ...gmailFiles]));
-  }
+  if (gmailFiles.length) buildOptions.gmailFile = gmailFiles;
+  const pathInputs = args.flatMap((file, index) => {
+    const flag = args[index - 1];
+    if (index % 2 === 0 || literalFlags.has(flag) || flag === '--gmail') return [];
+    const files = flag === '--portrait-fill' ? [CLOSE_GOOGLE_PHOTOS, CLOSE_GROUPME_PHOTOS]
+      .map(name => path.join(file, name)).filter(manifest => fs.existsSync(manifest)) : [file];
+    return [{ flag, files }];
+  });
+  const buildFiles = (omit: string) => pathInputs.flatMap(({ flag, files }) => flag === omit ? [] : files).concat(gmailFiles);
   const sheetRequest = optionalPath(value.sources.sheetRequest, 'Sheet request');
   const nativeMetaRequest = optionalPath(value.sources.nativeMetaRequest, 'Protected native request');
   const museDirectory = optionalPath(value.sources.museDirectory, 'Synced Muse export folder');
@@ -84,10 +91,20 @@ function resolveConfig(value: RawConfig, file: string, digest: string) {
     ownerMissesFile: flags.get('--owner-misses')
   };
   const manualRuns = resolvePaths(value.sources.manualRuns ?? [], 'Manual retrieval handoffs');
+  const nativeMetaRuns = resolvePaths(value.sources.nativeMetaRuns ?? [], 'Committed protected requests');
+  requireValue(!nativeMetaRequest || !nativeMetaRuns.includes(nativeMetaRequest),
+    'A fresh protected request cannot also be a saved committed run.');
+  const nativeMetaOutputs = value.sources.nativeMetaOutputs &&
+    resolvePaths(value.sources.nativeMetaOutputs, 'Selected committed protected outputs');
+  requireValue(!nativeMetaOutputs || nativeMetaRuns.length > 0, 'Selected protected outputs need sources.nativeMetaRuns.');
   const targets = resolvePaths(value.publishTargets, 'Publish targets');
   const runDirectory = resolve(value.runDirectory, 'Run directory');
-  return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, museDirectory, recipe, targets,
-    inputs: [...new Set([path.resolve(file), ...inputs, ...manualRuns, ...groupMeParts,
+  return { digest, runDirectory, sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, nativeMetaRuns, nativeMetaOutputs,
+    museDirectory,
+    recipe, targets, previousCoverageFile: flags.get('--previous-coverage'),
+    // The pair supplies the Sheet but pins the mutable edit store. Ordinary refreshes read the store fresh.
+    savedBuildFiles: buildFiles('--sheet'),
+    inputs: [...new Set([path.resolve(file), ...buildFiles('--review-edits'), ...manualRuns, ...groupMeParts, ...nativeMetaRuns,
       ...(sheetRequest ? [sheetRequest] : []), ...(nativeMetaRequest ? [nativeMetaRequest] : [])])] };
 }
 
@@ -102,6 +119,17 @@ export function loadPrivateRefreshConfig(file: string) {
   return resolveConfig(value as RawConfig, file, digest);
 }
 
+// An explicit saved floor from the recipe stays alongside each ledger already published to a target.
+export function refreshCoverageBaselines(config: Pick<ReturnType<typeof loadPrivateRefreshConfig>, 'targets' | 'previousCoverageFile'>) {
+  return [...new Set([...(config.previousCoverageFile ? [config.previousCoverageFile] : []),
+    ...config.targets.map(target => path.join(target, COVERAGE_LEDGER)).filter(file => fileHash(file, true) !== null)])];
+}
+
+export function refreshGmailFloor(config: ReturnType<typeof loadPrivateRefreshConfig>) {
+  return config.recipe.gmailPreviousFile ??
+    config.targets.map(target => path.join(target, GMAIL_COVERAGE_FILE)).find(file => fileHash(file, true) !== null);
+}
+
 export function convertRefreshRecipe(legacyFile: string, templateFile: string, destination: string) {
   const { value: legacy } = readConfigInput(legacyFile);
   if (!Array.isArray(legacy)) object(legacy, ['args'], 'Legacy recipe');
@@ -114,8 +142,8 @@ export function convertRefreshRecipe(legacyFile: string, templateFile: string, d
   validate(template, schema, 'Refresh template');
   const config = template as RawConfig;
   requireValue(config.recipe.args.length === 0, 'The template recipe.args must be empty.');
-  requireValue(!options.nativeMetaFiles?.length || !!config.sources.nativeMetaRequest,
-    'Set sources.nativeMetaRequest before replacing old --native-meta paths.');
+  requireValue(!options.nativeMetaFiles?.length || !!config.sources.nativeMetaRequest || !!config.sources.nativeMetaRuns?.length,
+    'Set sources.nativeMetaRuns to the committed requests behind old --native-meta paths, or sources.nativeMetaRequest to collect afresh.');
 
   const formerRoot = path.dirname(path.resolve(legacyFile)), newArgs: string[] = [];
   for (let index = 0; index < args.length; index += 2) {
@@ -125,9 +153,25 @@ export function convertRefreshRecipe(legacyFile: string, templateFile: string, d
     newArgs.push(flag, literalFlags.has(flag) ? value : path.resolve(formerRoot, value));
   }
   const templateConfig = resolveConfig({ ...config, recipe: { args: newArgs } }, templateFile, '');
-  const { sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, museDirectory, runDirectory, targets } = templateConfig;
+  const { sheetRequest, manualRuns, groupMeParts, nativeMetaRequest, nativeMetaRuns, museDirectory, runDirectory, targets } =
+    templateConfig;
+  requireValue(!config.sources.nativeMetaOutputs, 'Conversion derives sources.nativeMetaOutputs; leave it out of the template.');
+  // Each old --native-meta path is replaced by the one receipted output with exactly its bytes, in recipe order. Other
+  // outputs of the same runs stay unselected rather than being adopted.
+  let nativeMetaOutputs: string[] | undefined;
+  if (nativeMetaRuns.length) {
+    const outputs = savedNativeRuns(nativeMetaRuns).files.map(file => ({ file, sha256: fileHash(file) }));
+    nativeMetaOutputs = (options.nativeMetaFiles ?? []).map(file => {
+      const sha256 = fileHash(path.resolve(formerRoot, file)), matches = outputs.filter(output => output.sha256 === sha256);
+      requireValue(matches.length === 1, 'An old --native-meta file is not exactly one committed output of sources.nativeMetaRuns.',
+        'refresh_native_receipt_mismatch');
+      return matches[0].file;
+    });
+    savedNativeRuns(nativeMetaRuns, nativeMetaOutputs);
+  }
   const result: RawConfig = { schemaVersion: 1, kind: 'heartbeat-private-refresh', runDirectory, publishTargets: targets,
-    sources: { sheetRequest, nativeMetaRequest, manualRuns, groupMeParts, museDirectory }, recipe: { args: newArgs } };
+    sources: { sheetRequest, nativeMetaRequest, ...(nativeMetaRuns.length && { nativeMetaRuns, nativeMetaOutputs }), manualRuns,
+      groupMeParts, museDirectory }, recipe: { args: newArgs } };
   resolveConfig(result, destination, '');
   manualOutputLocation(path.dirname(path.resolve(destination)), 'private');
   publish(path.resolve(destination), result);

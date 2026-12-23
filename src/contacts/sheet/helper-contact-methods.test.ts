@@ -41,8 +41,8 @@ test('planning appends to the Sheet lists, skips values already saved and refuse
     'the panel showed no email, so the Sheet changed since');
   assert.equal(planContactMethodAdd(add({ contactId: 'contact-c', email: 'cy@example.invalid' }), contacts(), 20).kind, 'conflict');
   assert.equal(planContactMethodAdd(add({ contactId: 'contact-z', email: 'z@example.invalid' }), contacts(), 20).kind, 'conflict');
-  assert.equal(readMethods('{"label":"","value":"x"}'), null);
-  assert.deepEqual(readMethods(''), []);
+  assert.equal(readMethods(HEADERS, contacts()[3], 'email'), null);
+  assert.deepEqual(readMethods(HEADERS, [], 'email'), []);
 });
 
 test('a new contact gets the Christian choice only when the Sheet already has that column', () => {
