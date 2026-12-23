@@ -193,6 +193,16 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     'links saved during the overlap still reject the native-only thread');
   assert.ok(build({ ...resaved, rejections: reopened.rejections }, mergeNativeMeta([], [native]).graph).nodes
     .some(node => node.label === 'Native Only Display' && !node.sheetContactKey));
+  // Confirming the same match during the overlap supersedes the native-thread rejection for later native-only builds.
+  const overlapGraph = build({ ...rejection, rejections: stable.rejections }, merged);
+  const overlapReview = prepareLinkPeople({ snapshot, observations: null, peopleLinks: { ...rejection, rejections: stable.rejections },
+    savedRejections: stable.savedRejections, selfLinks: null, gmail: null, gmailNames: null, googlePhotos: null, mailboxReviewRefs: new Set(),
+    linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, overlapGraph);
+  const museRow = overlapReview.rows.find(row => row.label === 'New Muse Display');
+  assert.ok(museRow);
+  const confirmed = linkPeopleFile(overlapReview, [{ person: museRow.key, contact, kind: 'confirmed' }], now) as unknown as PeopleLinks;
+  assert.deepEqual(confirmed.rejections, [], 'the confirmation removes the rejection it reverses');
   delete native.records[0].instagramUsernameKey;
   overlap.records[0].participants[0].name = 'Robin Grove';
   const withoutHandle = mergeNativeMeta([overlap], [native]).graph;

@@ -359,11 +359,18 @@ graph: ConnectionModel, localPhotos = false) {
       warnings: [], choices: [], exactTargets: [], observed: [], directDay: null, bulkTarget: null, previous: [] });
   }
   const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
+  const saved = savedRejections ?? peopleLinks?.rejections ?? [];
+  // A saved rejection keeps its native-thread key while this build knows that thread by a newer account.
+  const rejectionAliases: Record<string, string> = Object.create(null);
+  for (const rejection of saved) for (const account of rejection.together?.flat() ?? rejection.accounts ?? []) {
+    const current = graph.reviewRejectionAliases?.get(account);
+    if (current) rejectionAliases[account] = current;
+  }
   // Choices a build already merged from the edit store never reappear as drafts: their page gets a fresh scope.
   return { inputs: linkReviewEvidence, draftScope: hashJSON(['review-accounts', linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : []), ...(reviewEditsDigest ? [reviewEditsDigest] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, savedPeople: persisted, applied, accountsByRef,
-    contactAliases, rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections, reviewAttention,
+    contactAliases, rejections: saved, activeRejections, reviewAttention, rejectionAliases,
     mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
@@ -552,7 +559,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     for (let i = rejections.length - 1; i >= 0; i--) {
       const saved = rejections[i];
       if ((aliases[saved.contact] ?? saved.contact) === contact && (saved.person === row.key ||
-        saved.accounts?.every(account => row.identity.accounts.includes(account)))) rejections.splice(i, 1);
+        saved.accounts?.every(account => row.identity.accounts.includes(data.rejectionAliases?.[account] ?? account)))) rejections.splice(i, 1);
     }
     const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
       ...data.applied.filter(i => people[i].carriedLegacy && anchors[i] === contact)])]
