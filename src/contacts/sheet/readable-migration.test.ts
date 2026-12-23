@@ -24,15 +24,28 @@ import { mergeCellsMatch, planSheetMerge, withMergeCells } from './helper-merges
 import { undoPlan } from './helper-saves.ts';
 import { migrateReadableSheet } from './readable-migration.ts';
 import { executeMigrationCli } from './readable-migration-grid.ts';
+import { executeGwscli } from './triage-sync.ts';
 
-test('a failed gwscli call reports only its failure class', () => {
+test('a failed gwscli call reports only its failure class', t => {
   const node = (script: string) => () => executeMigrationCli(process.execPath, ['-e', script]);
   const missing = path.join(path.dirname(process.execPath), 'missing-gwscli.exe');
   assert.throws(() => executeMigrationCli(missing, ['sheets', 'get_spreadsheet']), { code: 'gwscli_not_launched' });
   assert.throws(() => executeMigrationCli(missing, ['sheets', 'update_spreadsheet']), { code: 'gwscli_not_launched' });
   assert.throws(node('process.stderr.write("Please sign in again: token expired"); process.exit(1)'), { code: 'gwscli_not_signed_in' });
   assert.throws(node('process.stderr.write("403 PERMISSION_DENIED"); process.exit(1)'), { code: 'sheet_access_denied' });
-  assert.throws(node('process.stderr.write("Update available")'), { code: 'sheet_read_warning' });
+  // A clean exit with an auth notice is a refreshed token on a read, but an unconfirmed write.
+  const refreshed = path.join(tempFolder(t, 'heartbeat-gwscli-'), 'refreshed.js');
+  fs.writeFileSync(refreshed, 'process.stderr.write("Refreshing auth token secret-detail"); process.stdout.write("{}")');
+  const notices: string[] = [];
+  assert.equal(executeMigrationCli(process.execPath, [refreshed, 'get_spreadsheet'], kind => notices.push(kind)).toString(), '{}');
+  assert.deepEqual(notices, ['auth']);
+  assert.throws(() => executeMigrationCli(process.execPath, [refreshed, 'update_spreadsheet'], kind => notices.push(kind)),
+    { code: 'write_unconfirmed' });
+  assert.deepEqual(notices, ['auth']);
+  const limits = { timeoutMs: 60000, maxBytes: 1024 * 1024 };
+  assert.equal(executeGwscli(process.execPath, [refreshed], limits, kind => notices.push(kind)).toString(), '{}');
+  assert.deepEqual(notices, ['auth', 'auth']);
+  assert.throws(() => executeGwscli(process.execPath, ['-e', 'process.exit(1)'], limits), { code: 'gwscli_failed' });
   assert.throws(node('process.exit(3)'), (error: Error & { code?: string }) =>
     error.code === 'sheet_read_failed' && /exit 3/.test(error.message) && !/process/.test(error.message));
   assert.throws(node('process.stdout.write(Buffer.alloc(11 * 1024 * 1024))'), { code: 'sheet_range_full' });
