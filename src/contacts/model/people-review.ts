@@ -1,6 +1,8 @@
-import { chatReviewNameKey, legacyChatReviewKey, memberGroupKey, memberRef, reviewAccountKey } from './connection-identity.ts';
+import { chatReviewNameKey, legacyChatReviewKey, memberGroupKey, memberRef, metaChatMember, reviewAccountKey } from './connection-identity.ts';
 import type { ChartMember, ConfirmedPerson, ConnectionModel, MuseSource, PeopleLinks, ReviewPersonKey } from './connection-types.ts';
 import type { SavedContact } from '../core/identity.ts';
+import { hashJSON } from '../core/lib.ts';
+import { deduplicateMuseChats, type MuseRecency } from '../links/messages-observations.ts';
 
 interface ReviewAttention {
   kind: 'Confirmation' | 'Rejection';
@@ -108,7 +110,8 @@ function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly Re
   const { byAccount } = reviewIndex(graph);
   const names = graph.reviewNameAccounts;
   const legacy = new Map<string, string>(), ambiguous = new Set<string>();
-  for (const { source, records } of reviewedMuse) {
+  for (const snapshot of reviewedMuse) {
+    const { source, records } = snapshot;
     if (source !== 'messenger' && source !== 'instagram') continue;
     for (const { reportedChatId, participants } of records) {
       if (!reportedChatId) continue;
@@ -121,6 +124,21 @@ function reviewAccountResolver(graph: ConnectionModel, reviewedMuse: readonly Re
         legacy.set(legacyChatReviewKey(member), chatReviewNameKey(member));
       });
     }
+    if (!('retrievedAt' in snapshot)) continue;
+    // Before chat-name keys, a daily capture keyed an ID-less slot by that capture; rebuild that exact key from the retained export.
+    deduplicateMuseChats([snapshot as MuseRecency])[0].records.forEach((record, index) => {
+      if (!record.reportedChatId || record.reportedChatId.startsWith('local-') || !record.museReviewSlots) return;
+      const counts = new Map<string, number>();
+      for (const { name } of record.participants) if (name) counts.set(name, (counts.get(name) ?? 0) + 1);
+      record.participants.forEach(({ name, id }, position) => {
+        if (!name || !record.museReviewSlots?.[position]) return;
+        const member = metaChatMember(source, record, position, index);
+        const key = hashJSON([memberRef(member), name]);
+        if (id !== null || counts.get(name) !== 1) { ambiguous.add(key); return; }
+        const nameKey = chatReviewNameKey(member);
+        if (nameKey) legacy.set(key, nameKey);
+      });
+    });
   }
   // An unchanged ID-less native export slot carries its v4 slot hash unless the reviewed roster made it ambiguous.
   for (const [slot, name] of graph.reviewNativeSlots ?? []) {

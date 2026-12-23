@@ -493,6 +493,23 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   assert.deepEqual([captureReview.rejections.length, captureReview.attention], [1, []],
     'a saved capture-key rejection still resolves on the same daily export');
   assert.notEqual(captureReview.rejections[0].accounts?.[0], captureKey, 'and now names the current account');
+  // A newer daily export changes the capture; the retained export passed as reviewed evidence still recovers the old key.
+  const dailyAt = (retrievedAt: string): MuseRecency => ({ ...muse, retrievedAt, records: [{ ...museGroup, lastActivityAt: at(17) }] });
+  const olderDaily = dailyAt('2026-12-01T00:00:00.000Z'), newerDaily = dailyAt('2026-12-02T00:00:00.000Z');
+  const olderMember = [...connectionModel({ muse: mergeNativeMeta([olderDaily], []).graph, observations: null, contacts, timeZone: 'UTC',
+    collectLinkEvidence: true }).linkEvidence.values()].flatMap(facts => facts.members)
+    .find((member): member is Extract<ChartMember, { reportedChatId: unknown }> =>
+      'captureDigest' in member && !!member.captureDigest && member.participantName === rosterMember.participantName);
+  assert.ok(olderMember);
+  const olderKey = hashJSON([memberRef(olderMember), olderMember.participantName]);
+  const newerModel = connectionModel({ muse: mergeNativeMeta([newerDaily], []).graph, observations: null, contacts, timeZone: 'UTC',
+    collectLinkEvidence: true });
+  const replaced = (reviewed?: MuseRecency[]) => stablePeopleReview({ ...captureLinks, rejections: [{ ...captureLinks.rejections[0],
+    accounts: [olderKey] }] } as PeopleLinks, newerModel, new Map(contacts.map(row => [row.sourceKey, row])), undefined, reviewed);
+  assert.deepEqual(replaced().attention.map(row => row.reason), ['missing-person'], 'a replaced capture alone cannot vouch for the old key');
+  const recovered = replaced([olderDaily]);
+  assert.deepEqual([recovered.rejections.length, recovered.attention], [1, []],
+    'the retained older export recovers its capture-key rejection');
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };
