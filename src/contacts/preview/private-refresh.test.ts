@@ -110,12 +110,14 @@ test('a Gmail folder in the recipe passes and pins every saved copy, earlier one
 test('refresh pins each historical Review links input alongside its tuple', t => {
   const f = fixture(t), oldMuse = f.write('old-muse.json', {});
   const journal = f.write('historical-edits.json', { kind: 'heartbeat-edits', entries: {} });
+  const page = f.write('historical-page.html', {});
   const tuple = f.write('review-tuple.json', ['--sheet', path.basename(f.sheetFile), '--time-zone', 'UTC',
     '--muse', path.basename(oldMuse), '--historical-review-edits', path.basename(journal),
-    '--historical-review-edits-sha256', hash(fs.readFileSync(journal))]);
+    '--historical-review-edits-sha256', hash(fs.readFileSync(journal)),
+    '--historical-review-page', path.basename(page), '--historical-review-page-sha256', hash(fs.readFileSync(page))]);
   f.config.recipe.args.push('--reviewed-link-inputs', path.basename(tuple));
   const loaded = loadPrivateRefreshConfig(f.configFile());
-  for (const file of [tuple, f.sheetFile, oldMuse, journal]) {
+  for (const file of [tuple, f.sheetFile, oldMuse, journal, page]) {
     assert.ok(loaded.inputs.includes(file));
     assert.ok(loaded.savedBuildFiles.includes(file));
   }
@@ -123,6 +125,11 @@ test('refresh pins each historical Review links input alongside its tuple', t =>
   assert.deepEqual(loaded.recipe.reviewedLinkInputs[0].options.museFiles, [oldMuse]);
   assert.deepEqual(loaded.recipe.reviewedLinkInputs[0].historicalJournal,
     { file: journal, digest: hash(fs.readFileSync(journal)) });
+  assert.deepEqual(loaded.recipe.reviewedLinkInputs[0].historicalPage,
+    { file: page, digest: hash(fs.readFileSync(page)) });
+  f.write(path.basename(tuple), ['--sheet', path.basename(f.sheetFile), '--historical-review-edits', path.basename(journal),
+    '--historical-review-edits-sha256', hash(fs.readFileSync(journal))]);
+  assert.throws(() => loadPrivateRefreshConfig(f.configFile()), /must be supplied together/);
   f.write(path.basename(tuple), ['--sheet', path.basename(f.sheetFile), '--historical-review-edits', path.basename(journal)]);
   assert.throws(() => loadPrivateRefreshConfig(f.configFile()), /must be supplied together/);
   f.write(path.basename(tuple), ['--sheet', path.basename(f.sheetFile), '--review-edits', 'journal.json']);

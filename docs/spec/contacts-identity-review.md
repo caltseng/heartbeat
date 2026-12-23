@@ -64,10 +64,13 @@ If that page was built after replaying a nonempty edit journal, include the
 page's resulting `people-links.reviewed.json` as `--people-links` when present,
 and append `--historical-review-edits`, the path to an immutable copy of that
 build's journal export, `--historical-review-edits-sha256`, and the lowercase
-SHA-256 of that copy's exact bytes. Both flags belong inside the tuple, not the
-current build recipe. The copy must not be the current journal. A missing,
-changed, or mismatched proof stops the build. Its contents determine only the
-historical scope; its choices are not replayed into the current build.
+SHA-256 of that copy's exact bytes. Also provide `--historical-review-page` with
+the archived `link-people.html`, and `--historical-review-page-sha256` with the
+lowercase SHA-256 of its bytes. All four flags belong inside the tuple, not the
+current build recipe. The copy must not be the current journal. The page's
+recorded scope must match exactly one of the two historical scope formats.
+A missing, changed, or mismatched proof stops the build. Its contents determine
+only the historical scope; its choices are not replayed into the current build.
 
 Keep using `--reviewed-muse` in
 the current build where an old Messenger or Instagram slot needs to be matched

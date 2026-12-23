@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { hash, hashJSON, readPrivateFile, requireValue } from '../core/lib.ts';
+import { decodeJSON, hash, hashJSON, readPrivateFile, requireValue } from '../core/lib.ts';
 import { replayEditJournal } from '../sheet/edit-store.ts';
 import { validatePeopleLinks } from '../links/link-files.ts';
 import { memberGroupKey, memberRef } from '../model/connection-identity.ts';
@@ -170,11 +170,25 @@ function legacyChoices(data: LinkPeopleData, includeChatSlots: boolean) {
   return keys;
 }
 
-function verifiedLegacyChoices(data: LinkPeopleData, loaded: LoadedContactImport, journalDigest?: string) {
+function verifiedLegacyChoices(data: LinkPeopleData, loaded: LoadedContactImport, journalDigest?: string, pageScope?: string) {
   const mailboxRefs = loaded.mailboxReviewRefs;
-  return { scope: hashJSON([...(journalDigest ? ['review-accounts'] : []), data.inputs.reviewEvidenceDigest, loaded.peopleLinks?.inputDigest ?? null,
-    ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : []), ...(journalDigest ? [journalDigest] : [])]),
-    keys: legacyChoices(data, true) };
+  const inputs = [data.inputs.reviewEvidenceDigest, loaded.peopleLinks?.inputDigest ?? null,
+    ...(mailboxRefs.size ? [[...mailboxRefs].sort()] : []), ...(journalDigest ? [journalDigest] : [])];
+  const scopes = journalDigest ? [hashJSON(inputs), hashJSON(['review-accounts', ...inputs])] : [hashJSON(inputs)];
+  if (journalDigest) requireValue(scopes.filter(scope => scope === pageScope).length === 1,
+    'The historical page scope does not match exactly one retained build format.', 'historical_page_mismatch');
+  return { scope: journalDigest ? pageScope : scopes[0], keys: legacyChoices(data, true) };
+}
+
+function historicalPageScope(page: { file: string; digest: string }) {
+  const bytes = readPrivateFile(page.file, 64 * 1024 * 1024, 'Choose a bounded historical Review links page outside Git.');
+  requireValue(hash(bytes) === page.digest, 'The historical review page does not match its pinned digest.', 'historical_page_changed');
+  const matches = [...bytes.toString('utf8').matchAll(/<script id="link-people-data" type="application\/json">([\s\S]*?)<\/script>/g)];
+  requireValue(matches.length === 1, 'The historical review page must contain one Review links data block.');
+  const data = decodeJSON(Buffer.from(matches[0][1]), 'Historical Review links data');
+  requireValue(typeof data?.draftScope === 'string' && /^[a-f0-9]{64}$/.test(data.draftScope),
+    'The historical review page needs a valid draft scope.');
+  return data.draftScope as string;
 }
 
 function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: ReturnType<typeof reviewAccountResolver>,
@@ -254,32 +268,37 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   { imported: LoadedContactImport & { reviewEditsDigest?: string }; reviewEdits?: ReviewEditsLoad } {
   const tuples = options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles);
   const historicalDigests = new Map<string, string>();
-  for (const { historicalJournal } of tuples) {
+  const historicalScopes = new Map<string, string>();
+  for (const { historicalJournal, historicalPage } of tuples) {
     if (!historicalJournal) continue;
+    requireValue(historicalPage !== undefined, 'A historical journal requires its pinned review page.');
     requireValue(!options.reviewEditsFile || fs.realpathSync(historicalJournal.file) !== fs.realpathSync(options.reviewEditsFile),
       'The historical journal must be an immutable copy, not the current journal.');
     const journal = readReviewEdits(historicalJournal.file);
     requireValue(journal.inputDigest === historicalJournal.digest && journal.digest !== undefined,
       'The historical journal does not match its pinned digest or has no Review links scope.', 'historical_journal_changed');
     historicalDigests.set(historicalJournal.file, journal.digest);
+    historicalScopes.set(historicalPage.file, historicalPageScope(historicalPage));
   }
   options = { ...options, reviewedLinkInputs: tuples };
-  if (options.reviewEditsFile === undefined) return { imported: loadContactImport(options) };
-  const read = readReviewEdits(options.reviewEditsFile);
-  const resolved = resolveChoices(read.entries);
+  const read = options.reviewEditsFile === undefined ? undefined : readReviewEdits(options.reviewEditsFile);
+  const resolved = read && resolveChoices(read.entries);
   const original: ContactImportOptions = { ...options, reviewEditsFile: undefined };
   let imported = loadContactImport(original), merged: PeopleLinks | undefined;
   const inputPeopleLinks = imported.originalPeopleLinks;
-  const hasLegacy = resolved.saved.some(choice => !encodedAccounts(choice.person));
+  const hasLegacy = resolved?.saved.some(choice => !encodedAccounts(choice.person)) ?? false;
   const verified = new Map<string, ReturnType<typeof legacyChoices>>();
-  if (imported.linkReviewEvidence && hasLegacy) {
-    for (const { baseline, historicalJournal } of loadLegacyJournalBaselines(original, imported)) {
+  if (imported.linkReviewEvidence && hasLegacy || tuples.some(tuple => tuple.historicalJournal)) {
+    for (const { baseline, historicalJournal, historicalPage } of loadLegacyJournalBaselines(original, imported)) {
+      if (!historicalJournal && !(imported.linkReviewEvidence && hasLegacy)) continue;
       const data = prepareLinkPeople(baseline, graphFor(baseline, buildAt));
       const { scope, keys } = verifiedLegacyChoices(data, baseline,
-        historicalJournal && historicalDigests.get(historicalJournal.file));
-      verified.set(scope, keys);
+        historicalJournal && historicalDigests.get(historicalJournal.file),
+        historicalPage && historicalScopes.get(historicalPage.file));
+      if (scope) verified.set(scope, keys);
     }
   }
+  if (!read || !resolved) return { imported };
   let { choices: remaining, ambiguous } = newestChoices(resolved.saved, new Map());
   let choiceCount = remaining.length, applied = 0, alreadyApplied = 0, inSavedLinks = 0, setAside = 0;
   let inSavedLinksFile: ReturnType<typeof savedLinkDecisions> | undefined;
@@ -291,7 +310,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     if (!data) { stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const })); break; }
     if (round === 0 && hasLegacy) {
       const { scope, keys } = verifiedLegacyChoices(data, imported);
-      verified.set(scope, keys);
+      if (scope) verified.set(scope, keys);
     }
     const legacy = legacyChoices(data, false);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);

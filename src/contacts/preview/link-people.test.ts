@@ -1856,11 +1856,13 @@ test('a pinned post-replay journal proves a historical scope without replaying i
   const currentJournal = f.save('post-replay-current-journal.json', { kind: 'heartbeat-edits', entries: {
     [draftKey(data.draftScope)]: JSON.stringify(choices)
   } });
+  const page = path.join(historical, 'preview', 'link-people.html');
   const tuple = f.save('post-replay-tuple.json', [
     '--sheet', prior.sheetFile, '--gmail', prior.gmailFile, '--self-links', prior.selfLinksFile, '--time-zone', 'UTC',
     ...prior.nativeMetaFiles.flatMap(file => ['--native-meta', file]), '--muse', oldMuse,
     '--people-links', path.join(historical, 'preview', 'people-links.reviewed.json'),
-    '--historical-review-edits', oldJournal, '--historical-review-edits-sha256', hash(fs.readFileSync(oldJournal))
+    '--historical-review-edits', oldJournal, '--historical-review-edits-sha256', hash(fs.readFileSync(oldJournal)),
+    '--historical-review-page', page, '--historical-review-page-sha256', hash(fs.readFileSync(page))
   ]);
   const newer = f.save('post-replay-new.json', { ...f.muse, source: 'messenger',
     records: [chat('Returning Peer', '41001', 25)] });
@@ -1877,6 +1879,42 @@ test('a pinned post-replay journal proves a historical scope without replaying i
     ?.lastActivity?.slice(0, 10), '2026-11-25');
   assert.deepEqual(fs.readFileSync(oldJournal), oldBytes);
   assert.deepEqual(fs.readFileSync(currentJournal), currentBytes);
+  const linksFile = path.join(historical, 'preview', 'people-links.reviewed.json');
+  const baseline = loadContactImport({ ...prior, peopleLinksFile: linksFile, output: f.output('unprefixed-baseline') });
+  const priorEntries = Object.entries(JSON.parse(oldBytes.toString()).entries);
+  const legacyScope = hashJSON([data.inputs.reviewEvidenceDigest, baseline.peopleLinks?.inputDigest ?? null,
+    ...(baseline.mailboxReviewRefs.size ? [[...baseline.mailboxReviewRefs].sort()] : []), hashJSON(priorEntries)]);
+  const oldPage = path.join(f.folder, 'unprefixed-page.html');
+  fs.writeFileSync(oldPage, `<script id="link-people-data" type="application/json">${JSON.stringify({
+    ...data, draftScope: legacyScope
+  })}</script>`);
+  const oldChoices = f.save('unprefixed-current-journal.json', { kind: 'heartbeat-edits', entries: {
+    [draftKey(legacyScope)]: JSON.stringify(choices)
+  } });
+  const oldTupleArgs: string[] = JSON.parse(fs.readFileSync(tuple, 'utf8'));
+  oldTupleArgs[oldTupleArgs.indexOf('--historical-review-page') + 1] = oldPage;
+  oldTupleArgs[oldTupleArgs.indexOf('--historical-review-page-sha256') + 1] = hash(fs.readFileSync(oldPage));
+  const oldTuple = f.save('unprefixed-tuple.json', oldTupleArgs);
+  const { options: oldPinned } = contactImportArgs(['--reviewed-link-inputs', oldTuple], [], 'Invalid fixture arguments.');
+  const oldOutput = f.output('unprefixed-recovered');
+  importContactCSV({ ...options, reviewedLinkInputsFiles: oldPinned.reviewedLinkInputsFiles,
+    reviewEditsFile: oldChoices, output: oldOutput });
+  assert.equal(importManifest(oldOutput).reviewEdits.applied, 1);
+  const mismatchPage = path.join(f.folder, 'mismatched-page.html');
+  fs.writeFileSync(mismatchPage, `<script id="link-people-data" type="application/json">${JSON.stringify({
+    draftScope: 'a'.repeat(64)
+  })}</script>`);
+  const mismatchArgs = [...oldTupleArgs];
+  mismatchArgs[mismatchArgs.indexOf('--historical-review-page') + 1] = mismatchPage;
+  mismatchArgs[mismatchArgs.indexOf('--historical-review-page-sha256') + 1] = hash(fs.readFileSync(mismatchPage));
+  const mismatchTuple = f.save('mismatch-tuple.json', mismatchArgs);
+  assert.throws(() => importContactCSV({ ...options, reviewedLinkInputsFiles: [mismatchTuple], output: f.output('mismatched-page') }),
+    /does not match exactly one/);
+  assert.throws(() => importContactCSV({ ...options, reviewEditsFile: undefined, reviewedLinkInputsFiles: [mismatchTuple],
+    output: f.output('mismatched-page-without-current-journal') }), /does not match exactly one/);
+  fs.appendFileSync(oldPage, ' ');
+  assert.throws(() => importContactCSV({ ...options, reviewedLinkInputsFiles: [oldTuple], output: f.output('tampered-page') }),
+    /historical review page.*digest/i);
   assert.throws(() => importContactCSV({ ...options, reviewEditsFile: oldJournal, output: f.output('post-replay-same-journal') }),
     /immutable copy/);
   fs.appendFileSync(oldJournal, ' ');

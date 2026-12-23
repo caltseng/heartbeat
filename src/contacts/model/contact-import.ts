@@ -136,6 +136,7 @@ type ReviewedLinkInputs = {
   manifest: [file: string, digest: string];
   dependencies: string[];
   historicalJournal?: { file: string; digest: string };
+  historicalPage?: { file: string; digest: string };
 };
 
 function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInputs[] {
@@ -149,9 +150,23 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
       'Reviewed link inputs must be a bounded array of import flag/value pairs.');
     const dependencies: string[] = [];
     let journalFile: string | undefined, journalDigest: string | undefined;
+    let pageFile: string | undefined, pageDigest: string | undefined;
     const pairs: string[] = [];
     for (let index = 0; index < value.length; index += 2) {
       const flag = value[index], entry = value[index + 1];
+      if (flag === '--historical-review-page-sha256') {
+        requireValue(pageDigest === undefined && /^[a-f0-9]{64}$/.test(entry), 'Choose one valid historical page digest.');
+        pageDigest = entry;
+        continue;
+      }
+      if (flag === '--historical-review-page') {
+        requireValue(pageFile === undefined && !/^[\\/]{2}|[\x00-\x1f]/.test(entry) &&
+          (!entry.includes(':') || /^[a-z]:[^:]*$/i.test(entry) && path.isAbsolute(entry)),
+        'Choose one local historical review page.');
+        pageFile = path.resolve(path.dirname(location), entry);
+        dependencies.push(pageFile);
+        continue;
+      }
       if (flag === '--historical-review-edits-sha256') {
         requireValue(journalDigest === undefined && /^[a-f0-9]{64}$/.test(entry), 'Choose one valid historical journal digest.');
         journalDigest = entry;
@@ -169,6 +184,9 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
     }
     requireValue((journalFile === undefined) === (journalDigest === undefined),
       'A historical journal and its SHA-256 digest must be supplied together.');
+    requireValue([journalFile, journalDigest, pageFile, pageDigest].every(value => value === undefined) ||
+      [journalFile, journalDigest, pageFile, pageDigest].every(value => value !== undefined),
+    'A historical journal, page and their SHA-256 digests must be supplied together.');
     const args = pairs.map((entry, index) => {
       if (index % 2 === 0) {
         requireValue(!historicalLinkExcluded.has(entry), 'Reviewed link inputs can only specify historical Sheet build inputs.');
@@ -188,7 +206,8 @@ function readReviewedLinkInputs(files: readonly string[] = []): ReviewedLinkInpu
       requireValue(fs.lstatSync(gmail).isFile(), 'List each historical Gmail file explicitly, not a directory.');
     }
     return { options, manifest: [location, hash(raw)], dependencies,
-      historicalJournal: journalFile && journalDigest ? { file: journalFile, digest: journalDigest } : undefined };
+      historicalJournal: journalFile && journalDigest ? { file: journalFile, digest: journalDigest } : undefined,
+      historicalPage: pageFile && pageDigest ? { file: pageFile, digest: pageDigest } : undefined };
   });
 }
 
@@ -528,8 +547,8 @@ function loadContactImport(options: ContactImportOptions): ReturnType<typeof loa
 }
 
 function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
-  for (const { options: historical, historicalJournal } of options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles)) {
-    yield { baseline: loadContactImport({ ...historical, output: options.output }), historicalJournal };
+  for (const { options: historical, historicalJournal, historicalPage } of options.reviewedLinkInputs ?? readReviewedLinkInputs(options.reviewedLinkInputsFiles)) {
+    yield { baseline: loadContactImport({ ...historical, output: options.output }), historicalJournal, historicalPage };
   }
   const hasLinks = Boolean(options.peopleLinksFile || options.peopleLinksValue);
   const withoutLinks: Pick<ContactImportOptions, 'peopleLinksFile' | 'peopleLinksValue'> = {
