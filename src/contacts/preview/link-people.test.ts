@@ -1951,6 +1951,26 @@ test('a pinned post-replay journal proves a historical scope without replaying i
     assert.equal(result.applied, 0, name);
     assert.equal(result.stale[0].reason, 'missing-person', name);
   }
+  const unknownChoice = JSON.stringify([{ person: 'unknown-legacy-key', contact, kind: 'confirmed' }]);
+  const unknownJournal = f.save('unknown-scope-journal.json', { kind: 'heartbeat-edits', entries: {
+    [draftKey(legacyScope)]: unknownChoice, [draftKey('unverified-other-scope')]: unknownChoice
+  } });
+  const unknownOutput = f.output('unknown-scope-held');
+  importContactCSV({ ...options, reviewedLinkInputsFiles: [oldTuple], reviewEditsFile: unknownJournal, output: unknownOutput });
+  assert.equal(importManifest(unknownOutput).reviewEdits.stale.length, 2);
+  const noSheetOutput = f.output('unknown-scope-no-sheet');
+  const csv = path.join(f.folder, 'no-sheet-contacts.csv');
+  fs.writeFileSync(csv, 'Name,E-mail 1 - Value\nOlder Fixture,older@example.invalid\n');
+  importContactCSV({ ...options, sheetFile: undefined, input: csv, reviewedLinkInputsFiles: [oldTuple],
+    reviewEditsFile: unknownJournal, output: noSheetOutput });
+  assert.equal(importManifest(noSheetOutput).reviewEdits.stale.length, 2);
+  const missingChoice = JSON.stringify([{ person: missing.legacyKey, contact, kind: 'confirmed' }]);
+  const missingJournal = f.save('missing-account-scope-journal.json', { kind: 'heartbeat-edits', entries: {
+    [draftKey(legacyScope)]: missingChoice, [draftKey('unverified-other-scope')]: missingChoice
+  } });
+  const missingOutput = f.output('missing-account-scopes-held');
+  importContactCSV({ ...options, reviewedLinkInputsFiles: [oldTuple], reviewEditsFile: missingJournal, output: missingOutput });
+  assert.equal(importManifest(missingOutput).reviewEdits.stale.length, 2);
   const mismatchPage = path.join(f.folder, 'mismatched-page.html');
   fs.writeFileSync(mismatchPage, `<script id="link-people-data" type="application/json">${JSON.stringify({
     draftScope: 'a'.repeat(64), rows: []

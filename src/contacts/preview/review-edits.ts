@@ -21,7 +21,7 @@ const MAX_REVIEW_EDIT_BYTES = 256 * 1024 * 1024;
 const MAX_ROUNDS = 4;
 
 type Kind = 'confirmed' | 'rejected';
-interface SavedChoice { person: string; contact: string; kind: Kind; scope: string; accounts?: string[]; unresolved?: true }
+interface SavedChoice { person: string; contact: string; kind: Kind; scope: string; accounts?: string[]; unresolved?: true; unverifiedScope?: true }
 type StaleReason = ReviewAttention['reason'];
 interface ReportedChoice { kind: Kind; person: string; contact: string; label: string; reason?: StaleReason }
 interface ReviewEditsReport {
@@ -101,12 +101,13 @@ function newestChoices(saved: SavedChoice[], resolved: ReadonlyMap<SavedChoice, 
   const pairs = new Map<string, SavedChoice>(), linked = new Set<string>();
   const kept: SavedChoice[] = [], ambiguous: SavedChoice[] = [];
   for (const choice of [...saved].reverse()) {
-    const person = resolved.get(choice)?.person ?? choice.person;
-    const pair = JSON.stringify([person, choice.contact]), newer = pairs.get(pair);
+    const candidate = resolved.get(choice), person = candidate?.person ?? choice.person;
+    const identity = candidate?.unverifiedScope ? ['unverified-scope', choice.scope, person] : ['person', person];
+    const personKey = JSON.stringify(identity), pair = JSON.stringify([identity, choice.contact]), newer = pairs.get(pair);
     if (newer) { if (newer.kind !== choice.kind) ambiguous.push(choice); continue; }
     if (choice.kind === 'confirmed') {
-      if (linked.has(person)) { ambiguous.push(choice); continue; }
-      linked.add(person);
+      if (linked.has(personKey)) { ambiguous.push(choice); continue; }
+      linked.add(personKey);
     }
     pairs.set(pair, choice);
     kept.push(choice);
@@ -201,11 +202,12 @@ function readHistoricalPage(page: { file: string; digest: string }) {
 }
 
 function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: ReturnType<typeof reviewAccountResolver>,
-  legacy: ReadonlyMap<string, string[] | null>) {
+  legacy: ReadonlyMap<string, string[] | null>, requireVerified = false) {
   const keys = encodedAccounts(choice.person) ?? legacy.get(choice.person);
-  if (!keys) return choice;
+  if (!keys) return requireVerified ? { ...choice, unresolved: true as const, unverifiedScope: true as const } : choice;
   const current = keys.map(resolve);
-  if (current.some(key => !key)) return { ...choice, unresolved: true as const };
+  if (current.some(key => !key)) return { ...choice, unresolved: true as const,
+    ...(requireVerified && !encodedAccounts(choice.person) ? { unverifiedScope: true as const } : {}) };
   const identity = reviewPersonKey(current);
   const person = reviewChoiceKey(identity.accounts);
   if (!data.rows.some(row => row.key === person)) {
@@ -221,7 +223,8 @@ function resolveChoice(data: LinkPeopleData, choice: SavedChoice, resolve: Retur
 
 // The replay's resolution of one saved choice: a legacy key counts only through the build its draft scope verifies.
 export function replayChoice(data: LinkPeopleData, graph: ConnectionModel, choice: SavedChoice, verifiedBuild: LinkPeopleData | null) {
-  return resolveChoice(data, choice, reviewAccountResolver(graph), verifiedBuild ? legacyChoices(verifiedBuild, true) : legacyChoices(data, false));
+  return resolveChoice(data, choice, reviewAccountResolver(graph), verifiedBuild ? legacyChoices(verifiedBuild, true) : legacyChoices(data, false),
+    verifiedBuild !== null);
 }
 
 // An older journal choice that carries no verified identity is still the owner's saved decision when the supplied links,
@@ -325,7 +328,16 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
   for (let round = 0; remaining.length; round++) {
     const graph = imported.linkReviewEvidence ? graphFor(imported, buildAt) : null;
     data = graph ? prepareLinkPeople(imported, graph) : null;
-    if (!data) { stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const })); break; }
+    if (!data) {
+      if (round === 0) {
+        const held = new Map(resolved.saved.filter(choice => pinnedScopes.has(choice.scope) && !encodedAccounts(choice.person))
+          .map(choice => [choice, { ...choice, unresolved: true as const, unverifiedScope: true as const }]));
+        ({ choices: remaining, ambiguous } = newestChoices(resolved.saved, held));
+        choiceCount = remaining.length;
+      }
+      stale = remaining.map(choice => ({ choice, reason: 'missing-person' as const }));
+      break;
+    }
     if (round === 0 && hasLegacy) {
       const { scope, keys } = verifiedLegacyChoices(data, imported);
       if (scope && !pinnedScopes.has(scope)) verified.set(scope, keys);
@@ -333,7 +345,7 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
     const legacy = legacyChoices(data, false);
     const resolve = reviewAccountResolver(graph, imported.reviewedMuse);
     const candidates = new Map((round === 0 ? resolved.saved : remaining).map(choice => [choice,
-      resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy)]));
+      resolveChoice(data, choice, resolve, verified.get(choice.scope) ?? legacy, pinnedScopes.has(choice.scope))]));
     if (round === 0) {
       const duplicates = verifiedDuplicates(candidates);
       inSavedLinksFile = savedLinkDecisions(data, imported.legacyRejectionKeys, resolve);
@@ -341,7 +353,9 @@ function loadWithReviewEdits(options: ContactImportOptions, buildAt: string):
       choiceCount = remaining.length;
       const isBusiness = businessCheck(imported, graph, read.chart), current = data;
       const eligible = remaining.filter(choice => {
-        const row = current.rows.find(r => r.key === candidates.get(choice).person), contact = current.contacts.find(c => c.key === choice.contact);
+        const candidate = candidates.get(choice);
+        const row = candidate.unresolved ? undefined : current.rows.find(r => r.key === candidate.person);
+        const contact = current.contacts.find(c => c.key === choice.contact);
         return !(row && isBusiness(row.businessTag)) && !(contact && isBusiness(contact.businessTag));
       });
       setAside = remaining.length - eligible.length;

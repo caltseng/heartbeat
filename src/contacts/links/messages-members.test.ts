@@ -19,7 +19,7 @@ import { directTextActivity } from '../preview/direct-text-activity.ts';
 import { homePage } from '../preview/workspace-home.ts';
 import { autoJoinSummary, linkPeopleFile, prepareLinkPeople } from '../preview/link-people-data.ts';
 import { autoJoinSection } from '../preview/auto-join-panel.ts';
-import { classify } from '../preview/review-edits.ts';
+import { classify, replayChoice } from '../preview/review-edits.ts';
 import { validateMessagesMemberLinks, memberEvidenceDigest } from './messages-member-links.ts';
 import { validatePeopleLinks } from './link-files.ts';
 import { messagesMemberCandidates, confirmMessagesMemberLinks } from './messages-members.ts';
@@ -278,6 +278,10 @@ test('a Messages title name rejection survives rebuilding and only separates tha
   const decision = { person: title.key, contact: robert.sourceKey };
   const edit = { ...decision, kind: 'rejected' as const, scope: data.draftScope };
   assert.equal(classify(data, edit, []), 'apply');
+  for (const rows of [[], [{ ...title, legacyKey: title.key }, { ...title, legacyKey: title.key }]]) {
+    const unverified = replayChoice(data, before, edit, { ...data, rows });
+    assert.equal(classify(data, unverified, []), 'missing-person');
+  }
   assert.equal(classify(data, { ...edit, kind: 'confirmed' }, []), 'conflict');
   assert.throws(() => linkPeopleFile(data, [{ ...decision, kind: 'confirmed' }], now), /does not belong/);
   const saved = validatePeopleLinks(linkPeopleFile(data, [{ ...decision, kind: 'rejected' }], now), 'private');
