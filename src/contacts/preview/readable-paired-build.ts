@@ -117,8 +117,10 @@ export function savedRefreshBuild(configFile: string) {
   requireValue(files.every(file => fs.realpathSync(file) !== sheetFile),
     'Use an immutable copy for --reviewed-sheet or any other input that refers to the shared Sheet.',
     'paired_shared_sheet_input');
+  const journals = new Set([saved.reviewEditsFile,
+    ...saved.reviewedLinkInputs.flatMap(({ historicalJournal }) => historicalJournal ? [historicalJournal.file] : [])]);
   const hashes = new Map(files.map(file =>
-    [file, hash(privateFile(file, (file === saved.reviewEditsFile ? 256 : 64) * 1024 * 1024))]));
+    [file, hash(privateFile(file, (journals.has(file) ? 256 : 64) * 1024 * 1024))]));
   requireValue(saved.reviewedLinkInputs.every(({ manifest: [file, digest] }) => hashes.get(file) === digest),
     'Historical Review links inputs changed while checking the saved build.', 'paired_input_changed');
   const inputDigest = hashJSON([path.resolve(configFile), config.digest, [...hashes]]);
