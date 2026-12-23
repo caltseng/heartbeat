@@ -234,8 +234,14 @@ test('a saved unapplied choice refuses publication but leaves counts in the fail
   const journal = JSON.stringify({ rev: 1, key, value:
     JSON.stringify([{ kind: 'confirmed', person: 'fixture-review', contact: 'fixture-contact' }]) }) + '\n\n';
   fs.writeFileSync(reviewEditsFile, journal);
-  assert.throws(() => importContactCSV({ input, output: after, reviewEditsFile,
-    previousCoverageFiles: [path.join(before, 'preview', COVERAGE_LEDGER)] }), /unappliedReviewDecision: 0 -> 1/);
+  const written: string[] = [], write = process.stderr.write;
+  process.stderr.write = ((chunk: string) => { written.push(String(chunk)); return true; }) as typeof write;
+  try {
+    assert.throws(() => importContactCSV({ input, output: after, reviewEditsFile,
+      previousCoverageFiles: [path.join(before, 'preview', COVERAGE_LEDGER)] }), /unappliedReviewDecision: 0 -> 1/);
+  } finally { process.stderr.write = write; }
+  assert.match(written.join(''), /0 applied, 0 already in effect, 0 kept by the saved people links, 1 stale \(missing-person 1\)/);
+  assert.doesNotMatch(written.join(''), /fixture-review|fixture-contact/);
   assert.deepEqual(fs.readdirSync(after), [COVERAGE_LEDGER]);
   assert.equal(fs.readFileSync(reviewEditsFile, 'utf8'), journal);
   assert.doesNotMatch(fs.readFileSync(path.join(after, COVERAGE_LEDGER), 'utf8'), /fixture-review|fixture-contact/);

@@ -41,11 +41,20 @@ Heartbeat verifies, preserves the original and writes reusable
 private and out of Git. CLI approvals pin inputs. V4 shares rejection evidence
 (16 MiB; older files 1 MiB).
 
-`--review-edits <heartbeat-edits.jsonl>` applies every saved choice from any
-draft scope over `--people-links`; the newest per pair wins. Manifest
-`reviewEdits` and **Saved links to check** list stale or ambiguous ones. A merged
-choice counts as applied only when the build carries it out; one the build holds
-is listed with its reason.
+`--review-edits <heartbeat-edits.jsonl>` replays choices over `--people-links`.
+When replacing a Muse export, pass the old file as `--reviewed-muse` to recover
+older slot choices; each source needs exactly one current snapshot. Their scope must match current or retained inputs, including
+whether the draft predates the links file.
+An older choice with no verified identity counts as kept by the supplied links
+when they reach this build holding that decision under the same legacy key and
+contact; it is never replayed, and the saved link reports its own state.
+A copy saved in another draft scope is a duplicate when its legacy key, contact
+and kind match a copy that resolves to exactly one verified identity; the
+verified copy keeps its place in the journal.
+Review uses reported accounts or unique exact names in the same chat.
+**Saved links to check** lists unverifiable choices, including unpinned chat slots.
+A merged choice counts as applied only when the build carries it out; one the
+build holds is listed with its reason.
 
 ### Merging duplicate Sheet rows
 

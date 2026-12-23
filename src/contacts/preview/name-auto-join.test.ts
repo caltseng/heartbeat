@@ -11,11 +11,13 @@ import { deduplicateMuseChats, type MuseRecency } from '../links/messages-observ
 import { mergeNativeMeta, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { saveOwnerNameRule } from '../links/self-links.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { legacyChatReviewKey } from '../model/connection-identity.ts';
 import type { ConnectionModel, MuseSource, PeopleLinks } from '../model/connection-types.ts';
+import { stablePeopleReview } from '../model/people-review.ts';
 import { projectPreviewSheet } from '../model/preview-sheet.ts';
 import { renderWorkspace } from './contact-dashboard.ts';
 import { autoJoinSummary, linkPeopleFile, pendingLinkSuggestions, prepareLinkPeople } from './link-people-data.ts';
-import { businessCheck, classify, currentChoice } from './review-edits.ts';
+import { businessCheck, classify, replayChoice } from './review-edits.ts';
 import { mergeRowsSection } from './auto-join-panel.ts';
 import { activityRows } from './activity-summary.ts';
 import { indexDirectContacts } from './reach-out.ts';
@@ -161,9 +163,16 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
     inputDigest: 'b'.repeat(64), retrievedAt: now, builtAt: now, expiresAt: now, retentionBasis: 'fixture',
     gaps: [], limitations: [], records: [{ chatType: 'one_to_one', reportedChatId: '10000', reportedLatestSentAt: now,
       participants: [{ id: null, name: 'Native Only Display' }], instagramUsernameKey: instagramKey('fixture.peer_19') }] };
-  const nativeOnly = reviewFor(build(undefined, mergeNativeMeta([], [native]).graph));
+  const nativeOnlyGraph = build(undefined, mergeNativeMeta([], [native]).graph);
+  const nativeOnly = reviewFor(nativeOnlyGraph);
   const nativeRow = nativeOnly.rows.find(row => row.autoJoin?.name === 'Native Only Display');
   assert.ok(nativeRow);
+  const byContact = new Map(snapshot.contacts.map(row => [row.sourceKey, row]));
+  const v4Slot = legacyChatReviewKey({ source: 'instagram', reportedChatId: '10000', participantIndex: 0, participantName: 'Native Only Display' });
+  const v4Review = stablePeopleReview({ people: [], rejections: [{ person: 'f'.repeat(64), contact, accounts: [v4Slot] }] } as
+    unknown as PeopleLinks, nativeOnlyGraph, byContact);
+  assert.deepEqual([v4Review.attention, v4Review.rejections[0]?.accounts], [[], nativeRow.identity?.accounts],
+    'a v4 slot rejection follows its unchanged native slot after it gains a thread anchor');
   fs.writeFileSync(links, JSON.stringify(linkPeopleFile(nativeOnly, [{ person: nativeRow.key, contact, kind: 'rejected' }], now)));
   const overlap: MuseRecency = { source: 'instagram', retrievedAt: now, gaps: [], records: [{
     chatType: 'direct', reportedChatId: '10000', reportedLatestSentAt: now, nativeEvidenceVerified: false,
@@ -173,6 +182,27 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   assert.equal(build(undefined, merged).nodes.find(node => node.sheetContactKey === contact)?.label, 'Robin Grove');
   const rejection = readPeopleLinks(links, 'synthetic');
   assert.ok(build(rejection, merged).nodes.some(node => node.label === 'New Muse Display' && !node.sheetContactKey));
+  // The importer filters saved decisions through stable review before the graph sees them.
+  const stable = stablePeopleReview(rejection, build(undefined, merged), byContact);
+  assert.deepEqual([stable.rejections.length, stable.attention.length], [1, 0]);
+  assert.ok(build({ ...rejection, rejections: stable.rejections }, merged).nodes
+    .some(node => node.label === 'New Muse Display' && !node.sheetContactKey), 'the rejected auto-join stays blocked');
+  const resaved = { ...rejection, rejections: stable.savedRejections };
+  const reopened = stablePeopleReview(resaved, nativeOnlyGraph, byContact);
+  assert.deepEqual([reopened.rejections.length, reopened.attention.length], [1, 0],
+    'links saved during the overlap still reject the native-only thread');
+  assert.ok(build({ ...resaved, rejections: reopened.rejections }, mergeNativeMeta([], [native]).graph).nodes
+    .some(node => node.label === 'Native Only Display' && !node.sheetContactKey));
+  // Confirming the same match during the overlap supersedes the native-thread rejection for later native-only builds.
+  const overlapGraph = build({ ...rejection, rejections: stable.rejections }, merged);
+  const overlapReview = prepareLinkPeople({ snapshot, observations: null, peopleLinks: { ...rejection, rejections: stable.rejections },
+    savedRejections: stable.savedRejections, selfLinks: null, gmail: null, gmailNames: null, googlePhotos: null, mailboxReviewRefs: new Set(),
+    linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
+      sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, overlapGraph);
+  const museRow = overlapReview.rows.find(row => row.label === 'New Muse Display');
+  assert.ok(museRow);
+  const confirmed = linkPeopleFile(overlapReview, [{ person: museRow.key, contact, kind: 'confirmed' }], now) as unknown as PeopleLinks;
+  assert.deepEqual(confirmed.rejections, [], 'the confirmation removes the rejection it reverses');
   delete native.records[0].instagramUsernameKey;
   overlap.records[0].participants[0].name = 'Robin Grove';
   const withoutHandle = mergeNativeMeta([overlap], [native]).graph;
@@ -589,25 +619,32 @@ test('a saved link for an Instagram username follows it after it takes its displ
     tabs: [{ title: 'Fixture', values: [['Contact ID', 'Name', 'Name details', 'Email addresses', 'Phone numbers',
       'Postal addresses', 'Source CSV rows', 'Household (review)'], ['june', 'June Fixture', [], [], [], [], [], '']] }] })),
   'synthetic', now);
-  const review = (named: boolean) => {
+  const review = (named: boolean, handle = 'jfx.photos') => {
     const muse: MuseSource[] = [{ source: 'instagram', retrievedAt: now, selfOmitted: true, records: [
-      { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: 'jfx.photos', id: null }], reportedLatestSentAt: now },
+      { chatType: 'one_to_one', reportedChatId: 'i-a', participants: [{ name: handle, id: null }], reportedLatestSentAt: now },
       ...named ? [{ chatType: 'one_to_one' as const, reportedChatId: 'i-b', participants: [{ name: 'June Fixture', id: null }],
-        reportedLatestSentAt: now, instagramUsernameKey: hashJSON(['instagram-dm-username', 'jfx.photos']) }] : []] }];
+        reportedLatestSentAt: now, instagramUsernameKey: hashJSON(['instagram-dm-username', handle]) }] : []] }];
     const graph = connectionModel({ observations: null, contacts: snapshot.contacts, muse, buildAt: now, timeZone: 'UTC',
       collectLinkEvidence: true });
-    return prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
+    return { graph, data: prepareLinkPeople({ snapshot, observations: null, peopleLinks: null, selfLinks: null, gmail: null, gmailNames: null,
       googlePhotos: null, mailboxReviewRefs: new Set(),
       linkReviewEvidence: { contactsInputDigest: snapshot.inputDigest, gmailInputDigest: null,
-        sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph);
+        sheetIdentityFingerprint: snapshot.sheet.identityFingerprint, reviewEvidenceDigest: 'd'.repeat(64) } }, graph) };
   };
-  const before = review(false), username = before.rows.find(row => row.label === 'jfx.photos');
+  const before = review(false).data, username = before.rows.find(row => row.label === 'jfx.photos');
   assert.equal(username?.inferredTarget, undefined, 'the username alone does not join');
-  const saved = { person: username.key, contact: before.contacts[0].key, kind: 'confirmed' as const, scope: 'older' };
-  const after = review(true), joined = after.rows.find(row => row.inferredTarget === 0);
+  // The key the page saved before this username took its display name.
+  const saved = { person: username.legacyKey, contact: before.contacts[0].key, kind: 'confirmed' as const, scope: 'older' };
+  const after = review(true), joined = after.data.rows.find(row => row.inferredTarget === 0);
   assert.equal(joined?.members.length, 2, 'the named username joins its other entries and the Sheet contact');
-  assert.notEqual(joined.key, username.key);
-  assert.equal(classify(after, saved, []), 'missing-person', 'the saved key alone no longer names a row');
-  assert.equal(currentChoice(after, saved).person, joined.key);
-  assert.equal(classify(after, currentChoice(after, saved), []), 'apply', 'the choice still applies to its own accounts');
+  assert.notEqual(joined.legacyKey, username.legacyKey);
+  assert.equal(classify(after.data, saved, []), 'missing-person', 'the saved key alone no longer names a row');
+  const verified = replayChoice(after.data, after.graph, saved, before);
+  assert.deepEqual(verified.accounts, username.identity?.accounts, 'the build that saved it verifies the username accounts');
+  assert.equal(classify(after.data, verified, []), 'apply', 'the choice still applies to its own accounts');
+  assert.equal(classify(after.data, replayChoice(after.data, after.graph, saved, null), []), 'missing-person',
+    'an unverified legacy key never follows the username into a larger row');
+  const replaced = review(true, 'other.handle');
+  assert.equal(classify(replaced.data, replayChoice(replaced.data, replaced.graph, saved, before), []), 'missing-person',
+    'a replacement username in the same chat does not inherit the choice');
 });

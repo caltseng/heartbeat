@@ -48,11 +48,23 @@ function reviewAccountKey(member: ChartMember, reported?: string, anonymousChat?
   if (member.source === 'groupme') return hashJSON(['groupme', 'account', member.userId]);
   if (member.source === 'whatsapp') return hashJSON([member.source, member.participantKey]);
   if (reported) return hashJSON([member.source, 'account', reported]);
-  if (member.captureDigest) return hashJSON([memberRef(member), member.participantName]);
+  return chatReviewNameKey(member) ??
+    (member.captureDigest ? hashJSON([memberRef(member), member.participantName]) : legacyChatReviewKey(member, anonymousChat));
+}
+
+function chatReviewNameKey(member: ChartMember) {
+  // A capture-scoped Muse slot in a local chat keeps its capture key: local chat IDs can repeat across daily captures.
+  if (!('reportedChatId' in member) || !member.reportedChatId || !member.participantName ||
+    member.captureDigest && member.reportedChatId.startsWith('local-')) return null;
+  return hashJSON([member.source, 'chat-name', member.reportedChatId, member.participantName]);
+}
+
+function legacyChatReviewKey(member: Extract<ChartMember, { reportedChatId: unknown }>, anonymousChat?: string) {
   return hashJSON([member.source, 'slot', member.reportedChatId ?? anonymousChat ?? memberRef(member),
     member.participantIndex, member.participantName]);
 }
 
+export { chatReviewNameKey, legacyChatReviewKey };
 function observedAddress(name: string | null, keyOfEmail = emailKey, keyOfPhone = (value: string) => normalized('phone', value)): string | null {
   if (!name) return null;
   const email = keyOfEmail(name);

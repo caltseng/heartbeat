@@ -11,8 +11,11 @@ import { fixtureZip } from '../dev/meta-zip-fixture.ts';
 import type { MuseRecency } from '../links/messages-observations.ts';
 import { mergeNativeMeta, readNativeMetaInput, type NativeMetaInput } from '../links/native-meta-inputs.ts';
 import { connectionModel } from '../model/connection-graph.ts';
+import { legacyChatReviewKey, memberRef, reviewAccountKey } from '../model/connection-identity.ts';
+import type { ChartMember, PeopleLinks } from '../model/connection-types.ts';
 import { fieldCoverage } from '../model/field-coverage.ts';
 import { participantApprovalKey } from '../model/participant-approvals.ts';
+import { stablePeopleReview } from '../model/people-review.ts';
 import { dashboardSources } from '../model/source-coverage.ts';
 import { activityRows } from '../preview/activity-summary.ts';
 import { connectionData } from '../preview/connection-network.ts';
@@ -310,6 +313,15 @@ function rehearsal(t: TestContext, archives: { profile: string; bytes: Buffer; p
     rehearseProtectedNativeMeta(requestFile, probes(overrides), () => NOW, photoTransport) };
 }
 
+test('daily captures that reuse a local chat ID keep separate review accounts; native local slots keep their name key', () => {
+  const slot = (participantIndex: number, scope: Partial<ChartMember> = {}) => ({ source: 'messenger', reportedChatId: 'local-1',
+    participantName: 'Sam Fixture', participantIndex, ...scope }) as ChartMember;
+  const capture = (captureDigest: string) => slot(0, { captureDigest, snapshotChatIndex: 0 });
+  assert.notEqual(reviewAccountKey(capture('a'.repeat(64))), reviewAccountKey(capture('b'.repeat(64))));
+  assert.equal(reviewAccountKey(capture('a'.repeat(64))), reviewAccountKey(capture('a'.repeat(64))));
+  assert.equal(reviewAccountKey(slot(0)), reviewAccountKey(slot(3)), 'a native local slot follows its unique name');
+});
+
 test('Facebook Messages parts preserve only thread metadata and add group contact without duplicating secure storage or Muse', windows, async t => {
   const entry = (thread: string, part: number, title: string, names: (string | { name: string; id: string })[],
     days: (number | [number, string, number?])[]) => ({
@@ -442,6 +454,62 @@ test('Facebook Messages parts preserve only thread metadata and add group contac
   const reviewed = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { photoLinks }).graph;
   assert.equal(reviewed[1].records[0].reportedChatId, group.reportedChatId);
   connectionModel({ muse: reviewed, observations: null, photoLinks, timeZone: 'UTC' });
+  const unnamedSlot = group.participants.findIndex(member => member.id === null && member.name && member.name !== 'Owner');
+  assert.ok(unnamedSlot >= 0);
+  const v4Rejection = legacyChatReviewKey({ source: 'messenger', reportedChatId: group.reportedChatId,
+    participantIndex: unnamedSlot, participantName: group.participants[unnamedSlot].name });
+  const rejectedContact = contacts.find((_, index) => index !== unnamedSlot)!.sourceKey;
+  const peopleLinks = { people: [], rejections: [{ person: 'f'.repeat(64), contact: rejectedContact, accounts: [v4Rejection] }] } as
+    unknown as PeopleLinks;
+  const pinned = mergeNativeMeta([muse], [{ ...facebook, records: [group] }], { peopleLinks }).graph;
+  assert.equal(pinned[1].records[0].reportedChatId, group.reportedChatId, 'a saved v4 slot-key rejection still pins its native slot');
+  const pinnedModel = connectionModel({ muse: pinned, observations: null, contacts, timeZone: 'UTC', collectLinkEvidence: true });
+  const pinnedReview = stablePeopleReview(peopleLinks, pinnedModel, new Map(contacts.map(row => [row.sourceKey, row])));
+  assert.deepEqual([pinnedReview.rejections.length, pinnedReview.attention], [1, []], 'and the rejection stays active');
+  const slotReview = (model: typeof pinnedModel, reviewedMuse?: MuseRecency[]) => stablePeopleReview(peopleLinks, model,
+    new Map(contacts.map(row => [row.sourceKey, row])), undefined, reviewedMuse).attention.map(row => row.reason);
+  const idGroup = { ...group, participants: group.participants.map((member, index) =>
+    index === unnamedSlot ? { ...member, id: 'https://www.facebook.com/id.backed' } : member) };
+  const idModel = connectionModel({ muse: mergeNativeMeta([], [{ ...facebook, records: [idGroup] }]).graph, observations: null,
+    contacts, timeZone: 'UTC', collectLinkEvidence: true });
+  assert.deepEqual(slotReview(idModel), ['missing-person'], 'a slot hash never resolves to an ID-backed native account');
+  const duplicated = { ...museGroup, reportedChatId: group.reportedChatId,
+    participants: [...group.participants, { name: group.participants[unnamedSlot].name, id: null }] };
+  assert.deepEqual(slotReview(pinnedModel, [{ ...muse, records: [duplicated] }]), ['missing-person'],
+    'a slot the reviewed roster left ambiguous stays unresolved');
+  // A pre-chat-name decision on an ID-less daily-capture slot in a real (non-local) chat names its capture key.
+  const dailyMuse: MuseRecency = { ...muse, records: [{ ...museGroup, museReviewSlots: museGroup.participants.map((p, participantIndex) =>
+    p.id === null ? { captureDigest: 'c'.repeat(64), snapshotChatIndex: 0, participantIndex } : null) }] };
+  const dailyModel = connectionModel({ muse: mergeNativeMeta([dailyMuse], []).graph, observations: null, contacts, timeZone: 'UTC',
+    collectLinkEvidence: true });
+  const dailyMember = [...dailyModel.linkEvidence.values()].flatMap(facts => facts.members)
+    .find((member): member is Extract<ChartMember, { reportedChatId: unknown }> => 'captureDigest' in member && !!member.captureDigest &&
+      member.reportedChatId === 'muse-club' && member.participantName === rosterMember.participantName);
+  assert.ok(dailyMember);
+  const captureKey = hashJSON([memberRef(dailyMember), dailyMember.participantName]);
+  const captureLinks = { people: [], rejections: [{ person: 'f'.repeat(64), contact: rejectedContact, accounts: [captureKey] }] } as
+    unknown as PeopleLinks;
+  const captureReview = stablePeopleReview(captureLinks, dailyModel, new Map(contacts.map(row => [row.sourceKey, row])));
+  assert.deepEqual([captureReview.rejections.length, captureReview.attention], [1, []],
+    'a saved capture-key rejection still resolves on the same daily export');
+  assert.notEqual(captureReview.rejections[0].accounts?.[0], captureKey, 'and now names the current account');
+  // A newer daily export changes the capture; the retained export passed as reviewed evidence still recovers the old key.
+  const dailyAt = (retrievedAt: string): MuseRecency => ({ ...muse, retrievedAt, records: [{ ...museGroup, lastActivityAt: at(17) }] });
+  const olderDaily = dailyAt('2026-12-01T00:00:00.000Z'), newerDaily = dailyAt('2026-12-02T00:00:00.000Z');
+  const olderMember = [...connectionModel({ muse: mergeNativeMeta([olderDaily], []).graph, observations: null, contacts, timeZone: 'UTC',
+    collectLinkEvidence: true }).linkEvidence.values()].flatMap(facts => facts.members)
+    .find((member): member is Extract<ChartMember, { reportedChatId: unknown }> =>
+      'captureDigest' in member && !!member.captureDigest && member.participantName === rosterMember.participantName);
+  assert.ok(olderMember);
+  const olderKey = hashJSON([memberRef(olderMember), olderMember.participantName]);
+  const newerModel = connectionModel({ muse: mergeNativeMeta([newerDaily], []).graph, observations: null, contacts, timeZone: 'UTC',
+    collectLinkEvidence: true });
+  const replaced = (reviewed?: MuseRecency[]) => stablePeopleReview({ ...captureLinks, rejections: [{ ...captureLinks.rejections[0],
+    accounts: [olderKey] }] } as PeopleLinks, newerModel, new Map(contacts.map(row => [row.sourceKey, row])), undefined, reviewed);
+  assert.deepEqual(replaced().attention.map(row => row.reason), ['missing-person'], 'a replaced capture alone cannot vouch for the old key');
+  const recovered = replaced([olderDaily]);
+  assert.deepEqual([recovered.rejections.length, recovered.attention], [1, []],
+    'the retained older export recovers its capture-key rejection');
 
   const exact = { ...group, reportedChatId: '1000', threadTitle: 'Former Title',
     participants: [{ ...group.participants[0], id: '2002' }, ...group.participants.slice(1)] };

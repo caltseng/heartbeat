@@ -3,7 +3,7 @@ import { hashJSON } from '../core/lib.ts';
 import { NICKNAMES, nameMatchReasonText, type NameMatchReason } from '../core/name-variants.ts';
 import { instagramHandle, instagramHandleGivenName, instagramHandleMatch, instagramHandleText } from '../core/instagram-handles.ts';
 import { initials, memberRef, memberGroupKey, memberChatActivity, observedAddress, exactAddressOwners, reviewContactAllowed, sheetAliasOwner } from '../model/connection-identity.ts';
-import type { ChartMember, ConnectionModel, GraphNode, PersonMember, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
+import type { ChartMember, ConnectionModel, GraphNode, LinkRejection, ReviewPersonKey, SavedLinkRejection } from '../model/connection-types.ts';
 import type { LoadedContactImport } from '../model/contact-import.ts';
 import { sheetContactsBy, sheetModelAliases, sheetModelContacts } from '../model/preview-sheet.ts';
 import { sheetNameKeys } from '../model/sheet-name-details.ts';
@@ -20,6 +20,8 @@ interface DistinctFacts { chats: string[]; profiles: string[]; photo: string | n
 interface LinkChoice { contact: number; evidence: string[]; warnings: string[]; blocked: boolean }
 interface LinkRow {
   id: string; key: string; businessTag: string; label: string; day: string; samples: number; activity: string; sources: string[];
+  legacyKey?: string;
+  legacyChatSlots?: boolean;
   members: ChartMember[]; previous: number[]; warnings: string[]; choices: LinkChoice[]; facts: DistinctFacts;
   identity?: ReviewPersonKey;
   rejectedContacts?: string[];
@@ -32,19 +34,9 @@ interface LinkRow {
   confirmedMatch?: GraphNode['reviewableSheetLink'];
   directDay: string | null; bulkTarget: number | null; platform?: string; needsDecision?: true;
   initials: string; photo?: string; portraitKey?: string; nameMissing?: true; trackingKeys?: string[];
-  // Keys this person had before its Instagram usernames took their display names and joined its other entries.
-  usernameKeys?: string[];
 }
 
-// One key per Instagram username over that username's own entries, as the person was keyed before the username was named.
-export function usernameGroupKeys(members: readonly PersonMember[]) {
-  const byHandle = new Map<string, string[]>();
-  for (const member of members) {
-    const handle = member.source === 'instagram' ? instagramHandle(member.participantName) : null;
-    if (handle) byHandle.set(handle, [...byHandle.get(handle) ?? [], memberRef(member)]);
-  }
-  return [...byHandle.values()].map(memberGroupKey);
-}
+const reviewChoiceKey = (accounts: readonly string[]) => `accounts:${accounts.join('.')}`;
 
 const nicknameMatch = (chatGiven: string, sheetGiven: string) => chatGiven !== sheetGiven &&
   (NICKNAMES.get(chatGiven)?.includes(sheetGiven) ||
@@ -323,9 +315,8 @@ graph: ConnectionModel, localPhotos = false) {
         comparableName(contacts[choice.contact].name) === displayName)?.contact ?? null : null;
     // Not the same on an automatic variant join separates only the accounts that join added.
     const identity = reviewPersonKey(primaryVariant?.accounts ?? linkFacts.accounts.values(), sourceGroups);
-    const key = memberGroupKey(primaryVariant?.refs ?? refs);
-    const usernameKeys = usernameGroupKeys(members ?? []).filter(alias => alias !== key);
-    rows.push({ id: node.id, key, identity, ...(usernameKeys.length ? { usernameKeys } : {}),
+    const legacyKey = memberGroupKey(primaryVariant?.refs ?? refs);
+    rows.push({ id: node.id, key: identity.accounts.length ? reviewChoiceKey(identity.accounts) : legacyKey, legacyKey, identity,
       trackingKeys: trackingMemberKeys(members, graph.linkCaptureKeys, linkFacts.trackingAccounts, graph.linkRosterRefs, graph.legacyTrackingKeys),
       businessTag: nodeBusinessTag(node), label: node.label, day: latest.day, samples: days.size,
       ...(node.rejectedSheetLinks ? { rejectedContacts: node.rejectedSheetLinks } : {}),
@@ -342,8 +333,11 @@ graph: ConnectionModel, localPhotos = false) {
       previous: previousFor(members, identity.accounts) });
     if (autoJoin && inferredTarget !== undefined) for (const { label, reason, refs, accounts } of variants.slice(1)) {
       const identity = reviewPersonKey(accounts, sourceGroups);
-      const key = memberGroupKey(refs);
-      rows.push({ id: `${node.id}-${key}`, key, identity, rejectionOnly: true, inferredTarget,
+      const legacyKey = memberGroupKey(refs);
+      const key = identity.accounts.length ? reviewChoiceKey(identity.accounts) : legacyKey;
+      rows.push({ id: `${node.id}-${legacyKey}`, key, legacyKey,
+        legacyChatSlots: refs.some(ref => /^(?:snapshot|messenger|instagram|messages)\|/.test(ref)),
+        identity, rejectionOnly: true, inferredTarget,
         autoJoin: { name: label, reason, text: nameMatchReasonText(reason, label, directory[inferredTarget].displayName ?? '') },
         label, businessTag: nodeBusinessTag(node), initials: initials(label), day: latest.day, samples: 0,
         activity: 'Joined automatically', sources: node.platformLabels, members: [], facts: { chats: [], profiles: [], photo: null },
@@ -365,11 +359,18 @@ graph: ConnectionModel, localPhotos = false) {
       warnings: [], choices: [], exactTargets: [], observed: [], directDay: null, bulkTarget: null, previous: [] });
   }
   const activeRejections = (peopleLinks?.rejections ?? []).map(row => ({ ...row, contact: contactAliases[row.contact] ?? row.contact }));
+  const saved = savedRejections ?? peopleLinks?.rejections ?? [];
+  // A saved rejection keeps its native-thread key while this build knows that thread by a newer account.
+  const rejectionAliases: Record<string, string> = Object.create(null);
+  for (const rejection of saved) for (const account of rejection.together?.flat() ?? rejection.accounts ?? []) {
+    const current = graph.reviewRejectionAliases?.get(account);
+    if (current) rejectionAliases[account] = current;
+  }
   // Choices a build already merged from the edit store never reappear as drafts: their page gets a fresh scope.
-  return { inputs: linkReviewEvidence, draftScope: hashJSON([linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
+  return { inputs: linkReviewEvidence, draftScope: hashJSON(['review-accounts', linkReviewEvidence.reviewEvidenceDigest, peopleLinks?.inputDigest ?? null,
     ...(mailboxReviewRefs.size ? [[...mailboxReviewRefs].sort()] : []), ...(reviewEditsDigest ? [reviewEditsDigest] : [])]),
     dataClass: snapshot.dataClass, contacts, boundFacts, boundPrevious, boundObserved, people, savedPeople: persisted, applied, accountsByRef,
-    contactAliases, rejections: savedRejections ?? peopleLinks?.rejections ?? [], activeRejections, reviewAttention,
+    contactAliases, rejections: saved, activeRejections, reviewAttention, rejectionAliases,
     mailboxReviewRefs: [...mailboxReviewRefs], trackingUpgrades: trackingUpgrades(graph),
     rows: rows.sort((a, b) => (b.directDay ?? '').localeCompare(a.directDay ?? '') ||
       b.day.localeCompare(a.day) || b.samples - a.samples || a.key.localeCompare(b.key)) };
@@ -558,7 +559,7 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
     for (let i = rejections.length - 1; i >= 0; i--) {
       const saved = rejections[i];
       if ((aliases[saved.contact] ?? saved.contact) === contact && (saved.person === row.key ||
-        saved.accounts?.every(account => row.identity.accounts.includes(account)))) rejections.splice(i, 1);
+        saved.accounts?.every(account => row.identity.accounts.includes(data.rejectionAliases?.[account] ?? account)))) rejections.splice(i, 1);
     }
     const prior = [...new Set([...row.previous, ...data.boundPrevious[index],
       ...data.applied.filter(i => people[i].carriedLegacy && anchors[i] === contact)])]
@@ -596,5 +597,5 @@ function linkPeopleFile(data: LinkPeopleData, decisions: LinkDecision[], confirm
 }
 
 export { addressConflict, autoJoinSummary, exactLinkBatch, linkConflict, linkPeopleFile, linkPeopleQueueRows, linkReviewItems,
-  pendingLinkSuggestions, prepareLinkPeople, packLinkPeopleData, rejectionMatches, unpackLinkPeopleData };
+  pendingLinkSuggestions, prepareLinkPeople, packLinkPeopleData, rejectionMatches, reviewChoiceKey, unpackLinkPeopleData };
 export type { AutoJoinSummary, LinkChoice, LinkDecision, LinkPeopleData, LinkReviewItems, LinkRow, PackedLinkPeopleData };

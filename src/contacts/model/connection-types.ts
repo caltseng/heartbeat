@@ -198,6 +198,10 @@ interface ConnectionModel { nodes: GraphNode[]; groups: GraphNode[]; chats: Grap
   linkEvidence?: Map<string, { members: ChartMember[]; accounts: Map<ChartMember, string>; profiles: string[]; legacyPhotoDigest?: string;
     trackingAccounts?: Map<string, string | null> }>;
   linkCaptureKeys?: ReadonlyMap<'messenger' | 'instagram', string>;
+  reviewNameAccounts?: ReadonlyMap<string, string | null>;
+  reviewNativeSlots?: ReadonlyMap<string, string | null>;
+  reviewCaptureAccounts?: ReadonlyMap<string, string | null>;
+  reviewRejectionAliases?: ReadonlyMap<string, string | null>;
   legacyTrackingKeys?: ReadonlyMap<string, string>;
   linkRosterRefs?: ReadonlySet<string> }
 interface ConnectionOptions {

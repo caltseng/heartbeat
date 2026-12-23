@@ -8,7 +8,7 @@ import { museContactAt, musePhoneRoster, museTextActivityDay, museTextServicePar
 import type { ConnectionModel, ConnectionOptions, GraphChat, GraphNode, GroupReviewMember, MessagesDirectIdentities, MessagesGroupMembers, Photo, Platform,
   Ring, Kind, TextObservations, GroupThreadMetadata, ChartMember, MuseSource, NameGuard, NameSeparation, SavedLinkRejection, SheetNameDuplicate,
   MessagesGroupLinkGap, MessagesTitleNameJoin } from './connection-types.ts';
-import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
+import { memberRef, metaChatMember, memberGroupKey, memberChatActivity, reviewAccountKey, chatReviewNameKey, legacyChatReviewKey, isGroupMeUserId, observedAddress, exactAddressOwners, reviewContactAllowed, automatedAddress, groupInitials, groupChatLabel,
   smsGroupPresentation, participantKey, initials, gmailPeople,
   messagesRosterKey, messagesPhoneKey, messagesOwnerPhones, messagesOwner, messagesGroupPeer, messagesPersonName,
   reconcileMessagesRoster, sheetAliasOwner } from './connection-identity.ts';
@@ -166,7 +166,9 @@ function createConnectionContext(options: ConnectionProjectionOptions) {
     directIdentities: { identities: participantIdentities?.entries.length ?? 0, linkedByReview: 0 } as MessagesDirectIdentities,
     textProjection: { dated: 0, datedByListLabel: 0, boundByPhone: 0, boundByName: 0, unmatched: 0, missingParticipants: 0 },
     textThreadChats: new Map<string, string>(), gmailDirect: { owner: new Set<string>(), chats: new Map<string, string>() },
-    linkEvidence, reviewAccounts, linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
+    linkEvidence, reviewAccounts, reviewNameAccounts: new Map<string, string | null>(), reviewNativeSlots: new Map<string, string | null>(),
+        reviewCaptureAccounts: new Map<string, string | null>(),
+    linkRosterRefs: new Set<string>(), mailboxReviewRefs, nameMatches: { autoJoined: 0, keptApart: new Set<string>(),
       byReason: {} as Partial<Record<NameMatchReason, number>>, sheetDuplicates: [] as SheetNameDuplicate[] },
     nameJoinReasons: new Map<string, NameMatchReason>(),
     nameJoinVariants: new Map<string, NonNullable<GraphNode['autoJoinVariants']>>(),
@@ -417,6 +419,9 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
       const approvedPhotos = resolvePhotos(row.reportedChatId, row.participants);
       const approvedSelf = resolveSelf(row.reportedChatId, row.participants);
       const reportedPeople = approvedPhotos.size ? new Set(row.participants.map(p => participantKey(platform, p.id))) : null;
+      const nameCounts = new Map<string, number>();
+      if (context.reviewAccounts && row.reportedChatId) for (const { name } of row.participants)
+        if (name) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
       row.participants.forEach((participant, position) => {
         const reported = participantKey(platform, participant.id);
         const slot = `muse|${sourceIndex}|${index}|${position}`;
@@ -474,9 +479,34 @@ function collectMuseEntries(context: ConnectionContext, buildInstant: number) {
         const stableAccount = reported ?? nativePeer ?? (username && nativeThreads.length === 1 ? nativeThreads[0] : null);
         if (member && stableAccount) context.stableSocialMembers.add(member);
         if (member && context.reviewAccounts) {
-          context.reviewAccounts.set(member, reviewAccountKey(member, stableAccount, anonymousChat));
+          const nameKey = chatReviewNameKey(member);
+          const uniqueName = nameCounts.get(participant.name) === 1;
+          const accountFor = (anchor: string | null) => nameKey && !uniqueName && !anchor ?
+            hashJSON([platform, 'ambiguous-roster', source.inputDigest, row.reportedChatId, row.participants, position]) :
+            reviewAccountKey(member, anchor ?? undefined, anonymousChat);
+          const account = accountFor(stableAccount), unanchored = accountFor(reported ?? nativePeer ?? null);
+          context.reviewAccounts.set(member, account);
+          if (nameKey) {
+            const previous = context.reviewNameAccounts.get(nameKey);
+            context.reviewNameAccounts.set(nameKey, uniqueName &&
+              (previous === undefined || previous === account) ? account : null);
+          }
+          if (nameKey && source.nativeProfile && 'reportedChatId' in member) {
+            // Native export slots are stable; only an ID-less, uniquely named slot may carry its v4 slot hash forward.
+            const legacy = legacyChatReviewKey(member), value = unanchored === nameKey ? nameKey : null;
+            const previous = context.reviewNativeSlots.get(legacy);
+            context.reviewNativeSlots.set(legacy, previous === undefined || previous === value ? value : null);
+          }
+          if (nameKey && 'reportedChatId' in member && member.captureDigest && !stableAccount) {
+            // Before chat-name keys, a daily capture keyed this slot by its capture; that key still names this account.
+            const capture = hashJSON([memberRef(member), member.participantName]);
+            if (capture !== account) {
+              const previous = context.reviewCaptureAccounts.get(capture);
+              context.reviewCaptureAccounts.set(capture, previous === undefined || previous === account ? account : null);
+            }
+          }
           if (standaloneThread && stableAccount === `native-dm:${standaloneThread}`)
-            context.priorNativeReviewAccounts.set(member, reviewAccountKey(member, undefined, anonymousChat));
+            context.priorNativeReviewAccounts.set(member, unanchored);
           if (nativeThreads.length)
             context.nativeThreadRejectionAliases.set(member, nativeThreads.filter(key => key !== stableAccount)
               .map(key => reviewAccountKey(member, key)));
@@ -1766,6 +1796,20 @@ function accountsAt(context: ConnectionContext, entries: ConnectionContext['entr
     const account = entry.member && context.reviewAccounts?.get(entry.member);
     return account ? [account] : [];
   }));
+}
+
+// Earlier native-thread accounts of an Instagram DM that now has a stabler account; a rejection saved under one still
+// names that account, unless it now belongs to more than one.
+function reviewRejectionAliases(context: ConnectionContext) {
+  const aliases = new Map<string, string | null>();
+  for (const [member, account] of context.reviewAccounts ?? []) {
+    for (const alias of [context.priorNativeReviewAccounts.get(member), ...context.nativeThreadRejectionAliases.get(member) ?? []]) {
+      if (!alias || alias === account) continue;
+      const previous = aliases.get(alias);
+      aliases.set(alias, previous === undefined || previous === account ? account : null);
+    }
+  }
+  return aliases;
 }
 
 function rejectionRoots(context: ConnectionContext, entriesByRoot: Map<string, ConnectionContext['entries']>) {
@@ -3565,7 +3609,9 @@ function finishConnectionModel(context: ConnectionContext, duplicatePortraitFile
     rejectedSheetLinks: context.unplacedRejections,
     messagesRoster: new Map([...context.messagesRoster].map(([key, { entryKey, chatId }]) =>
       [key, { nodeId: nodes.get(context.find(entryKey)).id, chatId }])),
-    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs } : {}),
+    ...(context.linkEvidence ? { linkEvidence: context.linkEvidence, linkRosterRefs: context.linkRosterRefs,
+      reviewNameAccounts: context.reviewNameAccounts, reviewNativeSlots: context.reviewNativeSlots, reviewCaptureAccounts: context.reviewCaptureAccounts,
+      reviewRejectionAliases: reviewRejectionAliases(context) } : {}),
     activityDatesByChat: context.activityDatesByChat, nativeUtcDaysByChat: context.nativeUtcDaysByChat,
     ...(contactFallbackDays.size && { contactFallbackDays }),
     exactContactKeysByChat: context.exactContactKeysByChat, namedGroupChats: context.namedGroupChats,

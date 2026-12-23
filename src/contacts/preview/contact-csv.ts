@@ -294,7 +294,7 @@ function contactImportManifest(preview: ContactPreview) {
 }
 
 function publishContactPreview(preview: ContactPreview) {
-  const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames, peopleLinks,
+  const { folder, bytes, snapshot, observations, whatsapp, muse, people, photoRounds, selfLinks, gmailNames,
     googlePeopleFile, sheetFile, sheetAliases, candidateLinks, linkedPhotos } = preview;
   const museOriginals = museOriginalNames(muse);
   const staging = path.join(folder, '.staging');
@@ -325,7 +325,7 @@ function publishContactPreview(preview: ContactPreview) {
     for (const [file, migrated] of migrations) publish(path.join(staging, file), migrated);
     for (const [file, bytes] of gmailOriginals(preview)) fs.writeFileSync(path.join(staging, file), bytes, { flag: 'wx', mode: 0o600 });
     if (gmailNames) fs.writeFileSync(path.join(staging, 'gmail-names.original.json'), gmailNames.originalBytes, { flag: 'wx', mode: 0o600 });
-    const providedLinks = preview.reviewEdits?.merged ? preview.reviewEdits.inputPeopleLinks : peopleLinks;
+    const providedLinks = preview.reviewEdits?.merged ? preview.reviewEdits.inputPeopleLinks : preview.originalPeopleLinks;
     if (providedLinks) fs.writeFileSync(path.join(staging, 'people-links.original.json'), providedLinks.originalBytes, { flag: 'wx', mode: 0o600 });
     if (preview.reviewEdits?.merged) fs.writeFileSync(path.join(staging, REVIEWED_PEOPLE_LINKS_FILE),
       preview.reviewEdits.merged.originalBytes, { flag: 'wx', mode: 0o600 });
@@ -408,9 +408,26 @@ function importContactCSV({ reachOutRecordFile, ownerMissesFile, previousCoverag
   ContactImportOptions & CoverageInputs & { reachOutRecordFile?: string }) {
   const buildAt = new Date().toISOString();
   const { imported, reviewEdits } = loadWithReviewEdits(options, buildAt);
-  const result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt,
-    { ownerMissesFile, previousCoverageFiles }));
-  return { ...result, reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
+  let result: ReturnType<typeof publishContactPreview>;
+  try {
+    result = publishContactPreview(prepareContactPreview({ ...imported, reviewEdits }, reachOutRecordFile, buildAt,
+      { ownerMissesFile, previousCoverageFiles }));
+  } catch (error) {
+    // Counts only: a failed guard otherwise hides which saved choices were not applied.
+    if (reviewEdits && errorCode(error) === 'unused_evidence_increased') {
+      const { applied, alreadyApplied, inSavedLinks, stale, ambiguous, unreadable } = reviewEdits.report;
+      const reasons = new Map<string, number>();
+      for (const choice of stale) reasons.set(choice.reason ?? 'unknown', (reasons.get(choice.reason ?? 'unknown') ?? 0) + 1);
+      process.stderr.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ` +
+        `${inSavedLinks} kept by the saved people links, ${stale.length} stale` +
+        `${reasons.size ? ` (${[...reasons].sort().map(([reason, count]) => `${reason} ${count}`).join(', ')})` : ''}, ` +
+        `${ambiguous.length} replaced by a newer choice, ${unreadable} unreadable.\n`);
+    }
+    throw error;
+  }
+  return { ...result, unresolvedPeopleLinks: imported.reviewAttention.length,
+    reviewEdits: reviewEdits && { applied: reviewEdits.report.applied, alreadyApplied: reviewEdits.report.alreadyApplied,
+    inSavedLinks: reviewEdits.report.inSavedLinks,
     stale: reviewEdits.report.stale.length, ambiguous: reviewEdits.report.ambiguous.length, unreadable: reviewEdits.report.unreadable } };
 }
 
@@ -420,7 +437,7 @@ export function main() {
       ['--friendship-tag-catalogue', '--friendship-tag-proposals', '--reach-out-decisions', '--owner-misses',
         '--previous-coverage'], 'Invalid preview arguments.');
     requireValue((flags.has('--input') || flags.has('--google-people') || flags.has('--sheet')) && flags.has('--output'),
-      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--whatsapp <saved-chat-days.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>] [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
+      'Usage: contacts:csv (--sheet <selected-sheet.json> | --input <owner-provided.csv> | --google-people <saved-connections.json>) --output <fresh-local-directory> [--contacts-exported-at <instant>] [--observations <saved-metadata-batch.json>]... [--whatsapp <saved-chat-days.json>]... [--messages-batch-budget <n> --messages-thread-budget <n> --messages-observation-budget <n>] [--muse <saved-recency.json>]... [--reviewed-muse <previously-reviewed-recency.json>]... [--native-meta <protected-run native-meta-<platform>.json>]... [--photos <profile-photos.json> --photo-links <owner-confirmed-links.json>]... [--google-photos <google-photos.json>] [--self-links <owner-confirmed-self.json>] [--gmail <saved-gmail-metadata.json or folder of saved copies>]... [--gmail-previous <previous build contact-import.json>] [--gmail-remove threads|names|latest-date]... [--gmail-names <saved-header-names.json>] [--people-links <owner-confirmed-people.json>] [--review-edits <heartbeat-edits.jsonl or exported edits>] [--messages-member-links <owner-confirmed-member-links.json>] [--messages-identities <saved-participant-identities.json>]... [--friendship-tag-catalogue <reusable-tag-labels.json>] [--friendship-tag-proposals <owner-prepared-proposals.json>] [--time-zone <IANA zone>] [--exclude-critical-field <source>:<field>]...');
     const result = importContactCSV({ ...options, reachOutRecordFile: flags.get('--reach-out-decisions'),
       ownerMissesFile: flags.get('--owner-misses'),
       previousCoverageFiles: flags.has('--previous-coverage') ? [flags.get('--previous-coverage')!] : [],
@@ -436,10 +453,13 @@ export function main() {
     if (result.datedByListLabel)
       process.stdout.write(`${result.datedByListLabel} Messages chats took their latest date from the conversation list.\n`);
     if (result.reviewEdits) {
-      const { applied, alreadyApplied, stale, ambiguous, unreadable } = result.reviewEdits;
-      process.stdout.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ${stale} stale, ` +
-        `${ambiguous} replaced by a newer choice, ${unreadable} unreadable.\n`);
+      const { applied, alreadyApplied, inSavedLinks, stale, ambiguous, unreadable } = result.reviewEdits;
+      process.stdout.write(`Saved Review links choices: ${applied} applied, ${alreadyApplied} already in effect, ` +
+        `${inSavedLinks} kept by the saved people links, ${stale} stale, ` +
+        `${ambiguous} replaced by a newer choice, ${unreadable} unreadable.${stale || unreadable ? ' Review links.' : ''}\n`);
     }
+    if (result.unresolvedPeopleLinks)
+      process.stdout.write(`Saved people-links decisions needing attention: ${result.unresolvedPeopleLinks}. Review links.\n`);
     // Counts only; names stay in the private output.
     if (result.autoJoinedByReason) {
       const counts = Object.entries(result.autoJoinedByReason).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}`);

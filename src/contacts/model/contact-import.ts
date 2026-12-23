@@ -4,7 +4,7 @@ import type { CanonicalPerson } from '../core/types.ts';
 import { projectGoogleCSV } from './contact-data.ts';
 import type { ContactSnapshot } from './contact-data.ts';
 import { dashboardSources } from './source-coverage.ts';
-import { readObservationBatches, readMuseRecencyFiles } from '../links/messages-observations.ts';
+import { readObservationBatches, readMuseRecency, readMuseRecencyFiles } from '../links/messages-observations.ts';
 import { MAX_NATIVE_META_INPUTS, mergeNativeMeta, readNativeMetaInput } from '../links/native-meta-inputs.ts';
 import { readWhatsAppBatches } from '../sources/whatsapp-metadata.ts';
 import type { ObservationRunBudget } from '../links/messages-observations.ts';
@@ -20,7 +20,7 @@ import { gmailCoverageComparison, parseGmailRemoval, readGmailSnapshots, readPre
   type GmailRemoval } from '../sources/gmail-snapshots.ts';
 import { compareSheetReviews, projectPreviewSheet, projectSheetAliases, sheetContactsBy, sheetMemberBindings, sheetModelContacts,
   validateSheetReviewBinding } from './preview-sheet.ts';
-import { hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
+import { CollectionError, hash, hashJSON, requireValue, readPrivateFile, decodeJSON, manualOutputLocation, flagPairs } from '../core/lib.ts';
 import { readFriendshipTagCatalogue, readFriendshipTagProposals } from './friendship-tag-data.ts';
 import { isTimeZone } from '../core/period.ts';
 import { gmailPeople, memberRef, reviewContactAllowed } from './connection-identity.ts';
@@ -30,6 +30,12 @@ import { confirmationConflict, migrateReviewLinks, reviewSourceGroups, stablePeo
 import type { PeopleLinks } from './connection-types.ts';
 import { parseCriticalFieldExclusion, type CriticalFieldExclusion } from './field-coverage.ts';
 
+class PeopleReviewEvidenceMismatch extends CollectionError {
+  constructor() {
+    super('stale_people_review', 'To upgrade this older link file, rebuild once with the saved inputs it was reviewed against.');
+  }
+}
+
 interface ContactImportOptions {
   input?: string;
   output: string;
@@ -37,6 +43,7 @@ interface ContactImportOptions {
   whatsappFiles?: string[];
   messagesRunBudget?: ObservationRunBudget;
   museFiles?: string[];
+  reviewedMuseFiles?: string[];
   nativeMetaFiles?: string[];
   photosFile?: string | string[];
   timeZone?: string;
@@ -74,8 +81,8 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
     '--photo-links', '--self-links', '--gmail', '--people-links', '--time-zone', '--google-photos', '--contacts-exported-at',
     '--google-people', '--gmail-names', '--sheet', '--sheet-aliases', '--reviewed-sheet', '--messages-member-links',
     '--messages-identities', '--messages-batch-budget', '--messages-thread-budget', '--messages-observation-budget',
-    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', '--review-edits', ...extraFlags],
-  { repeatable: ['--muse', '--native-meta', '--observations', '--whatsapp', '--messages-identities', '--photos', '--photo-links',
+    '--exclude-critical-field', '--gmail-previous', '--gmail-remove', '--portrait-fill', '--review-edits', '--reviewed-muse', ...extraFlags],
+  { repeatable: ['--muse', '--reviewed-muse', '--native-meta', '--observations', '--whatsapp', '--messages-identities', '--photos', '--photo-links',
     '--exclude-critical-field', '--gmail', '--gmail-remove', '--portrait-fill'],
     pairs: 'Expected input/output argument pairs.', invalid });
   const observationFiles = lists.get('--observations'), identityFiles = lists.get('--messages-identities');
@@ -97,7 +104,7 @@ function contactImportArgs(argv: readonly string[], extraFlags: readonly string[
   const options: ContactImportOptions = {
     input: flags.get('--input'), output: flags.get('--output'),
     observationsFile: observationFiles.length ? observationFiles : undefined, messagesRunBudget, museFiles: lists.get('--muse'),
-    whatsappFiles: lists.get('--whatsapp'),
+    whatsappFiles: lists.get('--whatsapp'), reviewedMuseFiles: lists.get('--reviewed-muse'),
     nativeMetaFiles: lists.get('--native-meta'),
     photosFile: lists.get('--photos'), photoLinksFile: lists.get('--photo-links'), timeZone: flags.get('--time-zone'),
     selfLinksFile: flags.get('--self-links'), gmailFile: lists.get('--gmail').length ? lists.get('--gmail') : undefined,
@@ -149,7 +156,8 @@ function loadPhotoRounds(photosFile: ContactImportOptions['photosFile'], photoLi
 }
 
 function readContactImport(options: ContactImportOptions) {
-  const { input, output, observationsFile, whatsappFiles = [], messagesRunBudget, museFiles = [], nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
+  const { input, output, observationsFile, whatsappFiles = [], messagesRunBudget, museFiles = [], reviewedMuseFiles = [],
+    nativeMetaFiles = [], photosFile, timeZone, photoLinksFile, selfLinksFile,
     gmailFile, peopleLinksFile, googlePhotosFile, contactsExportedAt, googlePeopleFile, gmailNamesFile, sheetFile,
     sheetAliasesFile, reviewedSheetFile, messagesMemberLinksFile, messagesIdentitiesFile, friendshipTagCatalogueFile, friendshipTagProposalsFile,
     criticalFieldExclusions = [], gmailPreviousFile, gmailRemovals = [] } = options;
@@ -184,6 +192,12 @@ function readContactImport(options: ContactImportOptions) {
   requireValue(messagesRunBudget === undefined || observations !== null,
     'An explicit Messages run budget requires saved Messages observation batches.');
   const muse = readMuseRecencyFiles(museFiles, 'private');
+  requireValue(reviewedMuseFiles.length <= 2, 'Choose at most one reviewed snapshot per Muse source.');
+  const reviewedMuse = reviewedMuseFiles.map(file => readMuseRecency(path.resolve(file), 'private'));
+  const reviewedSources = new Set(reviewedMuse.map(snapshot => snapshot.source));
+  requireValue(reviewedSources.size === reviewedMuse.length &&
+    reviewedMuse.every(snapshot => muse.filter(current => current.source === snapshot.source).length === 1),
+    'Each reviewed Muse snapshot needs one current snapshot from the same source.');
   const whatsappMuse = muse.filter(snapshot => snapshot.source === 'whatsapp');
   const whatsapp = whatsappFiles.length || whatsappMuse.length ?
     readWhatsAppBatches(whatsappFiles.map(file => path.resolve(file)), whatsappMuse) : null;
@@ -348,9 +362,10 @@ function readContactImport(options: ContactImportOptions) {
     sheetIdentityFingerprint: snapshot.sheet.identityFingerprint,
     reviewEvidenceDigest: sourceEvidenceDigest(snapshot.sheet.identityFingerprint, memberLinks?.inputDigest)
   } : null;
-  requireValue(!peopleLinks?.reviewEvidenceDigest || peopleLinks.reviewEvidenceDigest ===
-    sourceEvidenceDigest(peopleLinks.sheetIdentityFingerprint, originalMemberLinks?.inputDigest),
-    'To upgrade this older link file, rebuild once with the saved inputs it was reviewed against.', 'stale_people_review');
+  if (peopleLinks?.reviewEvidenceDigest && peopleLinks.reviewEvidenceDigest !==
+    sourceEvidenceDigest(peopleLinks.sheetIdentityFingerprint, originalMemberLinks?.inputDigest)) {
+    throw new PeopleReviewEvidenceMismatch();
+  }
   let migratedPeopleLinks: Record<string, unknown> | null = null;
   if (peopleLinks && snapshot.sheet && (changedSheetReview || translatedLegacy ||
     peopleLinks.reviewEvidenceDigest && memberLinks !== originalMemberLinks ||
@@ -379,14 +394,86 @@ function readContactImport(options: ContactImportOptions) {
   }
   const sources = dashboardSources({ snapshot, observations, whatsapp, muse, nativeMeta, photoRounds: photoRounds.map(round => round.photos),
     gmail, googlePhotos });
-  return { folder, bytes, snapshot, observations, whatsapp, muse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
+  return { folder, bytes, snapshot, observations, whatsapp, muse, reviewedMuse, nativeMeta, graphMuse, nativeOverlap, people, photoRounds, photos, photoLinks, photoLinkRecords,
     selfLinks, gmail, gmailComparison, gmailNames, peopleLinks, originalPeopleLinks, googlePhotos, sources, timeZone, googlePeopleFile, sheetFile, sheetAliases,
     reviewedSheetBytes, reviewedSnapshot, sheetReviewReceipt: sheetReview?.receipt, migratedPeopleLinks,
     memberLinks, originalMemberLinks, migratedMemberLinks, participantIdentities, tagCatalogue, tagProposals, linkReviewEvidence,
     changedSheetReview, translatedLegacy, criticalFieldExclusions, retainsMemberAddress: sheetReview?.retainsMemberAddress };
 }
 
-function loadContactImport(options: ContactImportOptions) {
+function reviewedMuseOptions(options: ContactImportOptions, inputs: Pick<ReturnType<typeof readContactImport>, 'reviewedMuse' | 'muse'>): ContactImportOptions {
+  const prior = new Map(inputs.reviewedMuse.map((source, i) => [source.source, options.reviewedMuseFiles[i]]));
+  // Current files can repeat a snapshot, so each file is matched to its own source rather than to a deduplicated position.
+  const sourceOf = (file: string) => inputs.muse.length === (options.museFiles ?? []).length ?
+    inputs.muse[(options.museFiles ?? []).indexOf(file)].source : readMuseRecency(path.resolve(file), 'private').source;
+  return { ...options, museFiles: (options.museFiles ?? []).map(file => prior.get(sourceOf(file)) ?? file),
+    reviewedMuseFiles: undefined };
+}
+
+function packedPeopleReview(people: ReturnType<typeof migrateReviewLinks>) {
+  const packed = { ...people, rejections: packReviewRejections(people.rejections) };
+  const originalBytes = Buffer.from(JSON.stringify(packed, null, 2) + '\n');
+  requireValue(originalBytes.length <= MAX_STABLE_PEOPLE_LINK_BYTES, 'The upgraded link file exceeds the local people-links limit.');
+  return { packed, value: { ...validatePeopleLinks(packed, 'private'), originalBytes, inputDigest: hash(originalBytes) } };
+}
+
+function loadContactImport(options: ContactImportOptions): ReturnType<typeof loadReviewedContactImport> {
+  if (!options.sheetFile) return loadReviewedContactImport(options);
+  const supplied = options.peopleLinksValue ?? (options.peopleLinksFile && readPeopleLinks(options.peopleLinksFile, 'private'));
+  if (!supplied || supplied.stableReview ||
+    (supplied.reviewEvidenceDigest ? !options.reviewedMuseFiles?.length :
+      !supplied.people.some(person => person.members.some(member => 'reportedChatId' in member)))) {
+    return loadReviewedContactImport(options);
+  }
+  if (!supplied.reviewEvidenceDigest) {
+    const validated = readContactImport({ ...options, peopleLinksValue: supplied });
+    const { packed, value } = packedPeopleReview({
+      schemaVersion: 4, dataClass: 'private', kind: 'owner-confirmed-people-links',
+      confirmedAt: supplied.confirmedAt, people: validated.peopleLinks.people.map(person => ({ ...person, carriedLegacy: true })),
+      rejections: validated.peopleLinks.rejections ?? []
+    });
+    const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
+    return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed };
+  }
+  try {
+    return loadReviewedContactImport({ ...options, peopleLinksValue: supplied });
+  } catch (error) {
+    if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
+  }
+  // A pin that does not match the current inputs must match the retained roster exactly.
+  const readMuse = (file: string) => readMuseRecency(path.resolve(file), 'private');
+  const baseline = loadReviewedContactImport(reviewedMuseOptions({ ...options, peopleLinksValue: supplied },
+    { muse: readMuseRecencyFiles(options.museFiles ?? [], 'private'), reviewedMuse: options.reviewedMuseFiles.map(readMuse) }));
+  const evidence = { ...baseline, muse: baseline.graphMuse, collectLinkEvidence: true };
+  const before = contactSnapshotGraph({ ...evidence, peopleLinks: null });
+  const after = contactSnapshotGraph(evidence);
+  const links = { ...supplied, people: baseline.peopleLinks.people };
+  const legacyRejectionKeys = new Map<string, string[]>();
+  const { packed, value } = packedPeopleReview(migrateReviewLinks(links, before, after, baseline.mailboxReviewRefs,
+    { activeRejections: baseline.peopleLinks.rejections, legacyRejectionKeys }));
+  const imported = loadReviewedContactImport({ ...options, peopleLinksValue: value });
+  return { ...imported, originalPeopleLinks: supplied, migratedPeopleLinks: imported.migratedPeopleLinks ?? packed,
+    legacyRejectionKeys: new Map([...legacyRejectionKeys, ...imported.legacyRejectionKeys]) };
+}
+
+function* loadLegacyJournalBaselines(options: ContactImportOptions, current: LoadedContactImport) {
+  const hasLinks = Boolean(options.peopleLinksFile || options.peopleLinksValue);
+  const withoutLinks: Pick<ContactImportOptions, 'peopleLinksFile' | 'peopleLinksValue'> = {
+    peopleLinksFile: undefined, peopleLinksValue: undefined
+  };
+  if (hasLinks) yield loadContactImport({ ...options, ...withoutLinks });
+  if (!current.reviewedMuse.length) return;
+
+  const baseline = reviewedMuseOptions(options, current);
+  try {
+    yield loadContactImport(baseline);
+  } catch (error) {
+    if (!(error instanceof PeopleReviewEvidenceMismatch)) throw error;
+  }
+  if (hasLinks) yield loadContactImport({ ...baseline, ...withoutLinks });
+}
+
+function loadReviewedContactImport(options: ContactImportOptions) {
   const imported = readContactImport(options);
   const { sheetReviewReceipt: receipt, peopleLinks, migratedPeopleLinks } = imported;
   const originalPeopleLinks = imported.originalPeopleLinks;
@@ -394,6 +481,7 @@ function loadContactImport(options: ContactImportOptions) {
   const reviewAttention: ReviewAttention[] = [];
   let savedPeople: PeopleLinks['people'] | undefined;
   let savedRejections: PeopleLinks['rejections'];
+  const legacyRejectionKeys = new Map<string, string[]>();
   let baseline: typeof imported | undefined;
   if (receipt && (migratingPeople || receipt.needsAttention.some(item => item.kind !== 'Legacy alias'))) {
     baseline = readContactImport({ ...options, sheetFile: options.reviewedSheetFile, reviewedSheetFile: undefined,
@@ -411,12 +499,20 @@ function loadContactImport(options: ContactImportOptions) {
   if (peopleLinks) {
     let resolved = peopleLinks;
     if (peopleLinks.stableReview) {
-      savedRejections = peopleLinks.rejections;
       const retainsAddress = imported.retainsMemberAddress;
-      const { people, rejections, attention, savedPeople: saved } = stablePeopleReview(peopleLinks, withoutReview,
+      const { people, rejections, attention, savedPeople: saved, savedRejections: rejected } = stablePeopleReview(peopleLinks, withoutReview,
         sheetContactsBy(imported.snapshot, 'sourceKey'),
-        retainsAddress && ((key, address) => retainsAddress(key, address, false)));
+        retainsAddress && ((key, address) => retainsAddress(key, address, false)), imported.reviewedMuse);
       savedPeople = saved;
+      savedRejections = rejected;
+      if (imported.reviewedMuse.length && (JSON.stringify(saved) !== JSON.stringify(peopleLinks.people) ||
+        JSON.stringify(rejected) !== JSON.stringify(peopleLinks.rejections ?? []))) {
+        imported.migratedPeopleLinks = packedPeopleReview({
+          schemaVersion: 4, dataClass: 'private', kind: 'owner-confirmed-people-links',
+          confirmedAt: peopleLinks.confirmedAt, people: saved, rejections: rejected,
+          ...(mailboxReviewRefs.size ? { mailboxReviewRefs: [...mailboxReviewRefs] } : {})
+        }).packed;
+      }
       reviewAttention.push(...attention);
       resolved = { ...peopleLinks, people, rejections };
       imported.peopleLinks = resolved;
@@ -459,20 +555,17 @@ function loadContactImport(options: ContactImportOptions) {
         peopleLinks: originalPeopleLinks, mailboxReviewRefs: new Set(originalPeopleLinks.mailboxReviewRefs) };
       const before = contactSnapshotGraph({ ...options, peopleLinks: null });
       const after = contactSnapshotGraph(options, { onMailboxConflict: () => {} });
-      const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs);
-      const packed = { ...migrated, rejections: packReviewRejections(migrated.rejections) };
-      requireValue(Buffer.byteLength(JSON.stringify(packed, null, 2) + '\n') <= MAX_STABLE_PEOPLE_LINK_BYTES,
-        'The upgraded link file exceeds the local people-links limit.');
-      validatePeopleLinks(packed, 'private');
-      imported.migratedPeopleLinks = packed;
+      const migrated = migrateReviewLinks(originalPeopleLinks, before, after, mailboxReviewRefs,
+        { activeRejections: peopleLinks.rejections, legacyRejectionKeys });
+      imported.migratedPeopleLinks = packedPeopleReview(migrated).packed;
       savedPeople = migrated.people;
       savedRejections = migrated.rejections;
     }
   }
-  return { ...imported, mailboxReviewRefs, savedPeople, savedRejections, reviewAttention,
+  return { ...imported, mailboxReviewRefs, savedPeople, savedRejections, reviewAttention, legacyRejectionKeys,
     sourceGroups: withoutReview ? reviewSourceGroups(withoutReview) : undefined };
 }
 type LoadedContactImport = ReturnType<typeof loadContactImport>;
 
-export { contactImportArgs, loadContactImport };
+export { contactImportArgs, loadContactImport, loadLegacyJournalBaselines };
 export type { ContactImportOptions, LoadedContactImport };
