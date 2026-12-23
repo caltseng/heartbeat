@@ -258,18 +258,21 @@ function stablePeopleReview(links: PeopleLinks, graph: ConnectionModel, byContac
       members: [...anchors, ...members], identity: { accounts } }));
   });
   const titleAccounts = new Set(graph.messagesTitleNameJoins?.map(join => join.account));
-  // The graph still honors a rejection saved under a superseded native-thread account, so carry it to that account.
+  // The graph still honors a rejection saved under a superseded native-thread account, so this build carries it to that
+  // account while the saved rejection keeps the native-thread key for builds without the newer account.
   const resolveRejection = (key: string) => {
     const alias = graph.reviewRejectionAliases?.get(key);
     return resolve(key) ?? (alias && byAccount.has(alias) ? alias : null);
   };
-  const savedRejections = coalesceRejections((links.rejections ?? []).map(rejection => {
-    if (!rejection.accounts) return rejection;
-    const groups = translatedGroups(rejection.together ?? [rejection.accounts], resolveRejection);
-    const { together, ...base } = rejection;
-    return { ...base, ...reviewPersonKey(groups.flat()), ...(groups.length > 1 ? { together: groups } : {}) };
-  }));
-  const rejections = savedRejections.filter(rejection => {
+  const translateRejections = (resolver: (key: string) => string | null) =>
+    coalesceRejections((links.rejections ?? []).map(rejection => {
+      if (!rejection.accounts) return rejection;
+      const groups = translatedGroups(rejection.together ?? [rejection.accounts], resolver);
+      const { together, ...base } = rejection;
+      return { ...base, ...reviewPersonKey(groups.flat()), ...(groups.length > 1 ? { together: groups } : {}) };
+    }));
+  const savedRejections = translateRejections(resolve);
+  const rejections = translateRejections(resolveRejection).filter(rejection => {
     const contact = byContact.get(rejection.contact);
     const titleSlot = rejection.accounts?.length === 1 && titleAccounts.has(rejection.accounts[0]);
     const reason = !contact ? 'missing-contact' : titleSlot ? undefined : rejection.accounts ?

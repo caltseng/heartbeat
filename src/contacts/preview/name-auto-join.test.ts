@@ -187,6 +187,12 @@ test('Sheet handles link exact social accounts, remain reversible, and flag comp
   assert.deepEqual([stable.rejections.length, stable.attention.length], [1, 0]);
   assert.ok(build({ ...rejection, rejections: stable.rejections }, merged).nodes
     .some(node => node.label === 'New Muse Display' && !node.sheetContactKey), 'the rejected auto-join stays blocked');
+  const resaved = { ...rejection, rejections: stable.savedRejections };
+  const reopened = stablePeopleReview(resaved, nativeOnlyGraph, byContact);
+  assert.deepEqual([reopened.rejections.length, reopened.attention.length], [1, 0],
+    'links saved during the overlap still reject the native-only thread');
+  assert.ok(build({ ...resaved, rejections: reopened.rejections }, mergeNativeMeta([], [native]).graph).nodes
+    .some(node => node.label === 'Native Only Display' && !node.sheetContactKey));
   delete native.records[0].instagramUsernameKey;
   overlap.records[0].participants[0].name = 'Robin Grove';
   const withoutHandle = mergeNativeMeta([overlap], [native]).graph;
